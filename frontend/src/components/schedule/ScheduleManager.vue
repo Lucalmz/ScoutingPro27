@@ -12,7 +12,14 @@ import { useRouter, useRoute } from 'vue-router'
 import ScheduleImportModal from './ScheduleImportModal.vue'
 import ScheduleAuditModal from './ScheduleAuditModal.vue'
 import PitStatusIndicator from '@/components/pit/PitStatusIndicator.vue'
-import { getRecordTournamentLevel } from '@/utils/tournament'
+import {
+  formatMatchBadge,
+  getMatchCompositeKey,
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 import { useConfirm } from '@/composables/useConfirm'
 import { getKnownScouts } from '@/services/scoutStorage'
 
@@ -22,8 +29,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'startScouting', task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string }): void
-  (e: 'openWhiteboard', match: { matchNumber: number; tournamentLevel?: string }): void
+  (e: 'startScouting', task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number }): void
+  (e: 'openWhiteboard', match: { matchNumber: number; tournamentLevel?: string; series?: number }): void
 }>()
 
 const { t, locale } = useI18n()
@@ -49,29 +56,35 @@ const showImportModal = ref(false)
 const showAuditModal = ref(false)
 const auditFocusMatch = ref<number | null>(null)
 const auditFocusLevel = ref<string | null>(null)
+const auditFocusSeries = ref<number | null>(null)
 const filterMode = ref<'all' | 'mine' | 'pending' | 'discrepancy'>('all')
 const searchQuery = ref('')
 
-function getMatchDiscrepancy(matchNumber: number, tournamentLevel?: string) {
-  const normLevel = (tournamentLevel || 'QUALIFICATION').toUpperCase()
+function getMatchDiscrepancy(matchNumber: number, tournamentLevel?: string, series = 0) {
+  const normLevel = normalizeTournamentLevel(tournamentLevel)
+  const normSeries = normalizeMatchSeries(series, normLevel)
   return recordStore.matchDiscrepancies.find((d) => {
     if (d.matchNumber !== matchNumber) return false
-    const dLevel = (d.tournamentLevel || 'QUALIFICATION').toUpperCase()
-    return dLevel === normLevel
+    const dLevel = normalizeTournamentLevel(d.tournamentLevel)
+    const dSeries = normalizeMatchSeries(d.series, dLevel)
+    return dLevel === normLevel && dSeries === normSeries
   })
 }
 
-function openAuditModal(focusMatch?: number, focusLevel?: string) {
+function openAuditModal(focusMatch?: number, focusLevel?: string, focusSeries?: number) {
   auditFocusMatch.value = focusMatch || null
   auditFocusLevel.value = focusLevel || null
+  auditFocusSeries.value = focusSeries ?? null
   showAuditModal.value = true
 }
 
-function onLocateMatchFromAudit(matchNumber: number, tournamentLevel?: string) {
+function onLocateMatchFromAudit(matchNumber: number, tournamentLevel?: string, series = 0) {
+  const normLevel = normalizeTournamentLevel(tournamentLevel)
+  const normSeries = normalizeMatchSeries(series, normLevel)
   scheduleStore.clearSelection()
-  scheduleStore.toggleMatchSelection(matchNumber, tournamentLevel)
-  const normLevel = (tournamentLevel || 'QUALIFICATION').toUpperCase()
-  const rowEl = document.querySelector(`[data-match-num="${matchNumber}"][data-level="${normLevel}"]`) ||
+  scheduleStore.toggleMatchSelection(matchNumber, normLevel, normSeries)
+  const rowEl = document.querySelector(`[data-match-num="${matchNumber}"][data-level="${normLevel}"][data-series="${normSeries}"]`) ||
+    document.querySelector(`[data-match-num="${matchNumber}"][data-level="${normLevel}"]`) ||
     document.querySelector(`[data-match-num="${matchNumber}"]`)
   if (rowEl) {
     rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -86,8 +99,9 @@ const isMouseDown = ref(false)
 let dragMoved = false
 let dragStartMatch: number | null = null
 let dragStartLevel: string | undefined = undefined
+let dragStartSeries = 0
 
-function onRowMouseDown(matchNumber: number, e: MouseEvent, tournamentLevel?: string) {
+function onRowMouseDown(matchNumber: number, e: MouseEvent, tournamentLevel?: string, series = 0) {
   if (!props.isHost) return
   const target = e.target as HTMLElement
   if (target.closest('select') || target.closest('button') || target.closest('input')) {
@@ -99,18 +113,19 @@ function onRowMouseDown(matchNumber: number, e: MouseEvent, tournamentLevel?: st
   dragMoved = false
   dragStartMatch = matchNumber
   dragStartLevel = tournamentLevel
+  dragStartSeries = normalizeMatchSeries(series, tournamentLevel)
 }
 
-function onRowMouseEnter(matchNumber: number, tournamentLevel?: string, e?: MouseEvent) {
+function onRowMouseEnter(matchNumber: number, tournamentLevel?: string, series = 0, e?: MouseEvent) {
   if (e) {
     onRowEnter(e)
   }
   if (isMouseDown.value && props.isHost) {
     if (!dragMoved && dragStartMatch !== null) {
       dragMoved = true
-      scheduleStore.startDragSelection(dragStartMatch, dragStartLevel)
+      scheduleStore.startDragSelection(dragStartMatch, dragStartLevel, dragStartSeries)
     }
-    scheduleStore.dragSelectMatch(matchNumber, tournamentLevel || dragStartLevel)
+    scheduleStore.dragSelectMatch(matchNumber, tournamentLevel || dragStartLevel, series)
   }
 }
 
@@ -121,12 +136,13 @@ function onTableWheel(e: WheelEvent) {
     if (rowEl) {
       const mNum = parseInt(rowEl.getAttribute('data-match-num') || '', 10)
       const lvl = rowEl.getAttribute('data-level') || undefined
+      const ser = parseInt(rowEl.getAttribute('data-series') || '0', 10) || 0
       if (!isNaN(mNum)) {
         if (!dragMoved && dragStartMatch !== null) {
           dragMoved = true
-          scheduleStore.startDragSelection(dragStartMatch, dragStartLevel)
+          scheduleStore.startDragSelection(dragStartMatch, dragStartLevel, dragStartSeries)
         }
-        scheduleStore.dragSelectMatch(mNum, lvl || dragStartLevel)
+        scheduleStore.dragSelectMatch(mNum, lvl || dragStartLevel, ser)
       }
     }
   }
@@ -141,17 +157,18 @@ function onWindowMouseUp() {
     dragMoved = false
     dragStartMatch = null
     dragStartLevel = undefined
+    dragStartSeries = 0
   }
 }
 
-function onRowClick(matchNumber: number, e: MouseEvent, tournamentLevel?: string) {
+function onRowClick(matchNumber: number, e: MouseEvent, tournamentLevel?: string, series = 0) {
   if (!props.isHost) return
   const target = e.target as HTMLElement
   if (target.closest('select') || target.closest('button') || target.closest('input')) {
     return
   }
   if (dragMoved) return
-  scheduleStore.toggleMatchSelection(matchNumber, tournamentLevel)
+  scheduleStore.toggleMatchSelection(matchNumber, tournamentLevel, series)
 }
 
 onMounted(() => {
@@ -232,8 +249,8 @@ const displayedSchedules = computed(() => {
   if (searchQuery.value.trim()) {
     const q = searchQuery.value.trim().toLowerCase()
     list = list.filter((s) => {
-      const prefix = (s.tournamentLevel || 'QUALIFICATION').toUpperCase() === 'PLAYOFF' ? 'p' : 'q'
-      const matchStr = `${prefix}${s.matchNumber} ${s.matchNumber} ${s.tournamentLevel || ''}`.toLowerCase()
+      const badge = formatMatchBadge(s).toLowerCase()
+      const matchStr = `${badge} ${s.matchNumber} ${s.tournamentLevel || ''} ${s.description || ''}`.toLowerCase()
       const teamsStr = `${s.red1} ${s.red2} ${s.blue1} ${s.blue2}`
       return matchStr.includes(q) || teamsStr.includes(q)
     })
@@ -242,10 +259,11 @@ const displayedSchedules = computed(() => {
   if (filterMode.value === 'mine') {
     const myId = userStore.userId
     list = list.filter((s) => {
-      const a1 = scheduleStore.getStationAssignment(s.matchNumber, 'red1', s.tournamentLevel)
-      const a2 = scheduleStore.getStationAssignment(s.matchNumber, 'red2', s.tournamentLevel)
-      const a3 = scheduleStore.getStationAssignment(s.matchNumber, 'blue1', s.tournamentLevel)
-      const a4 = scheduleStore.getStationAssignment(s.matchNumber, 'blue2', s.tournamentLevel)
+      const ser = s.series || 0
+      const a1 = scheduleStore.getStationAssignment(s.matchNumber, 'red1', s.tournamentLevel, ser)
+      const a2 = scheduleStore.getStationAssignment(s.matchNumber, 'red2', s.tournamentLevel, ser)
+      const a3 = scheduleStore.getStationAssignment(s.matchNumber, 'blue1', s.tournamentLevel, ser)
+      const a4 = scheduleStore.getStationAssignment(s.matchNumber, 'blue2', s.tournamentLevel, ser)
       return (
         a1?.scoutId === myId ||
         a2?.scoutId === myId ||
@@ -255,15 +273,16 @@ const displayedSchedules = computed(() => {
     })
   } else if (filterMode.value === 'pending') {
     list = list.filter((s) => {
+      const ser = s.series || 0
       // 检查是否有工位尚未录入
       const hasUnscouted = ['red1', 'red2', 'blue1', 'blue2'].some((st) => {
         const teamNum = getTeamNumber(s, st as StationType)
-        return !isTeamScouted(s.matchNumber, teamNum, s.tournamentLevel)
+        return !isTeamScouted(s.matchNumber, teamNum, s.tournamentLevel, ser)
       })
       return hasUnscouted
     })
   } else if (filterMode.value === 'discrepancy') {
-    list = list.filter((s) => Boolean(getMatchDiscrepancy(s.matchNumber, s.tournamentLevel)?.hasWarning))
+    list = list.filter((s) => Boolean(getMatchDiscrepancy(s.matchNumber, s.tournamentLevel, s.series || 0)?.hasWarning))
   }
 
   return list
@@ -273,35 +292,53 @@ function getTeamNumber(sched: MatchScheduleItem, station: StationType): number {
   return (sched as any)[station] || 0
 }
 
-function isTeamScouted(matchNumber: number, teamNumber: number, tournamentLevel?: string): boolean {
+function isTeamScouted(matchNumber: number, teamNumber: number, tournamentLevel?: string, series = 0): boolean {
   if (!teamNumber) return false
-  const targetLevel = (tournamentLevel || 'QUALIFICATION').toUpperCase()
+  const targetLevel = normalizeTournamentLevel(tournamentLevel)
+  const targetSeries = normalizeMatchSeries(series, targetLevel)
   return recordStore.activeRecords.some((r) => {
     return Number(r.matchNumber) === Number(matchNumber) &&
       Number(r.teamNumber) === Number(teamNumber) &&
-      getRecordTournamentLevel(r) === targetLevel
+      getRecordTournamentLevel(r) === targetLevel &&
+      getRecordMatchSeries(r) === targetSeries
   })
 }
 
-function isTeamScoutedByMe(matchNumber: number, teamNumber: number, tournamentLevel?: string): boolean {
+function isTeamScoutedByMe(matchNumber: number, teamNumber: number, tournamentLevel?: string, series = 0): boolean {
   if (!teamNumber || !userStore.userId) return false
-  const targetLevel = (tournamentLevel || 'QUALIFICATION').toUpperCase()
+  const targetLevel = normalizeTournamentLevel(tournamentLevel)
+  const targetSeries = normalizeMatchSeries(series, targetLevel)
   return recordStore.activeRecords.some((r) => {
     return Number(r.matchNumber) === Number(matchNumber) &&
       Number(r.teamNumber) === Number(teamNumber) &&
       r.scoutId === userStore.userId &&
-      getRecordTournamentLevel(r) === targetLevel
+      getRecordTournamentLevel(r) === targetLevel &&
+      getRecordMatchSeries(r) === targetSeries
   })
 }
 
-function getOfficialScore(matchNumber: number, tournamentLevel?: string): { red: number; blue: number } | null {
-  const normLevel = (tournamentLevel || 'QUALIFICATION').toUpperCase()
+function getOfficialScore(matchNumber: number, tournamentLevel?: string, series = 0): { red: number; blue: number } | null {
+  const normLevel = normalizeTournamentLevel(tournamentLevel)
+  const normSeries = normalizeMatchSeries(series, normLevel)
   const m = recordStore.officialMatches.find((om) => {
     if (om.matchNum !== matchNumber) return false
-    const omLevel = (om.tournamentLevel || 'QUALIFICATION').toUpperCase()
-    return omLevel === normLevel
+    const omLevel = normalizeTournamentLevel(om.tournamentLevel)
+    const omSeries = normalizeMatchSeries(om.series, omLevel)
+    return omLevel === normLevel && omSeries === normSeries
   })
-  return m && m.scores ? { red: m.scores.red.totalPointsNp, blue: m.scores.blue.totalPointsNp } : null
+  if (m && m.scores && m.scores.red && m.scores.blue && m.scores.red.totalPointsNp != null && m.scores.blue.totalPointsNp != null) {
+    return { red: m.scores.red.totalPointsNp, blue: m.scores.blue.totalPointsNp }
+  }
+  const sched = scheduleStore.schedules.find(
+    (s) =>
+      s.matchNumber === matchNumber &&
+      normalizeTournamentLevel(s.tournamentLevel) === normLevel &&
+      normalizeMatchSeries(s.series, normLevel) === normSeries
+  )
+  if (sched && sched.scoreRedFinal != null && sched.scoreBlueFinal != null) {
+    return { red: sched.scoreRedFinal, blue: sched.scoreBlueFinal }
+  }
+  return null
 }
 
 // 单工位排班选择（永远支持留空）
@@ -319,7 +356,8 @@ function handleStationScoutChange(sched: MatchScheduleItem, station: StationType
     scoutId,
     scoutName,
     true,
-    sched.tournamentLevel
+    sched.tournamentLevel,
+    sched.series || 0
   )
 }
 
@@ -341,8 +379,8 @@ async function handleBatchAssign(scoutId: string | null, scoutName: string | nul
 }
 
 // 跳转到表单去打分
-function handleGoToScout(matchNumber: number, teamNumber: number, alliance: 'red' | 'blue', tournamentLevel?: string) {
-  emit('startScouting', { matchNumber, teamNumber, allianceColor: alliance, tournamentLevel })
+function handleGoToScout(matchNumber: number, teamNumber: number, alliance: 'red' | 'blue', tournamentLevel?: string, series = 0) {
+  emit('startScouting', { matchNumber, teamNumber, allianceColor: alliance, tournamentLevel, series })
 }
 
 const { showConfirm } = useConfirm()
@@ -598,27 +636,29 @@ function enter(el: Element, done: () => void) {
           >
             <tr
               v-for="(sched, index) in displayedSchedules"
-              :key="`${sched.tournamentLevel || 'QUALIFICATION'}_${sched.matchNumber}`"
+              :key="getMatchCompositeKey(sched.matchNumber, sched.tournamentLevel, sched.series)"
               :data-index="index"
               :data-match-num="sched.matchNumber"
-              :data-level="sched.tournamentLevel || 'QUALIFICATION'"
+              :data-level="normalizeTournamentLevel(sched.tournamentLevel)"
+              :data-series="sched.series || 0"
               class="match-row"
-              :class="{ selected: scheduleStore.isMatchSelected(sched.matchNumber, sched.tournamentLevel) }"
-              @mousedown="onRowMouseDown(sched.matchNumber, $event, sched.tournamentLevel)"
-              @mouseenter="onRowMouseEnter(sched.matchNumber, sched.tournamentLevel, $event)"
-              @click="onRowClick(sched.matchNumber, $event, sched.tournamentLevel)"
+              :class="{ selected: scheduleStore.isMatchSelected(sched.matchNumber, sched.tournamentLevel, sched.series || 0) }"
+              @mousedown="onRowMouseDown(sched.matchNumber, $event, sched.tournamentLevel, sched.series || 0)"
+              @mouseenter="onRowMouseEnter(sched.matchNumber, sched.tournamentLevel, sched.series || 0, $event)"
+              @click="onRowClick(sched.matchNumber, $event, sched.tournamentLevel, sched.series || 0)"
             >
             <!-- 场次标识 -->
             <td class="td-match">
               <div class="match-cell-stack">
-                <div class="match-badge">{{ (sched.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'P' : 'Q' }}{{ sched.matchNumber }}</div>
+                <div class="match-badge">{{ formatMatchBadge(sched) }}</div>
+                <div v-if="sched.description" class="match-desc-sub" :title="sched.description">{{ sched.description }}</div>
                 <div class="match-action-pills">
                   <button
                     type="button"
                     class="btn-match-whiteboard"
                     :title="t('whiteboard.open_from_schedule')"
                     @mousedown.stop
-                    @click.stop="emit('openWhiteboard', { matchNumber: sched.matchNumber, tournamentLevel: sched.tournamentLevel || 'QUALIFICATION' })"
+                    @click.stop="emit('openWhiteboard', { matchNumber: sched.matchNumber, tournamentLevel: sched.tournamentLevel || 'QUALIFICATION', series: sched.series || 0 })"
                   >
                     <span class="material-icons">draw</span>
                   </button>
@@ -643,22 +683,22 @@ function enter(el: Element, done: () => void) {
                   :key="st.station"
                   class="station-card red"
                   :class="{
-                    'scouted': isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel),
-                    'assigned-to-me': scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel)?.scoutId === userStore.userId
+                    'scouted': isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel, sched.series || 0),
+                    'assigned-to-me': scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId === userStore.userId
                   }"
                 >
                   <div class="station-top">
                     <span class="station-badge">{{ st.label }}</span>
                     <span class="team-number">#{{ st.team }}</span>
                     <PitStatusIndicator :team-number="st.team" size="sm" />
-                    <span v-if="isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel)" class="material-icons scouted-icon" :title="t('schedule.scouted')">check</span>
+                    <span v-if="isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel, sched.series || 0)" class="material-icons scouted-icon" :title="t('schedule.scouted')">check</span>
                   </div>
 
                   <!-- Host 下拉排班 (支持留空) -->
                   <div v-if="isHost" class="assignment-control" @mousedown.stop>
                     <select
                       class="scout-select"
-                      :value="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel)?.scoutId || ''"
+                      :value="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId || ''"
                       @change="handleStationScoutChange(sched, st.station, $event)"
                     >
                       <option value="">{{ t('schedule.unassigned') }}</option>
@@ -671,14 +711,14 @@ function enter(el: Element, done: () => void) {
                   <!-- Scout 只读与跳转打分 -->
                   <div v-else class="scout-view-box">
                     <span class="scout-name-tag">
-                      {{ scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel)?.scoutName || t('schedule.unassigned') }}
+                      {{ scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutName || t('schedule.unassigned') }}
                     </span>
                     <button
-                      v-if="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel)?.scoutId === userStore.userId"
+                      v-if="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId === userStore.userId"
                       class="btn-go-scout red"
-                      @click.stop="handleGoToScout(sched.matchNumber, st.team, 'red', sched.tournamentLevel)"
+                      @click.stop="handleGoToScout(sched.matchNumber, st.team, 'red', sched.tournamentLevel, sched.series || 0)"
                     >
-                      {{ isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel) ? t('schedule.btn_scouted_again') : t('schedule.btn_go_scout') }}
+                      {{ isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel, sched.series || 0) ? t('schedule.btn_scouted_again') : t('schedule.btn_go_scout') }}
                     </button>
                   </div>
                 </div>
@@ -693,21 +733,21 @@ function enter(el: Element, done: () => void) {
                   :key="st.station"
                   class="station-card blue"
                   :class="{
-                    'scouted': isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel),
-                    'assigned-to-me': scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel)?.scoutId === userStore.userId
+                    'scouted': isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel, sched.series || 0),
+                    'assigned-to-me': scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId === userStore.userId
                   }"
                 >
                   <div class="station-top">
                     <span class="station-badge">{{ st.label }}</span>
                     <span class="team-number">#{{ st.team }}</span>
                     <PitStatusIndicator :team-number="st.team" size="sm" />
-                    <span v-if="isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel)" class="material-icons scouted-icon" :title="t('schedule.scouted')">check</span>
+                    <span v-if="isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel, sched.series || 0)" class="material-icons scouted-icon" :title="t('schedule.scouted')">check</span>
                   </div>
 
                   <div v-if="isHost" class="assignment-control" @mousedown.stop>
                     <select
                       class="scout-select"
-                      :value="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel)?.scoutId || ''"
+                      :value="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId || ''"
                       @change="handleStationScoutChange(sched, st.station, $event)"
                     >
                       <option value="">{{ t('schedule.unassigned') }}</option>
@@ -719,14 +759,14 @@ function enter(el: Element, done: () => void) {
 
                   <div v-else class="scout-view-box">
                     <span class="scout-name-tag">
-                      {{ scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel)?.scoutName || t('schedule.unassigned') }}
+                      {{ scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutName || t('schedule.unassigned') }}
                     </span>
                     <button
-                      v-if="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel)?.scoutId === userStore.userId"
+                      v-if="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId === userStore.userId"
                       class="btn-go-scout blue"
-                      @click.stop="handleGoToScout(sched.matchNumber, st.team, 'blue', sched.tournamentLevel)"
+                      @click.stop="handleGoToScout(sched.matchNumber, st.team, 'blue', sched.tournamentLevel, sched.series || 0)"
                     >
-                      {{ isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel) ? t('schedule.btn_scouted_again') : t('schedule.btn_go_scout') }}
+                      {{ isTeamScouted(sched.matchNumber, st.team, sched.tournamentLevel, sched.series || 0) ? t('schedule.btn_scouted_again') : t('schedule.btn_go_scout') }}
                     </button>
                   </div>
                 </div>
@@ -735,24 +775,24 @@ function enter(el: Element, done: () => void) {
 
             <!-- 官方比分展示与对账差额告警 -->
             <td class="td-score">
-              <div v-if="getOfficialScore(sched.matchNumber, sched.tournamentLevel)" class="official-score-box">
-                <span class="score-num red">{{ getOfficialScore(sched.matchNumber, sched.tournamentLevel)!.red }}</span>
+              <div v-if="getOfficialScore(sched.matchNumber, sched.tournamentLevel, sched.series || 0)" class="official-score-box">
+                <span class="score-num red">{{ getOfficialScore(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.red }}</span>
                 <span class="score-split">:</span>
-                <span class="score-num blue">{{ getOfficialScore(sched.matchNumber, sched.tournamentLevel)!.blue }}</span>
+                <span class="score-num blue">{{ getOfficialScore(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.blue }}</span>
               </div>
               <span v-else class="score-pending">—</span>
 
               <!-- 差额异常告警胶囊 -->
               <div
-                v-if="getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel)?.hasWarning"
+                v-if="getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.hasWarning"
                 class="discrepancy-pill"
-                :class="{ 'rank-top5': getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel)?.isTop5 }"
-                :title="getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel)?.summaryMessage || t('schedule.discrepancy_warning_tooltip')"
-                @click.stop="openAuditModal(sched.matchNumber, sched.tournamentLevel)"
+                :class="{ 'rank-top5': getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.isTop5 }"
+                :title="getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.summaryMessage || t('schedule.discrepancy_warning_tooltip')"
+                @click.stop="openAuditModal(sched.matchNumber, sched.tournamentLevel, sched.series || 0)"
               >
                 <span class="material-icons warning-mini-icon">warning</span>
                 <span class="diff-tag">
-                  {{ getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel)?.rank && getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel)!.rank! <= 5 ? `Top${getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel)!.rank} ` : '' }}±{{ getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel)!.maxDiff }}
+                  {{ getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.rank && getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.rank! <= 5 ? `Top${getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.rank} ` : '' }}±{{ getMatchDiscrepancy(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.maxDiff }}
                 </span>
               </div>
             </td>
@@ -773,6 +813,8 @@ function enter(el: Element, done: () => void) {
     <ScheduleAuditModal
       v-model:visible="showAuditModal"
       :focus-match-number="auditFocusMatch"
+      :focus-tournament-level="auditFocusLevel"
+      :focus-series="auditFocusSeries"
       @selectMatch="onLocateMatchFromAudit"
     />
   </div>

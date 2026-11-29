@@ -6,6 +6,7 @@ import { useScheduleStore } from '@/stores/schedule'
 import { useRecordStore } from '@/stores/records'
 import { useToastStore } from '@/stores/toast'
 import { fetchEventMatches } from '@/services/ftcApi'
+import { formatMatchBadge, getMatchCompositeKey } from '@/utils/tournament'
 
 const props = defineProps<{
   visible: boolean
@@ -256,8 +257,8 @@ async function handleConfirmCsvImport() {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr v-for="row in parsedPreview.slice(0, 5)" :key="row.matchNumber">
-                      <td class="match-cell">Q{{ row.matchNumber }}</td>
+                    <tr v-for="row in parsedPreview.slice(0, 5)" :key="getMatchCompositeKey(row.matchNumber, row.tournamentLevel, row.series)">
+                      <td class="match-cell">{{ formatMatchBadge(row) }}</td>
                       <td class="red-cell">{{ row.red1 }}</td>
                       <td class="red-cell">{{ row.red2 }}</td>
                       <td class="blue-cell">{{ row.blue1 }}</td>

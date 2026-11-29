@@ -6,11 +6,11 @@
   <img src="https://img.shields.io/badge/CRDT-TinyBase_10_%2B_HLC-8A2BE2?style=for-the-badge" alt="CRDT" />
   <img src="https://img.shields.io/badge/Architecture-P2P_Mesh_%2B_Local_Host-00B0FF?style=for-the-badge&logo=webrtc&logoColor=white" alt="P2P" />
   <img src="https://img.shields.io/badge/Security-Zero_Trust_%26_ECDSA-00C853?style=for-the-badge&logo=auth0&logoColor=white" alt="Security" />
-  <img src="https://img.shields.io/badge/Tests-1295_Unit_%2B_5_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-1301_Unit_%2B_5_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Vue_3_%2B_Vite_8-35495E?style=for-the-badge&logo=vue.js&logoColor=4FC08D" alt="Vue.js" />
   <img src="https://img.shields.io/badge/TypeScript_6-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
-  <img src="https://img.shields.io/badge/H2_%2B_Flyway_V10-003545?style=for-the-badge&logo=databricks&logoColor=white" alt="H2 Database" />
+  <img src="https://img.shields.io/badge/H2_%2B_Flyway_V11-003545?style=for-the-badge&logo=databricks&logoColor=white" alt="H2 Database" />
 </p>
 
 <p align="left">
@@ -90,7 +90,7 @@ flowchart TB
     subgraph DesktopHost["桌面端单进程容器 (Host / Standby Laptop)"]
         JCEF["JCEF Chromium 146 桌面窗口 (Vue 3 + TinyBase MergeableStore)"]
         Javalin["内嵌 Javalin 7 服务 (localhost 回环通信 + 局域网静态/信令服务)"]
-        H2["嵌入式 H2 关系数据库 (127.0.0.1 本机绑定 + Flyway V1-V10)"]
+        H2["嵌入式 H2 关系数据库 (127.0.0.1 本机绑定 + Flyway V1-V11)"]
         JCEF <-->|"http://localhost:8080 (本机回环)"| Javalin
         Javalin <-->|"JDBC / Jdbi3"| H2
     end
@@ -233,8 +233,8 @@ sequenceDiagram
 | **前端与离线 PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Vue I18n 9**（中英双语全量对齐）+ **Workbox PWA** |
 | **CRDT 与密码学层 (`frontend/src/services/`)** | **TinyBase 10.1** `MergeableStore`、自研 `CalibratedMonotonicClock`、WebRTC 分片同步器、Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **主机后端与桌面壳 (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146**（Windows 自定义圆角无边框标题栏 / macOS & Linux 原生窗口） |
-| **存储与网络穿透 (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V10`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest**（120 文件 / 1,029 单测）、**JUnit 5**（51 类 / 266 单测）、**Puppeteer**（5 套多节点容灾 E2E） |
+| **存储与网络穿透 (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
+| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest**（120 文件 / 1,034 单测）、**JUnit 5**（51 类 / 267 单测）、**Puppeteer**（5 套多节点容灾 E2E） |
 
 ---
 
@@ -288,10 +288,10 @@ sequenceDiagram
 cd frontend
 npm run type-check
 
-# 2. 前端 Vitest 单元测试套件（120 个测试文件 / 1,029 项单测）
+# 2. 前端 Vitest 单元测试套件（120 个测试文件 / 1,034 项单测）
 npx vitest run
 
-# 3. 后端 Maven JUnit 5 测试套件（51 个测试类 / 266 项单测，覆盖 Flyway V1-V10、零信任验签与 CRDT 脏行投影）
+# 3. 后端 Maven JUnit 5 测试套件（51 个测试类 / 267 项单测，覆盖 Flyway V1-V11、零信任验签与 CRDT 脏行投影）
 cd ../Backend
 mvn test
 

@@ -20,17 +20,17 @@
 | §3 | `[217, 359]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `services/webrtc/*` |
 | §4 | `[363, 456]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
 | §5 | `[460, 492]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
-| §6 | `[496, 551]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
-| §7 | `[555, 697]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
-| §8 | `[701, 814]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
-| §9 | `[818, 976]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
-| §10 | `[980, 1033]` | CRDT 状态快照与 TinyBase 8 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/crdt/*` |
-| §11 | `[1037, 1207]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1211, 1605]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1609, 1639]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1643, 1697]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1701, 1860]` | H2 数据库 Schema 与索引契约（V1–V10 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[1864, 1941]` | 前端持久化存储、Pinia Stores、路由、i18n 与离线同步格式 | `stores/*`, `router/index.ts`, `i18n.ts`, `offlineSync.ts` |
+| §6 | `[497, 559]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
+| §7 | `[563, 705]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
+| §8 | `[709, 822]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
+| §9 | `[826, 984]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
+| §10 | `[988, 1041]` | CRDT 状态快照与 TinyBase 8 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/crdt/*` |
+| §11 | `[1045, 1224]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
+| §12 | `[1228, 1622]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1626, 1655]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1659, 1713]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1717, 1879]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[1883, 1960]` | 前端持久化存储、Pinia Stores、路由、i18n 与离线同步格式 | `stores/*`, `router/index.ts`, `i18n.ts`, `offlineSync.ts` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -501,7 +501,9 @@ interface MatchScheduleItem {
   id: string;
   eventId: string;
   matchNumber: number;
-  tournamentLevel: string; // 默认 'QUALIFICATION'
+  tournamentLevel: string; // 归一化为 'QUALIFICATION' | 'PLAYOFF'（SEMIFINAL/FINAL 归入 'PLAYOFF'）
+  series: number;          // >= 0，默认 0；QUALIFICATION 恒为 0，PLAYOFF 用于区分双败/系列赛轮次
+  description: string | null; // 可空，最大 120 字符（官方描述，如 "Semifinal 1 Match 2"）
   red1: number;
   red2: number;
   blue1: number;
@@ -514,7 +516,8 @@ interface ScoutAssignment {
   id: string;
   eventId: string;
   matchNumber: number;
-  tournamentLevel: string; // 默认 'QUALIFICATION'
+  tournamentLevel: string; // 归一化为 'QUALIFICATION' | 'PLAYOFF'
+  series: number;          // >= 0，默认 0；QUALIFICATION 恒为 0
   station: 'red1' | 'red2' | 'blue1' | 'blue2' | string;
   teamNumber: number;
   scoutId: string | null;
@@ -523,33 +526,37 @@ interface ScoutAssignment {
 }
 ```
 
+- **设计取舍（一等 `series` 复合键、ID 向后兼容与排序规则）**：
+  - FTC 官方 Playoff（双败淘汰或 BO3 系列赛）在不同 `series` 下会重复出现 `matchNumber = 1, 2...`。若仅按 `(event_id, tournament_level, match_number)` 建唯一约束会导致后续场次覆盖前者、排班串台，故 Flyway `V11` 将赛程与排班唯一键分别升级为 `(event_id, match_number, tournament_level, series)` 与 `(event_id, match_number, tournament_level, series, station)`；查询统一按 `QUALIFICATION -> PLAYOFF -> OTHER`、`series ASC`、`match_number ASC` 排序。
+  - 缺省 `id` 生成与客户端 CRDT/Store 键约定：`series > 0` 时使用 `${eventId}_${tournamentLevel}_S${series}_${matchNumber}`（或 `_${station}`），`series === 0` 时保留旧版 `${eventId}_${tournamentLevel}_${matchNumber}`（或 `_${station}`），确保现有资格赛快照与老客户端完全兼容；`tournamentLevel === 'QUALIFICATION'` 时强制将 `series` 规范化为 `0`，负 `series` 返回 `400 ("series must be >= 0")`。
+
 ### `GET /api/events/{id}/schedule`
-- **Request**：`Path: { id: string }` → **Response**：`{ schedules: MatchScheduleItem[]; assignments: ScoutAssignment[] }`
+- **Request**：`Path: { id: string }` → **Response**：`{ schedules: MatchScheduleItem[]; assignments: ScoutAssignment[] }`（均按级别优先级 → `series ASC` → `matchNumber ASC` 排序）
   - 错误码：`403` (`"Not a member of this event"`)
 
 ### `POST /api/events/{id}/schedule/batch`
 - **说明**：Host 批量导入或覆盖赛程。
-  - **副作用与 ID 规则**：`replace: true` 时先清空既有赛程并通过 `clearAssignmentsByEvent` 清空既有 `assignments`；`items` 缺省 `id` 时生成 `UUID`；`assignments` 缺省 `id` 时生成 `${eventId}_${tournamentLevel}_${matchNumber}_${station}`。对每个有效赛程自动调用 `initStationAssignment` 初始化 `red1`/`red2`/`blue1`/`blue2` 工位（`replace: false` 且工位已存在时仅更新 `teamNumber` 并**保留原 `scoutId`/`scoutName`**）。`matchNumber <= 0` 或 `station` 为空的条目会被**静默跳过**。
+  - **副作用与 ID 规则**：`replace: true` 时先清空既有赛程并通过 `clearAssignmentsByEvent` 清空既有 `assignments`；`items` 缺省 `id` 时当 `series > 0` 生成 `${eventId}_${tournamentLevel}_S${series}_${matchNumber}`，否则 `${eventId}_${tournamentLevel}_${matchNumber}`；`assignments` 缺省 `id` 时对应加入 `_S${series}` 或省去。对每个有效赛程自动调用 `initStationAssignment` 初始化 `(matchNumber, tournamentLevel, series, red1..blue2)` 工位（`replace: false` 且工位已存在时仅更新 `teamNumber` 并**保留原 `scoutId`/`scoutName`**）。`matchNumber <= 0` 或 `station` 为空的条目会被**静默跳过**。
 - **Request**：
   ```ts
   interface BatchScheduleBody {
     replace?: boolean;
-    items: Array<{ id?: string; matchNumber: number; tournamentLevel?: string; red1?: number; red2?: number; blue1?: number; blue2?: number }>;
-    assignments?: Array<{ id?: string; matchNumber: number; tournamentLevel?: string; station: string; teamNumber?: number; scoutId?: string | null; scoutName?: string | null }>;
+    items: Array<{ id?: string; matchNumber: number; tournamentLevel?: string; series?: number; description?: string | null; red1?: number; red2?: number; blue1?: number; blue2?: number }>;
+    assignments?: Array<{ id?: string; matchNumber: number; tournamentLevel?: string; series?: number; station: string; teamNumber?: number; scoutId?: string | null; scoutName?: string | null }>;
   }
   ```
 - **Response**：`{ success: true; count: number }`
-  - 错误码：`400` (`"Invalid JSON payload"` / `"items array required"` / `"Invalid integer field: ..."` / `"Invalid boolean field: ..."` / `"Invalid string field: ..."`), `403` (`"Only the event host can modify match schedule or assignments"`), `404` (`"Event not found"`)
+  - 错误码：`400` (`"Invalid JSON payload"` / `"items array required"` / `"series must be >= 0"` / `"Invalid integer field: ..."` / `"Invalid boolean field: ..."` / `"Invalid string field: ..."`), `403` (`"Only the event host can modify match schedule or assignments"`), `404` (`"Event not found"`)
 
 ### `DELETE /api/events/{id}/schedule`
 - **Request**：`Path: { id: string }` → **Response**：`{ success: true }`
   - 错误码：`403` (`"Only the event host can modify match schedule or assignments"`), `404` (`"Event not found"`)
 
 ### `PUT /api/events/{id}/assignments`
-- **说明**：Host 批量更新工位排班（空白 `scoutId`/`scoutName` 自动归一化为 `null`；缺省 `id` 时使用 `${eventId}_${tournamentLevel}_${matchNumber}_${station}`；`matchNumber <= 0` 或 `station` 为空的条目静默跳过；`JsonNull` 回退默认值，非原始类型返回 `400`）。
-- **Request**：`{ assignments: Array<{ id?: string; matchNumber: number; tournamentLevel?: string; station: string; teamNumber?: number; scoutId?: string | null; scoutName?: string | null }> }`
+- **说明**：Host 批量更新工位排班（空白 `scoutId`/`scoutName` 自动归一化为 `null`；缺省 `id` 遵循上述 `_S${series}` 向后兼容规则；`matchNumber <= 0` 或 `station` 为空的条目静默跳过；负 `series` 返回 `400`；`JsonNull` 回退默认值，非原始类型返回 `400`）。
+- **Request**：`{ assignments: Array<{ id?: string; matchNumber: number; tournamentLevel?: string; series?: number; station: string; teamNumber?: number; scoutId?: string | null; scoutName?: string | null }> }`
 - **Response**：`{ success: true; count: number }`
-  - 错误码：`400` (`"Invalid JSON payload"` / `"assignments array required"` / `"Invalid integer field: ..."` / `"Invalid string field: ..."`), `403` (`"Only the event host can modify match schedule or assignments"`), `404` (`"Event not found"`)
+  - 错误码：`400` (`"Invalid JSON payload"` / `"assignments array required"` / `"series must be >= 0"` / `"Invalid integer field: ..."` / `"Invalid string field: ..."`), `403` (`"Only the event host can modify match schedule or assignments"`), `404` (`"Event not found"`)
 
 ---
 
@@ -997,8 +1004,8 @@ interface FormulaValidationErrorResponse {
 | `pit_photo_keys` | `${teamNumber}::${photoKey}` | `teamNumber: number`, `photoKey: string`, `active: boolean`, `addedBy: string` | LWW-Element-Set（禁止 `delRow`）；若仅 `pit_photo_keys` 脏则直接 `UPDATE pit_scouting_records.photo_keys` |
 | `team_tags` | `${teamNumber}::${normalizedTag}` | `id`, `eventId`, `teamNumber: number`, `tag`, `color`, `isPreset: boolean`, `active: boolean`, `createdBy` | `active=false` 时硬删 `team_tags`；`active=true` 时 `MERGE KEY(event_id, team_number, tag)` |
 | `custom_fields` | `field.id` | `id`, `eventId`, `target`, `phase`, `name`, `fieldKey`, `fieldType`, `required: boolean`, `defaultVal`, `optionsJson`, `minVal: number\|""`, `maxVal: number\|""`, `stepVal: number\|""`, `unit`, `description`, `configJson`, `formulaExpr`, `aggregationMode`, `displayFormat`, `dependenciesJson`, `orderSeq: number`, `orderKey: string`, `isActive: boolean`, `isDeleted: boolean` | `isDeleted=true` 硬删；`orderSeq<=0` 时按 `orderKey` 排序生成稠密序号；写入前先删同 `(event_id, target, field_key)` 不同 `id` 冲突行；公式仅调用 `FormulaValidator.validate`（允许离线合环落库） |
-| `schedules` | `${LEVEL}_${matchNumber}` | `id`, `eventId`, `matchNumber: number`, `tournamentLevel` (默认 `'QUALIFICATION'`), `red1..blue2: number`, `scoreRedFinal: number\|""`, `scoreBlueFinal: number\|""`, `isDeleted: boolean` | `isDeleted=true` 硬删 `match_schedules`；否则 `MERGE KEY(event_id, match_number, tournament_level)` |
-| `assignments` | `${LEVEL}_${matchNumber}_${station}` | `id`, `eventId`, `matchNumber: number`, `tournamentLevel` (默认 `'QUALIFICATION'`), `station`, `teamNumber: number`, `scoutId`, `scoutName`, `isDeleted: boolean` | `isDeleted=true` 硬删 `scout_assignments`；否则 `MERGE KEY(event_id, match_number, tournament_level, station)` |
+| `schedules` | `series > 0 ? ${LEVEL}_S${series}_${matchNumber} : ${LEVEL}_${matchNumber}` | `id`, `eventId`, `matchNumber: number`, `tournamentLevel` (`'QUALIFICATION' \| 'PLAYOFF'`), `series: number`, `description: string`, `red1..blue2: number`, `scoreRedFinal: number\|""`, `scoreBlueFinal: number\|""`, `isDeleted: boolean` | `isDeleted=true` 硬删 `match_schedules`；否则 `MERGE KEY(event_id, match_number, tournament_level, series)`（`QUALIFICATION` 下 `series` 强归 `0`） |
+| `assignments` | `series > 0 ? ${LEVEL}_S${series}_${matchNumber}_${station} : ${LEVEL}_${matchNumber}_${station}` | `id`, `eventId`, `matchNumber: number`, `tournamentLevel` (`'QUALIFICATION' \| 'PLAYOFF'`), `series: number`, `station`, `teamNumber: number`, `scoutId`, `scoutName`, `isDeleted: boolean` | `isDeleted=true` 硬删 `scout_assignments`；否则 `MERGE KEY(event_id, match_number, tournament_level, series, station)` |
 | `member_identities` | `${userId}::${deviceId}` | `eventId`, `userId`, `deviceId`, `signingPubKeyHex`, `trustedAt: number`, `hostPubKey`, `hostSig` | **仅存快照，不投影至关系表**；供 `EcdsaRecordVerifier` 与前端 P2P 验签读取 |
 
 ### 10.2 接口契约
@@ -1041,15 +1048,21 @@ interface FormulaValidationErrorResponse {
 > 底层 `FtcApiClient` 内置 **45 秒内存 TTL 缓存**（`CACHE_TTL_MS = 45_000L`）与 `ETag` / `Last-Modified` HTTP `304` 协商缓存保护（上游 `404` 返回空 `{}`；其余非 `2xx` 抛出异常）；支持通过环境变量 `FTC_API_BASE_URL` / `FTC_API_USER` / `FTC_API_TOKEN` 覆盖默认官方端点与凭证（**环境变量优先于** `-Dftc.api.*` JVM 属性，见 `§14.4`）。
 
 ### `GET /api/ftc/{season}/matches/{eventCode}`
-- **说明**：获取归一化后的 FTC 官方比赛列表及净得分（扣除对方犯规送分后的 `totalPointsNp = max(0, scoreFinal - opponentFoul)`）。不支持 `BIOBUZZ_SYNTHETIC`/`SYNTHETIC` 合成数据。
-- **Request**：`Path: { season: number; eventCode: string }`, `Query: { tournamentLevel?: 'QUAL' | 'QUALIFICATION' | 'PLAYOFF' }`（大小写不敏感；`play*` 归一化为 `playoff`，其余归一化为 `qual`）
+- **说明**：优先通过 FTC Events API v2.0 双通道 **`/v2.0/{season}/schedule/{eventCode}/qual/hybrid`** 与 **`/v2.0/{season}/schedule/{eventCode}/playoff/hybrid`** 拉取混合赛程（同时包含未开赛 `scores: null` 与已完赛比分、`series`、`description`、`startTime`、`station` 与 `onField`），并按请求来源强绑定归一化 `tournamentLevel`；当混合赛程接口均返回 `404`/空集时自动回退至 `/v2.0/{season}/matches/{eventCode}`。自动过滤 `PRACTICE` 场次，将 `SEMIFINAL` / `FINAL` / `ELIM*` 统一归类为 `PLAYOFF`（保留 `rawTournamentLevel`），并计算净得分（`totalPointsNp = max(0, scoreFinal - opponentFoul)`）。结果按 `(tournamentLevel, series, matchNum)` 去重后按 `QUALIFICATION -> PLAYOFF -> OTHER`、`series ASC`、`matchNum ASC` 排序；`teams` 按 `Red1, Red2, Red3, Blue1, Blue2, Blue3` 排序。不支持 `BIOBUZZ_SYNTHETIC`/`SYNTHETIC` 合成数据。
+- **设计取舍与有意边界**：
+  - **为什么主用 `/schedule/{code}/{level}/hybrid` 而非 `/matches/{code}`**：官方 OpenAPI 契约（`docs/ftc-events-api-v2.0-openapi.json`）明确 `/matches/{code}` 仅含已出分历史场次且官方无参查询混杂 `PRACTICE`/`SEMIFINAL`/`FINAL`/`PLAYOFF` 标签，而 `/hybrid` 既包含未开赛赛程、又通过路径严格隔离 `qual` 与 `playoff`，同时保留 `/matches/{code}` 回退以兼容未生成混合赛程的极少数赛事与 Mock 测试。
+  - **3 机联盟过滤 (`onField !== false`)**：Playoff 阶段联盟含第 3 顺位或替补机器人（`Red3`/`Blue3` 或轮休标记 `onField === false`）。赛程导入与 NP-OPR 求解先按 `station` 顺序排列再过滤 `onField !== false` 选取实际出场的 2 台机器（若不足 2 台则按站位顺延回填），避免将场边替补席机器误判为当场上场车。
+  - **未开赛场次 (`scores: null`) 严格透传 `null`**：绝不将未完赛场次夹紧为 `0:0`；前端对账审计 (`audit.ts`)、排行榜 (`rankings.ts`)、NP-OPR (`npOpr.ts`) 与双端晋级算分 (`AdvancementCalculator.java` / `advancement.ts`) 均要求显式跳过 `scores === null` 的未开赛场次。
+- **Request**：`Path: { season: number; eventCode: string }`, `Query: { tournamentLevel?: 'QUAL' | 'QUALIFICATION' | 'PLAYOFF' }`（大小写不敏感；`play*` 归一化为 `playoff`，其余归一化为 `qual`；缺省时并发/串行合并 `qual/hybrid` + `playoff/hybrid`）
 - **Response**：
   ```ts
   interface FtcNormalizedMatch {
     matchNum: number;
-    tournamentLevel: string;
-    series?: number;
-    description?: string;
+    tournamentLevel: 'QUALIFICATION' | 'PLAYOFF' | string;
+    rawTournamentLevel?: string;
+    series: number;          // >= 0，QUALIFICATION 为 0
+    description?: string;    // 最长 120 字符
+    startTime?: string;
     scores: {
       red: { penaltyPointsCommitted: number; totalPointsNp: number; finalScore: number; totalTips?: number };
       blue: { penaltyPointsCommitted: number; totalPointsNp: number; finalScore: number; totalTips?: number };
@@ -1057,8 +1070,11 @@ interface FormulaValidationErrorResponse {
     teams: Array<{
       teamNumber: number;
       alliance: 'Red' | 'Blue';
+      station?: string;
       dq?: boolean;
       onField?: boolean;
+      surrogate?: boolean;
+      noShow?: boolean;
     }>;
   }
   type GetFtcMatchesResponse = FtcNormalizedMatch[];
@@ -1185,7 +1201,7 @@ interface FormulaValidationErrorResponse {
    - Round 2 Pick（蛇形逆序）：`max(0, 21 - (2 * totalAlliances - seed + 1))`。
    - Round 3 Pick：`max(0, 21 - (2 * totalAlliances + seed))`。
 3. **Playoff Advancement Points (`playoffPoints`)**：
-   - 仅统计 `tournamentLevel === 'PLAYOFF'` 场次及非个人/非评审类奖项（`Winner = 40`, `Finalist = 20`, `3rd = 10`, `4th = 5`）。
+   - 仅统计 `tournamentLevel` 为 `'PLAYOFF' | 'SEMIFINAL' | 'FINAL'` 且已完赛（`scores !== null` 且红蓝得分非负）的场次，结合非个人/非评审类奖项（`Winner = 40`, `Finalist = 20`, `3rd = 10`, `4th = 5`）。Finals 识别同时支持 `description` 关键词与 `rawTournamentLevel === 'FINAL'`。
    - 双败淘汰赛通过 `description` 含 `upper bracket`/`lower bracket`/`final bracket` 识别：进入 Finals 的队伍按 `officialWinnerTeams`/`officialFinalistTeams` 或胜场决出 `40`/`20`；未进 Finals 的队伍优先匹配官方 3rd/4th 奖项，若 Finals 未开赛则胜场 `> 0` 暂定 `20` 否则 `5`；双败已进 Finals 时按最高淘汰轮次 `tierIndex 0 -> 10, tierIndex 1 -> 5`，单败/兜底则胜场 `> 0 -> 10` 否则 `5`。
 4. **Judged Team Award Points (`awardPoints`, Rule A215)**：
    - 排除 `dean` / `compass` / `promote` / `volunteer` / `safety`。
@@ -1664,7 +1680,7 @@ interface AiContextConfig {
   - 否则将 `resolveAppDbFile()` 路径中的 `\` 归一化为 `/`，默认构造 `jdbc:h2:<dbPath>;AUTO_SERVER=TRUE;LOCK_TIMEOUT=15000;AUTO_RECONNECT=TRUE`；若启用 `--no-auto-server` / `-Dscouting.noAutoServer=true` / `SCOUTING_NO_AUTO_SERVER=true`，则构造 `jdbc:h2:<dbPath>;AUTO_SERVER=FALSE;LOCK_TIMEOUT=15000`。
   - `AppConfig` 静态块及 `Main.initAndRun` 在未预设 `h2.bindAddress` 时强制设置为 `127.0.0.1`。
   - **HikariCP 连接池（`JdbiConfig.java`）**：`maximumPoolSize = 10`、`minimumIdle = 2`、`connectionTimeout = 10000 ms`、`idleTimeout = 60000 ms`、`maxLifetime = 1800000 ms`，默认凭据 `user = "sa"`, `password = ""`。
-  - **Schema 迁移与启动期幂等自愈**：`Main.initAndRun` 依次执行 `Flyway.locations("classpath:db")`（**`V1`–`V10`**，含 `cleanDisabled(false)`；先执行 `flyway.repair()` 再执行 `flyway.migrate()`），随后执行 `CrdtProjectionService.ensureCrdtSchema(jdbi)`、`AiRoutes.ensureAiCopilotSchema(jdbi)`（委托 `AiSchemaBootstrap.ensureAiCopilotSchema(jdbi)`）与 `UserDeterministicIdMigrator.migrate(jdbi)`。
+  - **Schema 迁移与启动期幂等自愈**：`Main.initAndRun` 依次执行 `Flyway.locations("classpath:db")`（**`V1`–`V11`**，含 `cleanDisabled(false)`；先执行 `flyway.repair()` 再执行 `flyway.migrate()`），随后执行 `CrdtProjectionService.ensureCrdtSchema(jdbi)`、`AiRoutes.ensureAiCopilotSchema(jdbi)`（委托 `AiSchemaBootstrap.ensureAiCopilotSchema(jdbi)`）与 `UserDeterministicIdMigrator.migrate(jdbi)`。
 - **`<dataDir>` 内标准子路径清单**：
   - `app_data.mv.db`（H2 数据库）、`jwt.secret`（HMAC-SHA256 密钥）、`master.key`（AES-256 主密钥）、`pit_photos/{eventId}/{key}.webp`、`jcef_profile`（及多开 `jcef_profile_2..10`）。
 
@@ -1698,9 +1714,9 @@ interface AiContextConfig {
 
 ---
 
-## 15. H2 数据库 Schema 与索引契约 (`V1`–`V10` + 启动期幂等引导)
+## 15. H2 数据库 Schema 与索引契约 (`V1`–`V11` + 启动期幂等引导)
 
-> 以下为执行完 Flyway `V1`–`V10` 迁移及启动期 `CrdtProjectionService.ensureCrdtSchema`、`AiSchemaBootstrap.ensureAiCopilotSchema` 后的**最终生效表结构**（H2 数据库）。修改 `Dao` / SQL 查询时必须严格对齐以下列名与类型：
+> 以下为执行完 Flyway `V1`–`V11` 迁移及启动期 `CrdtProjectionService.ensureCrdtSchema`、`AiSchemaBootstrap.ensureAiCopilotSchema` 后的**最终生效表结构**（H2 数据库）。修改 `Dao` / SQL 查询时必须严格对齐以下列名与类型：
 
 ### `users` (`V1`, `V4`)
 - `id VARCHAR(2048) PRIMARY KEY`（由 `V1` `VARCHAR(36)` 经 `V4` 扩至 `2048`）
@@ -1768,26 +1784,29 @@ interface AiContextConfig {
 - `updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`
 - **约束/索引**：`UNIQUE uq_event_team_tag (event_id, team_number, tag)`；`idx_team_tags_event_team(event_id, team_number)`, `idx_team_tags_event(event_id)`
 
-### `match_schedules` (`V2`, `V4`)
+### `match_schedules` (`V2`, `V4`, `V11`)
 - `id VARCHAR(2048) PRIMARY KEY` (`V4`)
 - `event_id VARCHAR(2048) NOT NULL REFERENCES events(id) ON DELETE CASCADE` (`V4`)
 - `match_number INT NOT NULL`
 - `tournament_level VARCHAR(20) DEFAULT 'QUALIFICATION'`
+- `series INT NOT NULL DEFAULT 0` (`V11`)
+- `description VARCHAR(120)` (`V11`)
 - `red1 INT NOT NULL`, `red2 INT NOT NULL`, `blue1 INT NOT NULL`, `blue2 INT NOT NULL`
 - `created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`
-- **约束/索引**：`UNIQUE uq_event_match_level(event_id, match_number, tournament_level)`；`idx_schedules_event(event_id)`, `idx_schedules_event_match(event_id, match_number)`
+- **约束/索引**：`UNIQUE uq_event_match_level_series(event_id, match_number, tournament_level, series)`（`V11` 替换原 `uq_event_match_level`）；`idx_schedules_event(event_id)`, `idx_schedules_event_match(event_id, match_number)`
 
-### `scout_assignments` (`V2`, `V4`)
+### `scout_assignments` (`V2`, `V4`, `V11`)
 - `id VARCHAR(2048) PRIMARY KEY` (`V4`)
 - `event_id VARCHAR(2048) NOT NULL REFERENCES events(id) ON DELETE CASCADE` (`V4`)
 - `match_number INT NOT NULL`
 - `tournament_level VARCHAR(20) DEFAULT 'QUALIFICATION'`
+- `series INT NOT NULL DEFAULT 0` (`V11`)
 - `station VARCHAR(10) NOT NULL`（`'red1' | 'red2' | 'blue1' | 'blue2'`）
 - `team_number INT NOT NULL`
 - `scout_id VARCHAR(2048)`（可为 `NULL`）(`V4`)
 - `scout_name VARCHAR(50)`（可为 `NULL`）
 - `updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`
-- **约束/索引**：`UNIQUE uq_event_match_station(event_id, match_number, tournament_level, station)`；`idx_assignments_event(event_id)`, `idx_assignments_scout(event_id, scout_id)`
+- **约束/索引**：`UNIQUE uq_event_match_station_series(event_id, match_number, tournament_level, series, station)`（`V11` 替换原 `uq_event_match_station`）；`idx_assignments_event(event_id)`, `idx_assignments_scout(event_id, scout_id)`
 
 ### `event_official_teams` (`V3`, `V4`)
 - `event_id VARCHAR(2048) NOT NULL REFERENCES events(id) ON DELETE CASCADE` (`V4`)
@@ -1934,7 +1953,7 @@ interface AiContextConfig {
 - **关键共享工具 (`frontend/src/utils/`)**：
   - `userId.ts`：RFC 4122 v3 MD5 确定性 `userId` 生成器，与后端 `UserUtil.generateDeterministicUserId` 字节级一致。
   - `identityStore.ts`：IndexedDB 设备 ECDH/ECDSA P-256 密钥与 TOFU 多设备信任评估（`TRUSTED_MATCH` / `TOFU_FIRST_SEEN` / `KEY_ROTATION_ALERT` / `MULTI_USER_DEVICE_SWITCH`）。
-  - `tournament.ts`：`getRecordTournamentLevel`、`getTournamentLevelOrder`、`sortRecordsChronologically`、`getMatchLevelPrefix`（`'Q' | 'P'`）、`isAssignmentCompleted`。
+  - `tournament.ts`：`normalizeTournamentLevel`、`normalizeMatchSeries`、`getRecordTournamentLevel`、`getRecordMatchSeries`、`getMatchCompositeKey`、`formatMatchBadge`（`Q1`/`P2`/`P14-1`）、`getTournamentLevelOrder`、`sortRecordsChronologically`、`getMatchLevelPrefix`（`'Q' | 'P'`）、`isAssignmentCompleted`。
   - `bragIndex.ts`：`calculateBragIndex(claimed, actualMatches)`（BIOBUZZ 2026-2027 展位自述与赛场实测对账，排除 `isBroken` 场次）。
   - `errorHelper.ts`：`ApiError` 与 `formatUserFriendlyError()`（网络离线、超时、鉴权失败等统一中文化/i18n 转译）。
   - `csvExport.ts`：`downloadCSV(filename, headers, rows)`（触发浏览器/JCEF 下载回调）。

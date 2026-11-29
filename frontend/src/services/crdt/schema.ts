@@ -16,6 +16,7 @@ import type {
   StationType,
   TeamTagItem
 } from '@/types'
+import { normalizeMatchSeries, normalizeTournamentLevel } from '@/utils/tournament'
 
 export const CRDT_TABLES = {
   PIT_RECORDS: 'pit_records',
@@ -69,18 +70,21 @@ export function customFieldRowId(fieldId: string): string {
   return fieldId
 }
 
-export function scheduleRowId(matchNumber: number, tournamentLevel = 'QUALIFICATION'): string {
-  const level = (tournamentLevel || 'QUALIFICATION').trim().toUpperCase() || 'QUALIFICATION'
-  return `${level}_${Number(matchNumber)}`
+export function scheduleRowId(matchNumber: number, tournamentLevel = 'QUALIFICATION', series = 0): string {
+  const level = normalizeTournamentLevel(tournamentLevel)
+  const s = normalizeMatchSeries(series, level)
+  return s > 0 ? `${level}_S${s}_${Number(matchNumber)}` : `${level}_${Number(matchNumber)}`
 }
 
 export function assignmentRowId(
   matchNumber: number,
   station: StationType | string,
-  tournamentLevel = 'QUALIFICATION'
+  tournamentLevel = 'QUALIFICATION',
+  series = 0
 ): string {
-  const level = (tournamentLevel || 'QUALIFICATION').trim().toUpperCase() || 'QUALIFICATION'
-  return `${level}_${Number(matchNumber)}_${station}`
+  const level = normalizeTournamentLevel(tournamentLevel)
+  const s = normalizeMatchSeries(series, level)
+  return s > 0 ? `${level}_S${s}_${Number(matchNumber)}_${station}` : `${level}_${Number(matchNumber)}_${station}`
 }
 
 export function memberIdentityRowId(userId: string, deviceId: string): string {
@@ -584,13 +588,20 @@ export function writeScheduleToCrdt(
   isDeleted = false
 ): string {
   if (!item || !item.matchNumber) return ''
-  const level = (item.tournamentLevel || 'QUALIFICATION').trim().toUpperCase() || 'QUALIFICATION'
-  const rowId = scheduleRowId(item.matchNumber, level)
+  const level = normalizeTournamentLevel(item.tournamentLevel)
+  const series = normalizeMatchSeries(item.series, level)
+  const description = typeof item.description === 'string' ? item.description.trim() : ''
+  const rowId = scheduleRowId(item.matchNumber, level, series)
+  const defaultId = series > 0
+    ? `${item.eventId || 'evt'}_${level}_S${series}_M${item.matchNumber}`
+    : `${item.eventId || 'evt'}_${level}_M${item.matchNumber}`
   setChangedCells(store, CRDT_TABLES.SCHEDULES, rowId, {
-    id: item.id || `${item.eventId || 'evt'}_${level}_M${item.matchNumber}`,
+    id: item.id || defaultId,
     eventId: item.eventId || '',
     matchNumber: Number(item.matchNumber),
     tournamentLevel: level,
+    series,
+    description,
     red1: Number(item.red1 || 0),
     red2: Number(item.red2 || 0),
     blue1: Number(item.blue1 || 0),
@@ -611,12 +622,19 @@ export function readSchedulesFromCrdt(store: MergeableStore, eventId?: string): 
     if (eventId && rowEventId && rowEventId !== eventId) continue
     const matchNumber = Number(row.matchNumber || 0)
     if (!matchNumber) continue
-    const level = typeof row.tournamentLevel === 'string' && row.tournamentLevel ? row.tournamentLevel : 'QUALIFICATION'
+    const level = normalizeTournamentLevel(typeof row.tournamentLevel === 'string' ? row.tournamentLevel : 'QUALIFICATION')
+    const series = normalizeMatchSeries(row.series, level)
+    const description = typeof row.description === 'string' && row.description.trim() ? row.description.trim() : null
+    const defaultId = series > 0
+      ? `${rowEventId || eventId || 'evt'}_${level}_S${series}_M${matchNumber}`
+      : `${rowEventId || eventId || 'evt'}_${level}_M${matchNumber}`
     out.push({
-      id: typeof row.id === 'string' && row.id ? row.id : `${rowEventId || eventId || 'evt'}_${level}_M${matchNumber}`,
+      id: typeof row.id === 'string' && row.id ? row.id : defaultId,
       eventId: rowEventId || eventId || '',
       matchNumber,
       tournamentLevel: level,
+      series,
+      description,
       red1: Number(row.red1 || 0),
       red2: Number(row.red2 || 0),
       blue1: Number(row.blue1 || 0),
@@ -634,13 +652,18 @@ export function writeAssignmentToCrdt(
   isDeleted = false
 ): string {
   if (!assignment || !assignment.matchNumber || !assignment.station) return ''
-  const level = (assignment.tournamentLevel || 'QUALIFICATION').trim().toUpperCase() || 'QUALIFICATION'
-  const rowId = assignmentRowId(assignment.matchNumber, assignment.station, level)
+  const level = normalizeTournamentLevel(assignment.tournamentLevel)
+  const series = normalizeMatchSeries(assignment.series, level)
+  const rowId = assignmentRowId(assignment.matchNumber, assignment.station, level, series)
+  const defaultId = series > 0
+    ? `${assignment.eventId || 'evt'}_${level}_S${series}_${assignment.matchNumber}_${assignment.station}`
+    : `${assignment.eventId || 'evt'}_${level}_${assignment.matchNumber}_${assignment.station}`
   setChangedCells(store, CRDT_TABLES.ASSIGNMENTS, rowId, {
-    id: assignment.id || `${assignment.eventId || 'evt'}_${level}_${assignment.matchNumber}_${assignment.station}`,
+    id: assignment.id || defaultId,
     eventId: assignment.eventId || '',
     matchNumber: Number(assignment.matchNumber),
     tournamentLevel: level,
+    series,
     station: assignment.station,
     teamNumber: Number(assignment.teamNumber || 0),
     scoutId: assignment.scoutId ?? '',
@@ -663,13 +686,18 @@ export function readAssignmentsFromCrdt(
     const matchNumber = Number(row.matchNumber || 0)
     const station = typeof row.station === 'string' ? row.station : ''
     if (!matchNumber || !station) continue
-    const level = (typeof row.tournamentLevel === 'string' && row.tournamentLevel ? row.tournamentLevel : 'QUALIFICATION').toUpperCase()
-    const key = assignmentRowId(matchNumber, station, level)
+    const level = normalizeTournamentLevel(typeof row.tournamentLevel === 'string' ? row.tournamentLevel : 'QUALIFICATION')
+    const series = normalizeMatchSeries(row.series, level)
+    const key = assignmentRowId(matchNumber, station, level, series)
+    const defaultId = series > 0
+      ? `${rowEventId || eventId || 'evt'}_${level}_S${series}_${matchNumber}_${station}`
+      : `${rowEventId || eventId || 'evt'}_${level}_${matchNumber}_${station}`
     out[key] = {
-      id: typeof row.id === 'string' && row.id ? row.id : `${rowEventId || eventId || 'evt'}_${level}_${matchNumber}_${station}`,
+      id: typeof row.id === 'string' && row.id ? row.id : defaultId,
       eventId: rowEventId || eventId || '',
       matchNumber,
       tournamentLevel: level,
+      series,
       station: station as StationType,
       teamNumber: Number(row.teamNumber || 0),
       scoutId: typeof row.scoutId === 'string' && row.scoutId !== '' ? row.scoutId : null,

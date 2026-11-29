@@ -89,12 +89,13 @@ export function hasAnyScoutData(t: TeamScoutData): boolean {
 export interface UseScoutingDraftOptions {
   getEventId: () => string
   getEditRecord: () => ScoutingRecord | null | undefined
-  getAssignedTask: () => { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string } | null | undefined
+  getAssignedTask: () => { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number } | null | undefined
   submitting: Ref<boolean>
   scoutMode: Ref<'single' | 'alliance'>
   allianceColor: Ref<'none' | 'red' | 'blue'>
   matchNumber: Ref<string>
   currentTournamentLevel: Ref<string>
+  matchSeries?: Ref<string>
   teamsData: Ref<TeamScoutData[]>
 }
 
@@ -108,6 +109,7 @@ export function useScoutingDraft(options: UseScoutingDraftOptions) {
     allianceColor,
     matchNumber,
     currentTournamentLevel,
+    matchSeries,
     teamsData
   } = options
 
@@ -131,6 +133,7 @@ export function useScoutingDraft(options: UseScoutingDraftOptions) {
           matchNumber: matchNumber.value,
           allianceColor: allianceColor.value,
           currentTournamentLevel: currentTournamentLevel.value,
+          matchSeries: matchSeries?.value ?? '0',
           scoutMode: scoutMode.value,
           teamsData: teamsData.value,
           savedAt: Date.now()
@@ -156,6 +159,9 @@ export function useScoutingDraft(options: UseScoutingDraftOptions) {
         matchNumber.value = parsed.matchNumber || '1'
         allianceColor.value = parsed.allianceColor || 'none'
         currentTournamentLevel.value = parsed.currentTournamentLevel || 'QUALIFICATION'
+        if (matchSeries) {
+          matchSeries.value = parsed.matchSeries != null ? String(parsed.matchSeries) : '0'
+        }
         scoutMode.value = parsed.scoutMode || 'single'
         teamsData.value = parsed.teamsData.map((rawTeam: Partial<TeamScoutData>) => {
           const merged = { ...createEmptyTeam(), ...rawTeam }
@@ -201,6 +207,7 @@ export function useScoutingDraft(options: UseScoutingDraftOptions) {
             matchNumber: matchNumber.value,
             allianceColor: allianceColor.value,
             currentTournamentLevel: currentTournamentLevel.value,
+            matchSeries: matchSeries?.value ?? '0',
             scoutMode: scoutMode.value,
             teamsData: teamsData.value,
             savedAt: Date.now()
@@ -213,7 +220,7 @@ export function useScoutingDraft(options: UseScoutingDraftOptions) {
   })
 
   watch(
-    [matchNumber, allianceColor, currentTournamentLevel, scoutMode, teamsData],
+    [matchNumber, allianceColor, currentTournamentLevel, ...(matchSeries ? [matchSeries] : []), scoutMode, teamsData],
     () => {
       saveDraft()
     },

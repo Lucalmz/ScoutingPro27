@@ -138,4 +138,46 @@ describe('Match Score Discrepancy & Audit', () => {
     expect(q1Disc?.maxDiff).toBe(0)
     expect(p1Disc?.maxDiff).toBe(0)
   })
+
+  it('skips unplayed hybrid matches (null scores) and isolates Playoff series', () => {
+    const officialMatches: OfficialMatch[] = [
+      {
+        matchNum: 1,
+        tournamentLevel: 'PLAYOFF',
+        series: 1,
+        description: 'Upper Bracket 1',
+        scores: { red: { penaltyPointsCommitted: 0, totalPointsNp: 100 }, blue: { penaltyPointsCommitted: 0, totalPointsNp: 90 } },
+        teams: [
+          { teamNumber: 101, alliance: 'Red', station: 'Red1', onField: true },
+          { teamNumber: 102, alliance: 'Red', station: 'Red2', onField: true }
+        ]
+      },
+      {
+        matchNum: 1,
+        tournamentLevel: 'PLAYOFF',
+        series: 14,
+        description: 'Finals 1',
+        scores: null,
+        teams: [
+          { teamNumber: 101, alliance: 'Red', station: 'Red1', onField: true },
+          { teamNumber: 102, alliance: 'Red', station: 'Red2', onField: true }
+        ]
+      }
+    ]
+    const records: ScoutingRecord[] = [
+      {
+        id: 'r_s1', eventId: 'e1', scoutId: 's1', scoutName: 'Alice',
+        teamNumber: 101, matchNumber: 1, autoScore: 50, teleopScore: 50, endgameScore: 20, totalScore: 120,
+        syncStatus: 'SYNCED', version: 1, isBroken: false,
+        rawData: JSON.stringify({ tournamentLevel: 'PLAYOFF', matchSeries: 1 }),
+        createdAt: '2026-09-06T12:00:00Z',
+        updatedAt: '2026-09-06T12:00:00Z'
+      }
+    ]
+    const discrepancies = calculateMatchDiscrepancies(records, officialMatches)
+    expect(discrepancies).toHaveLength(1)
+    expect(discrepancies[0]!.series).toBe(1)
+    expect(discrepancies[0]!.description).toBe('Upper Bracket 1')
+    expect(discrepancies[0]!.maxDiff).toBe(20)
+  })
 })

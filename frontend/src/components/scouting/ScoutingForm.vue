@@ -17,7 +17,13 @@ import PitStatusIndicator from '@/components/pit/PitStatusIndicator.vue'
 import PhaseCycleTracker from './PhaseCycleTracker.vue'
 import DynamicFieldsRenderer from '@/components/customFields/DynamicFieldsRenderer.vue'
 import { useCustomFieldsStore } from '@/stores/customFields'
-import { isAssignmentCompleted, getRecordTournamentLevel } from '@/utils/tournament'
+import {
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  isAssignmentCompleted,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 import { formatUserFriendlyError } from '@/utils/errorHelper'
 import { useScreenWakeLock } from '@/utils/wakeLock'
 import {
@@ -38,7 +44,7 @@ const props = defineProps<{
   scoutId: string
   scoutName: string
   editRecord?: ScoutingRecord | null
-  assignedTask?: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string } | null
+  assignedTask?: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -171,6 +177,7 @@ const scoutMode = ref<'single' | 'alliance'>('single')
 const allianceColor = ref<'none' | 'red' | 'blue'>('none')
 const matchNumber = ref('1')
 const currentTournamentLevel = ref<string>('QUALIFICATION')
+const matchSeries = ref<string>('0')
 const teamsData = ref<TeamScoutData[]>([createEmptyTeam()])
 
 const { setScoutAllianceHalo, clearScoutAllianceHalo } = useScoutAllianceHalo()
@@ -212,6 +219,7 @@ const {
   allianceColor,
   matchNumber,
   currentTournamentLevel,
+  matchSeries,
   teamsData
 })
 
@@ -257,7 +265,8 @@ watch(() => props.editRecord, (rec: ScoutingRecord | null | undefined) => {
     }
     matchNumber.value = String(rec.matchNumber)
     allianceColor.value = raw.allianceColor || 'none'
-    currentTournamentLevel.value = raw.tournamentLevel || 'QUALIFICATION'
+    currentTournamentLevel.value = normalizeTournamentLevel(raw.tournamentLevel)
+    matchSeries.value = String(normalizeMatchSeries(raw.matchSeries ?? (raw as any).series, currentTournamentLevel.value))
     const legacyAutoBalls = (raw.autoPreload ? 1 : 0) + (raw.autoSecondary ? 1 : 0)
     const autoBalls = typeof raw.autoBalls === 'number' ? raw.autoBalls : legacyAutoBalls
     const autoCycles = Array.isArray(raw.autoCycles)
@@ -285,13 +294,14 @@ watch(() => props.editRecord, (rec: ScoutingRecord | null | undefined) => {
   }
 }, { immediate: true })
 
-function applyTask(task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string }) {
+function applyTask(task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number }) {
   if (scoutMode.value !== 'single') {
     scoutMode.value = 'single'
   }
   matchNumber.value = String(task.matchNumber)
   allianceColor.value = task.allianceColor
-  currentTournamentLevel.value = task.tournamentLevel || 'QUALIFICATION'
+  currentTournamentLevel.value = normalizeTournamentLevel(task.tournamentLevel)
+  matchSeries.value = String(normalizeMatchSeries(task.series, currentTournamentLevel.value))
   if (teamsData.value[0]) {
     teamsData.value[0].teamNumber = String(task.teamNumber)
   }
@@ -313,7 +323,12 @@ const nextPendingAssignment = computed(() => {
   const myTasks = scheduleStore.myAssignments(props.scoutId)
   for (const t of myTasks) {
     const isDone = isAssignmentCompleted(
-      { matchNumber: t.matchNumber, teamNumber: t.teamNumber, tournamentLevel: t.assignment.tournamentLevel },
+      {
+        matchNumber: t.matchNumber,
+        teamNumber: t.teamNumber,
+        tournamentLevel: t.assignment.tournamentLevel,
+        series: t.assignment.series
+      },
       props.scoutId,
       recordStore.activeRecords,
       { matchAnyScout: true }
@@ -325,7 +340,8 @@ const nextPendingAssignment = computed(() => {
         teamNumber: t.teamNumber,
         allianceColor: color,
         station: t.station,
-        tournamentLevel: t.assignment.tournamentLevel
+        tournamentLevel: t.assignment.tournamentLevel,
+        series: t.assignment.series || 0
       }
     }
   }
@@ -361,18 +377,20 @@ async function handleSubmit() {
   for (const team of activeTeams) {
     const matchNum = parseInt(matchNumber.value)
     const teamNum = parseInt(team.teamNumber)
-    const curLevel = (currentTournamentLevel.value || 'QUALIFICATION').toUpperCase()
+    const curLevel = normalizeTournamentLevel(currentTournamentLevel.value)
+    const curSeries = normalizeMatchSeries(matchSeries.value, curLevel)
     const isEditingOriginalMatchAndTeam =
       props.editRecord &&
       props.editRecord.matchNumber === matchNum &&
       props.editRecord.teamNumber === teamNum &&
-      getRecordTournamentLevel(props.editRecord) === curLevel
+      getRecordTournamentLevel(props.editRecord) === curLevel &&
+      getRecordMatchSeries(props.editRecord) === curSeries
 
     if (!isEditingOriginalMatchAndTeam) {
       const existing = recordStore.activeRecords.find(r => {
         if (r.matchNumber !== matchNum || r.teamNumber !== teamNum || r.scoutId !== props.scoutId) return false
         if (props.editRecord && r.id === props.editRecord.id) return false
-        return getRecordTournamentLevel(r) === curLevel
+        return getRecordTournamentLevel(r) === curLevel && getRecordMatchSeries(r) === curSeries
       })
       if (existing) {
         hapticWarning()
@@ -406,9 +424,12 @@ async function handleSubmit() {
         : []
       const predictCycleTimeSec = calcMatchPredictCycleTime(team.teleopCycles, teleopTimestamps)
 
+      const normLevel = normalizeTournamentLevel(currentTournamentLevel.value)
+      const normSeries = normalizeMatchSeries(matchSeries.value, normLevel)
       const formData: ScoutingFormData = {
         matchNumber: parseInt(matchNumber.value),
-        tournamentLevel: currentTournamentLevel.value,
+        tournamentLevel: normLevel,
+        ...(normSeries > 0 ? { matchSeries: normSeries } : {}),
         teamNumber: parseInt(team.teamNumber),
         allianceColor: allianceColor.value,
         isBroken: team.isBroken,
@@ -575,7 +596,7 @@ const wrapperClass = computed(() => {
           <div class="setting-group" style="margin-bottom: 2px;">
             <span style="font-size: 12px; color: var(--muted-foreground); margin-right: 8px;">{{ t('wizard.tournament_level') }}</span>
             <div class="segmented-control">
-              <button type="button" :class="{ active: currentTournamentLevel === 'QUALIFICATION' }" @click="currentTournamentLevel = 'QUALIFICATION'; hapticSelection()">
+              <button type="button" :class="{ active: currentTournamentLevel === 'QUALIFICATION' }" @click="currentTournamentLevel = 'QUALIFICATION'; matchSeries = '0'; hapticSelection()">
                 {{ t('wizard.level_qual') }}
               </button>
               <button type="button" :class="{ active: currentTournamentLevel === 'PLAYOFF' }" @click="currentTournamentLevel = 'PLAYOFF'; hapticSelection()">
@@ -583,6 +604,10 @@ const wrapperClass = computed(() => {
               </button>
             </div>
           </div>
+          <label v-if="currentTournamentLevel === 'PLAYOFF'" class="field" style="width: 110px;">
+            <span>{{ t('scouting.match_series') }}</span>
+            <input v-model="matchSeries" type="number" min="0" inputmode="numeric" placeholder="0" class="numeric-input" />
+          </label>
         </div>
       </section>
 

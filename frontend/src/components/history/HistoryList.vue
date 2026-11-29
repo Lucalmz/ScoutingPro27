@@ -9,7 +9,7 @@ import { useConnectionStore } from '@/stores/connection'
 import { useEventStore } from '@/stores/events'
 import { useToastStore } from '@/stores/toast'
 import { hapticLight, hapticSuccess, hapticWarning } from '@/utils/haptics'
-import { getRecordTournamentLevel, sortRecordsChronologically } from '@/utils/tournament'
+import { formatMatchBadge, getRecordTournamentLevel, sortRecordsChronologically } from '@/utils/tournament'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
 import { calcMatchPredictCycleTime } from '@/utils/analytics/predictCycleTime'
 import {
@@ -294,7 +294,7 @@ function enter(el: Element, done: () => void) {
         <div class="card-main">
           <div class="card-info">
             <span class="card-teams">
-              {{ t('history.match') }} #{{ (getRecordTournamentLevel(rec) === 'PLAYOFF' ? 'P' : 'Q') }}{{ rec.matchNumber }} | {{ t('history.team') }} #{{ rec.teamNumber }}
+              {{ t('history.match') }} #{{ formatMatchBadge(rec) }} | {{ t('history.team') }} #{{ rec.teamNumber }}
             </span>
             <div class="card-meta">
               <span class="card-date">{{ formatDate(rec.createdAt) }}</span>

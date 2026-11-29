@@ -1,5 +1,11 @@
 import type { AdvancementDetail, OfficialMatch, ScoutingRecord } from '@/types'
-import { getRecordTournamentLevel } from '@/utils/tournament'
+import {
+  getMatchCompositeKey,
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 
 export type SpNpOprConfidence = 'high' | 'medium' | 'low' | 'scout_only'
 
@@ -96,7 +102,8 @@ function deduplicateRecords(records: ScoutingRecord[]): Map<string, ScoutingReco
   for (const record of records) {
     if (record.isDeleted) continue
     const level = getRecordTournamentLevel(record)
-    const key = `${level}-${record.matchNumber}-${record.teamNumber}`
+    const series = getRecordMatchSeries(record)
+    const key = `${getMatchCompositeKey(record.matchNumber, level, series)}-${record.teamNumber}`
     const existing = uniqueRecords.get(key)
     if (!existing || new Date(record.updatedAt) > new Date(existing.updatedAt)) {
       uniqueRecords.set(key, record)
@@ -210,9 +217,15 @@ export function calculateEventNpOpr(
     let officialAllianceCount = 0
     for (const m of officialMatches) {
       if (!m.scores) continue
+      const mLevel = normalizeTournamentLevel(m.tournamentLevel)
+      if (mLevel === 'PRACTICE') continue
       for (const alliance of ['red', 'blue'] as const) {
         const pts = m.scores[alliance]?.totalPointsNp
-        const allianceTeams = (m.teams || []).filter((t) => t.alliance.toLowerCase() === alliance)
+        const rawAllianceTeams = (m.teams || []).filter(
+          (t) => (t.alliance || '').toLowerCase() === alliance || (t.station || '').toLowerCase().startsWith(alliance)
+        )
+        const activeAllianceTeams = rawAllianceTeams.filter((t) => t.onField !== false)
+        const allianceTeams = activeAllianceTeams.length > 0 ? activeAllianceTeams : rawAllianceTeams
         if (typeof pts === 'number' && Number.isFinite(pts) && allianceTeams.length > 0) {
           officialSum += pts / allianceTeams.length
           officialAllianceCount++
@@ -235,26 +248,34 @@ export function calculateEventNpOpr(
 
   for (const match of officialMatches) {
     if (!match.scores || !Array.isArray(match.teams)) continue
-    const mLevel = (match.tournamentLevel || 'QUALIFICATION').toUpperCase()
+    const mLevel = normalizeTournamentLevel(match.tournamentLevel)
+    if (mLevel === 'PRACTICE') continue
+    const mSeries = normalizeMatchSeries(match.series, mLevel)
+    const matchCompositeKey = getMatchCompositeKey(match.matchNum, mLevel, mSeries)
 
     for (const alliance of ['red', 'blue'] as const) {
       const y = match.scores[alliance]?.totalPointsNp
       if (typeof y !== 'number' || !Number.isFinite(y)) continue
 
-      const allianceTeams = match.teams.filter((t) => t.alliance.toLowerCase() === alliance)
-      if (allianceTeams.length === 0) continue
+      const rawAllianceTeams = match.teams.filter(
+        (t) => (t.alliance || '').toLowerCase() === alliance || (t.station || '').toLowerCase().startsWith(alliance)
+      )
+      if (rawAllianceTeams.length === 0) continue
+
+      const activeAllianceTeams = rawAllianceTeams.filter((t) => t.onField !== false)
+      const participatingTeams = activeAllianceTeams.length > 0 ? activeAllianceTeams : rawAllianceTeams
 
       const rawIndices: number[] = []
       const spIndices: number[] = []
       let eqWeight = 1.0
 
-      for (const t of allianceTeams) {
+      for (const t of participatingTeams) {
         const idx = teamIndex.get(t.teamNumber)
         if (idx === undefined) continue
         rawIndices.push(idx)
         officialMatchesCount[idx] = officialMatchesCount[idx]! + 1
 
-        const rec = uniqueRecords.get(`${mLevel}-${match.matchNum}-${t.teamNumber}`)
+        const rec = uniqueRecords.get(`${matchCompositeKey}-${t.teamNumber}`)
         const tMeta = t as { teamNumber: number; alliance: string; onField?: boolean; dq?: boolean }
         const isBroken = Boolean(rec?.isBroken)
         const scoutTotal = rec ? rec.totalScore : 0

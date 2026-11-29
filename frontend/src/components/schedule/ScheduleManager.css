@@ -821,3 +821,14 @@
   }
 }
 
+.match-desc-sub {
+  font-size: 0.7rem;
+  color: var(--muted-foreground);
+  max-width: 92px;
+  line-height: 1.2;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

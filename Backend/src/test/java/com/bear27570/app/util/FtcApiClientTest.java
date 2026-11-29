@@ -404,4 +404,127 @@ class FtcApiClientTest {
         assertThat(m.get("series").getAsInt()).isEqualTo(3);
         assertThat(m.get("description").getAsString()).isEqualTo("Finals 1");
     }
+
+    @Test
+    void testDualChannelHybridScheduleNormalizesLevelsFiltersPracticeAndPreservesOnField() throws Exception {
+        String qualHybrid = """
+            {
+              "schedule": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "PRACTICE",
+                  "description": "Practice 1",
+                  "series": 0,
+                  "teams": [
+                    {"teamNumber": 1001, "station": "Red1", "onField": true},
+                    {"teamNumber": 1002, "station": "Red2", "onField": true},
+                    {"teamNumber": 1003, "station": "Blue1", "onField": true},
+                    {"teamNumber": 1004, "station": "Blue2", "onField": true}
+                  ]
+                },
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "QUALIFICATION",
+                  "description": "Qualification 1",
+                  "series": 0,
+                  "scoreRedFinal": null,
+                  "scoreBlueFinal": null,
+                  "teams": [
+                    {"teamNumber": 27570, "station": "Red1", "onField": true},
+                    {"teamNumber": 11115, "station": "Red2", "onField": true},
+                    {"teamNumber": 8417, "station": "Blue1", "onField": true},
+                    {"teamNumber": 18457, "station": "Blue2", "onField": true}
+                  ]
+                }
+              ]
+            }
+            """;
+        String playoffHybrid = """
+            {
+              "schedule": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "FINAL",
+                  "description": "Finals Match 1",
+                  "series": 14,
+                  "scoreRedFinal": 180,
+                  "scoreRedFoul": 10,
+                  "scoreBlueFinal": 160,
+                  "scoreBlueFoul": 5,
+                  "teams": [
+                    {"teamNumber": 8644, "station": "Blue2", "onField": true},
+                    {"teamNumber": 11115, "station": "Red3", "onField": true},
+                    {"teamNumber": 9999, "station": "Red2", "onField": false},
+                    {"teamNumber": 27570, "station": "Red1", "onField": true},
+                    {"teamNumber": 8417, "station": "Blue1", "onField": true},
+                    {"teamNumber": 18457, "station": "Blue3", "onField": false}
+                  ]
+                },
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "SEMIFINAL",
+                  "description": "Upper Bracket Round 1 Match 1",
+                  "series": 1,
+                  "scoreRedFinal": 140,
+                  "scoreRedFoul": 0,
+                  "scoreBlueFinal": 130,
+                  "scoreBlueFoul": 0,
+                  "teams": [
+                    {"teamNumber": 27570, "station": "Red1", "onField": true},
+                    {"teamNumber": 11115, "station": "Red2", "onField": true},
+                    {"teamNumber": 8417, "station": "Blue1", "onField": true},
+                    {"teamNumber": 18457, "station": "Blue2", "onField": true}
+                  ]
+                }
+              ]
+            }
+            """;
+
+        mockServer.createContext("/v2.0/2026/schedule/HYBRID_EVT/qual/hybrid", exchange -> {
+            byte[] bytes = qualHybrid.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        mockServer.createContext("/v2.0/2026/schedule/HYBRID_EVT/playoff/hybrid", exchange -> {
+            byte[] bytes = playoffHybrid.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+
+        FtcApiClient client = new FtcApiClient("http://127.0.0.1:" + mockPort, "testuser", "testtoken");
+        JsonArray matches = client.fetchNormalizedMatches(2026, "HYBRID_EVT", null);
+
+        // PRACTICE skipped; sorted QUALIFICATION -> PLAYOFF, series ASC (1 before 14)
+        assertThat(matches).hasSize(3);
+
+        JsonObject q1 = matches.get(0).getAsJsonObject();
+        assertThat(q1.get("tournamentLevel").getAsString()).isEqualTo("QUALIFICATION");
+        assertThat(q1.get("matchNum").getAsInt()).isEqualTo(1);
+        assertThat(q1.get("series").getAsInt()).isEqualTo(0);
+        assertThat(q1.get("scores").isJsonNull()).isTrue(); // unplayed hybrid match preserves null
+
+        JsonObject pSemi = matches.get(1).getAsJsonObject();
+        assertThat(pSemi.get("tournamentLevel").getAsString()).isEqualTo("PLAYOFF");
+        assertThat(pSemi.get("rawTournamentLevel").getAsString()).isEqualTo("SEMIFINAL");
+        assertThat(pSemi.get("series").getAsInt()).isEqualTo(1);
+
+        JsonObject pFinal = matches.get(2).getAsJsonObject();
+        assertThat(pFinal.get("tournamentLevel").getAsString()).isEqualTo("PLAYOFF");
+        assertThat(pFinal.get("rawTournamentLevel").getAsString()).isEqualTo("FINAL");
+        assertThat(pFinal.get("series").getAsInt()).isEqualTo(14);
+        JsonArray finalTeams = pFinal.getAsJsonArray("teams");
+        assertThat(finalTeams).hasSize(6);
+        // Teams deterministically ordered Red1, Red2, Red3, Blue1, Blue2, Blue3 with onField preserved
+        assertThat(finalTeams.get(0).getAsJsonObject().get("station").getAsString()).isEqualTo("Red1");
+        assertThat(finalTeams.get(1).getAsJsonObject().get("station").getAsString()).isEqualTo("Red2");
+        assertThat(finalTeams.get(1).getAsJsonObject().get("onField").getAsBoolean()).isFalse();
+        assertThat(finalTeams.get(2).getAsJsonObject().get("station").getAsString()).isEqualTo("Red3");
+        assertThat(finalTeams.get(2).getAsJsonObject().get("onField").getAsBoolean()).isTrue();
+    }
 }

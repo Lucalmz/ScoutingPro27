@@ -8,7 +8,7 @@ import { useNavigationStore } from '@/stores/navigation'
 import { calculateBragIndex } from '@/utils/bragIndex'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
 import { aggregateTeamPredictCycleStats } from '@/utils/analytics/predictCycleTime'
-import { sortRecordsChronologically, getMatchLevelPrefix, getRecordTournamentLevel } from '@/utils/tournament'
+import { sortRecordsChronologically, formatMatchBadge, getRecordMatchSeries, getRecordTournamentLevel } from '@/utils/tournament'
 import TagPicker from '@/components/common/TagPicker.vue'
 import type { StationType, ScoutingRecord, PitScoutingRecord, RankingRow, BragInfo } from '@/types'
 import {
@@ -32,7 +32,7 @@ const emit = defineEmits<{
   (e: 'rotateStation', station: StationType): void
   (e: 'updateRole', payload: { station: StationType; role: TacticalRole }): void
   (e: 'updateNotes', notes: string): void
-  (e: 'loadMatch', payload: { matchNumber: number; tournamentLevel: string }): void
+  (e: 'loadMatch', payload: { matchNumber: number; tournamentLevel: string; series?: number }): void
 }>()
 
 const { t, te } = useI18n()
@@ -746,9 +746,9 @@ function openFullTeamPage(teamNumber: number) {
                 type="button"
                 class="wb-hist-match-btn"
                 :title="t('whiteboard.load_match_to_board')"
-                @click="emit('loadMatch', { matchNumber: rec.matchNumber, tournamentLevel: getRecordTournamentLevel(rec) })"
+                @click="emit('loadMatch', { matchNumber: rec.matchNumber, tournamentLevel: getRecordTournamentLevel(rec), series: getRecordMatchSeries(rec) })"
               >
-                <span class="wb-hist-match">{{ getMatchLevelPrefix(rec) }}{{ rec.matchNumber }}</span>
+                <span class="wb-hist-match">{{ formatMatchBadge(rec) }}</span>
                 <span class="material-icons" aria-hidden="true" style="font-size: 12px;">draw</span>
               </button>
               <span class="wb-hist-scores">

@@ -471,5 +471,83 @@ describe('Schedule Store', () => {
       expect(store.schedules[0]?.eventId).toBe('550e8400-e29b-41d4-a716-446655440000')
       expect(store.assignments['1-red1']?.eventId).toBe('550e8400-e29b-41d4-a716-446655440000')
     })
+
+    it('imports multi-series Playoff hybrid matches with 3-team onField filtering, PRACTICE removal, and per-series drag/assignment isolation', async () => {
+      const store = useScheduleStore()
+      await store.importFromFtcOfficial(
+        'evt-playoff',
+        [
+          {
+            matchNum: 1,
+            tournamentLevel: 'PRACTICE',
+            scores: null,
+            teams: [
+              { teamNumber: 9001, alliance: 'Red', station: 'Red1', onField: true },
+              { teamNumber: 9002, alliance: 'Red', station: 'Red2', onField: true },
+              { teamNumber: 9003, alliance: 'Blue', station: 'Blue1', onField: true },
+              { teamNumber: 9004, alliance: 'Blue', station: 'Blue2', onField: true }
+            ]
+          },
+          {
+            matchNum: 1,
+            tournamentLevel: 'PLAYOFF',
+            series: 14,
+            description: 'Finals 1',
+            scores: null,
+            teams: [
+              { teamNumber: 4444, alliance: 'Blue', station: 'Blue2', onField: true },
+              { teamNumber: 27570, alliance: 'Red', station: 'Red3', onField: true },
+              { teamNumber: 9999, alliance: 'Red', station: 'Red2', onField: false },
+              { teamNumber: 1111, alliance: 'Red', station: 'Red1', onField: true },
+              { teamNumber: 3333, alliance: 'Blue', station: 'Blue1', onField: true },
+              { teamNumber: 8888, alliance: 'Blue', station: 'Blue3', onField: false }
+            ]
+          },
+          {
+            matchNum: 1,
+            tournamentLevel: 'SEMIFINAL',
+            series: 1,
+            description: 'Semifinal 1 Match 1',
+            scores: { red: { penaltyPointsCommitted: 0, totalPointsNp: 120 }, blue: { penaltyPointsCommitted: 0, totalPointsNp: 100 } },
+            teams: [
+              { teamNumber: 101, alliance: 'Red', station: 'Red1', onField: true },
+              { teamNumber: 102, alliance: 'Red', station: 'Red2', onField: true },
+              { teamNumber: 103, alliance: 'Blue', station: 'Blue1', onField: true },
+              { teamNumber: 104, alliance: 'Blue', station: 'Blue2', onField: true }
+            ]
+          }
+        ],
+        true
+      )
+
+      // PRACTICE excluded; both series=1 and series=14 coexist and sort by series ASC
+      expect(store.sortedSchedules).toHaveLength(2)
+      const semi = store.sortedSchedules[0]!
+      const finals = store.sortedSchedules[1]!
+      expect(semi.tournamentLevel).toBe('PLAYOFF')
+      expect(semi.series).toBe(1)
+      expect(semi.description).toBe('Semifinal 1 Match 1')
+
+      // 3-team alliance skips benched Red2 (#9999, onField: false) and orders Red1 (#1111), Red3 (#27570)
+      expect(finals.series).toBe(14)
+      expect(finals.red1).toBe(1111)
+      expect(finals.red2).toBe(27570)
+      expect(finals.blue1).toBe(3333)
+      expect(finals.blue2).toBe(4444)
+      expect(finals.scoreRedFinal).toBeNull()
+
+      // Per-series station assignment & drag-selection across Playoff series
+      await store.assignStation('evt-playoff', 1, 'red1', 's1', 'Scout1', false, 'PLAYOFF', 1)
+      await store.assignStation('evt-playoff', 1, 'red1', 's2', 'Scout2', false, 'PLAYOFF', 14)
+      expect(store.getStationAssignment(1, 'red1', 'PLAYOFF', 1)?.scoutId).toBe('s1')
+      expect(store.getStationAssignment(1, 'red1', 'PLAYOFF', 14)?.scoutId).toBe('s2')
+
+      store.clearSelection()
+      store.startDragSelection(1, 'PLAYOFF', 1)
+      store.dragSelectMatch(1, 'PLAYOFF', 14)
+      store.endDragSelection()
+      expect(store.isMatchSelected(1, 'PLAYOFF', 1)).toBe(true)
+      expect(store.isMatchSelected(1, 'PLAYOFF', 14)).toBe(true)
+    })
   })
 })

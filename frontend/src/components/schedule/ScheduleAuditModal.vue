@@ -3,15 +3,18 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRecordStore } from '@/stores/records'
 import type { MatchDiscrepancy } from '@/utils/analytics/audit'
+import { formatMatchBadge, getMatchCompositeKey, normalizeMatchSeries, normalizeTournamentLevel } from '@/utils/tournament'
 
 const props = defineProps<{
   visible: boolean
   focusMatchNumber?: number | null
+  focusSeries?: number | null
+  focusTournamentLevel?: string | null
 }>()
 
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
-  (e: 'selectMatch', matchNumber: number, tournamentLevel?: string): void
+  (e: 'selectMatch', matchNumber: number, tournamentLevel?: string, series?: number): void
 }>()
 
 const { t } = useI18n()
@@ -26,18 +29,24 @@ const maxDeviation = computed(() => {
   return Math.max(...top5List.value.map((d) => d.maxDiff))
 })
 
-function matchPrefix(level?: string): string {
-  const norm = (level || 'QUALIFICATION').toUpperCase()
-  return norm.startsWith('P') ? 'P' : 'Q'
-}
-
 function handleClose() {
   emit('update:visible', false)
 }
 
-function handleSelectMatch(matchNumber: number, tournamentLevel?: string) {
-  emit('selectMatch', matchNumber, tournamentLevel)
+function handleSelectMatch(matchNumber: number, tournamentLevel?: string, series = 0) {
+  emit('selectMatch', matchNumber, tournamentLevel, series)
   handleClose()
+}
+
+function isFocusedItem(item: MatchDiscrepancy): boolean {
+  if (props.focusMatchNumber !== item.matchNumber) return false
+  if (props.focusTournamentLevel && normalizeTournamentLevel(props.focusTournamentLevel) !== normalizeTournamentLevel(item.tournamentLevel)) {
+    return false
+  }
+  if (props.focusSeries !== undefined && props.focusSeries !== null) {
+    return normalizeMatchSeries(props.focusSeries, item.tournamentLevel) === normalizeMatchSeries(item.series, item.tournamentLevel)
+  }
+  return true
 }
 </script>
 
@@ -87,19 +96,19 @@ function handleSelectMatch(matchNumber: number, tournamentLevel?: string) {
           <div v-else class="discrepancy-card-list">
             <div
               v-for="item in top5List"
-              :key="`${item.tournamentLevel || 'Q'}-${item.matchNumber}`"
+              :key="getMatchCompositeKey(item.matchNumber, item.tournamentLevel, item.series)"
               class="discrepancy-card"
-              :class="{ focused: focusMatchNumber === item.matchNumber }"
+              :class="{ focused: isFocusedItem(item) }"
             >
               <div class="card-header">
                 <div class="rank-badge" :class="`rank-${item.rank || 1}`">
                   Top {{ item.rank }}
                 </div>
                 <div class="match-title">
-                  <span class="match-code">{{ matchPrefix(item.tournamentLevel) }}{{ item.matchNumber }}</span>
+                  <span class="match-code">{{ formatMatchBadge(item) }}</span>
                   <span class="diff-highlight">{{ t('audit.max_diff_highlight', { diff: item.maxDiff, percent: (item.maxRatio * 100).toFixed(0) }) }}</span>
                 </div>
-                <button class="btn-locate" @click="handleSelectMatch(item.matchNumber, item.tournamentLevel)">
+                <button class="btn-locate" @click="handleSelectMatch(item.matchNumber, item.tournamentLevel, item.series || 0)">
                   <span class="material-icons">search</span>
                   <span>{{ t('audit.btn_locate_match') }}</span>
                 </button>

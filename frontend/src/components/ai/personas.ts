@@ -1,5 +1,6 @@
 import type { MatchScheduleItem, RankingRow } from '@/types'
 import { isZhLocale } from '@/components/ai/constants'
+import { formatMatchBadge } from '@/utils/tournament'
 
 export interface AiPersonaDef {
   id: string
@@ -22,7 +23,7 @@ export interface StarterCardItem {
   promptZh: string
   promptEn: string
   focusTeams?: number[]
-  focusMatch?: { matchNumber: number; tournamentLevel?: string } | null
+  focusMatch?: { matchNumber: number; tournamentLevel?: string; series?: number } | null
 }
 
 export interface SlashCommandItem {
@@ -274,14 +275,18 @@ export function buildStarterCards(params: {
     ? {
         id: 'starter-match',
         icon: 'event_note',
-        titleZh: `下一场战术简报 (${(nextUnplayed.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'P' : 'Q'}${nextUnplayed.matchNumber})`,
-        titleEn: `Next Match Brief (${(nextUnplayed.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'P' : 'Q'}${nextUnplayed.matchNumber})`,
+        titleZh: `下一场战术简报 (${formatMatchBadge(nextUnplayed)})`,
+        titleEn: `Next Match Brief (${formatMatchBadge(nextUnplayed)})`,
         descZh: `红 #${nextUnplayed.red1}/#${nextUnplayed.red2} vs 蓝 #${nextUnplayed.blue1}/#${nextUnplayed.blue2}`,
         descEn: `Red #${nextUnplayed.red1}/#${nextUnplayed.red2} vs Blue #${nextUnplayed.blue1}/#${nextUnplayed.blue2}`,
         promptZh: `请针对第 ${nextUnplayed.matchNumber} 场（红方 #${nextUnplayed.red1} + #${nextUnplayed.red2} vs 蓝方 #${nextUnplayed.blue1} + #${nextUnplayed.blue2}）生成赛前战术简报，预测胜负面并给出双方 Auto 路线与 Swarm RP / 防 G410 策略。`,
         promptEn: `Prepare a pre-match tactical brief for Match ${nextUnplayed.matchNumber} (Red #${nextUnplayed.red1} & #${nextUnplayed.red2} vs Blue #${nextUnplayed.blue1} & #${nextUnplayed.blue2}), including projected edge, Auto plan, Swarm RP & G410 risk alerts.`,
         focusTeams: [nextUnplayed.red1, nextUnplayed.red2, nextUnplayed.blue1, nextUnplayed.blue2],
-        focusMatch: { matchNumber: nextUnplayed.matchNumber, tournamentLevel: nextUnplayed.tournamentLevel }
+        focusMatch: {
+          matchNumber: nextUnplayed.matchNumber,
+          tournamentLevel: nextUnplayed.tournamentLevel,
+          ...(nextUnplayed.series ? { series: nextUnplayed.series } : {})
+        }
       }
     : {
         id: 'starter-match',

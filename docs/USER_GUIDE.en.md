@@ -1,7 +1,7 @@
-# ScoutingPro 27 Beginner User Guide (BIOBUZZ Pit Wall Edition · Bleacher & Pit Field Manual)
+# ScoutingPro 27 Beginner User Guide (BIOBUZZ Season · Bleacher & Pit Field Manual)
 
-> **Welcome to ScoutingPro 27 (Pit Wall Edition)!** This manual is written for **first-time student scouts, parents, and bleacher volunteers** who have never used scouting software before.  
-> Upgraded to the **Cold Graphite Pit Wall** high-contrast theme (with custom titlebar header deduplication on Windows desktop shells, while macOS/Linux desktop and web/mobile PWA keep the full top header). Zero technical jargon—every chapter walks through exactly 4 practical steps: **Where to Tap (matching the colored callouts in each screenshot) → What to Enter → What Success Looks Like → What to Do If You Mis-Tap or Lose Signal**.
+> **Welcome to ScoutingPro 27!** This manual is written for **first-time student scouts, parents, and bleacher volunteers** who have never used scouting software before.  
+> Every chapter walks through exactly 4 practical steps with zero technical jargon: **Where to Tap (matching the colored callouts in each screenshot) → What to Enter → What Success Looks Like → What to Do If You Mis-Tap or Lose Signal**.
 >
 > 🌐 **需要中文版本？** Switch to the [**中文保姆级教程 (`USER_GUIDE.zh.md`)**](./USER_GUIDE.zh.md) or return to the [**Bilingual Hub (`USER_GUIDE.md`)**](./USER_GUIDE.md).
 
@@ -13,10 +13,10 @@ Check what role you are helping with today and jump straight to your chapters:
 
 | Your Arena Role | Top Tab You Use | What You Actually Do at the Venue | Go To Chapters |
 | :--- | :--- | :--- | :--- |
-| 🚩 **Event Host / Lead (1 laptop)** | Create Event → **Mobile QR** / **Schedule** / **Scouts & Settings** | Create the competition lobby, show the QR code, bind your **FTC Event Code** to pull official rosters & schedules, drag-select & auto-assign schedules, and add **Custom Fields** or **Custom TURN** if needed | [Ch 1](#chapter-1-open-the-app--create-your-callsign) · [Ch 2](#chapter-2-scan-qr-to-join-the-same-event-even-without-venue-internet) · [Ch 9](#chapter-9-match-schedule--assignments-how-batch-scheduling-works) · [Ch 14](#chapter-14-how-to-add--manage-custom-fields--formulas) · [Ch 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-and-custom-turn) |
-| 📱 **Stand / Bleacher Scout (phone or laptop)** | **Scout** · **History** | Tap your 1-tap Schedule Banner to pre-load your match, log points & cycles, and use **`History` → `Edit`** anytime if you need to fix a submitted match | [Ch 3](#chapter-3-10-second-pre-match-setup-mode-alliance--pit-cross-check) – [Ch 7](#chapter-7-mobile-single-handed-wizard-scout-standing-up-with-one-thumb) · [Ch 12](#chapter-12-how-to-edit--fix-saved-match-records) |
-| 🔧 **Pit Scout (roaming the team pits)** | **Pit Scout** | Walk pit-to-pit and open the **Pit Form Drawer**: record **weight**, **Compact Small / Wide Large** chassis, flower mechanism, and claimed scores | [Ch 8](#chapter-8-pit-scouting-robot-size-weight--actual-pit-form-drawer) |
-| 🎯 **Drive Coach / Alliance Selection Lead** | **Rankings** · **Whiteboard** · **AI Copilot** | Check sticky **Advancement Points (w/ Roll-Down)**, **Predict Cycle Time**, **Swarm RP**, and **Brag Index**; bind an **API Key** so the **AI Copilot** analyzes live event data right beside the rankings, and animate Whiteboard routes | [Ch 10](#chapter-10-rankings--brag-index-picking-honest-alliance-partners) · [Ch 11](#chapter-11-tactical-whiteboard-plan--play-animated-routes-before-queuing) · [Ch 13](#chapter-13-how-to-bind-an-api-key--use-ai-copilot) · [Ch 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-and-custom-turn) |
+| 🚩 **Event Host / Lead (1 laptop)** | Create Event → **Mobile QR** / **Schedule** / **Scouts & Settings** | Create the competition lobby, show the QR code & approve **4-digit SAS verification**, bind your **FTC Event Code**, drag-select & auto-assign schedules, run **Top 5 Discrepancies** audits, manage **Custom Fields** / **Custom TURN**, export CSV / **USB `.event` & `.info` packets**, and message scouts | [Ch 1](#chapter-1-open-the-app--create-your-callsign) · [Ch 2](#chapter-2-scan-qr-to-join-sas-verification-host-failover--inbox) · [Ch 9](#chapter-9-match-schedule-batch-assignments--discrepancy-audit) · [Ch 14](#chapter-14-how-to-add--manage-custom-fields--formulas) · [Ch 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn) |
+| 📱 **Stand / Bleacher Scout (phone or laptop)** | **Scout** · **History** · **Inbox** | Tap your 1-tap Schedule Banner to pre-load your match, log points & cycles, check **`Inbox`** messages, and use **`History` → `Edit`** anytime if you need to fix a submitted match | [Ch 3](#chapter-3-10-second-pre-match-setup-mode-alliance--pit-cross-check) – [Ch 7](#chapter-7-mobile-single-handed-wizard-scout-standing-up-with-one-thumb) · [Ch 12](#chapter-12-how-to-edit--fix-saved-match-records) |
+| 🔧 **Pit Scout (roaming the team pits)** | **Pit Scout** | Walk pit-to-pit and open the **Pit Form Drawer**: record **weight**, **Compact Small / Wide Large** chassis, flower mechanism, **take robot photos**, and claimed scores | [Ch 8](#chapter-8-pit-scouting-robot-size-weight-photos--actual-pit-form-drawer) |
+| 🎯 **Drive Coach / Alliance Selection Lead** | **Rankings** · **Whiteboard** · **AI Copilot** | Check sticky **Advancement Points (w/ Roll-Down)**, **Predict Cycle Time**, **Swarm RP**, and **Brag Index**; apply **Tactical Tags** & **`Ban Team`**, bind an **API Key** for **AI Copilot**, and animate Whiteboard routes | [Ch 10](#chapter-10-rankings-brag-index-tags--ban-team-picking-honest-alliance-partners) · [Ch 11](#chapter-11-tactical-whiteboard-plan--play-animated-routes-before-queuing) · [Ch 13](#chapter-13-how-to-bind-an-api-key--use-ai-copilot) · [Ch 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn) |
 
 ---
 
@@ -24,20 +24,20 @@ Check what role you are helping with today and jump straight to your chapters:
 
 0. [Download & Install (macOS Users Read This First)](#chapter-0-download--install-macos-users-read-this-first)
 1. [Open the App & Create Your Callsign](#chapter-1-open-the-app--create-your-callsign)
-2. [Scan QR to Join the Same Event (Even Without Venue Internet)](#chapter-2-scan-qr-to-join-the-same-event-even-without-venue-internet)
+2. [Scan QR to Join, SAS Verification, Host Failover & Inbox](#chapter-2-scan-qr-to-join-sas-verification-host-failover--inbox)
 3. [10-Second Pre-Match Setup: Mode, Alliance & Pit Cross-Check](#chapter-3-10-second-pre-match-setup-mode-alliance--pit-cross-check)
 4. [First 30 Seconds: Logging the Autonomous Phase](#chapter-4-first-30-seconds-logging-the-autonomous-phase)
 5. [2-Minute TeleOp Phase & How "Predict Cycle Time" Works](#chapter-5-2-minute-teleop-phase--how-predict-cycle-time-works)
 6. [BIOBUZZ Endgame (Last 60 Seconds) & Offline-Safe Submit](#chapter-6-biobuzz-endgame-last-60-seconds--offline-safe-submit)
 7. [Mobile Single-Handed Wizard: Scout Standing Up With One Thumb](#chapter-7-mobile-single-handed-wizard-scout-standing-up-with-one-thumb)
-8. [Pit Scouting: Robot Size, Weight & Actual Pit Form Drawer](#chapter-8-pit-scouting-robot-size-weight--actual-pit-form-drawer)
-9. [Match Schedule & Assignments: How Batch Scheduling Works](#chapter-9-match-schedule--assignments-how-batch-scheduling-works)
-10. [Rankings & Brag Index: Picking Honest Alliance Partners](#chapter-10-rankings--brag-index-picking-honest-alliance-partners)
+8. [Pit Scouting: Robot Size, Weight, Photos & Actual Pit Form Drawer](#chapter-8-pit-scouting-robot-size-weight-photos--actual-pit-form-drawer)
+9. [Match Schedule, Batch Assignments & Discrepancy Audit](#chapter-9-match-schedule-batch-assignments--discrepancy-audit)
+10. [Rankings, Brag Index, Tags & Ban Team: Picking Honest Alliance Partners](#chapter-10-rankings-brag-index-tags--ban-team-picking-honest-alliance-partners)
 11. [Tactical Whiteboard: Plan & Play Animated Routes Before Queuing](#chapter-11-tactical-whiteboard-plan--play-animated-routes-before-queuing)
 12. [How to Edit & Fix Saved Match Records](#chapter-12-how-to-edit--fix-saved-match-records)
 13. [How to Bind an API Key & Use AI Copilot](#chapter-13-how-to-bind-an-api-key--use-ai-copilot)
 14. [How to Add & Manage Custom Fields & Formulas](#chapter-14-how-to-add--manage-custom-fields--formulas)
-15. [Official FTC Data Sync, Roll-Down Advancement, and Custom TURN](#chapter-15-official-ftc-data-sync-roll-down-advancement-and-custom-turn)
+15. [Official FTC Data Sync, Roll-Down Advancement, Exports & Custom TURN](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn)
 16. [Emergency Troubleshooting FAQ](#chapter-16-emergency-troubleshooting-faq)
 
 ---
@@ -92,16 +92,18 @@ If you're a bleacher scout or simply don't want to install the desktop app, just
 4. **Bright green `(4)` `Register & Start` button**: Click once to enter the lobby.
 
 ### What Success Looks Like
-- You land on the **Event Lobby**:
-  - **If you are a Scout / Volunteer**: Join your team's existing event using the 6-character code or QR code from Chapter 2 (no need to create a separate event).
-  - **If you are the Event Host / Lead**: Click **Create Event**, name today's tournament (e.g., `2026 BIOBUZZ Regional`), and open the lobby.
+- You land on the **Dashboard (Event Lobby)**:
+  - **If you are a Scout / Volunteer**: Tap **`Join Event`** (or **`Scan to Join`** on mobile) and enter the 6-character code or scan the QR code from Chapter 2 (no need to create a separate event).
+  - **If you are the Event Host / Lead**: Click **`Create Event`** to name today's tournament (e.g., `2026 BIOBUZZ Regional`), or click **`Import Event (.event)`** to load an exported offline event package.
 
-### What If Signal Drops Later?
-- Your sign-in session stays saved in your browser locally—even if stadium Wi-Fi disconnects or you close and reopen your tab, you stay logged in offline.
+### Offline Login, Profile Management & Clearing Cache
+- **Stay signed in offline**: Your session remains saved locally—even if stadium Wi-Fi disconnects or you reopen the app, you stay logged in.
+- **`Edit Profile & Password` / `Merge Account`**: Tap your username pill in the top bar anytime to update your nickname or password (historical room records re-bind automatically), or click **`Merge Existing Account Data...`** to transfer scouting records and assignments from an older device/callsign into your primary account.
+- **`Clear Cache` (Web / Mobile)**: If you need to reset a shared device, tap **`Clear Cache`** in the Lobby top bar to clear all locally cached events, drafts, and offline queues.
 
 ---
 
-## Chapter 2: Scan QR to Join the Same Event (Even Without Venue Internet)
+## Chapter 2: Scan QR to Join, SAS Verification, Host Failover & Inbox
 
 Once the Host creates an event, clicking **`Mobile QR`** in the top bar opens the invite window:
 
@@ -120,6 +122,11 @@ Once the Host creates an event, clicking **`Mobile QR`** in the top bar opens th
   - **`IPv6 Direct` / `LAN Direct` / `IPv4 Hole-punch`**: True peer-to-peer sub-50ms direct links! On startup, the desktop Host automatically probes physical-NIC UPnP/NAT-PMP/PCP (`50000–50009/UDP`) to boost cross-network P2P punch-through.
   - **`ECDH Tunnel (TLS)`**: If venue Wi-Fi blocks UDP or a scout's phone runs a VPN, the app automatically switches within 3.8 seconds to a **zero-TURN-quota** end-to-end encrypted WSS tunnel while silently probing in the background to upgrade back to Direct P2P.
   - **`TURN Relay`**: Strict last-resort fallback only when Direct P2P and the ECDH TLS tunnel are both unreachable.
+
+### Security Verification (SAS), Host Failover & Inbox Messages
+- **4-Digit SAS Verification (`Security Verification (SAS)`)**: When joining over public signaling, both the Host and the connecting Scout display a matching **4-digit security code** (with a 60s countdown; data sync pauses until verified to prevent MITM tampering). Confirm in person or over voice that the 4 digits match, then click **`Confirm Match (Allow Access)`** on Host and **`Confirm Match`** on Scout (or **`Retry Verification`** if it times out).
+- **Host Crash Failover & `Device Takeover Request`**: If the Host laptop crashes or dies mid-tournament, simply **log in with the exact same Host account on a backup computer** and open the event—all connected scouts automatically reconnect and push their stored records to restore the room. When another device logs in with an active session identity, the previous device shows a 15-second **`Device Takeover Request`** (`Allow Takeover` / `Deny`) to prevent accidental takeovers.
+- **Floating `Inbox` & Host Direct Messages**: Hosts can open **`Scouts & Settings`** and tap **`Send Message`** next to any scout (online or offline-queued). Scouts see incoming messages and match discrepancy alerts in the **`Inbox`** widget (`Dashboard` top bar or floating icon); tapping a conflict notification jumps straight to that match in **`History`**.
 
 ---
 
@@ -218,17 +225,17 @@ Opening the exact same URL or QR link on any smartphone automatically launches t
 
 ---
 
-## Chapter 8: Pit Scouting: Robot Size, Weight & Actual Pit Form Drawer
+## Chapter 8: Pit Scouting: Robot Size, Weight, Photos & Actual Pit Form Drawer
 
-Before qualification matches kick off, walk the pits using the **`Pit Scout`** tab to record robot hardware traits and self-reported estimates:
+Before qualification matches kick off, walk the pits using the **`Pit Scout`** tab to record robot hardware traits, photos, and self-reported estimates:
 
 ![Pit Scouting cards showing weight, chassis footprint, traits, and Brag Index](images/userguide/en/08_pit_scouting.png)
 
 ### Where to Tap & What to Look For
 1. **Search Box & `(1)` Filter / Sort Dropdowns**: Search any team #, filter **`Unrecorded`** to spot missed pits immediately, or filter by **Chassis Footprint** (`Compact Small`, `Standard Mid`, `Wide Large`).
-2. **`(2)` Hardware Trait Badges (Objective & Zero False Weight Warnings)**:
+2. **`(2)` Hardware Trait Badges**:
    - Notice Team `#27570`: **`Swerve`**, **`Wide Large (~18")`** (note how `#11115` shows **`Compact Small (≤15")`**), **`44.5 lbs`**, **`Universal Intake`**, **`Dual Flywheel`**, **`Vertical Cascading Lift`**, **`Bottom Descore`**, and **`AprilTag Vision`**.
-   - > 🛡️ **Clean Design**: Robot weight and Small/Large footprint are shown purely as neutral strategic intel (e.g., to spot whether two wide robots might jam the same lane)—**never triggering annoying false "overweight" alerts**.
+   - Record real robot weight and Small/Large footprint objectively so drive teams can evaluate lane clearance during alliance planning.
 3. **`(3)` Pit Claimed vs Match Actuals & `(4)` Brag Index Verification**:
    - Card `(3)` lines up what the team told you in the pits (`Claimed Total 98 / Auto 14 / 7 cycles / Endgame 32`) directly above real match performance (`2 Matches · Max 96 · Avg 90.5`).
    - Compare `#27570` (`(4)`) vs `#28410` on the right:
@@ -240,25 +247,27 @@ Tap green **`View / Edit Pit Data`** at the bottom of any card to slide open the
 ![Pit Scout Form Drawer UI showing weight, Small/Large chassis selector, hardware toggles, and claimed scores](images/userguide/en/08b_pit_scout_form_drawer.png)
 
 1. **`(1)` Drawer Header**: Double-check the Team # at top right (`Team #27570`) so you are logging the right pit booth.
-2. **`(2)` Core Hardware & Tactical Traits (Neutral Specs, Zero False Alerts)**:
+2. **`(2)` Core Hardware & Tactical Traits (Hardware Specs)**:
    - **Drivetrain**: Pick `Mecanum`, `Swerve`, `Tank`, or `Other`;
    - **Robot Weight (lbs)**: Use `-` / `+` or type the weight (e.g., `44.5 lbs`);
    - **Chassis Footprint (Small / Large)**: Pick `Compact Small (≤15")`, `Standard Mid (16"-17")`, or `Wide Large (~18")` so drive teams immediately know whether two partners can share tight lanes;
    - **Ball & Mechanism Toggles**: Toggle **Universal Intake / Sorting / Pollen Only**, **Color Sensor**, **Flower Bottom Descore (G418)**, **AprilTag Vision**, and **Launcher / Flower Lift Mechanism**.
 3. **`(3)` Claimed Auto, TeleOp & BIOBUZZ Endgame**: Scroll slightly down to enter what the pit crew says they can score (Auto pts, TeleOp cycles, last-60s Nectars/Pollens, Endgame Park)—these numbers power the **Brag Index** comparison above.
-4. **`(4)` Tap Green `Save Pit Record`**: Updates the team card immediately and shares specs with your scouting team.
+4. **Section `3. Robot Photos` (Offline-Safe Camera / Upload)**: Tap **`+ Take / Choose Photo`** to snap a robot photo or pick from your gallery. Photos save to your device's offline storage right away, compress to WebP and sync automatically to teammates when connected, and can be tapped to zoom full-screen (or deleted with `×`).
+5. **`(4)` Tap Green `Save Pit Record`**: Updates the team card immediately and shares specs & photos with your scouting team.
 
 ---
 
-## Chapter 9: Match Schedule & Assignments: How Batch Scheduling Works
+## Chapter 9: Match Schedule, Batch Assignments & Discrepancy Audit
 
 Click the **`Schedule`** tab to organize who watches which robot across every match—eliminating duplicate scouting on one robot while leaving another unscouted:
 
 ![Match schedule table with station assignments and whiteboard shortcut](images/userguide/en/09_match_schedule_assignments.png)
 
-### Step 1: Import Official Matches (or Filter Existing Ones)
-1. **`(1)` `Import Schedule`**: If you bound an official FTC Event Code in `Scouts & Settings`, click **`Import Schedule`** to pull the full Qualification match list (`R1, R2, B1, B2`) automatically.
-2. Use the filter pills (`All`, `My Assignments`, `Pending`, `Discrepancy`) anytime to spot unassigned stations or audit missing/duplicate submissions.
+### Step 1: Import Official Matches, Filter & Run Score Discrepancy Audits
+1. **`(1)` `Import Schedule`**: If you bound an official FTC Event Code in `Scouts & Settings`, click **`Import Schedule`** → **`FTC Official Sync`** → **`Fetch Schedule from FTC Official API`** to pull the full Qualification match list (`R1, R2, B1, B2`) automatically.
+2. Use the filter pills (`All`, `My Assignments`, `Pending`, `Discrepancies`) anytime to spot unassigned stations or flag matches with significant differences (`>= 20 pts` or `> 25%`) between scouted totals and official net scores.
+3. Click **`Top 5 Discrepancies`** to open **Official Score Reconciliation · Top 5 Discrepancies**, inspect Red/Blue **Scouts Total** vs **Official Net**, and click **`Highlight Match in Table`** to jump straight to any flagged match.
 
 ### Step 2: Two Ways to Assign Scouts
 1. **Method A — Single-Station Dropdown (Quick Tweaks)**:
@@ -273,7 +282,7 @@ Click the **`Schedule`** tab to organize who watches which robot across every ma
 
 ---
 
-## Chapter 10: Rankings & Brag Index: Picking Honest Alliance Partners
+## Chapter 10: Rankings, Brag Index, Tags & Ban Team: Picking Honest Alliance Partners
 
 Once qualification matches accumulate, open **`Rankings`** (scroll the table horizontally to inspect every column):
 
@@ -281,7 +290,7 @@ Once qualification matches accumulate, open **`Rankings`** (scroll the table hor
 
 ### The 4 Columns Every Captain Checks Before Alliance Selection
 1. **`(1)` Sticky Column #1 `Adv. Pts` (Official Advancement Points)**:
-   - When you bind an official FTC Event Code (see [Chapter 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-and-custom-turn)), the first pinned column computes live total Advancement Points (Qual + Alliance + Playoff + Judged Awards per FTC Rule A215) and tags each team's live cut status: **`ADVANCING`**, **`ROLLED DOWN`**, **`PRE-QUAL`**, **`DECLINED`**, **`INELIGIBLE`**, **`BUBBLE`**, or **`COMPETING`**!
+   - When you bind an official FTC Event Code (see [Chapter 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn)), the first pinned column computes live total Advancement Points (Qual + Alliance + Playoff + Judged Awards per FTC Rule A215) and tags each team's live cut status: **`ADVANCING`**, **`ROLLED DOWN`**, **`PRE-QUAL`**, **`DECLINED`**, **`INELIGIBLE`**, **`BUBBLE`**, or **`COMPETING`**!
 2. **`(2)` `Predict Cycle Time` (`≥ 6 Cycles`)**:
    - Row 1 (`#27570`) displays green **`8.7s · Spread ±0.2s · ~10.3 cyc · 2 qual matches`**—fast AND ultra-consistent!
    - Row 5 (`#9999`) only logged 4 cycles, so it clearly displays **`— (<6 cyc)`** rather than guessing.
@@ -297,6 +306,11 @@ Once qualification matches accumulate, open **`Rankings`** (scroll the table hor
 > - **`Auto Cycle Time`**: Displays mean Autonomous cycle interval when ≥ 2 Auto cycles are logged (filtering `0.3s < dt ≤ 30s`).
 > - **`Mobility RP Pts`**: Combines **Leave (+3) + Auto Park (+5) + Endgame Park (+5)** = max **13.0 pts** per robot; two robots combining for **≥ 16 pts** earn your alliance the **Swarm RP**!
 > - **`Avg Nectars`**: Displays `N:2.5 B:2 / P:3.5 G:2.5` (avg **Nectars**, **Bottom Bonus Flowers**, **Pollens**, **Garden Balls**), cleanly separating Flower specialists from Garden-only pushers.
+
+### Team Details, Tactical Tags & `Ban Team` (Do Not Pick)
+- **Team Detail Drawer & Full Team Page**: Tap any team row to open the quick **Team Detail Drawer** (match-by-match timeline + **SP-NP OPR** breakdown), tap the eye **`Details`** button to open the full **Team Detail View** (Pit specs + photos + custom metrics + editable match notes), or tap the sparkle icon to ask **AI Copilot** directly about that team.
+- **Tactical Tags & `Filter by Tag`**: Inside either Team Detail view, open **`Tactical Tags`** to attach quick BIOBUZZ foul-risk presets (`#over_possession`, `#control_opponent_nectar`, `#early_flower`, `#aggressive_defense`, `#human_player_foul`) or custom tags (up to 15 per team). Use **`Filter by Tag`** above the Rankings table to isolate matching teams.
+- **`Ban Team` / `Unban Team` (Host Only, ≥ 3 Matches)**: Once a team has at least 3 scouted matches, Hosts see **`Ban Team`** in Rankings to mark them **`BANNED`** (tap **`Unban Team`** anytime to restore). Scouts pre-selecting that team see `"This team is marked as weak, you can skip recording."`, and **AI Copilot** excludes banned teams from alliance pick recommendations.
 
 ---
 
@@ -406,7 +420,7 @@ Want to track extra team-specific observations beyond built-in BIOBUZZ scoring (
 
 ---
 
-## Chapter 15: Official FTC Data Sync, Roll-Down Advancement, and Custom TURN
+## Chapter 15: Official FTC Data Sync, Roll-Down Advancement, Exports & Custom TURN
 
 Once you bind your official FTC Event Code, ScoutingPro 27 connects through its backend proxy to the **FIRST Inspires FTC Events API v2.0 (`https://ftc-api.firstinspires.org`)** to automatically fetch team rosters, qualification/playoff schedules, official match scores, and **live Advancement Points with roll-down status**—zero manual spreadsheet typing required:
 
@@ -431,9 +445,8 @@ Once you bind your official FTC Event Code, ScoutingPro 27 connects through its 
 4. Click **`(3)` `Bind & Sync Official Data`**:
    - Once verified, the top header shows the green **`FTC: <CODE> (<YEAR>)`** verified badge and pulls initial official match scores and advancement standings automatically;
    - During the tournament, click **`Update & Re-sync Official Data`** anytime to refresh latest results.
-5. **Panel `(4)` (Host Only): `Custom TURN Relay Server (Optional)` & Data Export / USB Sync Below**:
-   - **Leave blank for standard events!** If your team operates a private `coturn`, Twilio, or dedicated Metered TURN server, enter your `turn:` / `turns:` URLs, username, and credential and click **`Save Custom TURN`**. Credentials are encrypted with AES-256 in the Host database and automatically synced to all scouts (bypassing the shared default fallback account); click **`Reset to Default Fallback`** anytime to revert;
-   - Directly below sits **Data Export** (`Export Rankings CSV`, `Export All Records CSV`) and **Offline Packet Sync (USB Drive)**.
+5. **Panel `(4)` (Host Only): `Custom TURN Relay Server (Optional)`**:
+   - **Leave blank for standard events!** If your team operates a private `coturn`, Twilio, or dedicated Metered TURN server, enter your `turn:` / `turns:` URLs, username, and credential and click **`Save Custom TURN`**. Credentials are encrypted with AES-256 in the Host database and automatically synced to all scouts (bypassing the shared default fallback account); click **`Reset to Default Fallback`** anytime to revert.
 
 ### Step 3: 4 Places Official Data Powers Up Your Event Automatically
 
@@ -441,8 +454,15 @@ Once you bind your official FTC Event Code, ScoutingPro 27 connects through its 
 | :--- | :--- | :--- |
 | **1. Full Event Team Roster** | **`Pit Scout`** → top-right **`Sync Official Roster`** | Pulls all officially registered team numbers & names into your Pit dashboard so Pit scouts never skip a team or mistype numbers |
 | **2. Qualification & Playoff Schedule** | **`Schedule`** → **`Import Schedule`** → **`FTC Official Sync`** → **`Fetch Schedule from FTC Official API`** | Imports every `R1 / R2 / B1 / B2` match card and published scores in one click—ready immediately for drag-select auto-assignment |
-| **3. Official Score Reconciliation Audit** | **`Schedule`** → **`Discrepancy`** pill / **`Top 5 Audit`** button | Compares bleacher-scouted totals against official net match scores (excluding fouls) so captains instantly spot mis-scouted matches |
+| **3. Official Score Reconciliation Audit** | **`Schedule`** → **`Discrepancies`** pill / **`Top 5 Discrepancies`** button | Compares bleacher-scouted totals against official net match scores (excluding fouls) so captains instantly spot mis-scouted matches |
 | **4. Live Advancement Points & Roll-Downs** | **`Rankings`** → sticky Column #1 **`Adv. Pts`** (auto-updated on sync/load) | Totals Qual + Alliance + Playoff + Judged Awards (FTC Rule A215 max-1 award) and reads official `/advancement` slots & roll-down state to badge **`ADVANCING`**, **`ROLLED DOWN`**, **`PRE-QUAL`**, **`DECLINED`**, **`INELIGIBLE`**, or **`BUBBLE`** *(hover cell for full 4-part breakdown & official `#slot`)* |
+
+### Step 4: Data Export (`.csv`) & Offline Packet Sync (USB Drive `.event` / `.info`)
+In **`Scouts & Settings` → `Data Export`** (or **`Offline Data Sync (USB)`** from the top bar):
+- **CSV Spreadsheet Export**: Click **`Export Rankings CSV`** for captain alliance-selection sheets, or **`Export All Records CSV`** for raw match-by-match logs.
+- **No Internet & No Hotspot? Use `Offline Data Sync (USB)`**:
+  - **Tab `Export Data`**: Hosts can export a **`.event` Event Package** (so a new offline device can join immediately via **`Import Event (.event)`**) or an **incremental `.info` Sync Package** targeting **`All Scouts (ALL)`** or **`Specific Scouts`**. Scouts export their local **`.info`** package (unsynced or all my records) for the Host.
+  - **Tab `Import Data`**: Drop multiple `.info` / `.event` files or an entire USB folder to preview and batch-merge records and tactical tags conflict-free.
 
 ---
 

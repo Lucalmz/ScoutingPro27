@@ -12,7 +12,14 @@ import type {
 import { calculateBragIndex } from '@/utils/bragIndex'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
 import { calcMatchPredictCycleTime } from '@/utils/analytics/predictCycleTime'
-import { getRecordTournamentLevel, getTournamentLevelOrder } from '@/utils/tournament'
+import {
+  formatMatchBadge,
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  getTournamentLevelOrder,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 import { computeTeamMatchCustomMetrics, computeTeamFormulaMetrics } from '@/views/composables/useTeamCustomMetrics'
 
 export interface ContextOptions {
@@ -81,7 +88,13 @@ function buildMatchLine(rec: ScoutingRecord): string {
   const cleanScout = sanitizePromptField(rec.scoutName || 'Scout', 60) || 'Scout'
   const brokenStr = rec.isBroken ? 'YES (Broken)' : 'NO'
   const level = getRecordTournamentLevel(rec)
-  const matchLabel = level === 'PLAYOFF' ? `Playoff Match ${rec.matchNumber}` : `Match ${rec.matchNumber}`
+  const series = getRecordMatchSeries(rec)
+  const matchLabel =
+    level === 'PLAYOFF'
+      ? series > 0
+        ? `Playoff ${formatMatchBadge(rec)}`
+        : `Playoff Match ${rec.matchNumber}`
+      : `Match ${rec.matchNumber}`
 
   const parsed = parseScoutRawData(rec.rawData)
   const detailTokens: string[] = []
@@ -114,8 +127,11 @@ function appendFocusSection(
   if (myTeamNumber) focusParts.push(`My Team: #${myTeamNumber}`)
   if (focusSet.size > 0) focusParts.push(`Focused Teams: ${Array.from(focusSet).map(t => `#${t}`).join(', ')}`)
   if (focusMatch) {
-    const lvl = (focusMatch.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'Playoff' : 'Qual'
-    focusParts.push(`Focused Match: ${lvl} Match ${focusMatch.matchNumber}`)
+    const normLevel = normalizeTournamentLevel(focusMatch.tournamentLevel)
+    const lvl = normLevel === 'PLAYOFF' ? 'Playoff' : 'Qual'
+    const series = normalizeMatchSeries(focusMatch.series, normLevel)
+    const matchText = series > 0 ? formatMatchBadge(focusMatch) : `Match ${focusMatch.matchNumber}`
+    focusParts.push(`Focused Match: ${lvl} ${matchText}`)
   }
   lines.push(`\n[Perspective & Focus]\n${focusParts.join(' | ')}`)
 }
@@ -227,14 +243,19 @@ function appendScheduleSection(
   if (scheduleList.length === 0) return
   const sortedSched = [...scheduleList].sort((a, b) => {
     const ordDiff = getTournamentLevelOrder(a.tournamentLevel) - getTournamentLevelOrder(b.tournamentLevel)
-    return ordDiff !== 0 ? ordDiff : a.matchNumber - b.matchNumber
+    if (ordDiff !== 0) return ordDiff
+    const serDiff = (a.series || 0) - (b.series || 0)
+    return serDiff !== 0 ? serDiff : a.matchNumber - b.matchNumber
   })
 
   const isRelevantSchedule = (m: MatchScheduleItem) => {
     if (focusMatch && m.matchNumber === focusMatch.matchNumber) {
-      const ml = (m.tournamentLevel || 'QUALIFICATION').toUpperCase()
-      const fl = (focusMatch.tournamentLevel || ml).toUpperCase()
-      if (ml === fl) return true
+      const ml = normalizeTournamentLevel(m.tournamentLevel)
+      const fl = normalizeTournamentLevel(focusMatch.tournamentLevel || ml)
+      if (ml === fl) {
+        if (focusMatch.series == null) return true
+        return normalizeMatchSeries(m.series, ml) === normalizeMatchSeries(focusMatch.series, fl)
+      }
     }
     const teams = [m.red1, m.red2, m.blue1, m.blue2]
     if (myTeamNumber && teams.includes(myTeamNumber)) return true
@@ -246,19 +267,22 @@ function appendScheduleSection(
   const selectedSched = [...prioritized, ...rest.slice(0, Math.max(0, 32 - prioritized.length))]
     .sort((a, b) => {
       const ordDiff = getTournamentLevelOrder(a.tournamentLevel) - getTournamentLevelOrder(b.tournamentLevel)
-      return ordDiff !== 0 ? ordDiff : a.matchNumber - b.matchNumber
+      if (ordDiff !== 0) return ordDiff
+      const serDiff = (a.series || 0) - (b.series || 0)
+      return serDiff !== 0 ? serDiff : a.matchNumber - b.matchNumber
     })
 
   lines.push('\n[Match Schedule]')
   lines.push('Match | Red Alliance | Blue Alliance | Official Score')
   lines.push('---|---|---|---')
   for (const m of selectedSched) {
-    const prefix = (m.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'P' : 'Q'
+    const badge = formatMatchBadge(m)
+    const descLabel = m.description ? ` (${sanitizePromptField(m.description, 48)})` : ''
     const scoreStr =
       m.scoreRedFinal != null && m.scoreBlueFinal != null
         ? `${m.scoreRedFinal} - ${m.scoreBlueFinal}`
         : 'Upcoming'
-    lines.push(`${prefix}${m.matchNumber} | #${m.red1}, #${m.red2} | #${m.blue1}, #${m.blue2} | ${scoreStr}`)
+    lines.push(`${badge}${descLabel} | #${m.red1}, #${m.red2} | #${m.blue1}, #${m.blue2} | ${scoreStr}`)
   }
   if (sortedSched.length > selectedSched.length) {
     lines.push(`[... ${sortedSched.length - selectedSched.length} other non-focus scheduled matches omitted ...]`)
@@ -472,6 +496,8 @@ function appendBudgetedMatchesSection(
   const sorted = [...activeRecords].sort((a, b) => {
     const diffLevel = getTournamentLevelOrder(getRecordTournamentLevel(a)) - getTournamentLevelOrder(getRecordTournamentLevel(b))
     if (diffLevel !== 0) return diffLevel
+    const diffSeries = getRecordMatchSeries(a) - getRecordMatchSeries(b)
+    if (diffSeries !== 0) return diffSeries
     return a.matchNumber - b.matchNumber || a.teamNumber - b.teamNumber
   })
 
@@ -480,9 +506,12 @@ function appendBudgetedMatchesSection(
       return true
     }
     if (focusMatch && rec.matchNumber === focusMatch.matchNumber) {
-      const rl = getRecordTournamentLevel(rec).toUpperCase()
-      const fl = (focusMatch.tournamentLevel || rl).toUpperCase()
-      if (rl === fl) return true
+      const rl = getRecordTournamentLevel(rec)
+      const fl = normalizeTournamentLevel(focusMatch.tournamentLevel || rl)
+      if (rl === fl) {
+        if (focusMatch.series == null) return true
+        return getRecordMatchSeries(rec) === normalizeMatchSeries(focusMatch.series, fl)
+      }
     }
     return false
   }

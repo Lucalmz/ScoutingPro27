@@ -478,7 +478,8 @@ export function createAiStreamingModule(deps: {
     const teams = [sched.red1, sched.red2, sched.blue1, sched.blue2].filter(n => n > 0)
     const focusMatch: AiContextFocusMatch = {
       matchNumber: sched.matchNumber,
-      tournamentLevel: sched.tournamentLevel || 'QUALIFICATION'
+      tournamentLevel: sched.tournamentLevel || 'QUALIFICATION',
+      ...(sched.series ? { series: sched.series } : {})
     }
     const thread = await threads.ensureActiveThread(eventId)
     if (thread) {

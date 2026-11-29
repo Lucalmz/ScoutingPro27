@@ -135,7 +135,7 @@ function seedLegacyRowsIfAbsent(
       for (const sched of stores.scheduleStore.schedules) {
         if (!sched || !sched.matchNumber) continue
         if (sched.eventId && sched.eventId !== eventId) continue
-        const rId = scheduleRowId(sched.matchNumber, sched.tournamentLevel || 'QUALIFICATION')
+        const rId = scheduleRowId(sched.matchNumber, sched.tournamentLevel || 'QUALIFICATION', sched.series ?? 0)
         if (!store.hasRow(CRDT_TABLES.SCHEDULES, rId)) {
           writeScheduleToCrdt(store, { ...sched, eventId: sched.eventId || eventId }, false)
           seeded = true
@@ -148,7 +148,8 @@ function seedLegacyRowsIfAbsent(
         const rId = assignmentRowId(
           assign.matchNumber,
           assign.station,
-          assign.tournamentLevel || 'QUALIFICATION'
+          assign.tournamentLevel || 'QUALIFICATION',
+          assign.series ?? 0
         )
         if (!store.hasRow(CRDT_TABLES.ASSIGNMENTS, rId)) {
           writeAssignmentToCrdt(store, { ...assign, eventId: assign.eventId || eventId }, false)

@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import {
+  formatMatchBadge,
+  getMatchCompositeKey,
+  getMatchLevelPrefix,
+  getRecordMatchSeries,
   getRecordTournamentLevel,
   getTournamentLevelOrder,
-  sortRecordsChronologically,
-  getMatchLevelPrefix,
-  isAssignmentCompleted
+  isAssignmentCompleted,
+  normalizeMatchSeries,
+  normalizeTournamentLevel,
+  sortRecordsChronologically
 } from '@/utils/tournament'
 import type { ScoutingRecord } from '@/types'
 
@@ -124,5 +129,41 @@ describe('Tournament Utilities', () => {
     // Record for different match/team/level should NOT satisfy the task
     const bobPlayoffRecord = { ...bobRecord, rawData: JSON.stringify({ tournamentLevel: 'PLAYOFF' }) }
     expect(isAssignmentCompleted(aliceTask, aliceId, [bobPlayoffRecord], { matchAnyScout: true })).toBe(false)
+  })
+
+  it('normalizes FTCEventLevel tokens, formats series badges, and isolates assignments across Playoff series', () => {
+    expect(normalizeTournamentLevel('SEMIFINAL')).toBe('PLAYOFF')
+    expect(normalizeTournamentLevel('final')).toBe('PLAYOFF')
+    expect(normalizeTournamentLevel('qual')).toBe('QUALIFICATION')
+    expect(normalizeTournamentLevel('PRACTICE')).toBe('PRACTICE')
+    expect(normalizeMatchSeries(14, 'QUALIFICATION')).toBe(0)
+    expect(normalizeMatchSeries(14, 'PLAYOFF')).toBe(14)
+
+    expect(formatMatchBadge({ matchNumber: 3, tournamentLevel: 'QUALIFICATION', series: 99 })).toBe('Q3')
+    expect(formatMatchBadge({ matchNumber: 2, tournamentLevel: 'PLAYOFF', series: 0 })).toBe('P2')
+    expect(formatMatchBadge({ matchNumber: 1, tournamentLevel: 'PLAYOFF', series: 14 })).toBe('P14-1')
+    expect(getMatchCompositeKey(1, 'SEMIFINAL', 2)).toBe('PLAYOFF_2_1')
+
+    const s1Rec = {
+      id: 'r_s1',
+      matchNumber: 1,
+      teamNumber: 27570,
+      scoutId: 'sA',
+      rawData: JSON.stringify({ tournamentLevel: 'PLAYOFF', matchSeries: 1 }),
+      isDeleted: false
+    } as ScoutingRecord
+    const s2Rec = {
+      id: 'r_s2',
+      matchNumber: 1,
+      teamNumber: 27570,
+      scoutId: 'sA',
+      rawData: JSON.stringify({ tournamentLevel: 'PLAYOFF', matchSeries: 2 }),
+      isDeleted: false
+    } as ScoutingRecord
+
+    expect(getRecordMatchSeries(s2Rec)).toBe(2)
+    expect(isAssignmentCompleted({ matchNumber: 1, teamNumber: 27570, tournamentLevel: 'PLAYOFF', series: 2 }, 'sA', [s1Rec])).toBe(false)
+    expect(isAssignmentCompleted({ matchNumber: 1, teamNumber: 27570, tournamentLevel: 'PLAYOFF', series: 2 }, 'sA', [s2Rec])).toBe(true)
+    expect(sortRecordsChronologically([s2Rec, s1Rec]).map((r) => r.id)).toEqual(['r_s1', 'r_s2'])
   })
 })

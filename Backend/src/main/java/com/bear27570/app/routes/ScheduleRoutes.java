@@ -83,16 +83,23 @@ public class ScheduleRoutes {
                 int matchNumber = getIntOrDefault(obj, "matchNumber", 0);
                 if (matchNumber <= 0) continue;
 
-                String tournamentLevel = getStrOrDefault(obj, "tournamentLevel", "QUALIFICATION");
+                String tournamentLevel = normalizeTournamentLevel(getStrOrDefault(obj, "tournamentLevel", "QUALIFICATION"));
+                int rawSeries = getIntOrDefault(obj, "series", 0);
+                if (rawSeries < 0) {
+                    ctx.status(400).result("series must be >= 0");
+                    return;
+                }
+                int series = normalizeSeries(rawSeries, tournamentLevel);
+                String description = normalizeDescription(getStrOrDefault(obj, "description", null));
                 int red1 = getIntOrDefault(obj, "red1", 0);
                 int red2 = getIntOrDefault(obj, "red2", 0);
                 int blue1 = getIntOrDefault(obj, "blue1", 0);
                 int blue2 = getIntOrDefault(obj, "blue2", 0);
 
                 String rawId = getStrOrDefault(obj, "id", "");
-                String id = !rawId.isBlank() ? rawId : UUID.randomUUID().toString();
+                String id = !rawId.isBlank() ? rawId : buildScheduleId(eventId, matchNumber, tournamentLevel, series);
 
-                items.add(new MatchScheduleItem(id, eventId, matchNumber, tournamentLevel, red1, red2, blue1, blue2));
+                items.add(new MatchScheduleItem(id, eventId, matchNumber, tournamentLevel, series, description, red1, red2, blue1, blue2));
             }
 
             List<ScoutAssignment> explicitAssignments = new ArrayList<>();
@@ -118,10 +125,10 @@ public class ScheduleRoutes {
                     dao.upsertSchedule(item);
 
                     // 自动初始化 4 个工位的留空排班（若尚不存在）
-                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), "red1", item.getRed1());
-                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), "red2", item.getRed2());
-                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), "blue1", item.getBlue1());
-                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), "blue2", item.getBlue2());
+                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "red1", item.getRed1());
+                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "red2", item.getRed2());
+                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "blue1", item.getBlue1());
+                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "blue2", item.getBlue2());
                 }
 
                 for (ScoutAssignment a : explicitAssignments) {
@@ -198,13 +205,14 @@ public class ScheduleRoutes {
         });
     }
 
-    private void initStationAssignment(ScheduleDao dao, String eventId, int matchNumber, String level, String station, int teamNumber) {
-        String tournamentLevel = (level != null && !level.isBlank()) ? level : "QUALIFICATION";
-        String id = eventId + "_" + tournamentLevel + "_" + matchNumber + "_" + station;
-        ScoutAssignment existing = dao.findAssignment(eventId, matchNumber, tournamentLevel, station);
+    private void initStationAssignment(ScheduleDao dao, String eventId, int matchNumber, String level, int series, String station, int teamNumber) {
+        String tournamentLevel = normalizeTournamentLevel(level);
+        int normalizedSeries = normalizeSeries(series, tournamentLevel);
+        String id = buildAssignmentId(eventId, matchNumber, tournamentLevel, normalizedSeries, station);
+        ScoutAssignment existing = dao.findAssignment(eventId, matchNumber, tournamentLevel, normalizedSeries, station);
         if (existing == null) {
             // 初始工位保持 scoutId 和 scoutName 为 null（永远支持留空）
-            ScoutAssignment a = new ScoutAssignment(id, eventId, matchNumber, tournamentLevel, station, teamNumber, null, null);
+            ScoutAssignment a = new ScoutAssignment(id, eventId, matchNumber, tournamentLevel, normalizedSeries, station, teamNumber, null, null);
             dao.upsertAssignment(a);
         } else if (existing.getTeamNumber() != teamNumber) {
             // 已有工位排班：仅更新队伍编号，严格保留原有已排班人员 scoutId 和 scoutName
@@ -213,6 +221,7 @@ public class ScheduleRoutes {
                     eventId,
                     matchNumber,
                     tournamentLevel,
+                    normalizedSeries,
                     station,
                     teamNumber,
                     existing.getScoutId(),
@@ -228,7 +237,12 @@ public class ScheduleRoutes {
         if (matchNumber <= 0 || station.isBlank()) {
             return null;
         }
-        String tournamentLevel = getStrOrDefault(obj, "tournamentLevel", "QUALIFICATION");
+        String tournamentLevel = normalizeTournamentLevel(getStrOrDefault(obj, "tournamentLevel", "QUALIFICATION"));
+        int rawSeries = getIntOrDefault(obj, "series", 0);
+        if (rawSeries < 0) {
+            throw new io.javalin.http.BadRequestResponse("series must be >= 0");
+        }
+        int series = normalizeSeries(rawSeries, tournamentLevel);
         int teamNumber = getIntOrDefault(obj, "teamNumber", 0);
         String scoutId = getStrOrDefault(obj, "scoutId", null);
         String scoutName = getStrOrDefault(obj, "scoutName", null);
@@ -236,8 +250,51 @@ public class ScheduleRoutes {
         if (scoutName != null && scoutName.isBlank()) scoutName = null;
 
         String rawId = getStrOrDefault(obj, "id", "");
-        String id = !rawId.isBlank() ? rawId : eventId + "_" + tournamentLevel + "_" + matchNumber + "_" + station;
-        return new ScoutAssignment(id, eventId, matchNumber, tournamentLevel, station, teamNumber, scoutId, scoutName);
+        String id = !rawId.isBlank() ? rawId : buildAssignmentId(eventId, matchNumber, tournamentLevel, series, station);
+        return new ScoutAssignment(id, eventId, matchNumber, tournamentLevel, series, station, teamNumber, scoutId, scoutName);
+    }
+
+    private static String normalizeTournamentLevel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "QUALIFICATION";
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if ("PLAYOFF".equals(upper) || "SEMIFINAL".equals(upper) || "FINAL".equals(upper) || "ELIM".equals(upper) || "ELIMINATION".equals(upper)) {
+            return "PLAYOFF";
+        }
+        if ("QUAL".equals(upper) || "QUALIFICATION".equals(upper)) {
+            return "QUALIFICATION";
+        }
+        return upper.length() <= 20 ? upper : upper.substring(0, 20);
+    }
+
+    private static int normalizeSeries(int series, String tournamentLevel) {
+        if (!"PLAYOFF".equals(tournamentLevel)) {
+            return 0;
+        }
+        return Math.max(0, series);
+    }
+
+    private static String normalizeDescription(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.length() <= 120 ? trimmed : trimmed.substring(0, 120);
+    }
+
+    private static String buildScheduleId(String eventId, int matchNumber, String tournamentLevel, int series) {
+        if (series > 0) {
+            return eventId + "_" + tournamentLevel + "_S" + series + "_" + matchNumber;
+        }
+        return eventId + "_" + tournamentLevel + "_" + matchNumber;
+    }
+
+    private static String buildAssignmentId(String eventId, int matchNumber, String tournamentLevel, int series, String station) {
+        if (series > 0) {
+            return eventId + "_" + tournamentLevel + "_S" + series + "_" + matchNumber + "_" + station;
+        }
+        return eventId + "_" + tournamentLevel + "_" + matchNumber + "_" + station;
     }
 
     private static int getIntOrDefault(JsonObject obj, String key, int fallback) {

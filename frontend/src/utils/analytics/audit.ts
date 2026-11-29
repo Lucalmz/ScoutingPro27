@@ -1,5 +1,11 @@
 import type { ScoutingRecord, OfficialMatch } from '@/types'
-import { getRecordTournamentLevel } from '@/utils/tournament'
+import {
+  getMatchCompositeKey,
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 import { i18n } from '@/i18n'
 import { parseScoutRawData } from './rankings'
 
@@ -24,6 +30,8 @@ export interface AllianceDiscrepancyDetail {
 export interface MatchDiscrepancy {
   matchNumber: number
   tournamentLevel?: string
+  series?: number
+  description?: string | null
   rank?: number
   isTop5: boolean
   hasWarning: boolean
@@ -45,12 +53,13 @@ export function calculateMatchDiscrepancies(
 ): MatchDiscrepancy[] {
   if (!Array.isArray(records) || !Array.isArray(officialMatches)) return []
 
-  // 1. Deduplicate records per (tournamentLevel, matchNumber, teamNumber) keeping the latest updated active record
+  // 1. Deduplicate records per (tournamentLevel, series, matchNumber, teamNumber) keeping the latest updated active record
   const uniqueMap = new Map<string, ScoutingRecord>()
   for (const r of records) {
     if (r.isDeleted) continue
     const level = getRecordTournamentLevel(r)
-    const key = `${level}-${r.matchNumber}-${r.teamNumber}`
+    const series = getRecordMatchSeries(r)
+    const key = `${getMatchCompositeKey(r.matchNumber, level, series)}-${r.teamNumber}`
     const existing = uniqueMap.get(key)
     if (!existing || new Date(r.updatedAt || 0) >= new Date(existing.updatedAt || 0)) {
       uniqueMap.set(key, r)
@@ -59,12 +68,17 @@ export function calculateMatchDiscrepancies(
 
   const results: MatchDiscrepancy[] = []
 
-  // 2. Iterate through each official match that has score data
+  // 2. Iterate through each played official match that has real score data
   for (const m of officialMatches) {
-    if (!m || !m.matchNum || !m.scores) continue
+    if (!m || !m.matchNum || !m.scores || !m.scores.red || !m.scores.blue) continue
+    const redRaw = m.scores.red.finalScore ?? m.scores.red.totalPointsNp
+    const blueRaw = m.scores.blue.finalScore ?? m.scores.blue.totalPointsNp
+    if (redRaw == null || blueRaw == null) continue
 
     const matchNum = Number(m.matchNum)
-    const mLevel = (m.tournamentLevel || 'QUALIFICATION').toUpperCase()
+    const mLevel = normalizeTournamentLevel(m.tournamentLevel)
+    if (mLevel === 'PRACTICE') continue
+    const mSeries = normalizeMatchSeries(m.series, mLevel)
     let redDetail: AllianceDiscrepancyDetail | undefined
     let blueDetail: AllianceDiscrepancyDetail | undefined
 
@@ -74,15 +88,23 @@ export function calculateMatchDiscrepancies(
 
       const officialScore = allianceScoreObj.totalPointsNp ?? (allianceScoreObj as { finalScore?: number }).finalScore ?? 0
 
-      // Identify teams belonging to this alliance in this official match
-      const allianceTeams = (m.teams || [])
-        .filter((t) => (t.alliance || '').toLowerCase().startsWith(color))
-        .map((t) => Number(t.teamNumber))
+      // Identify active on-field teams belonging to this alliance in this official match
+      const activeTeams = (m.teams || []).filter(
+        (t) =>
+          ((t.alliance || '').toLowerCase().startsWith(color) ||
+            (t.station || '').toLowerCase().startsWith(color)) &&
+          t.onField !== false
+      )
+      const allianceTeams = (activeTeams.length > 0
+        ? activeTeams
+        : (m.teams || []).filter((t) => (t.alliance || '').toLowerCase().startsWith(color))
+      ).map((t) => Number(t.teamNumber))
 
       // Gather our scouts' records for this alliance
       const allianceRecords: ScoutingRecord[] = []
+      const matchCompositeKey = getMatchCompositeKey(matchNum, mLevel, mSeries)
       for (const tNum of allianceTeams) {
-        const found = uniqueMap.get(`${mLevel}-${matchNum}-${tNum}`)
+        const found = uniqueMap.get(`${matchCompositeKey}-${tNum}`)
         if (found) allianceRecords.push(found)
       }
 
@@ -161,7 +183,9 @@ export function calculateMatchDiscrepancies(
 
       results.push({
         matchNumber: matchNum,
-        tournamentLevel: m.tournamentLevel || 'QUALIFICATION',
+        tournamentLevel: mLevel,
+        series: mSeries,
+        description: typeof m.description === 'string' && m.description.trim() ? m.description.trim() : null,
         isTop5: false,
         hasWarning,
         maxDiff,

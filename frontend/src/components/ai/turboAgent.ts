@@ -15,7 +15,14 @@ import type {
 } from '@/types'
 import { isZhLocale } from '@/components/ai/constants'
 import { calcBiobuzzEndgameScore, parseBiobuzzEndgame, parseScoutRawData } from '@/utils/analytics/rankings'
-import { getRecordTournamentLevel, getTournamentLevelOrder } from '@/utils/tournament'
+import {
+  formatMatchBadge,
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  getTournamentLevelOrder,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 import { validateFormulaGraph } from '@/utils/formula'
 import { useRecordStore } from '@/stores/records'
 import { usePitScoutStore } from '@/stores/pitScout'
@@ -154,18 +161,20 @@ export function buildTurboEditableEntitySnapshot(params: TurboSnapshotParams): s
     .filter(r => !r.isDeleted)
     .sort((a, b) => {
       const ord = getTournamentLevelOrder(getRecordTournamentLevel(a)) - getTournamentLevelOrder(getRecordTournamentLevel(b))
-      return ord !== 0 ? ord : a.matchNumber - b.matchNumber || a.teamNumber - b.teamNumber
+      if (ord !== 0) return ord
+      const serDiff = getRecordMatchSeries(a) - getRecordMatchSeries(b)
+      return serDiff !== 0 ? serDiff : a.matchNumber - b.matchNumber || a.teamNumber - b.teamNumber
     })
 
   if (activeRecords.length > 0) {
     lines.push('Match Records (max 45 recent):')
     for (const rec of activeRecords.slice(-45)) {
-      const lvl = getRecordTournamentLevel(rec) === 'PLAYOFF' ? 'P' : 'Q'
+      const badge = formatMatchBadge(rec)
       const ownership = rec.scoutId === params.userId ? 'own' : 'other'
       const who = sanitizeSnapshotText(rec.scoutName || rec.scoutId, 48)
       const notePreview = sanitizeSnapshotText(rec.notes, 32)
       lines.push(
-        `- [id:${rec.id}] ${lvl}${rec.matchNumber} #${rec.teamNumber} (${who}, ${ownership}) | A:${rec.autoScore} T:${rec.teleopScore} E:${rec.endgameScore} Tot:${rec.totalScore}${rec.isBroken ? ' BROKEN' : ''}${notePreview ? ` "${notePreview}"` : ''}`
+        `- [id:${rec.id}] ${badge} #${rec.teamNumber} (${who}, ${ownership}) | A:${rec.autoScore} T:${rec.teleopScore} E:${rec.endgameScore} Tot:${rec.totalScore}${rec.isBroken ? ' BROKEN' : ''}${notePreview ? ` "${notePreview}"` : ''}`
       )
     }
   } else {
@@ -183,20 +192,24 @@ export function buildTurboEditableEntitySnapshot(params: TurboSnapshotParams): s
     lines.push('Schedule & Assignments (max 25):')
     const sortedSched = [...params.schedules].sort((a, b) => {
       const ord = getTournamentLevelOrder(a.tournamentLevel) - getTournamentLevelOrder(b.tournamentLevel)
-      return ord !== 0 ? ord : a.matchNumber - b.matchNumber
+      if (ord !== 0) return ord
+      const serDiff = (a.series || 0) - (b.series || 0)
+      return serDiff !== 0 ? serDiff : a.matchNumber - b.matchNumber
     })
     for (const s of sortedSched.slice(0, 25)) {
-      const lvl = (s.tournamentLevel || 'QUALIFICATION').toUpperCase()
-      const prefix = lvl === 'PLAYOFF' ? 'P' : 'Q'
+      const lvl = normalizeTournamentLevel(s.tournamentLevel)
+      const ser = normalizeMatchSeries(s.series, lvl)
+      const badge = formatMatchBadge(s)
       const stLabels = (['red1', 'red2', 'blue1', 'blue2'] as const).map(st => {
         const team = s[st]
+        const keyWithSeries = ser > 0 ? `${lvl}_S${ser}_${s.matchNumber}_${st}` : `${lvl}_${s.matchNumber}_${st}`
         const a =
-          params.assignments[`${lvl}_${s.matchNumber}_${st}`] ||
-          (lvl === 'QUALIFICATION' ? params.assignments[`${s.matchNumber}_${st}`] : undefined)
+          params.assignments[keyWithSeries] ||
+          (lvl === 'QUALIFICATION' && ser === 0 ? params.assignments[`${s.matchNumber}_${st}`] : undefined)
         const who = sanitizeSnapshotText(a?.scoutName || a?.scoutId || '-', 40) || '-'
         return `${st}:#${team}(${who})`
       })
-      lines.push(`- ${prefix}${s.matchNumber}: ${stLabels.join(', ')}`)
+      lines.push(`- ${badge}: ${stLabels.join(', ')}`)
     }
   }
 
@@ -845,7 +858,8 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
         case 'assign_scout': {
           const matchNumber = Math.round(toFiniteNumber(action.matchNumber, 0))
           const station = String(action.station || '').toLowerCase() as StationType
-          const tournamentLevel = String(action.tournamentLevel || 'QUALIFICATION').toUpperCase()
+          const tournamentLevel = normalizeTournamentLevel(String(action.tournamentLevel || 'QUALIFICATION'))
+          const series = normalizeMatchSeries(action.series ?? action.matchSeries, tournamentLevel)
           if (!isHost) {
             results.push(fail(isZh ? `排班 M${matchNumber}` : `Assign M${matchNumber}`, isZh ? '权限不足：仅赛事 Host 可调整排班' : 'Permission denied: only event Host can modify scout assignments'))
             break
@@ -878,16 +892,17 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
             targetScoutName = targetScoutId === userId ? username : targetScoutId
           }
 
-          await scheduleStore.assignStation(eventId, matchNumber, station, targetScoutId, targetScoutName, true, tournamentLevel)
+          await scheduleStore.assignStation(eventId, matchNumber, station, targetScoutId, targetScoutName, true, tournamentLevel, series)
+          const badge = formatMatchBadge({ matchNumber, tournamentLevel, series })
           results.push(
             ok(
               targetScoutName
                 ? isZh
-                  ? `已指派 ${targetScoutName} 侦察 ${tournamentLevel === 'PLAYOFF' ? 'P' : 'Q'}${matchNumber} ${station}`
-                  : `Assigned ${targetScoutName} to ${tournamentLevel === 'PLAYOFF' ? 'P' : 'Q'}${matchNumber} ${station}`
+                  ? `已指派 ${targetScoutName} 侦察 ${badge} ${station}`
+                  : `Assigned ${targetScoutName} to ${badge} ${station}`
                 : isZh
-                  ? `已清空 ${tournamentLevel === 'PLAYOFF' ? 'P' : 'Q'}${matchNumber} ${station} 排班`
-                  : `Unassigned ${tournamentLevel === 'PLAYOFF' ? 'P' : 'Q'}${matchNumber} ${station}`
+                  ? `已清空 ${badge} ${station} 排班`
+                  : `Unassigned ${badge} ${station}`
             )
           )
           break

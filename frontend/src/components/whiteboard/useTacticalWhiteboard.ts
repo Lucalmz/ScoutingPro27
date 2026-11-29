@@ -1,5 +1,7 @@
 import { ref, computed, watch, type Ref } from 'vue'
 import type { StationType, MatchScheduleItem, OfficialMatch } from '@/types'
+import { pickAllianceStarters } from '@/stores/schedule'
+import { getTournamentLevelOrder, normalizeMatchSeries, normalizeTournamentLevel } from '@/utils/tournament'
 
 export type WhiteboardPhase = 'auto' | 'teleop' | 'endgame'
 export type WhiteboardTool =
@@ -51,6 +53,7 @@ export interface MatchWhiteboardPlan {
   matchKey: string
   matchNumber: number
   tournamentLevel: string
+  series?: number
   customTeams?: {
     red1: number
     red2: number
@@ -506,11 +509,17 @@ export interface UseTacticalWhiteboardOptions {
   eventId: Ref<string>
   schedules: Ref<MatchScheduleItem[]>
   officialMatches: Ref<OfficialMatch[]>
-  initialMatch?: Ref<{ matchNumber: number; tournamentLevel?: string } | null | undefined>
+  initialMatch?: Ref<{ matchNumber: number; tournamentLevel?: string; series?: number } | null | undefined>
 }
 
 export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
   const { eventId, schedules, officialMatches, initialMatch } = options
+
+  function getMatchPlanKey(matchNumber: number, tournamentLevel = 'QUALIFICATION', series = 0): string {
+    const level = normalizeTournamentLevel(tournamentLevel)
+    const s = normalizeMatchSeries(series, level)
+    return s > 0 ? `${level}_S${s}_${Number(matchNumber)}` : `${level}_${Number(matchNumber)}`
+  }
 
   const activePhase = ref<WhiteboardPhase>('auto')
   const activeTool = ref<WhiteboardTool>('pen')
@@ -527,7 +536,7 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
   const highlightedStation = ref<StationType | null>(null)
   const filterTeamQuery = ref<string>('')
 
-  // 所有已保存的场次方案字典：key = matchKey (`QUALIFICATION_1`, `PLAYOFF_2`, `CUSTOM`)
+  // 所有已保存的场次方案字典：key = matchKey (`QUALIFICATION_1`, `PLAYOFF_2`, `PLAYOFF_S1_1`, `CUSTOM`)
   const plansByMatchKey = ref<Record<string, MatchWhiteboardPlan>>({})
   const selectedMatchKey = ref<string>('CUSTOM')
 
@@ -536,11 +545,14 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     const map = new Map<string, MatchScheduleItem>()
 
     for (const s of schedules.value || []) {
-      const level = (s.tournamentLevel || 'QUALIFICATION').toUpperCase()
-      const key = `${level}_${s.matchNumber}`
+      const level = normalizeTournamentLevel(s.tournamentLevel)
+      if (level === 'PRACTICE') continue
+      const series = normalizeMatchSeries(s.series, level)
+      const key = getMatchPlanKey(s.matchNumber, level, series)
       map.set(key, {
         ...s,
         tournamentLevel: level,
+        series,
         red1: Number(s.red1) || 0,
         red2: Number(s.red2) || 0,
         blue1: Number(s.blue1) || 0,
@@ -549,19 +561,23 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     }
 
     for (const om of officialMatches.value || []) {
-      const level = (om.tournamentLevel || 'QUALIFICATION').toUpperCase()
-      const key = `${level}_${om.matchNum}`
+      const level = normalizeTournamentLevel(om.tournamentLevel)
+      if (level === 'PRACTICE') continue
+      const series = normalizeMatchSeries(om.series, level)
+      const key = getMatchPlanKey(om.matchNum, level, series)
       if (!map.has(key) && Array.isArray(om.teams)) {
-        const reds = om.teams.filter((t) => t.alliance?.toLowerCase() === 'red').map((t) => Number(t.teamNumber) || 0)
-        const blues = om.teams.filter((t) => t.alliance?.toLowerCase() === 'blue').map((t) => Number(t.teamNumber) || 0)
+        const [red1, red2] = pickAllianceStarters(om.teams, 'Red')
+        const [blue1, blue2] = pickAllianceStarters(om.teams, 'Blue')
         map.set(key, {
           eventId: eventId.value,
           matchNumber: om.matchNum,
           tournamentLevel: level,
-          red1: reds[0] || 0,
-          red2: reds[1] || 0,
-          blue1: blues[0] || 0,
-          blue2: blues[1] || 0,
+          series,
+          description: om.description ?? null,
+          red1,
+          red2,
+          blue1,
+          blue2,
           scoreRedFinal: om.scores?.red?.totalPointsNp ?? null,
           scoreBlueFinal: om.scores?.blue?.totalPointsNp ?? null
         })
@@ -569,9 +585,11 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     }
 
     return Array.from(map.values()).sort((a, b) => {
-      const orderA = (a.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 1 : 0
-      const orderB = (b.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 1 : 0
+      const orderA = getTournamentLevelOrder(a.tournamentLevel)
+      const orderB = getTournamentLevelOrder(b.tournamentLevel)
       if (orderA !== orderB) return orderA - orderB
+      const diffSeries = (a.series || 0) - (b.series || 0)
+      if (diffSeries !== 0) return diffSeries
       return a.matchNumber - b.matchNumber
     })
   })
@@ -664,13 +682,13 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
       }
     }
     const found = availableMatches.value.find(
-      (m) => `${(m.tournamentLevel || 'QUALIFICATION').toUpperCase()}_${m.matchNumber}` === key
+      (m) => getMatchPlanKey(m.matchNumber, m.tournamentLevel, m.series) === key
     )
     if (found) {
       const existingCustom = plansByMatchKey.value[key]?.customTeams
       return {
         matchNumber: found.matchNumber,
-        tournamentLevel: (found.tournamentLevel || 'QUALIFICATION').toUpperCase(),
+        tournamentLevel: normalizeTournamentLevel(found.tournamentLevel),
         teams: existingCustom || {
           red1: found.red1,
           red2: found.red2,
@@ -737,9 +755,8 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     selectedStation.value = firstValid
   }
 
-  function selectMatchByNumber(matchNumber: number, tournamentLevel = 'QUALIFICATION') {
-    const normLevel = (tournamentLevel || 'QUALIFICATION').toUpperCase()
-    const key = `${normLevel}_${Number(matchNumber)}`
+  function selectMatchByNumber(matchNumber: number, tournamentLevel = 'QUALIFICATION', series = 0) {
+    const key = getMatchPlanKey(matchNumber, tournamentLevel, series)
     selectMatch(key)
   }
 
@@ -747,15 +764,15 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     const list = filteredMatches.value
     if (list.length === 0) return
     const curIdx = list.findIndex(
-      (m) => `${(m.tournamentLevel || 'QUALIFICATION').toUpperCase()}_${m.matchNumber}` === selectedMatchKey.value
+      (m) => getMatchPlanKey(m.matchNumber, m.tournamentLevel, m.series) === selectedMatchKey.value
     )
     if (curIdx === -1) {
       const target = delta > 0 ? list[0]! : list[list.length - 1]!
-      selectMatchByNumber(target.matchNumber, target.tournamentLevel)
+      selectMatchByNumber(target.matchNumber, target.tournamentLevel, target.series || 0)
     } else {
       const nextIdx = (curIdx + delta + list.length) % list.length
       const target = list[nextIdx]!
-      selectMatchByNumber(target.matchNumber, target.tournamentLevel)
+      selectMatchByNumber(target.matchNumber, target.tournamentLevel, target.series || 0)
     }
   }
 
@@ -952,10 +969,10 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     (newEvtId) => {
       loadPlansFromStorage(newEvtId)
       if (initialMatch?.value) {
-        selectMatchByNumber(initialMatch.value.matchNumber, initialMatch.value.tournamentLevel)
+        selectMatchByNumber(initialMatch.value.matchNumber, initialMatch.value.tournamentLevel, initialMatch.value.series || 0)
       } else if (availableMatches.value.length > 0) {
         const first = availableMatches.value[0]!
-        selectMatchByNumber(first.matchNumber, first.tournamentLevel)
+        selectMatchByNumber(first.matchNumber, first.tournamentLevel, first.series || 0)
       } else {
         selectMatch('CUSTOM')
       }
@@ -967,7 +984,7 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     () => initialMatch?.value,
     (target) => {
       if (target && target.matchNumber > 0) {
-        selectMatchByNumber(target.matchNumber, target.tournamentLevel)
+        selectMatchByNumber(target.matchNumber, target.tournamentLevel, target.series || 0)
       }
     },
     { deep: true }
@@ -978,16 +995,17 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     (newLen, oldLen) => {
       if (newLen > 0 && (!oldLen || selectedMatchKey.value === 'CUSTOM')) {
         if (initialMatch?.value && initialMatch.value.matchNumber > 0) {
-          selectMatchByNumber(initialMatch.value.matchNumber, initialMatch.value.tournamentLevel)
+          selectMatchByNumber(initialMatch.value.matchNumber, initialMatch.value.tournamentLevel, initialMatch.value.series || 0)
         } else {
           const first = availableMatches.value[0]!
-          selectMatchByNumber(first.matchNumber, first.tournamentLevel)
+          selectMatchByNumber(first.matchNumber, first.tournamentLevel, first.series || 0)
         }
       }
     }
   )
 
   return {
+    getMatchPlanKey,
     activePhase,
     activeTool,
     activeColor,

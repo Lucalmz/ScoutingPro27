@@ -5,6 +5,8 @@ public class MatchScheduleItem {
     private String eventId;
     private int matchNumber;
     private String tournamentLevel;
+    private int series;
+    private String description;
     private int red1;
     private int red2;
     private int blue1;
@@ -14,10 +16,16 @@ public class MatchScheduleItem {
     public MatchScheduleItem() {}
 
     public MatchScheduleItem(String id, String eventId, int matchNumber, String tournamentLevel, int red1, int red2, int blue1, int blue2) {
+        this(id, eventId, matchNumber, tournamentLevel, 0, null, red1, red2, blue1, blue2);
+    }
+
+    public MatchScheduleItem(String id, String eventId, int matchNumber, String tournamentLevel, int series, String description, int red1, int red2, int blue1, int blue2) {
         this.id = id;
         this.eventId = eventId;
         this.matchNumber = matchNumber;
         this.tournamentLevel = tournamentLevel != null && !tournamentLevel.isBlank() ? tournamentLevel : "QUALIFICATION";
+        this.series = Math.max(0, series);
+        this.description = (description != null && !description.isBlank()) ? description.trim() : null;
         this.red1 = red1;
         this.red2 = red2;
         this.blue1 = blue1;
@@ -35,6 +43,12 @@ public class MatchScheduleItem {
 
     public String getTournamentLevel() { return tournamentLevel; }
     public void setTournamentLevel(String tournamentLevel) { this.tournamentLevel = tournamentLevel; }
+
+    public int getSeries() { return series; }
+    public void setSeries(int series) { this.series = Math.max(0, series); }
+
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
 
     public int getRed1() { return red1; }
     public void setRed1(int red1) { this.red1 = red1; }

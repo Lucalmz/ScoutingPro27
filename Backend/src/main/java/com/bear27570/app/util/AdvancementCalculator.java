@@ -507,8 +507,10 @@ public class AdvancementCalculator {
             for (JsonElement el : officialMatches) {
                 if (!el.isJsonObject()) continue;
                 JsonObject m = el.getAsJsonObject();
-                String level = extractString(m, "tournamentLevel", "TournamentLevel");
-                if (!level.equalsIgnoreCase("PLAYOFF")) continue;
+                String level = extractString(m, "tournamentLevel", "TournamentLevel").toUpperCase(Locale.ROOT);
+                String rawLevel = extractString(m, "rawTournamentLevel", "RawTournamentLevel").toUpperCase(Locale.ROOT);
+                boolean isPlayoffLevel = "PLAYOFF".equals(level) || "SEMIFINAL".equals(level) || "FINAL".equals(level);
+                if (!isPlayoffLevel) continue;
 
                 JsonElement scoresEl = getElementCI(m, "scores", "Scores");
                 JsonElement teamsEl = getElementCI(m, "teams", "Teams");
@@ -522,8 +524,9 @@ public class AdvancementCalculator {
                 JsonObject blue = blueEl != null && blueEl.isJsonObject() ? blueEl.getAsJsonObject() : null;
                 if (red == null || blue == null) continue;
 
-                int redScore = extractIntCI(red, extractIntCI(red, 0, "totalPointsNp", "TotalPointsNp"), "finalScore", "FinalScore");
-                int blueScore = extractIntCI(blue, extractIntCI(blue, 0, "totalPointsNp", "TotalPointsNp"), "finalScore", "FinalScore");
+                int redScore = extractIntCI(red, extractIntCI(red, -1, "totalPointsNp", "TotalPointsNp"), "finalScore", "FinalScore");
+                int blueScore = extractIntCI(blue, extractIntCI(blue, -1, "totalPointsNp", "TotalPointsNp"), "finalScore", "FinalScore");
+                if (redScore < 0 || blueScore < 0) continue;
 
                 String winningAlliance = redScore > blueScore ? "Red" : (blueScore > redScore ? "Blue" : "Tie");
                 int matchNum = extractIntCI(m, 0, "matchNum", "MatchNum", "matchNumber", "MatchNumber");
@@ -534,7 +537,7 @@ public class AdvancementCalculator {
                 }
                 boolean isFinals = !desc.isEmpty()
                         ? (!desc.contains("upper bracket") && !desc.contains("lower bracket") && !desc.contains("semi") && !desc.contains("quarter") && desc.contains("final"))
-                        : (series == 3 || (series == 0 && matchNum >= 5));
+                        : ("FINAL".equals(rawLevel) || "FINAL".equals(level) || series == 3 || (series == 0 && matchNum >= 5));
 
                 boolean matchCompleted = (redScore > 0 || blueScore > 0) && !winningAlliance.equals("Tie");
                 int bracketStep = series > 0 ? series : matchNum;

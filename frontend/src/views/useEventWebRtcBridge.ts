@@ -306,16 +306,18 @@ export function useEventWebRtcBridge({
             .map((s) => ({
               matchNumber: s.matchNumber,
               tournamentLevel: s.tournamentLevel || 'QUALIFICATION',
+              series: s.series || 0,
               red1: s.red1,
               red2: s.red2,
               blue1: s.blue1,
               blue2: s.blue2
             }))
-            .sort((a, b) => a.tournamentLevel.localeCompare(b.tournamentLevel) || a.matchNumber - b.matchNumber),
+            .sort((a, b) => a.tournamentLevel.localeCompare(b.tournamentLevel) || a.series - b.series || a.matchNumber - b.matchNumber),
           assignments: Object.values(readAssignmentsFromCrdt(h.store, eid))
             .map((a) => ({
               matchNumber: a.matchNumber,
               tournamentLevel: a.tournamentLevel || 'QUALIFICATION',
+              series: a.series || 0,
               station: a.station,
               teamNumber: a.teamNumber,
               scoutId: a.scoutId || null,
@@ -324,6 +326,7 @@ export function useEventWebRtcBridge({
             .sort(
               (a, b) =>
                 a.tournamentLevel.localeCompare(b.tournamentLevel) ||
+                a.series - b.series ||
                 a.matchNumber - b.matchNumber ||
                 a.station.localeCompare(b.station)
             ),

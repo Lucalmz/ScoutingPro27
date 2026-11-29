@@ -650,6 +650,7 @@ public class EventRoutes {
                   WHERE target.event_id = ?
                     AND target.match_number = match_schedules.match_number
                     AND target.tournament_level = match_schedules.tournament_level
+                    AND target.series = match_schedules.series
               )
         """, newEventId, oldEventId, newEventId);
         handle.execute("DELETE FROM match_schedules WHERE event_id = ?", oldEventId);
@@ -664,6 +665,7 @@ public class EventRoutes {
                   WHERE target.event_id = ?
                     AND target.match_number = scout_assignments.match_number
                     AND target.tournament_level = scout_assignments.tournament_level
+                    AND target.series = scout_assignments.series
                     AND target.station = scout_assignments.station
               )
         """, newEventId, oldEventId, newEventId);

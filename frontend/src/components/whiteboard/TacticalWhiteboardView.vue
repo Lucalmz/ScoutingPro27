@@ -15,10 +15,11 @@ import {
   type WhiteboardPhase
 } from './useTacticalWhiteboard'
 import type { StationType } from '@/types'
+import { formatMatchBadge, getMatchCompositeKey } from '@/utils/tournament'
 
 const props = defineProps<{
   eventId: string
-  initialMatch?: { matchNumber: number; tournamentLevel?: string } | null
+  initialMatch?: { matchNumber: number; tournamentLevel?: string; series?: number } | null
 }>()
 
 const { t } = useI18n()
@@ -108,13 +109,16 @@ const phasesList = computed<Array<{ key: WhiteboardPhase; label: string; count: 
 function formatMatchOptionLabel(m: {
   matchNumber: number
   tournamentLevel?: string
+  series?: number
+  description?: string | null
   red1: number
   red2: number
   blue1: number
   blue2: number
 }): string {
-  const prefix = (m.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'P' : 'Q'
-  return `${prefix}${m.matchNumber} — R(${m.red1 || '?'}, ${m.red2 || '?'}) vs B(${m.blue1 || '?'}, ${m.blue2 || '?'})`
+  const badge = formatMatchBadge(m)
+  const descPart = m.description ? ` (${m.description})` : ''
+  return `${badge}${descPart} — R(${m.red1 || '?'}, ${m.red2 || '?'}) vs B(${m.blue1 || '?'}, ${m.blue2 || '?'})`
 }
 
 const currentMatchLabel = computed(() => {
@@ -259,8 +263,8 @@ onUnmounted(() => {
         >
           <option
             v-for="m in wb.filteredMatches.value"
-            :key="`${(m.tournamentLevel || 'QUALIFICATION').toUpperCase()}_${m.matchNumber}`"
-            :value="`${(m.tournamentLevel || 'QUALIFICATION').toUpperCase()}_${m.matchNumber}`"
+            :key="getMatchCompositeKey(m.matchNumber, m.tournamentLevel, m.series)"
+            :value="wb.getMatchPlanKey(m.matchNumber, m.tournamentLevel, m.series)"
           >
             {{ formatMatchOptionLabel(m) }}
           </option>
@@ -685,7 +689,7 @@ onUnmounted(() => {
         @rotate-station="wb.rotateRobotToken"
         @update-role="(p) => wb.setRobotRole(p.station, p.role)"
         @update-notes="wb.updateTacticalNotes"
-        @load-match="(m) => wb.selectMatchByNumber(m.matchNumber, m.tournamentLevel)"
+        @load-match="(m) => wb.selectMatchByNumber(m.matchNumber, m.tournamentLevel, m.series || 0)"
       />
     </div>
   </div>

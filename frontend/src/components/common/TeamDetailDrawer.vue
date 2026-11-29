@@ -7,7 +7,7 @@ import { useNavigationStore } from '@/stores/navigation'
 import { useAiStore } from '@/stores/ai'
 import TagPicker from '@/components/common/TagPicker.vue'
 import type { RankingRow, ScoutingRecord } from '@/types'
-import { sortRecordsChronologically, getMatchLevelPrefix } from '@/utils/tournament'
+import { sortRecordsChronologically, formatMatchBadge } from '@/utils/tournament'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
 import { calcMatchPredictCycleTime } from '@/utils/analytics/predictCycleTime'
 
@@ -281,7 +281,7 @@ onUnmounted(() => {
               :class="{ 'is-broken': match.isBroken }"
             >
               <div class="match-row-header">
-                <span class="match-num">{{ t('team_drawer.match_num', { n: `${getMatchLevelPrefix(match)}${match.matchNumber}` }) }}</span>
+                <span class="match-num">{{ t('team_drawer.match_num', { n: formatMatchBadge(match) }) }}</span>
                 <span v-if="match.isBroken" class="broken-tag">
                   <span class="material-icons" style="font-size:11px">build</span>
                   {{ t('team_drawer.broken') }}

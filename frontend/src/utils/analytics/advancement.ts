@@ -448,7 +448,10 @@ export function calculateAdvancement(
   const nonFinalMaxSeries = new Map<number, number>()
 
   for (const m of officialMatches) {
-    if (!m || String(pickCI(m, 'tournamentLevel', 'TournamentLevel') ?? '').toUpperCase() !== 'PLAYOFF') continue
+    if (!m) continue
+    const level = String(pickCI(m, 'tournamentLevel', 'TournamentLevel') ?? '').toUpperCase()
+    const rawLevel = String(pickCI(m, 'rawTournamentLevel', 'RawTournamentLevel') ?? '').toUpperCase()
+    if (level !== 'PLAYOFF' && level !== 'SEMIFINAL' && level !== 'FINAL') continue
     const scoresObj = pickCI<Record<string, unknown>>(m, 'scores', 'Scores')
     const teamsArr = pickCI<unknown[]>(m, 'teams', 'Teams')
     if (!scoresObj || !Array.isArray(teamsArr)) continue
@@ -457,8 +460,10 @@ export function calculateAdvancement(
     const blue = pickCI<Record<string, unknown>>(scoresObj, 'blue', 'Blue')
     if (!red || !blue) continue
 
-    const redScore = parseFiniteInt(pickCI(red, 'finalScore', 'FinalScore', 'totalPointsNp', 'TotalPointsNp'), 0)
-    const blueScore = parseFiniteInt(pickCI(blue, 'finalScore', 'FinalScore', 'totalPointsNp', 'TotalPointsNp'), 0)
+    const redScore = parseFiniteInt(pickCI(red, 'finalScore', 'FinalScore', 'totalPointsNp', 'TotalPointsNp'), -1)
+    const blueScore = parseFiniteInt(pickCI(blue, 'finalScore', 'FinalScore', 'totalPointsNp', 'TotalPointsNp'), -1)
+    if (redScore < 0 || blueScore < 0) continue
+
     const winningAlliance = redScore > blueScore ? 'red' : (blueScore > redScore ? 'blue' : 'tie')
     const matchNum = parseFiniteInt(pickCI(m, 'matchNum', 'MatchNum', 'matchNumber', 'MatchNumber'), 0)
     const series = parseFiniteInt(pickCI(m, 'series', 'Series'), 0)
@@ -468,7 +473,7 @@ export function calculateAdvancement(
     }
     const isFinals = desc.length > 0
       ? (!desc.includes('upper bracket') && !desc.includes('lower bracket') && !desc.includes('semi') && !desc.includes('quarter') && desc.includes('final'))
-      : (series === 3 || (series === 0 && matchNum >= 5))
+      : (rawLevel === 'FINAL' || level === 'FINAL' || series === 3 || (series === 0 && matchNum >= 5))
 
     const matchCompleted = (redScore > 0 || blueScore > 0) && winningAlliance !== 'tie'
     const bracketStep = series > 0 ? series : matchNum

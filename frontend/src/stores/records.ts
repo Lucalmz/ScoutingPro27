@@ -44,8 +44,8 @@ function loadFromStorage<T>(key: string, defaultVal: T): T {
     return defaultVal
   }
 }
-import { getRecordTournamentLevel, getTournamentLevelOrder } from '@/utils/tournament'
-export { getRecordTournamentLevel, getTournamentLevelOrder }
+import { getRecordMatchSeries, getRecordTournamentLevel, getTournamentLevelOrder } from '@/utils/tournament'
+export { getRecordMatchSeries, getRecordTournamentLevel, getTournamentLevelOrder }
 
 const ACTIVE_RECORDS_EVENT_KEY = 'sp27_records_active_event_id'
 const officialMatchesStorageKey = (eid: string) => `sp27_official_matches_${eid}`
@@ -336,11 +336,17 @@ export const useRecordStore = defineStore('records', () => {
 
   const notifiedConflictCoords = new Set<string>()
 
+  function formatConflictLevelToken(r: ScoutingRecord): string {
+    const lvl = getRecordTournamentLevel(r)
+    const ser = getRecordMatchSeries(r)
+    return ser > 0 ? `${lvl}_S${ser}` : lvl
+  }
+
   const conflictCoords = computed<Set<string>>(() => {
     const map = new Map<string, Set<string>>()
     for (const r of records.value) {
       if (r.isDeleted) continue
-      const key = `${r.eventId || ''}:${getRecordTournamentLevel(r)}:${r.matchNumber}:${r.teamNumber}`
+      const key = `${r.eventId || ''}:${formatConflictLevelToken(r)}:${r.matchNumber}:${r.teamNumber}`
       let scouts = map.get(key)
       if (!scouts) {
         scouts = new Set<string>()
@@ -365,7 +371,7 @@ export const useRecordStore = defineStore('records', () => {
     for (const r of records.value) {
       if (r.isDeleted) continue
       if (targetEventId && r.eventId !== targetEventId) continue
-      const key = `${r.eventId || ''}:${getRecordTournamentLevel(r)}:${r.matchNumber}:${r.teamNumber}`
+      const key = `${r.eventId || ''}:${formatConflictLevelToken(r)}:${r.matchNumber}:${r.teamNumber}`
       let set = coordScouts.get(key)
       if (!set) {
         set = new Set<string>()
@@ -377,7 +383,7 @@ export const useRecordStore = defineStore('records', () => {
     const newlyConflicted = new Set<string>()
     for (const r of records.value) {
       if (targetEventId && r.eventId !== targetEventId) continue
-      const key = `${r.eventId || ''}:${getRecordTournamentLevel(r)}:${r.matchNumber}:${r.teamNumber}`
+      const key = `${r.eventId || ''}:${formatConflictLevelToken(r)}:${r.matchNumber}:${r.teamNumber}`
       const isMultiScout = !r.isDeleted && (coordScouts.get(key)?.size ?? 0) > 1
       if (Boolean(r.isConflict) !== isMultiScout) {
         r.isConflict = isMultiScout

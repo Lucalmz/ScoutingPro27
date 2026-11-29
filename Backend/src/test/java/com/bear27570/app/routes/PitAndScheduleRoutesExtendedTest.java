@@ -144,6 +144,49 @@ class PitAndScheduleRoutesExtendedTest {
                 assertThat(dao.findSchedulesByEvent(f.eventId)).isEmpty();
                 assertThat(dao.findAssignmentsByEvent(f.eventId)).isEmpty();
             });
+
+            // 6. Multi-series Playoff coexistence & negative series validation
+            String playoffMultiSeries = """
+                {
+                  "replace": true,
+                  "items": [
+                    {"matchNumber":1,"tournamentLevel":"FINAL","series":14,"description":"Finals 1","red1":27570,"red2":11115,"blue1":8417,"blue2":18457},
+                    {"matchNumber":1,"tournamentLevel":"PLAYOFF","series":1,"description":"Upper Bracket 1","red1":101,"red2":102,"blue1":103,"blue2":104},
+                    {"matchNumber":1,"tournamentLevel":"QUALIFICATION","series":9,"red1":501,"red2":502,"blue1":503,"blue2":504}
+                  ],
+                  "assignments": [
+                    {"matchNumber":1,"tournamentLevel":"PLAYOFF","series":1,"station":"red1","teamNumber":101,"scoutId":"%s","scoutName":"ScoutA"},
+                    {"matchNumber":1,"tournamentLevel":"PLAYOFF","series":14,"station":"red1","teamNumber":27570,"scoutId":"%s","scoutName":"ScoutB"}
+                  ]
+                }
+                """.formatted(f.scoutAId, f.scoutBId);
+            var playoffRes = client.post("/api/events/" + f.eventId + "/schedule/batch", playoffMultiSeries,
+                    b -> b.header("Authorization", "Bearer " + f.hostToken));
+            assertThat(playoffRes.code()).isEqualTo(200);
+            assertThat(JsonParser.parseString(playoffRes.body().string()).getAsJsonObject().get("count").getAsInt()).isEqualTo(3);
+
+            support.jdbi.useExtension(ScheduleDao.class, dao -> {
+                var all = dao.findSchedulesByEvent(f.eventId);
+                assertThat(all).hasSize(3);
+                // Sorted: QUALIFICATION (series forced 0) -> PLAYOFF series=1 -> PLAYOFF series=14
+                assertThat(all.get(0).getTournamentLevel()).isEqualTo("QUALIFICATION");
+                assertThat(all.get(0).getSeries()).isEqualTo(0);
+                assertThat(all.get(1).getTournamentLevel()).isEqualTo("PLAYOFF");
+                assertThat(all.get(1).getSeries()).isEqualTo(1);
+                assertThat(all.get(1).getDescription()).isEqualTo("Upper Bracket 1");
+                assertThat(all.get(2).getTournamentLevel()).isEqualTo("PLAYOFF");
+                assertThat(all.get(2).getSeries()).isEqualTo(14);
+                assertThat(all.get(2).getDescription()).isEqualTo("Finals 1");
+
+                // Assignments isolated by series
+                assertThat(dao.findAssignment(f.eventId, 1, "PLAYOFF", 1, "red1").getScoutId()).isEqualTo(f.scoutAId);
+                assertThat(dao.findAssignment(f.eventId, 1, "PLAYOFF", 14, "red1").getScoutId()).isEqualTo(f.scoutBId);
+            });
+
+            var negSeriesRes = client.post("/api/events/" + f.eventId + "/schedule/batch",
+                    "{\"items\":[{\"matchNumber\":1,\"tournamentLevel\":\"PLAYOFF\",\"series\":-1}]}",
+                    b -> b.header("Authorization", "Bearer " + f.hostToken));
+            assertThat(negSeriesRes.code()).isEqualTo(400);
         });
     }
 

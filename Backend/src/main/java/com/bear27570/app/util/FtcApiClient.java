@@ -3,6 +3,7 @@ package com.bear27570.app.util;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -97,117 +98,300 @@ public class FtcApiClient {
     }
 
     /**
-     * 获取指定赛季与赛事代码的比赛结果列表，并转换为规整的 OfficialMatch 列表
+     * 获取指定赛季与赛事代码的比赛列表与成绩，并转换为规整的 OfficialMatch 列表。
+     * 优先采用双通道 /schedule/{eventCode}/qual/hybrid 与 /schedule/{eventCode}/playoff/hybrid
+     * （同时包含未开赛与已完赛场次、station/onField 与 series/description 元数据），
+     * 若混合赛程接口未就绪或返回空，则回退至 /matches/{eventCode}。
      *
-     * @param season          FTC 赛季年份 (如 2024, 2025)
+     * @param season          FTC 赛季年份 (如 2025, 2026)
      * @param eventCode       赛事代码 (如 CNCMPLB, AUCMP)
      * @param tournamentLevel 可选赛程级别 (如 qual, qualification, playoff)
      * @return 归一化后的比赛列表 JsonArray
      */
     public JsonArray fetchNormalizedMatches(int season, String eventCode, String tournamentLevel) throws Exception {
-        String path = "/v2.0/" + season + "/matches/" + eventCode;
+        List<JsonObject> collected = new ArrayList<>();
+
         if (tournamentLevel != null && !tournamentLevel.isBlank()) {
-            String normalizedLevel = tournamentLevel.trim().toLowerCase(Locale.ROOT).startsWith("play") ? "playoff" : "qual";
-            path += "?tournamentLevel=" + normalizedLevel;
+            boolean isPlayoff = isPlayoffInput(tournamentLevel);
+            String apiLevel = isPlayoff ? "playoff" : "qual";
+            String forcedLevel = isPlayoff ? "PLAYOFF" : "QUALIFICATION";
+
+            String hybridPath = "/v2.0/" + season + "/schedule/" + eventCode + "/" + apiLevel + "/hybrid";
+            JsonObject hybridObj = fetchJsonWithCache(hybridPath);
+            collectNormalizedArray(hybridObj, "schedule", forcedLevel, collected);
+
+            if (collected.isEmpty()) {
+                String matchesPath = "/v2.0/" + season + "/matches/" + eventCode + "?tournamentLevel=" + apiLevel;
+                JsonObject matchesObj = fetchJsonWithCache(matchesPath);
+                collectNormalizedArray(matchesObj, "matches", forcedLevel, collected);
+            }
+        } else {
+            String qualHybridPath = "/v2.0/" + season + "/schedule/" + eventCode + "/qual/hybrid";
+            JsonObject qualHybridObj = fetchJsonWithCache(qualHybridPath);
+            collectNormalizedArray(qualHybridObj, "schedule", "QUALIFICATION", collected);
+
+            String playoffHybridPath = "/v2.0/" + season + "/schedule/" + eventCode + "/playoff/hybrid";
+            JsonObject playoffHybridObj = fetchJsonWithCache(playoffHybridPath);
+            collectNormalizedArray(playoffHybridObj, "schedule", "PLAYOFF", collected);
+
+            if (collected.isEmpty()) {
+                String matchesPath = "/v2.0/" + season + "/matches/" + eventCode;
+                JsonObject matchesObj = fetchJsonWithCache(matchesPath);
+                collectNormalizedArray(matchesObj, "matches", null, collected);
+            }
         }
 
-        JsonObject rawObj = fetchJsonWithCache(path);
-        if (rawObj == null || !rawObj.has("matches") || rawObj.get("matches").isJsonNull()) {
-            return new JsonArray();
+        // 去重：以 (tournamentLevel, series, matchNum) 为复合键，优先保留已出分场次
+        Map<String, JsonObject> deduped = new LinkedHashMap<>();
+        for (JsonObject matchObj : collected) {
+            String lvl = getStrCI(matchObj, "QUALIFICATION", "tournamentLevel");
+            int series = getIntCI(matchObj, 0, "series");
+            int matchNum = getIntCI(matchObj, 0, "matchNum");
+            String key = lvl + "|" + series + "|" + matchNum;
+            JsonObject existing = deduped.get(key);
+            if (existing == null || (!hasScoreObject(existing) && hasScoreObject(matchObj))) {
+                deduped.put(key, matchObj);
+            }
         }
 
-        JsonArray rawMatches = rawObj.getAsJsonArray("matches");
+        List<JsonObject> sorted = new ArrayList<>(deduped.values());
+        sorted.sort((a, b) -> {
+            int ordA = tournamentLevelOrder(getStrCI(a, "QUALIFICATION", "tournamentLevel"));
+            int ordB = tournamentLevelOrder(getStrCI(b, "QUALIFICATION", "tournamentLevel"));
+            if (ordA != ordB) return Integer.compare(ordA, ordB);
+            int serA = getIntCI(a, 0, "series");
+            int serB = getIntCI(b, 0, "series");
+            if (serA != serB) return Integer.compare(serA, serB);
+            return Integer.compare(getIntCI(a, 0, "matchNum"), getIntCI(b, 0, "matchNum"));
+        });
+
         JsonArray normalizedMatches = new JsonArray();
+        for (JsonObject item : sorted) {
+            normalizedMatches.add(item);
+        }
+        return normalizedMatches;
+    }
 
-        for (JsonElement mElem : rawMatches) {
-            if (!mElem.isJsonObject()) continue;
-            JsonObject m = mElem.getAsJsonObject();
+    private static void collectNormalizedArray(
+            JsonObject container,
+            String arrayKey,
+            String forcedCanonicalLevel,
+            List<JsonObject> out
+    ) {
+        if (container == null) return;
+        String altKey = Character.toUpperCase(arrayKey.charAt(0)) + arrayKey.substring(1);
+        JsonArray rawArr = null;
+        if (container.has(arrayKey) && !container.get(arrayKey).isJsonNull() && container.get(arrayKey).isJsonArray()) {
+            rawArr = container.getAsJsonArray(arrayKey);
+        } else if (container.has(altKey) && !container.get(altKey).isJsonNull() && container.get(altKey).isJsonArray()) {
+            rawArr = container.getAsJsonArray(altKey);
+        }
+        if (rawArr == null) return;
 
-            int matchNum = m.has("matchNumber") && !m.get("matchNumber").isJsonNull() ? m.get("matchNumber").getAsInt() : 0;
-            String level = m.has("tournamentLevel") && !m.get("tournamentLevel").isJsonNull() ? m.get("tournamentLevel").getAsString() : "QUALIFICATION";
-
-            // 罚分计算与净得分映射 (Penalty Scoring Nuance):
-            // scoreRedFinal: 红方最终总得分（包含蓝方犯规送给红方的加分）
-            // scoreBlueFinal: 蓝方最终总得分（包含红方犯规送给蓝方的加分）
-            // scoreRedFoul: 红方犯规失分 / 送给蓝方的加分 (Red foul points committed)
-            // scoreBlueFoul: 蓝方犯规失分 / 送给红方的加分 (Blue foul points committed)
-            //
-            // 红队净得分 totalPointsNp = scoreRedFinal - scoreBlueFoul (扣除对方送的犯规分)
-            // 蓝队净得分 totalPointsNp = scoreBlueFinal - scoreRedFoul (扣除对方送的犯规分)
-            // 红队犯规扣分 penaltyPointsCommitted = scoreRedFoul
-            // 蓝队犯规扣分 penaltyPointsCommitted = scoreBlueFoul
-
-            JsonObject normMatch = new JsonObject();
-            normMatch.addProperty("matchNum", matchNum);
-            normMatch.addProperty("tournamentLevel", level);
-            if (m.has("series") && !m.get("series").isJsonNull()) {
-                normMatch.addProperty("series", m.get("series").getAsInt());
-            } else if (m.has("Series") && !m.get("Series").isJsonNull()) {
-                normMatch.addProperty("series", m.get("Series").getAsInt());
+        for (JsonElement elem : rawArr) {
+            if (!elem.isJsonObject()) continue;
+            JsonObject normalized = normalizeMatchObject(elem.getAsJsonObject(), forcedCanonicalLevel);
+            if (normalized != null) {
+                out.add(normalized);
             }
-            if (m.has("description") && !m.get("description").isJsonNull()) {
-                normMatch.addProperty("description", m.get("description").getAsString());
-            } else if (m.has("Description") && !m.get("Description").isJsonNull()) {
-                normMatch.addProperty("description", m.get("Description").getAsString());
-            }
+        }
+    }
 
-            boolean hasScores = m.has("scoreRedFinal") && !m.get("scoreRedFinal").isJsonNull();
-            if (hasScores) {
-                int scoreRedFinal = m.get("scoreRedFinal").getAsInt();
-                int scoreRedFoul = m.has("scoreRedFoul") && !m.get("scoreRedFoul").isJsonNull() ? m.get("scoreRedFoul").getAsInt() : 0;
-                int scoreBlueFinal = m.has("scoreBlueFinal") && !m.get("scoreBlueFinal").isJsonNull() ? m.get("scoreBlueFinal").getAsInt() : 0;
-                int scoreBlueFoul = m.has("scoreBlueFoul") && !m.get("scoreBlueFoul").isJsonNull() ? m.get("scoreBlueFoul").getAsInt() : 0;
-
-                int redTotalNp = Math.max(0, scoreRedFinal - scoreBlueFoul);
-                int blueTotalNp = Math.max(0, scoreBlueFinal - scoreRedFoul);
-
-                JsonObject scoresObj = new JsonObject();
-                JsonObject redObj = new JsonObject();
-                redObj.addProperty("penaltyPointsCommitted", scoreRedFoul);
-                redObj.addProperty("totalPointsNp", redTotalNp);
-                redObj.addProperty("finalScore", scoreRedFinal);
-                if (m.has("totalTipsRed") && !m.get("totalTipsRed").isJsonNull()) {
-                    redObj.addProperty("totalTips", m.get("totalTipsRed").getAsInt());
-                }
-
-                JsonObject blueObj = new JsonObject();
-                blueObj.addProperty("penaltyPointsCommitted", scoreBlueFoul);
-                blueObj.addProperty("totalPointsNp", blueTotalNp);
-                blueObj.addProperty("finalScore", scoreBlueFinal);
-                if (m.has("totalTipsBlue") && !m.get("totalTipsBlue").isJsonNull()) {
-                    blueObj.addProperty("totalTips", m.get("totalTipsBlue").getAsInt());
-                }
-
-                scoresObj.add("red", redObj);
-                scoresObj.add("blue", blueObj);
-                normMatch.add("scores", scoresObj);
-            } else {
-                normMatch.add("scores", null);
-            }
-
-            JsonArray teamsArr = new JsonArray();
-            if (m.has("teams") && m.get("teams").isJsonArray()) {
-                for (JsonElement tElem : m.getAsJsonArray("teams")) {
-                    if (!tElem.isJsonObject()) continue;
-                    JsonObject t = tElem.getAsJsonObject();
-                    int teamNum = t.has("teamNumber") && !t.get("teamNumber").isJsonNull() ? t.get("teamNumber").getAsInt() : 0;
-                    String station = t.has("station") && !t.get("station").isJsonNull() ? t.get("station").getAsString() : "";
-                    String alliance = (station.toLowerCase().startsWith("red")) ? "Red" : "Blue";
-
-                    JsonObject teamObj = new JsonObject();
-                    teamObj.addProperty("teamNumber", teamNum);
-                    teamObj.addProperty("alliance", alliance);
-                    if (t.has("dq")) teamObj.addProperty("dq", t.get("dq").getAsBoolean());
-                    if (t.has("onField")) teamObj.addProperty("onField", t.get("onField").getAsBoolean());
-                    teamsArr.add(teamObj);
-                }
-            }
-            normMatch.add("teams", teamsArr);
-
-            normalizedMatches.add(normMatch);
+    private static JsonObject normalizeMatchObject(JsonObject m, String forcedCanonicalLevel) {
+        String rawLevel = getStrCI(m, forcedCanonicalLevel != null ? forcedCanonicalLevel : "QUALIFICATION",
+                "tournamentLevel", "TournamentLevel").toUpperCase(Locale.ROOT);
+        if ("PRACTICE".equals(rawLevel)) {
+            return null;
         }
 
-        return normalizedMatches;
+        String canonicalLevel;
+        if (forcedCanonicalLevel != null) {
+            canonicalLevel = forcedCanonicalLevel;
+        } else if (isPlayoffToken(rawLevel)) {
+            canonicalLevel = "PLAYOFF";
+        } else {
+            canonicalLevel = "QUALIFICATION";
+        }
+
+        int matchNum = getIntCI(m, 0, "matchNumber", "MatchNumber", "matchNum", "MatchNum");
+        int rawSeries = getIntCI(m, 0, "series", "Series");
+        int series = "PLAYOFF".equals(canonicalLevel) ? Math.max(0, rawSeries) : 0;
+
+        String rawDesc = getStrCI(m, "", "description", "Description");
+        String description = rawDesc.isBlank() ? null : (rawDesc.length() <= 120 ? rawDesc : rawDesc.substring(0, 120));
+        String startTime = getStrCI(m, "", "startTime", "StartTime", "actualStartTime", "ActualStartTime");
+
+        JsonObject normMatch = new JsonObject();
+        normMatch.addProperty("matchNum", matchNum);
+        normMatch.addProperty("tournamentLevel", canonicalLevel);
+        normMatch.addProperty("rawTournamentLevel", rawLevel);
+        normMatch.addProperty("series", series);
+        if (description != null) {
+            normMatch.addProperty("description", description);
+        }
+        if (!startTime.isBlank()) {
+            normMatch.addProperty("startTime", startTime);
+        }
+
+        Integer scoreRedFinal = getNullableIntCI(m, "scoreRedFinal", "ScoreRedFinal");
+        Integer scoreBlueFinal = getNullableIntCI(m, "scoreBlueFinal", "ScoreBlueFinal");
+        if (scoreRedFinal != null && scoreBlueFinal != null) {
+            int scoreRedFoul = getIntCI(m, 0, "scoreRedFoul", "ScoreRedFoul");
+            int scoreBlueFoul = getIntCI(m, 0, "scoreBlueFoul", "ScoreBlueFoul");
+
+            int redTotalNp = Math.max(0, scoreRedFinal - scoreBlueFoul);
+            int blueTotalNp = Math.max(0, scoreBlueFinal - scoreRedFoul);
+
+            JsonObject scoresObj = new JsonObject();
+            JsonObject redObj = new JsonObject();
+            redObj.addProperty("penaltyPointsCommitted", scoreRedFoul);
+            redObj.addProperty("totalPointsNp", redTotalNp);
+            redObj.addProperty("finalScore", scoreRedFinal);
+            Integer tipsRed = getNullableIntCI(m, "totalTipsRed", "TotalTipsRed");
+            if (tipsRed != null) {
+                redObj.addProperty("totalTips", tipsRed);
+            }
+
+            JsonObject blueObj = new JsonObject();
+            blueObj.addProperty("penaltyPointsCommitted", scoreBlueFoul);
+            blueObj.addProperty("totalPointsNp", blueTotalNp);
+            blueObj.addProperty("finalScore", scoreBlueFinal);
+            Integer tipsBlue = getNullableIntCI(m, "totalTipsBlue", "TotalTipsBlue");
+            if (tipsBlue != null) {
+                blueObj.addProperty("totalTips", tipsBlue);
+            }
+
+            scoresObj.add("red", redObj);
+            scoresObj.add("blue", blueObj);
+            normMatch.add("scores", scoresObj);
+        } else {
+            normMatch.add("scores", JsonNull.INSTANCE);
+        }
+
+        List<JsonObject> teamObjs = new ArrayList<>();
+        JsonElement teamsEl = m.has("teams") ? m.get("teams") : m.get("Teams");
+        if (teamsEl != null && teamsEl.isJsonArray()) {
+            for (JsonElement tElem : teamsEl.getAsJsonArray()) {
+                if (!tElem.isJsonObject()) continue;
+                JsonObject t = tElem.getAsJsonObject();
+                int teamNum = getIntCI(t, 0, "teamNumber", "TeamNumber");
+                if (teamNum <= 0) continue;
+
+                String station = getStrCI(t, "", "station", "Station");
+                String alliance = station.toLowerCase(Locale.ROOT).startsWith("red")
+                        ? "Red"
+                        : (station.toLowerCase(Locale.ROOT).startsWith("blue") ? "Blue"
+                        : getStrCI(t, "Blue", "alliance", "Alliance"));
+
+                JsonObject teamObj = new JsonObject();
+                teamObj.addProperty("teamNumber", teamNum);
+                teamObj.addProperty("alliance", alliance);
+                if (!station.isBlank()) {
+                    teamObj.addProperty("station", station);
+                }
+                Boolean dq = getNullableBoolCI(t, "dq", "Dq");
+                if (dq != null) teamObj.addProperty("dq", dq);
+                Boolean onField = getNullableBoolCI(t, "onField", "OnField");
+                teamObj.addProperty("onField", onField != null ? onField : Boolean.TRUE);
+                Boolean surrogate = getNullableBoolCI(t, "surrogate", "Surrogate");
+                if (surrogate != null && surrogate) teamObj.addProperty("surrogate", true);
+                Boolean noShow = getNullableBoolCI(t, "noShow", "NoShow");
+                if (noShow != null && noShow) teamObj.addProperty("noShow", true);
+                teamObjs.add(teamObj);
+            }
+        }
+
+        teamObjs.sort(Comparator.comparingInt(t -> stationSortOrder(getStrCI(t, "", "station"), getStrCI(t, "", "alliance"))));
+        JsonArray teamsArr = new JsonArray();
+        for (JsonObject t : teamObjs) {
+            teamsArr.add(t);
+        }
+        normMatch.add("teams", teamsArr);
+
+        return normMatch;
+    }
+
+    private static boolean isPlayoffInput(String tournamentLevel) {
+        String lower = tournamentLevel.trim().toLowerCase(Locale.ROOT);
+        return lower.startsWith("play") || lower.startsWith("semi") || lower.startsWith("final") || lower.startsWith("elim");
+    }
+
+    private static boolean isPlayoffToken(String upperToken) {
+        return "PLAYOFF".equals(upperToken)
+                || "SEMIFINAL".equals(upperToken)
+                || "FINAL".equals(upperToken)
+                || "ELIM".equals(upperToken)
+                || "ELIMINATION".equals(upperToken);
+    }
+
+    private static int tournamentLevelOrder(String level) {
+        if ("QUALIFICATION".equalsIgnoreCase(level)) return 1;
+        if ("PLAYOFF".equalsIgnoreCase(level)) return 2;
+        return 3;
+    }
+
+    private static boolean hasScoreObject(JsonObject m) {
+        return m != null && m.has("scores") && !m.get("scores").isJsonNull() && m.get("scores").isJsonObject();
+    }
+
+    private static int stationSortOrder(String station, String alliance) {
+        String s = station != null ? station.trim().toLowerCase(Locale.ROOT) : "";
+        return switch (s) {
+            case "red1" -> 1;
+            case "red2" -> 2;
+            case "red3" -> 3;
+            case "blue1" -> 4;
+            case "blue2" -> 5;
+            case "blue3" -> 6;
+            default -> "red".equalsIgnoreCase(alliance) ? 7 : ("blue".equalsIgnoreCase(alliance) ? 8 : 99);
+        };
+    }
+
+    private static String getStrCI(JsonObject obj, String fallback, String... keys) {
+        if (obj == null || keys == null) return fallback;
+        for (String key : keys) {
+            if (key != null && obj.has(key) && !obj.get(key).isJsonNull() && obj.get(key).isJsonPrimitive()) {
+                return obj.get(key).getAsString().trim();
+            }
+        }
+        return fallback;
+    }
+
+    private static int getIntCI(JsonObject obj, int fallback, String... keys) {
+        Integer v = getNullableIntCI(obj, keys);
+        return v != null ? v : fallback;
+    }
+
+    private static Integer getNullableIntCI(JsonObject obj, String... keys) {
+        if (obj == null || keys == null) return null;
+        for (String key : keys) {
+            if (key == null || !obj.has(key) || obj.get(key).isJsonNull()) continue;
+            JsonElement el = obj.get(key);
+            if (!el.isJsonPrimitive()) continue;
+            try {
+                return el.getAsInt();
+            } catch (NumberFormatException ignored) {
+                try {
+                    return Integer.parseInt(el.getAsString().trim());
+                } catch (NumberFormatException ignored2) {
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Boolean getNullableBoolCI(JsonObject obj, String... keys) {
+        if (obj == null || keys == null) return null;
+        for (String key : keys) {
+            if (key == null || !obj.has(key) || obj.get(key).isJsonNull()) continue;
+            JsonElement el = obj.get(key);
+            if (!el.isJsonPrimitive()) continue;
+            if (el.getAsJsonPrimitive().isBoolean()) return el.getAsBoolean();
+            String s = el.getAsString().trim().toLowerCase(Locale.ROOT);
+            if ("true".equals(s)) return Boolean.TRUE;
+            if ("false".equals(s)) return Boolean.FALSE;
+        }
+        return null;
     }
 
     /**

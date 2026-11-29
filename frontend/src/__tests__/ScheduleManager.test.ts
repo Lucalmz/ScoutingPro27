@@ -244,7 +244,8 @@ describe('ScheduleManager business logic & UI flows', () => {
       'scout-2',
       'ScoutTwo',
       true,
-      'QUALIFICATION'
+      'QUALIFICATION',
+      0
     )
 
     // Select first row by clicking it and verify bulk action bar appears
@@ -286,7 +287,7 @@ describe('ScheduleManager business logic & UI flows', () => {
     expect(goScoutBtn.exists()).toBe(true)
     await goScoutBtn.trigger('click')
     expect(wrapper.emitted('startScouting')?.[0]).toEqual([
-      { matchNumber: 1, teamNumber: 27570, allianceColor: 'red', tournamentLevel: 'QUALIFICATION' }
+      { matchNumber: 1, teamNumber: 27570, allianceColor: 'red', tournamentLevel: 'QUALIFICATION', series: 0 }
     ])
   })
 
@@ -309,5 +310,32 @@ describe('ScheduleManager business logic & UI flows', () => {
     await clearBtn.trigger('click')
     expect(mockShowConfirm).toHaveBeenCalledTimes(2)
     expect(scheduleStore.clearSchedule).toHaveBeenCalledWith('evt-1')
+  })
+
+  it('renders Playoff series badge and description and keeps unplayed hybrid matches pending', () => {
+    const scheduleStore = useScheduleStore()
+    scheduleStore.loadSchedule = vi.fn().mockResolvedValue(undefined)
+    scheduleStore.schedules = [
+      {
+        eventId: 'evt-1',
+        matchNumber: 1,
+        tournamentLevel: 'PLAYOFF',
+        series: 14,
+        description: 'Finals Match 1',
+        red1: 27570,
+        red2: 1111,
+        blue1: 2222,
+        blue2: 3333,
+        scoreRedFinal: null,
+        scoreBlueFinal: null
+      }
+    ]
+    const wrapper = track(mount(ScheduleManager, {
+      props: { event: baseEvent, isHost: true },
+      global: { plugins: [i18n], stubs: { PitStatusIndicator: true, ScheduleImportModal: true, ScheduleAuditModal: true } }
+    }))
+    expect(wrapper.find('.match-badge').text()).toBe('P14-1')
+    expect(wrapper.find('.match-desc-sub').text()).toBe('Finals Match 1')
+    expect(wrapper.find('.score-pending').text()).toBe('—')
   })
 })

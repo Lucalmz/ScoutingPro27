@@ -11,9 +11,11 @@ const props = defineProps<{
     allianceColor: 'red' | 'blue'
     station: string
     tournamentLevel?: string
+    series?: number
   } | null
   allianceColor: 'none' | 'red' | 'blue'
   currentTournamentLevel: string
+  matchSeries?: string
   matchNumber: string
   team: MobileTeamScoutData
   bannedTeams: number[]
@@ -30,9 +32,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   clearDraft: []
-  applyTask: [task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string }]
+  applyTask: [task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number }]
   'update:allianceColor': [color: 'none' | 'red' | 'blue']
   'update:currentTournamentLevel': [level: string]
+  'update:matchSeries': [val: string]
   'update:matchNumber': [val: string]
   incrementMatch: []
   decrementMatch: []
@@ -59,6 +62,9 @@ function selectAlliance(color: 'red' | 'blue') {
 
 function selectLevel(level: string) {
   emit('update:currentTournamentLevel', level)
+  if (level !== 'PLAYOFF') {
+    emit('update:matchSeries', '0')
+  }
   hapticSelection()
 }
 </script>
@@ -153,6 +159,21 @@ function selectLevel(level: string) {
         >
           {{ t('wizard.level_playoff') }}
         </button>
+      </div>
+    </div>
+
+    <div v-if="currentTournamentLevel === 'PLAYOFF'" class="input-block">
+      <label class="field-label">{{ t('scouting.match_series') }}</label>
+      <div class="number-input-wrap">
+        <input
+          type="number"
+          min="0"
+          inputmode="numeric"
+          :value="matchSeries ?? '0'"
+          @input="emit('update:matchSeries', ($event.target as HTMLInputElement).value)"
+          class="giant-num-input"
+          placeholder="0"
+        />
       </div>
     </div>
 

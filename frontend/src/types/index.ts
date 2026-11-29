@@ -101,6 +101,7 @@ export interface ScoutingRecord {
 export interface ScoutingFormData {
   matchNumber: number
   tournamentLevel?: string
+  matchSeries?: number
   teamNumber: number
   allianceColor: 'none' | 'red' | 'blue'
   isBroken: boolean
@@ -144,13 +145,23 @@ export interface ScoutingFormData {
 export interface OfficialMatch {
   matchNum: number
   tournamentLevel?: string
+  rawTournamentLevel?: string
   series?: number
-  description?: string
+  description?: string | null
+  startTime?: string | null
   scores: {
     red: { penaltyPointsCommitted: number; totalPointsNp: number; finalScore?: number; totalTips?: number }
     blue: { penaltyPointsCommitted: number; totalPointsNp: number; finalScore?: number; totalTips?: number }
   } | null
-  teams: { teamNumber: number; alliance: string }[]
+  teams: {
+    teamNumber: number
+    alliance: string
+    station?: string
+    dq?: boolean
+    onField?: boolean
+    surrogate?: boolean
+    noShow?: boolean
+  }[]
 }
 
 export type SyncStatus = 'PENDING' | 'SYNCED'
@@ -184,6 +195,8 @@ export interface MatchScheduleItem {
   eventId: string
   matchNumber: number
   tournamentLevel?: string
+  series?: number
+  description?: string | null
   red1: number
   red2: number
   blue1: number
@@ -198,6 +211,7 @@ export interface ScoutAssignment {
   eventId: string
   matchNumber: number
   tournamentLevel?: string
+  series?: number
   station: StationType
   teamNumber: number
   scoutId?: string | null
@@ -856,6 +870,7 @@ export interface AiContextSections {
 export interface AiContextFocusMatch {
   matchNumber: number
   tournamentLevel?: string
+  series?: number
 }
 
 export interface AiContextConfig {

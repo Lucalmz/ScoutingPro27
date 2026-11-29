@@ -8,7 +8,12 @@ import {
   saveScoutAssignments
 } from '@/services/api'
 import { useConnectionStore } from './connection'
-import { getTournamentLevelOrder } from '@/utils/tournament'
+import {
+  getMatchCompositeKey,
+  getTournamentLevelOrder,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 import { i18n } from '@/i18n'
 import {
   CRDT_TABLES,
@@ -24,8 +29,43 @@ import {
   writeScheduleToCrdt
 } from '@/services/crdt'
 
+function stationRank(station?: string): number {
+  const s = (station || '').trim().toLowerCase()
+  if (s === 'red1' || s === 'blue1') return 1
+  if (s === 'red2' || s === 'blue2') return 2
+  if (s === 'red3' || s === 'blue3') return 3
+  return 99
+}
+
+export function pickAllianceStarters(
+  teams: OfficialMatch['teams'],
+  alliance: 'Red' | 'Blue'
+): [number, number] {
+  const prefix = alliance.toLowerCase()
+  const allianceTeams = (teams || [])
+    .filter((t) => {
+      const a = (t.alliance || '').toLowerCase()
+      const st = (t.station || '').toLowerCase()
+      return a.startsWith(prefix) || st.startsWith(prefix)
+    })
+    .slice()
+    .sort((a, b) => stationRank(a.station) - stationRank(b.station))
+
+  const active = allianceTeams.filter((t) => t.onField !== false)
+  const starters = active.slice(0, 2)
+  if (starters.length < 2) {
+    for (const candidate of allianceTeams) {
+      if (starters.length >= 2) break
+      if (!starters.includes(candidate)) {
+        starters.push(candidate)
+      }
+    }
+  }
+  return [Number(starters[0]?.teamNumber) || 0, Number(starters[1]?.teamNumber) || 0]
+}
+
 /**
- * Deduplicate and normalize schedule items by numeric matchNumber
+ * Deduplicate and normalize schedule items by (tournamentLevel, series, matchNumber)
  */
 export function deduplicateSchedules(list: MatchScheduleItem[]): MatchScheduleItem[] {
   if (!Array.isArray(list)) return []
@@ -35,13 +75,17 @@ export function deduplicateSchedules(list: MatchScheduleItem[]): MatchScheduleIt
     const num = Number(item.matchNumber)
     if (isNaN(num) || num <= 0) continue
 
-    const level = (item.tournamentLevel || 'QUALIFICATION').toUpperCase()
-    const key = `${level}_${num}`
+    const level = normalizeTournamentLevel(item.tournamentLevel)
+    const series = normalizeMatchSeries(item.series, level)
+    const description = typeof item.description === 'string' && item.description.trim() ? item.description.trim() : null
+    const key = getMatchCompositeKey(num, level, series)
 
     const normalized: MatchScheduleItem = {
       ...item,
       matchNumber: num,
-      tournamentLevel: item.tournamentLevel || 'QUALIFICATION',
+      tournamentLevel: level,
+      series,
+      description,
       red1: Number(item.red1) || 0,
       red2: Number(item.red2) || 0,
       blue1: Number(item.blue1) || 0,
@@ -52,6 +96,7 @@ export function deduplicateSchedules(list: MatchScheduleItem[]): MatchScheduleIt
     map.set(key, existing ? {
       ...existing,
       ...normalized,
+      description: normalized.description ?? existing.description ?? null,
       scoreRedFinal: normalized.scoreRedFinal ?? existing.scoreRedFinal,
       scoreBlueFinal: normalized.scoreBlueFinal ?? existing.scoreBlueFinal,
       red1: normalized.red1 || existing.red1,
@@ -63,6 +108,8 @@ export function deduplicateSchedules(list: MatchScheduleItem[]): MatchScheduleIt
   return Array.from(map.values()).sort((a, b) => {
     const diffLevel = getTournamentLevelOrder(a.tournamentLevel) - getTournamentLevelOrder(b.tournamentLevel)
     if (diffLevel !== 0) return diffLevel
+    const diffSeries = (a.series || 0) - (b.series || 0)
+    if (diffSeries !== 0) return diffSeries
     return a.matchNumber - b.matchNumber
   })
 }
@@ -82,6 +129,7 @@ export const useScheduleStore = defineStore('schedule', () => {
   const dragAnchorMatch = ref<number | null>(null)
   const dragTargetMatch = ref<number | null>(null)
   const dragLevel = ref<string>('QUALIFICATION')
+  const dragAnchorSeries = ref<number>(0)
 
   const sortedSchedules = computed(() => {
     return deduplicateSchedules(schedules.value)
@@ -89,28 +137,37 @@ export const useScheduleStore = defineStore('schedule', () => {
 
   const selectedCount = computed(() => selectedMatches.value.size)
 
-  function getMatchSelectionKey(matchNumber: number | string, tournamentLevel?: string): string {
-    const level = (tournamentLevel || 'QUALIFICATION').toUpperCase()
-    return `${level}_${Number(matchNumber)}`
+  function getMatchSelectionKey(matchNumber: number | string, tournamentLevel?: string, series = 0): string {
+    const level = normalizeTournamentLevel(tournamentLevel)
+    const s = normalizeMatchSeries(series, level)
+    return s > 0 ? `${level}_S${s}_${Number(matchNumber)}` : `${level}_${Number(matchNumber)}`
   }
 
-  function isMatchSelected(matchNumber: number | string, tournamentLevel?: string): boolean {
+  function isMatchSelected(matchNumber: number | string, tournamentLevel?: string, series = 0): boolean {
     const num = Number(matchNumber)
-    const key = getMatchSelectionKey(matchNumber, tournamentLevel)
-    return selectedMatches.value.has(key) || selectedMatches.value.has(num) || selectedMatches.value.has(String(num))
+    const level = normalizeTournamentLevel(tournamentLevel)
+    const s = normalizeMatchSeries(series, level)
+    const key = getMatchSelectionKey(matchNumber, level, s)
+    if (selectedMatches.value.has(key)) return true
+    if (s === 0 && level === 'QUALIFICATION') {
+      return selectedMatches.value.has(num) || selectedMatches.value.has(String(num))
+    }
+    return false
   }
 
-  function getAssignmentKey(matchNumber: number, station: StationType, tournamentLevel?: string): string {
-    const level = (tournamentLevel || 'QUALIFICATION').toUpperCase()
-    return `${level}_${Number(matchNumber)}_${station}`
+  function getAssignmentKey(matchNumber: number, station: StationType, tournamentLevel?: string, series = 0): string {
+    const level = normalizeTournamentLevel(tournamentLevel)
+    const s = normalizeMatchSeries(series, level)
+    return s > 0 ? `${level}_S${s}_${Number(matchNumber)}_${station}` : `${level}_${Number(matchNumber)}_${station}`
   }
 
-  function getStationAssignment(matchNumber: number, station: StationType, tournamentLevel?: string): ScoutAssignment | undefined {
-    const targetLevel = (tournamentLevel || 'QUALIFICATION').toUpperCase()
-    const direct = assignments.value[getAssignmentKey(Number(matchNumber), station, targetLevel)]
+  function getStationAssignment(matchNumber: number, station: StationType, tournamentLevel?: string, series = 0): ScoutAssignment | undefined {
+    const targetLevel = normalizeTournamentLevel(tournamentLevel)
+    const targetSeries = normalizeMatchSeries(series, targetLevel)
+    const direct = assignments.value[getAssignmentKey(Number(matchNumber), station, targetLevel, targetSeries)]
     if (direct) return direct
 
-    if (targetLevel === 'QUALIFICATION') {
+    if (targetLevel === 'QUALIFICATION' && targetSeries === 0) {
       const legacy = assignments.value[`${Number(matchNumber)}_${station}`]
       if (legacy) return legacy
     }
@@ -118,7 +175,8 @@ export const useScheduleStore = defineStore('schedule', () => {
     return Object.values(assignments.value).find(
       (a) => Number(a.matchNumber) === Number(matchNumber) &&
              a.station === station &&
-             (!a.tournamentLevel || a.tournamentLevel.toUpperCase() === targetLevel)
+             normalizeTournamentLevel(a.tournamentLevel) === targetLevel &&
+             normalizeMatchSeries(a.series, targetLevel) === targetSeries
     )
   }
 
@@ -138,22 +196,21 @@ export const useScheduleStore = defineStore('schedule', () => {
 
       const schedMap = new Map<string, MatchScheduleItem>()
       for (const s of schedules.value) {
-        const lvl = (s.tournamentLevel || 'QUALIFICATION').toUpperCase()
-        schedMap.set(`${lvl}_${s.matchNumber}`, s)
-        if (lvl === 'QUALIFICATION') {
-          schedMap.set(`QUALIFICATION_${s.matchNumber}`, s)
-        }
+        const lvl = normalizeTournamentLevel(s.tournamentLevel)
+        const ser = normalizeMatchSeries(s.series, lvl)
+        schedMap.set(getMatchCompositeKey(s.matchNumber, lvl, ser), s)
       }
 
       for (const a of Object.values(assignments.value)) {
         if (a.scoutId === scoutId) {
-          const lvl = (a.tournamentLevel || 'QUALIFICATION').toUpperCase()
+          const lvl = normalizeTournamentLevel(a.tournamentLevel)
+          const ser = normalizeMatchSeries(a.series, lvl)
           list.push({
             matchNumber: a.matchNumber,
             station: a.station,
             teamNumber: a.teamNumber,
             assignment: a,
-            schedule: schedMap.get(`${lvl}_${a.matchNumber}`) || schedMap.get(`QUALIFICATION_${a.matchNumber}`)
+            schedule: schedMap.get(getMatchCompositeKey(a.matchNumber, lvl, ser))
           })
         }
       }
@@ -161,6 +218,10 @@ export const useScheduleStore = defineStore('schedule', () => {
       return list.sort((a, b) => {
         const diffLevel = getTournamentLevelOrder(a.assignment.tournamentLevel) - getTournamentLevelOrder(b.assignment.tournamentLevel)
         if (diffLevel !== 0) return diffLevel
+        const diffSeries =
+          normalizeMatchSeries(a.assignment.series, a.assignment.tournamentLevel) -
+          normalizeMatchSeries(b.assignment.series, b.assignment.tournamentLevel)
+        if (diffSeries !== 0) return diffSeries
         return Number(a.matchNumber) - Number(b.matchNumber)
       })
     }
@@ -284,7 +345,7 @@ export const useScheduleStore = defineStore('schedule', () => {
         if (scopedFetchedAssign.length > 0 || Object.keys(assignments.value).length === 0) {
           const assignMap: Record<string, ScoutAssignment> = {}
           for (const a of scopedFetchedAssign) {
-            assignMap[getAssignmentKey(a.matchNumber, a.station, a.tournamentLevel)] = a
+            assignMap[getAssignmentKey(a.matchNumber, a.station, a.tournamentLevel, a.series ?? 0)] = a
           }
           assignments.value = assignMap
         }
@@ -334,7 +395,7 @@ export const useScheduleStore = defineStore('schedule', () => {
           crdtHandle.store.transaction(() => {
             if (replace) {
               const keepSchedIds = new Set(
-                cleanItems.map((i) => scheduleRowId(i.matchNumber, i.tournamentLevel || 'QUALIFICATION'))
+                cleanItems.map((i) => scheduleRowId(i.matchNumber, i.tournamentLevel || 'QUALIFICATION', i.series ?? 0))
               )
               const schedTable = crdtHandle.store.getTable(CRDT_TABLES.SCHEDULES)
               for (const [rId, row] of Object.entries(schedTable)) {
@@ -346,7 +407,7 @@ export const useScheduleStore = defineStore('schedule', () => {
 
               const keepAssignIds = new Set(
                 Object.values(assignments.value).map((a) =>
-                  assignmentRowId(a.matchNumber, a.station, a.tournamentLevel || 'QUALIFICATION')
+                  assignmentRowId(a.matchNumber, a.station, a.tournamentLevel || 'QUALIFICATION', a.series ?? 0)
                 )
               )
               const assignTable = crdtHandle.store.getTable(CRDT_TABLES.ASSIGNMENTS)
@@ -389,6 +450,8 @@ export const useScheduleStore = defineStore('schedule', () => {
   }
 
   function initStationAssignments(eventId: string, item: MatchScheduleItem, targetMap: Record<string, ScoutAssignment>) {
+    const level = normalizeTournamentLevel(item.tournamentLevel)
+    const series = normalizeMatchSeries(item.series, level)
     const stations: Array<{ station: StationType; teamNumber: number }> = [
       { station: 'red1', teamNumber: item.red1 },
       { station: 'red2', teamNumber: item.red2 },
@@ -396,13 +459,17 @@ export const useScheduleStore = defineStore('schedule', () => {
       { station: 'blue2', teamNumber: item.blue2 }
     ]
     for (const st of stations) {
-      const key = getAssignmentKey(item.matchNumber, st.station, item.tournamentLevel)
+      const key = getAssignmentKey(item.matchNumber, st.station, level, series)
       if (!targetMap[key]) {
+        const defaultId = series > 0
+          ? `${eventId}_${level}_S${series}_${item.matchNumber}_${st.station}`
+          : `${eventId}_${level}_${item.matchNumber}_${st.station}`
         targetMap[key] = {
-          id: `${eventId}_${item.tournamentLevel || 'QUALIFICATION'}_${item.matchNumber}_${st.station}`,
+          id: defaultId,
           eventId,
           matchNumber: item.matchNumber,
-          tournamentLevel: item.tournamentLevel || 'QUALIFICATION',
+          tournamentLevel: level,
+          series,
           station: st.station,
           teamNumber: st.teamNumber,
           scoutId: null,
@@ -411,6 +478,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       } else {
         // 更新队号
         targetMap[key].teamNumber = st.teamNumber
+        targetMap[key].series = series
       }
     }
   }
@@ -423,28 +491,33 @@ export const useScheduleStore = defineStore('schedule', () => {
 
     const items: MatchScheduleItem[] = []
     for (const m of officialMatches) {
-      if (!m.matchNum || !m.teams || m.teams.length < 2) continue
+      if (!m || !m.matchNum || !m.teams || m.teams.length < 2) continue
 
-      const redTeams = m.teams.filter((t) => (t.alliance || '').toLowerCase().startsWith('red'))
-      const blueTeams = m.teams.filter((t) => (t.alliance || '').toLowerCase().startsWith('blue'))
+      const level = normalizeTournamentLevel(m.tournamentLevel)
+      if (level === 'PRACTICE') continue
 
-      const red1 = redTeams[0]?.teamNumber || 0
-      const red2 = redTeams[1]?.teamNumber || 0
-      const blue1 = blueTeams[0]?.teamNumber || 0
-      const blue2 = blueTeams[1]?.teamNumber || 0
+      const [red1, red2] = pickAllianceStarters(m.teams, 'Red')
+      const [blue1, blue2] = pickAllianceStarters(m.teams, 'Blue')
 
       if (red1 === 0 && blue1 === 0) continue
 
-      const scoreRed = m.scores?.red ? ((m.scores.red as any).finalScore ?? m.scores.red.totalPointsNp) : null
-      const scoreBlue = m.scores?.blue ? ((m.scores.blue as any).finalScore ?? m.scores.blue.totalPointsNp) : null
+      const scoreRed = m.scores?.red ? ((m.scores.red as any).finalScore ?? m.scores.red.totalPointsNp ?? null) : null
+      const scoreBlue = m.scores?.blue ? ((m.scores.blue as any).finalScore ?? m.scores.blue.totalPointsNp ?? null) : null
 
-      const level = (m.tournamentLevel || 'QUALIFICATION').toUpperCase()
-      const id = level === 'PLAYOFF' ? `${eventId}_PLAYOFF_M${m.matchNum}` : `${eventId}_M${m.matchNum}`
+      const series = normalizeMatchSeries(m.series, level)
+      const description = typeof m.description === 'string' && m.description.trim() ? m.description.trim() : null
+      const id =
+        level === 'PLAYOFF'
+          ? (series > 0 ? `${eventId}_PLAYOFF_S${series}_M${m.matchNum}` : `${eventId}_PLAYOFF_M${m.matchNum}`)
+          : `${eventId}_M${m.matchNum}`
+
       items.push({
         id,
         eventId,
         matchNumber: m.matchNum,
         tournamentLevel: level,
+        series,
+        description,
         red1,
         red2,
         blue1,
@@ -520,14 +593,20 @@ export const useScheduleStore = defineStore('schedule', () => {
     scoutId: string | null,
     scoutName: string | null,
     broadcast = true,
-    tournamentLevel = 'QUALIFICATION'
+    tournamentLevel = 'QUALIFICATION',
+    series = 0
   ) {
-    const key = getAssignmentKey(matchNumber, station, tournamentLevel)
+    const normalizedLevel = normalizeTournamentLevel(tournamentLevel)
+    const normalizedSeries = normalizeMatchSeries(series, normalizedLevel)
+    const key = getAssignmentKey(matchNumber, station, normalizedLevel, normalizedSeries)
     const existing = assignments.value[key]
 
     // 获取当前队号
     const sched = schedules.value.find(
-      (s) => s.matchNumber === matchNumber && (!tournamentLevel || (s.tournamentLevel || 'QUALIFICATION').toUpperCase() === tournamentLevel.toUpperCase())
+      (s) =>
+        s.matchNumber === matchNumber &&
+        normalizeTournamentLevel(s.tournamentLevel) === normalizedLevel &&
+        normalizeMatchSeries(s.series, normalizedLevel) === normalizedSeries
     )
     let teamNumber = 0
     if (sched) {
@@ -539,11 +618,16 @@ export const useScheduleStore = defineStore('schedule', () => {
       teamNumber = existing.teamNumber
     }
 
+    const defaultId = normalizedSeries > 0
+      ? `${eventId}_${normalizedLevel}_S${normalizedSeries}_${matchNumber}_${station}`
+      : `${eventId}_${normalizedLevel}_${matchNumber}_${station}`
+
     const updated: ScoutAssignment = {
-      id: existing?.id || `${eventId}_${tournamentLevel || 'QUALIFICATION'}_${matchNumber}_${station}`,
+      id: existing?.id || defaultId,
       eventId,
       matchNumber,
-      tournamentLevel: tournamentLevel || existing?.tournamentLevel || 'QUALIFICATION',
+      tournamentLevel: normalizedLevel,
+      series: normalizedSeries,
       station,
       teamNumber,
       scoutId: scoutId || null,
@@ -573,13 +657,29 @@ export const useScheduleStore = defineStore('schedule', () => {
     }
   }
 
+  function parseSelectionKey(item: string | number, fallbackLevel: string, fallbackSeries: number) {
+    if (typeof item === 'string' && item.includes('_')) {
+      const parts = item.split('_')
+      const lvl = normalizeTournamentLevel(parts[0] || fallbackLevel)
+      if (parts.length >= 3 && /^S\d+$/i.test(parts[1] || '')) {
+        const ser = normalizeMatchSeries(Number(parts[1]!.slice(1)), lvl)
+        const num = Number(parts[2])
+        return { level: lvl, series: ser, matchNumber: num }
+      }
+      return { level: lvl, series: normalizeMatchSeries(fallbackSeries, lvl), matchNumber: Number(parts[1]) }
+    }
+    const lvl = normalizeTournamentLevel(fallbackLevel)
+    return { level: lvl, series: normalizeMatchSeries(fallbackSeries, lvl), matchNumber: Number(item) }
+  }
+
   // --- 批量对选中的比赛排班 (支持留空) ---
   async function batchAssignSelected(
     eventId: string,
     stationTarget: StationType | 'all',
     scoutId: string | null,
     scoutName: string | null,
-    tournamentLevel = 'QUALIFICATION'
+    tournamentLevel = 'QUALIFICATION',
+    series = 0
   ) {
     if (selectedMatches.value.size === 0) return
 
@@ -587,21 +687,14 @@ export const useScheduleStore = defineStore('schedule', () => {
     const updates: ScoutAssignment[] = []
 
     for (const item of selectedItems) {
-      let itemLevel = tournamentLevel
-      let matchNumber: number
-
-      if (typeof item === 'string' && item.includes('_')) {
-        const parts = item.split('_')
-        itemLevel = parts[0] || tournamentLevel
-        matchNumber = Number(parts[1])
-      } else {
-        matchNumber = Number(item)
-      }
-
-      if (isNaN(matchNumber)) continue
+      const parsed = parseSelectionKey(item, tournamentLevel, series)
+      if (isNaN(parsed.matchNumber)) continue
 
       const sched = schedules.value.find(
-        (s) => Number(s.matchNumber) === matchNumber && (!itemLevel || (s.tournamentLevel || 'QUALIFICATION').toUpperCase() === itemLevel.toUpperCase())
+        (s) =>
+          Number(s.matchNumber) === parsed.matchNumber &&
+          normalizeTournamentLevel(s.tournamentLevel) === parsed.level &&
+          normalizeMatchSeries(s.series, parsed.level) === parsed.series
       )
       if (!sched) continue
 
@@ -617,13 +710,18 @@ export const useScheduleStore = defineStore('schedule', () => {
         else if (st === 'blue1') teamNumber = sched.blue1
         else if (st === 'blue2') teamNumber = sched.blue2
 
-        const targetLevel = sched.tournamentLevel || itemLevel || 'QUALIFICATION'
-        const key = getAssignmentKey(matchNumber, st, targetLevel)
+        const targetLevel = normalizeTournamentLevel(sched.tournamentLevel || parsed.level)
+        const targetSeries = normalizeMatchSeries(sched.series ?? parsed.series, targetLevel)
+        const key = getAssignmentKey(parsed.matchNumber, st, targetLevel, targetSeries)
+        const defaultId = targetSeries > 0
+          ? `${eventId}_${targetLevel}_S${targetSeries}_${parsed.matchNumber}_${st}`
+          : `${eventId}_${targetLevel}_${parsed.matchNumber}_${st}`
         const updated: ScoutAssignment = {
-          id: assignments.value[key]?.id || `${eventId}_${targetLevel}_${matchNumber}_${st}`,
+          id: assignments.value[key]?.id || defaultId,
           eventId,
-          matchNumber,
+          matchNumber: parsed.matchNumber,
           tournamentLevel: targetLevel,
+          series: targetSeries,
           station: st,
           teamNumber,
           scoutId: scoutId || null, // null 表示留空
@@ -696,17 +794,19 @@ export const useScheduleStore = defineStore('schedule', () => {
   }
 
   // --- 划选逻辑 (Selection Helpers: Mouse Drag & Wheel) ---
-  function toggleMatchSelection(matchNumber: number | string, tournamentLevel?: string) {
+  function toggleMatchSelection(matchNumber: number | string, tournamentLevel?: string, series = 0) {
     const num = Number(matchNumber)
-    const key = getMatchSelectionKey(matchNumber, tournamentLevel)
+    const level = normalizeTournamentLevel(tournamentLevel)
+    const s = normalizeMatchSeries(series, level)
+    const key = getMatchSelectionKey(matchNumber, level, s)
     if (selectedMatches.value.has(key)) {
       selectedMatches.value.delete(key)
-    } else if (selectedMatches.value.has(num)) {
+    } else if (s === 0 && level === 'QUALIFICATION' && selectedMatches.value.has(num)) {
       selectedMatches.value.delete(num)
-    } else if (selectedMatches.value.has(String(num))) {
+    } else if (s === 0 && level === 'QUALIFICATION' && selectedMatches.value.has(String(num))) {
       selectedMatches.value.delete(String(num))
     } else {
-      if (tournamentLevel) {
+      if (tournamentLevel || s > 0) {
         selectedMatches.value.add(key)
       } else {
         selectedMatches.value.add(num)
@@ -714,26 +814,63 @@ export const useScheduleStore = defineStore('schedule', () => {
     }
   }
 
-  function startDragSelection(matchNumber: number | string, tournamentLevel?: string) {
+  function startDragSelection(matchNumber: number | string, tournamentLevel?: string, series = 0) {
     const num = Number(matchNumber)
-    const lvl = (tournamentLevel || 'QUALIFICATION').toUpperCase()
+    const lvl = normalizeTournamentLevel(tournamentLevel)
+    const s = normalizeMatchSeries(series, lvl)
     isDraggingSelection.value = true
     dragAnchorMatch.value = num
     dragTargetMatch.value = num
     dragLevel.value = lvl
-    selectedMatches.value.add(getMatchSelectionKey(num, lvl))
+    dragAnchorSeries.value = s
+    selectedMatches.value.add(getMatchSelectionKey(num, lvl, s))
   }
 
-  function dragSelectMatch(matchNumber: number | string, tournamentLevel?: string) {
+  function dragSelectMatch(matchNumber: number | string, tournamentLevel?: string, series = 0) {
     const num = Number(matchNumber)
-    const lvl = (tournamentLevel || dragLevel.value || 'QUALIFICATION').toUpperCase()
+    const lvl = normalizeTournamentLevel(tournamentLevel || dragLevel.value)
+    const s = normalizeMatchSeries(series, lvl)
     if (!isDraggingSelection.value || dragAnchorMatch.value === null) return
     dragTargetMatch.value = num
+
+    const list = sortedSchedules.value
+    const anchorIdx = list.findIndex(
+      (item) =>
+        Number(item.matchNumber) === dragAnchorMatch.value &&
+        normalizeTournamentLevel(item.tournamentLevel) === dragLevel.value &&
+        normalizeMatchSeries(item.series, item.tournamentLevel) === dragAnchorSeries.value
+    )
+    const targetIdx = list.findIndex(
+      (item) =>
+        Number(item.matchNumber) === num &&
+        normalizeTournamentLevel(item.tournamentLevel) === lvl &&
+        normalizeMatchSeries(item.series, item.tournamentLevel) === s
+    )
+
+    if (anchorIdx >= 0 && targetIdx >= 0) {
+      const start = Math.min(anchorIdx, targetIdx)
+      const end = Math.max(anchorIdx, targetIdx)
+      for (let i = start; i <= end; i++) {
+        const item = list[i]!
+        selectedMatches.value.add(
+          getMatchSelectionKey(item.matchNumber, item.tournamentLevel, item.series ?? 0)
+        )
+      }
+      return
+    }
+
     const min = Math.min(dragAnchorMatch.value, num)
     const max = Math.max(dragAnchorMatch.value, num)
     for (let m = min; m <= max; m++) {
-      if (schedules.value.some((s) => Number(s.matchNumber) === m && (s.tournamentLevel || 'QUALIFICATION').toUpperCase() === lvl)) {
-        selectedMatches.value.add(getMatchSelectionKey(m, lvl))
+      if (
+        schedules.value.some(
+          (item) =>
+            Number(item.matchNumber) === m &&
+            normalizeTournamentLevel(item.tournamentLevel) === lvl &&
+            normalizeMatchSeries(item.series, item.tournamentLevel) === s
+        )
+      ) {
+        selectedMatches.value.add(getMatchSelectionKey(m, lvl, s))
       }
     }
   }
@@ -742,12 +879,13 @@ export const useScheduleStore = defineStore('schedule', () => {
     isDraggingSelection.value = false
     dragAnchorMatch.value = null
     dragTargetMatch.value = null
+    dragAnchorSeries.value = 0
   }
 
   function selectAllMatches() {
     for (const s of schedules.value) {
-      const lvl = (s.tournamentLevel || 'QUALIFICATION').toUpperCase()
-      selectedMatches.value.add(getMatchSelectionKey(s.matchNumber, lvl))
+      const lvl = normalizeTournamentLevel(s.tournamentLevel)
+      selectedMatches.value.add(getMatchSelectionKey(s.matchNumber, lvl, s.series ?? 0))
     }
   }
 
@@ -756,6 +894,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     isDraggingSelection.value = false
     dragAnchorMatch.value = null
     dragTargetMatch.value = null
+    dragAnchorSeries.value = 0
   }
 
   // --- WebRTC 直连隧道广播 ---
@@ -817,7 +956,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       for (const a of incomingAssignments) {
         if (activeEid && a.eventId && a.eventId !== activeEid) continue
         const stamped = activeEid && !a.eventId ? { ...a, eventId: activeEid } : a
-        assignMap[getAssignmentKey(Number(stamped.matchNumber), stamped.station, stamped.tournamentLevel)] = stamped
+        assignMap[getAssignmentKey(Number(stamped.matchNumber), stamped.station, stamped.tournamentLevel, stamped.series ?? 0)] = stamped
       }
       assignments.value = assignMap
     }
@@ -845,14 +984,14 @@ export const useScheduleStore = defineStore('schedule', () => {
       schedules.value = deduplicateSchedules(scopedSchedules)
       const assignMap: Record<string, ScoutAssignment> = {}
       for (const a of scopedAssignments) {
-        assignMap[getAssignmentKey(Number(a.matchNumber), a.station, a.tournamentLevel)] = a
+        assignMap[getAssignmentKey(Number(a.matchNumber), a.station, a.tournamentLevel, a.series ?? 0)] = a
       }
       assignments.value = assignMap
     } else {
       schedules.value = deduplicateSchedules([...schedules.value, ...scopedSchedules])
       const assignMap = { ...assignments.value }
       for (const a of scopedAssignments) {
-        assignMap[getAssignmentKey(Number(a.matchNumber), a.station, a.tournamentLevel)] = a
+        assignMap[getAssignmentKey(Number(a.matchNumber), a.station, a.tournamentLevel, a.series ?? 0)] = a
       }
       assignments.value = assignMap
     }
@@ -868,7 +1007,12 @@ export const useScheduleStore = defineStore('schedule', () => {
     if (activeEid && incomingAssignment.eventId && incomingAssignment.eventId !== activeEid) return
     const normalizedAssignment =
       activeEid && !incomingAssignment.eventId ? { ...incomingAssignment, eventId: activeEid } : incomingAssignment
-    const key = getAssignmentKey(normalizedAssignment.matchNumber, normalizedAssignment.station, normalizedAssignment.tournamentLevel)
+    const key = getAssignmentKey(
+      normalizedAssignment.matchNumber,
+      normalizedAssignment.station,
+      normalizedAssignment.tournamentLevel,
+      normalizedAssignment.series ?? 0
+    )
     assignments.value[key] = normalizedAssignment
     if (currentEventId.value) {
       const crdtHandle = getExistingEventCrdt(currentEventId.value)

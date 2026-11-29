@@ -14,7 +14,13 @@ import {
   hapticWarning
 } from '@/utils/haptics'
 import type { ScoutingRecord, ScoutingFormData } from '@/types'
-import { isAssignmentCompleted, getRecordTournamentLevel } from '@/utils/tournament'
+import {
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  isAssignmentCompleted,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 import { formatUserFriendlyError } from '@/utils/errorHelper'
 import { calcBiobuzzEndgameScore, parseBiobuzzEndgame } from '@/utils/analytics/rankings'
 import { calcMatchAutoCycleTime, calcMatchPredictCycleTime } from '@/utils/analytics/predictCycleTime'
@@ -109,7 +115,7 @@ export interface MobileWizardFormProps {
   scoutId: string
   scoutName: string
   editRecord?: ScoutingRecord | null
-  assignedTask?: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string } | null
+  assignedTask?: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number } | null
 }
 
 export function useMobileWizardForm(
@@ -140,6 +146,7 @@ export function useMobileWizardForm(
   const matchNumber = ref('1')
   const allianceColor = ref<'none' | 'red' | 'blue'>('none')
   const currentTournamentLevel = ref<string>('QUALIFICATION')
+  const matchSeries = ref<string>('0')
   const team = ref<MobileTeamScoutData>(createEmptyMobileTeam())
 
   // Screen WakeLock for continuous display during matches
@@ -214,6 +221,7 @@ export function useMobileWizardForm(
         matchNumber: matchNumber.value,
         allianceColor: allianceColor.value,
         currentTournamentLevel: currentTournamentLevel.value,
+        matchSeries: matchSeries.value,
         team: team.value,
         currentStep: currentStep.value,
         savedAt: Date.now()
@@ -237,6 +245,7 @@ export function useMobileWizardForm(
         matchNumber.value = draft.matchNumber || matchNumber.value
         allianceColor.value = draft.allianceColor || allianceColor.value
         currentTournamentLevel.value = draft.currentTournamentLevel || currentTournamentLevel.value
+        matchSeries.value = draft.matchSeries != null ? String(draft.matchSeries) : '0'
         const mergedTeam = { ...createEmptyMobileTeam(), ...draft.team }
         const normalizedEndgame = parseBiobuzzEndgame(mergedTeam)
         team.value = {
@@ -267,6 +276,7 @@ export function useMobileWizardForm(
             matchNumber: matchNumber.value,
             allianceColor: allianceColor.value,
             currentTournamentLevel: currentTournamentLevel.value,
+            matchSeries: matchSeries.value,
             team: team.value,
             currentStep: currentStep.value,
             savedAt: Date.now()
@@ -291,7 +301,7 @@ export function useMobileWizardForm(
   })
 
   watch(
-    [matchNumber, allianceColor, currentTournamentLevel, team, currentStep],
+    [matchNumber, allianceColor, currentTournamentLevel, matchSeries, team, currentStep],
     () => {
       saveDraft()
     },
@@ -832,7 +842,12 @@ export function useMobileWizardForm(
     const myTasks = scheduleStore.myAssignments(props.scoutId)
     for (const t of myTasks) {
       const isDone = isAssignmentCompleted(
-        { matchNumber: t.matchNumber, teamNumber: t.teamNumber, tournamentLevel: t.assignment.tournamentLevel },
+        {
+          matchNumber: t.matchNumber,
+          teamNumber: t.teamNumber,
+          tournamentLevel: t.assignment.tournamentLevel,
+          series: t.assignment.series
+        },
         props.scoutId,
         recordStore.activeRecords,
         { matchAnyScout: true }
@@ -844,17 +859,19 @@ export function useMobileWizardForm(
           teamNumber: t.teamNumber,
           allianceColor: color,
           station: t.station,
-          tournamentLevel: t.assignment.tournamentLevel
+          tournamentLevel: t.assignment.tournamentLevel,
+          series: t.assignment.series || 0
         }
       }
     }
     return null
   })
 
-  function applyTask(task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string }) {
+  function applyTask(task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number }) {
     matchNumber.value = String(task.matchNumber)
     allianceColor.value = task.allianceColor
-    currentTournamentLevel.value = task.tournamentLevel || 'QUALIFICATION'
+    currentTournamentLevel.value = normalizeTournamentLevel(task.tournamentLevel)
+    matchSeries.value = String(normalizeMatchSeries(task.series, currentTournamentLevel.value))
     team.value.teamNumber = String(task.teamNumber)
     hapticFeedback(20)
   }
@@ -876,7 +893,8 @@ export function useMobileWizardForm(
       }
       matchNumber.value = String(rec.matchNumber)
       allianceColor.value = raw.allianceColor || 'none'
-      currentTournamentLevel.value = raw.tournamentLevel || 'QUALIFICATION'
+      currentTournamentLevel.value = normalizeTournamentLevel(raw.tournamentLevel)
+      matchSeries.value = String(normalizeMatchSeries(raw.matchSeries ?? (raw as any).series, currentTournamentLevel.value))
       const legacyAutoBalls = (raw.autoPreload ? 1 : 0) + (raw.autoSecondary ? 1 : 0)
       const rawAutoBalls = typeof raw.autoBalls === 'number' ? raw.autoBalls : legacyAutoBalls
       const autoCycles = Array.isArray(raw.autoCycles)
@@ -957,19 +975,21 @@ export function useMobileWizardForm(
 
     const matchNum = parseInt(matchNumber.value)
     const teamNum = parseInt(team.value.teamNumber)
-    const curLevel = (currentTournamentLevel.value || 'QUALIFICATION').toUpperCase()
+    const curLevel = normalizeTournamentLevel(currentTournamentLevel.value)
+    const curSeries = normalizeMatchSeries(matchSeries.value, curLevel)
 
     const isEditingOriginalMatchAndTeam =
       props.editRecord &&
       props.editRecord.matchNumber === matchNum &&
       props.editRecord.teamNumber === teamNum &&
-      getRecordTournamentLevel(props.editRecord) === curLevel
+      getRecordTournamentLevel(props.editRecord) === curLevel &&
+      getRecordMatchSeries(props.editRecord) === curSeries
 
     if (!isEditingOriginalMatchAndTeam) {
       const existing = recordStore.activeRecords.find(r => {
         if (r.matchNumber !== matchNum || r.teamNumber !== teamNum || r.scoutId !== props.scoutId) return false
         if (props.editRecord && r.id === props.editRecord.id) return false
-        return getRecordTournamentLevel(r) === curLevel
+        return getRecordTournamentLevel(r) === curLevel && getRecordMatchSeries(r) === curSeries
       })
 
       if (existing) {
@@ -997,7 +1017,8 @@ export function useMobileWizardForm(
 
       const formData: ScoutingFormData = {
         matchNumber: matchNum,
-        tournamentLevel: currentTournamentLevel.value,
+        tournamentLevel: curLevel,
+        ...(curSeries > 0 ? { matchSeries: curSeries } : {}),
         teamNumber: teamNum,
         allianceColor: allianceColor.value,
         isBroken: team.value.isBroken,
@@ -1082,6 +1103,7 @@ export function useMobileWizardForm(
     matchNumber,
     allianceColor,
     currentTournamentLevel,
+    matchSeries,
     team,
     incrementMatch,
     decrementMatch,

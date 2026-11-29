@@ -17,7 +17,7 @@ import { usePitScoutStore } from '@/stores/pitScout'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import PitScoutFormDrawer from '@/components/pit/PitScoutFormDrawer.vue'
 import type { ScoutingRecord } from '@/types'
-import { sortRecordsChronologically, getMatchLevelPrefix } from '@/utils/tournament'
+import { sortRecordsChronologically, formatMatchBadge } from '@/utils/tournament'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
 import { calcMatchPredictCycleTime, aggregateTeamPredictCycleStats, calcMatchAutoCycleTime, aggregateTeamAutoCycleStats } from '@/utils/analytics/predictCycleTime'
 import TeamPitProfileCard from './components/TeamPitProfileCard.vue'
@@ -417,7 +417,7 @@ async function saveComment(match: ScoutingRecord) {
 
           <div v-for="match in teamMatches" :key="match.id" class="match-card" :class="{ 'is-broken': match.isBroken }">
             <div class="match-header">
-              <h3>{{ t('team_detail.match') }} #{{ getMatchLevelPrefix(match) }}{{ match.matchNumber }}</h3>
+              <h3>{{ t('team_detail.match') }} #{{ formatMatchBadge(match) }}</h3>
               <span v-if="match.isBroken" class="broken-badge">
                 <span class="material-icons" style="font-size: 14px;">build</span>
                 {{ t('team_detail.is_broken') }}

@@ -1,5 +1,12 @@
 import type { ScoutingRecord, OfficialMatch, RankingRow, AdvancementDetail } from '@/types'
-import { getRecordTournamentLevel, getTournamentLevelOrder } from '@/utils/tournament'
+import {
+  getMatchCompositeKey,
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  getTournamentLevelOrder,
+  normalizeMatchSeries,
+  normalizeTournamentLevel
+} from '@/utils/tournament'
 import { aggregateTeamAutoCycleStats, aggregateTeamPredictCycleStats } from './predictCycleTime'
 import { calculateEventNpOpr } from './npOpr'
 
@@ -168,7 +175,8 @@ export function calculateScoutReliability(
   for (const record of records) {
     if (record.isDeleted) continue
     const level = getRecordTournamentLevel(record)
-    const key = `${level}-${record.matchNumber}-${record.teamNumber}`
+    const series = getRecordMatchSeries(record)
+    const key = `${getMatchCompositeKey(record.matchNumber, level, series)}-${record.teamNumber}`
     const existing = uniqueRecords.get(key)
     if (!existing || new Date(record.updatedAt) > new Date(existing.updatedAt)) {
       uniqueRecords.set(key, record)
@@ -177,21 +185,24 @@ export function calculateScoutReliability(
 
   for (const record of uniqueRecords.values()) {
     const rLevel = getRecordTournamentLevel(record)
+    const rSeries = getRecordMatchSeries(record)
     const match = officialMatches.find((m) => {
       if (m.matchNum !== record.matchNumber) return false
-      const mLevel = (m.tournamentLevel || 'QUALIFICATION').toUpperCase()
-      return mLevel === rLevel
+      const mLevel = normalizeTournamentLevel(m.tournamentLevel)
+      if (mLevel === 'PRACTICE') return false
+      const mSeries = normalizeMatchSeries(m.series, mLevel)
+      return mLevel === rLevel && mSeries === rSeries
     })
-    if (!match || !match.scores) continue
+    if (!match || !match.scores || !match.scores.red || !match.scores.blue) continue
 
     const team = match.teams.find((t) => t.teamNumber === record.teamNumber)
     if (!team) continue
 
     const alliance = team.alliance.toLowerCase() as 'red' | 'blue'
     const allianceScores = match.scores[alliance]
-    if (!allianceScores) continue
+    if (!allianceScores || typeof allianceScores.totalPointsNp !== 'number') continue
 
-    const matchKey = `${rLevel}-${record.matchNumber}-${alliance}`
+    const matchKey = `${getMatchCompositeKey(record.matchNumber, rLevel, rSeries)}-${alliance}`
     if (!matchAlliances[matchKey]) {
       matchAlliances[matchKey] = { officialTotal: allianceScores.totalPointsNp, scouts: [] }
     }
@@ -252,7 +263,8 @@ export function calculateRankings(
   for (const record of records) {
     if (record.isDeleted) continue
     const level = getRecordTournamentLevel(record)
-    const key = `${level}-${record.matchNumber}-${record.teamNumber}`
+    const series = getRecordMatchSeries(record)
+    const key = `${getMatchCompositeKey(record.matchNumber, level, series)}-${record.teamNumber}`
     const existing = uniqueRecords.get(key)
     if (!existing || new Date(record.updatedAt) > new Date(existing.updatedAt)) {
       uniqueRecords.set(key, record)
@@ -274,10 +286,12 @@ export function calculateRankings(
 
   const rows: RankingRow[] = []
   for (const [teamNumber, teamRecs] of map) {
-    // Sort records by tournament level progression (QUALIFICATION first, then PLAYOFF) and matchNumber ascending
+    // Sort records by tournament level progression (QUALIFICATION first, then PLAYOFF), series ascending, and matchNumber ascending
     const sortedRecs = teamRecs.slice().sort((a, b) => {
       const diffLevel = getTournamentLevelOrder(getRecordTournamentLevel(a)) - getTournamentLevelOrder(getRecordTournamentLevel(b))
       if (diffLevel !== 0) return diffLevel
+      const diffSeries = getRecordMatchSeries(a) - getRecordMatchSeries(b)
+      if (diffSeries !== 0) return diffSeries
       return a.matchNumber - b.matchNumber
     })
     const matchCount = sortedRecs.length
@@ -341,10 +355,13 @@ export function calculateRankings(
       // 官方判罚分目前忽略，纯粹聚焦战队自身得分能力
       const realTotalScore = r.totalScore
       const rLevel = getRecordTournamentLevel(r)
+      const rSeries = getRecordMatchSeries(r)
       const match = officialMatches.find((m) => {
         if (m.matchNum !== r.matchNumber) return false
-        const mLevel = (m.tournamentLevel || 'QUALIFICATION').toUpperCase()
-        return mLevel === rLevel
+        const mLevel = normalizeTournamentLevel(m.tournamentLevel)
+        if (mLevel === 'PRACTICE') return false
+        const mSeries = normalizeMatchSeries(m.series, mLevel)
+        return mLevel === rLevel && mSeries === rSeries
       })
 
       // Tips 比例分配计算：依据出球比例进行场均贡献分配
@@ -358,13 +375,14 @@ export function calculateRankings(
           if (totalTips > 0) {
             const myBalls = getScoutedBalls(r)
             const partnerTeams = match.teams.filter(
-              (t) => t.alliance.toLowerCase() === alliance && t.teamNumber !== r.teamNumber
+              (t) => t.alliance.toLowerCase() === alliance && t.teamNumber !== r.teamNumber && t.onField !== false
             )
             if (partnerTeams.length > 0) {
               let partnerBalls = 0
               let foundPartner = false
+              const rCompositeKey = getMatchCompositeKey(r.matchNumber, rLevel, rSeries)
               for (const pt of partnerTeams) {
-                const partnerRec = uniqueRecords.get(`${rLevel}-${r.matchNumber}-${pt.teamNumber}`)
+                const partnerRec = uniqueRecords.get(`${rCompositeKey}-${pt.teamNumber}`)
                 if (partnerRec && !partnerRec.isBroken) {
                   partnerBalls += getScoutedBalls(partnerRec)
                   foundPartner = true

@@ -5,6 +5,7 @@ public class ScoutAssignment {
     private String eventId;
     private int matchNumber;
     private String tournamentLevel;
+    private int series;
     private String station; // 'red1', 'red2', 'blue1', 'blue2'
     private int teamNumber;
     private String scoutId;   // nullable (supports unassigned/blank)
@@ -14,10 +15,15 @@ public class ScoutAssignment {
     public ScoutAssignment() {}
 
     public ScoutAssignment(String id, String eventId, int matchNumber, String tournamentLevel, String station, int teamNumber, String scoutId, String scoutName) {
+        this(id, eventId, matchNumber, tournamentLevel, 0, station, teamNumber, scoutId, scoutName);
+    }
+
+    public ScoutAssignment(String id, String eventId, int matchNumber, String tournamentLevel, int series, String station, int teamNumber, String scoutId, String scoutName) {
         this.id = id;
         this.eventId = eventId;
         this.matchNumber = matchNumber;
         this.tournamentLevel = tournamentLevel != null && !tournamentLevel.isBlank() ? tournamentLevel : "QUALIFICATION";
+        this.series = Math.max(0, series);
         this.station = station;
         this.teamNumber = teamNumber;
         this.scoutId = scoutId;
@@ -35,6 +41,9 @@ public class ScoutAssignment {
 
     public String getTournamentLevel() { return tournamentLevel; }
     public void setTournamentLevel(String tournamentLevel) { this.tournamentLevel = tournamentLevel; }
+
+    public int getSeries() { return series; }
+    public void setSeries(int series) { this.series = Math.max(0, series); }
 
     public String getStation() { return station; }
     public void setStation(String station) { this.station = station; }

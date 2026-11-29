@@ -14,7 +14,7 @@ const props = defineProps<{
   scoutId: string
   scoutName: string
   editRecord?: ScoutingRecord | null
-  assignedTask?: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string } | null
+  assignedTask?: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -31,6 +31,7 @@ const {
   matchNumber,
   allianceColor,
   currentTournamentLevel,
+  matchSeries,
   team,
   incrementMatch,
   decrementMatch,
@@ -146,6 +147,7 @@ onBeforeUnmount(() => {
         :next-pending-assignment="nextPendingAssignment"
         :alliance-color="allianceColor"
         :current-tournament-level="currentTournamentLevel"
+        :match-series="matchSeries"
         :match-number="matchNumber"
         :team="team"
         :banned-teams="recordStore.bannedTeams"
@@ -154,6 +156,7 @@ onBeforeUnmount(() => {
         @apply-task="applyTask"
         @update:alliance-color="allianceColor = $event"
         @update:current-tournament-level="currentTournamentLevel = $event"
+        @update:match-series="matchSeries = $event"
         @update:match-number="matchNumber = $event"
         @increment-match="incrementMatch"
         @decrement-match="decrementMatch"

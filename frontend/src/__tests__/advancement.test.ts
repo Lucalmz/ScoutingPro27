@@ -459,5 +459,40 @@ describe('FTC Official Advancement Points Calculator', () => {
       expect(adv.find(t => t.teamNumber === 1003)?.rolledDown).toBe(true)
       expect(adv.find(t => t.teamNumber === 1004)?.advancementStatus).toBe('BUBBLE')
     })
+
+    it('recognizes SEMIFINAL/FINAL levels, detects rawTournamentLevel=FINAL, and ignores unplayed null-score matches', () => {
+      const rankings: OfficialRanking[] = [
+        { rank: 1, teamNumber: 1001 },
+        { rank: 2, teamNumber: 1002 }
+      ]
+      const matches: OfficialMatch[] = [
+        {
+          matchNum: 1,
+          tournamentLevel: 'SEMIFINAL',
+          series: 1,
+          scores: { red: { penaltyPointsCommitted: 0, totalPointsNp: 110, finalScore: 110 }, blue: { penaltyPointsCommitted: 0, totalPointsNp: 80, finalScore: 80 } },
+          teams: [{ teamNumber: 1001, alliance: 'Red' }, { teamNumber: 1002, alliance: 'Blue' }]
+        },
+        {
+          matchNum: 1,
+          tournamentLevel: 'PLAYOFF',
+          rawTournamentLevel: 'FINAL',
+          series: 2,
+          scores: { red: { penaltyPointsCommitted: 0, totalPointsNp: 150, finalScore: 150 }, blue: { penaltyPointsCommitted: 0, totalPointsNp: 120, finalScore: 120 } },
+          teams: [{ teamNumber: 1001, alliance: 'Red' }, { teamNumber: 1002, alliance: 'Blue' }]
+        },
+        {
+          matchNum: 2,
+          tournamentLevel: 'PLAYOFF',
+          rawTournamentLevel: 'FINAL',
+          series: 2,
+          scores: null,
+          teams: [{ teamNumber: 1001, alliance: 'Red' }, { teamNumber: 1002, alliance: 'Blue' }]
+        }
+      ]
+      const adv = calculateAdvancement(rankings, [], [], matches, 2)
+      expect(adv.find(t => t.teamNumber === 1001)?.playoffPoints).toBe(40)
+      expect(adv.find(t => t.teamNumber === 1002)?.playoffPoints).toBe(20)
+    })
   })
 })

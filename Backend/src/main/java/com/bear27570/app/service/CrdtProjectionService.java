@@ -106,6 +106,9 @@ public class CrdtProjectionService {
             handle.execute("ALTER TABLE event_custom_fields ADD COLUMN IF NOT EXISTS aggregation_mode  VARCHAR(30) DEFAULT 'avg'");
             handle.execute("ALTER TABLE event_custom_fields ADD COLUMN IF NOT EXISTS display_format    VARCHAR(30) DEFAULT 'number'");
             handle.execute("ALTER TABLE event_custom_fields ADD COLUMN IF NOT EXISTS dependencies_json TEXT");
+            handle.execute("ALTER TABLE match_schedules ADD COLUMN IF NOT EXISTS series INT NOT NULL DEFAULT 0");
+            handle.execute("ALTER TABLE match_schedules ADD COLUMN IF NOT EXISTS description VARCHAR(120)");
+            handle.execute("ALTER TABLE scout_assignments ADD COLUMN IF NOT EXISTS series INT NOT NULL DEFAULT 0");
         });
     }
 
@@ -1425,30 +1428,39 @@ public class CrdtProjectionService {
 
             int matchNumber = getInt(row, "matchNumber", 0);
             if (matchNumber <= 0) continue;
-            String level = truncate(nonBlankOr(getStr(row, "tournamentLevel", ""), "QUALIFICATION").toUpperCase(Locale.ROOT), 20);
+            String level = normalizeScheduleLevel(getStr(row, "tournamentLevel", ""));
+            int series = "PLAYOFF".equals(level) ? Math.max(0, getInt(row, "series", 0)) : 0;
+            String description = truncateNullable(getStrOrNull(row, "description"), 120);
+            if (description != null && description.isBlank()) description = null;
             boolean isDeleted = getBool(row, "isDeleted", false);
 
             if (isDeleted) {
                 handle.createUpdate(
-                                "DELETE FROM match_schedules WHERE event_id = :eventId AND match_number = :matchNumber AND tournament_level = :tournamentLevel")
+                                "DELETE FROM match_schedules WHERE event_id = :eventId AND match_number = :matchNumber AND tournament_level = :tournamentLevel AND series = :series")
                         .bind("eventId", eventId)
                         .bind("matchNumber", matchNumber)
                         .bind("tournamentLevel", level)
+                        .bind("series", series)
                         .execute();
                 count++;
                 continue;
             }
 
-            String id = nonBlankOr(getStr(row, "id", ""), eventId + "_" + level + "_M" + matchNumber);
+            String defaultId = series > 0
+                    ? eventId + "_" + level + "_S" + series + "_M" + matchNumber
+                    : eventId + "_" + level + "_M" + matchNumber;
+            String id = nonBlankOr(getStr(row, "id", ""), defaultId);
             handle.createUpdate("""
-                    MERGE INTO match_schedules (id, event_id, match_number, tournament_level, red1, red2, blue1, blue2, created_at)
-                    KEY (event_id, match_number, tournament_level)
-                    VALUES (:id, :eventId, :matchNumber, :tournamentLevel, :red1, :red2, :blue1, :blue2, CURRENT_TIMESTAMP)
+                    MERGE INTO match_schedules (id, event_id, match_number, tournament_level, series, description, red1, red2, blue1, blue2, created_at)
+                    KEY (event_id, match_number, tournament_level, series)
+                    VALUES (:id, :eventId, :matchNumber, :tournamentLevel, :series, :description, :red1, :red2, :blue1, :blue2, CURRENT_TIMESTAMP)
                     """)
                     .bind("id", id)
                     .bind("eventId", eventId)
                     .bind("matchNumber", matchNumber)
                     .bind("tournamentLevel", level)
+                    .bind("series", series)
+                    .bind("description", description)
                     .bind("red1", getInt(row, "red1", 0))
                     .bind("red2", getInt(row, "red2", 0))
                     .bind("blue1", getInt(row, "blue1", 0))
@@ -1480,22 +1492,27 @@ public class CrdtProjectionService {
             String station = truncate(getStr(row, "station", ""), 10);
             if (matchNumber <= 0 || station.isEmpty()) continue;
 
-            String level = truncate(nonBlankOr(getStr(row, "tournamentLevel", ""), "QUALIFICATION").toUpperCase(Locale.ROOT), 20);
+            String level = normalizeScheduleLevel(getStr(row, "tournamentLevel", ""));
+            int series = "PLAYOFF".equals(level) ? Math.max(0, getInt(row, "series", 0)) : 0;
             boolean isDeleted = getBool(row, "isDeleted", false);
 
             if (isDeleted) {
                 handle.createUpdate(
-                                "DELETE FROM scout_assignments WHERE event_id = :eventId AND match_number = :matchNumber AND tournament_level = :tournamentLevel AND station = :station")
+                                "DELETE FROM scout_assignments WHERE event_id = :eventId AND match_number = :matchNumber AND tournament_level = :tournamentLevel AND series = :series AND station = :station")
                         .bind("eventId", eventId)
                         .bind("matchNumber", matchNumber)
                         .bind("tournamentLevel", level)
+                        .bind("series", series)
                         .bind("station", station)
                         .execute();
                 count++;
                 continue;
             }
 
-            String id = nonBlankOr(getStr(row, "id", ""), eventId + "_" + level + "_" + matchNumber + "_" + station);
+            String defaultId = series > 0
+                    ? eventId + "_" + level + "_S" + series + "_" + matchNumber + "_" + station
+                    : eventId + "_" + level + "_" + matchNumber + "_" + station;
+            String id = nonBlankOr(getStr(row, "id", ""), defaultId);
             String scoutId = getStrOrNull(row, "scoutId");
             if (scoutId != null && scoutId.isBlank()) scoutId = null;
             String scoutName = truncateNullable(getStrOrNull(row, "scoutName"), 50);
@@ -1503,14 +1520,15 @@ public class CrdtProjectionService {
 
             handle.createUpdate("""
                     MERGE INTO scout_assignments (
-                        id, event_id, match_number, tournament_level, station, team_number, scout_id, scout_name, updated_at
-                    ) KEY (event_id, match_number, tournament_level, station)
-                    VALUES (:id, :eventId, :matchNumber, :tournamentLevel, :station, :teamNumber, :scoutId, :scoutName, CURRENT_TIMESTAMP)
+                        id, event_id, match_number, tournament_level, series, station, team_number, scout_id, scout_name, updated_at
+                    ) KEY (event_id, match_number, tournament_level, series, station)
+                    VALUES (:id, :eventId, :matchNumber, :tournamentLevel, :series, :station, :teamNumber, :scoutId, :scoutName, CURRENT_TIMESTAMP)
                     """)
                     .bind("id", id)
                     .bind("eventId", eventId)
                     .bind("matchNumber", matchNumber)
                     .bind("tournamentLevel", level)
+                    .bind("series", series)
                     .bind("station", station)
                     .bind("teamNumber", getInt(row, "teamNumber", 0))
                     .bind("scoutId", scoutId)
@@ -1519,6 +1537,20 @@ public class CrdtProjectionService {
             count++;
         }
         return count;
+    }
+
+    private static String normalizeScheduleLevel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "QUALIFICATION";
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if ("PLAYOFF".equals(upper) || "SEMIFINAL".equals(upper) || "FINAL".equals(upper) || "ELIM".equals(upper) || "ELIMINATION".equals(upper)) {
+            return "PLAYOFF";
+        }
+        if ("QUAL".equals(upper) || "QUALIFICATION".equals(upper)) {
+            return "QUALIFICATION";
+        }
+        return truncate(upper, 20);
     }
 
     private int projectScoutingRecords(

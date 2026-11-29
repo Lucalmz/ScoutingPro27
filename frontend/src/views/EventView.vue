@@ -51,15 +51,15 @@ const eventStore = useEventStore()
 const recordStore = useRecordStore()
 const toastStore = useToastStore()
 
-const activeScoutTask = ref<{ matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string } | null>(null)
-const activeWhiteboardMatch = ref<{ matchNumber: number; tournamentLevel?: string } | null>(null)
+const activeScoutTask = ref<{ matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number } | null>(null)
+const activeWhiteboardMatch = ref<{ matchNumber: number; tournamentLevel?: string; series?: number } | null>(null)
 
-function handleStartScouting(task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string }) {
+function handleStartScouting(task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number }) {
   activeScoutTask.value = task
   switchTab('scout')
 }
 
-function handleOpenWhiteboard(match: { matchNumber: number; tournamentLevel?: string }) {
+function handleOpenWhiteboard(match: { matchNumber: number; tournamentLevel?: string; series?: number }) {
   activeWhiteboardMatch.value = match
   switchTab('whiteboard')
 }
