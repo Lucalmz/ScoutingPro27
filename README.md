@@ -11,6 +11,7 @@
   <img src="https://img.shields.io/badge/TypeScript_6-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
   <img src="https://img.shields.io/badge/H2_%2B_Flyway_V11-003545?style=for-the-badge&logo=databricks&logoColor=white" alt="H2 Database" />
+  <a href="https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk"><img src="https://img.shields.io/badge/DEV.to-Engineering_Post-0A0A0A?style=for-the-badge&logo=dev.to&logoColor=white" alt="DEV.to Article" /></a>
 </p>
 
 <p align="left">
@@ -54,6 +55,7 @@
 
 - **For Scouts & Team Leads**: Start with the illustrated guides 👉 **[Bilingual User Guide Hub](docs/USER_GUIDE.md)** · **[English Step-by-Step Guide](docs/USER_GUIDE.en.md)** · **[中文保姆级教程](docs/USER_GUIDE.zh.md)** (includes Windows `.msi` / macOS `.dmg` installation & Gatekeeper bypass in [Chapter 0](docs/USER_GUIDE.en.md#chapter-0-download--install-macos-users-read-this-first); run `npm run export:userguide-pdf` in `frontend/` to generate offline PDFs).
 - **For Developers & Contributors**: Full HTTP REST routes, WebSocket signaling, TinyBase 8-table CRDT schema, ECDSA verification, and JCEF desktop bridge specifications live in **[CONTRACT.md](CONTRACT.md)**; QA & release docs live in **[docs/README.md](docs/README.md)**.
+- **Engineering Deep Dive**: Read the architecture story on DEV.to 👉 **[Building a Local-First, WebRTC P2P + TinyBase CRDT Platform for Offline Robotics Arenas (Zero Cloud Cost)](https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk)**.
 
 ---
 
