@@ -865,6 +865,7 @@ export interface AiContextSections {
   pit: boolean
   matches: boolean
   tags: boolean
+  playoff?: boolean
 }
 
 export interface AiContextFocusMatch {

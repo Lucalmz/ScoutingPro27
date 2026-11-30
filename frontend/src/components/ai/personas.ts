@@ -211,6 +211,15 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     descEn: 'Ultra-compact traffic-light takeaways for queue-side reading',
     templateZh: '请用不超过 150 字的 15 秒极简速报格式，总结当前聚焦队伍的核心优势与 3 条赛场红绿灯行动要点。',
     templateEn: 'Give a <=120-word 15-second brief summarizing key strengths and 3 green/amber/red action bullets for our current focus.'
+  },
+  {
+    command: '/playoff',
+    labelZh: '季后赛推演分析',
+    labelEn: 'Playoff Bracket Analysis',
+    descZh: '分析双败对阵胜率、晋级路径与关键胜负手（不代选联盟）',
+    descEn: 'Analyze double-elim odds, paths & swing matches (no auto-pick)',
+    templateZh: '请结合当前 Playoff 推演对阵、官方赛果与蒙特卡洛胜率，分析各联盟的夺冠概率、下一轮胜/败者组晋级路径及最关键的胜负手场次（切勿替我自动挑选联盟搭档）。',
+    templateEn: 'Analyze the current Playoff bracket, official results, and Monte Carlo win odds: evaluate title probabilities, upper/lower progression paths, and key swing matches (do not auto-pick alliances).'
   }
 ]
 
@@ -391,4 +400,38 @@ export function buildMatchBriefPrompt(sched: MatchScheduleItem, locale = 'zh'): 
   return isZhLocale(locale)
     ? `请生成 ${prefix}${sched.matchNumber} 赛前战术简报：红方 #${sched.red1} + #${sched.red2} vs 蓝方 #${sched.blue1} + #${sched.blue2}。请评估双方战力、Auto 启动避让、Swarm RP (≥16) 把握度、G418 拆台与防 G410 叮嘱。`
     : `Generate a pre-match brief for ${prefix}${sched.matchNumber}: Red #${sched.red1} & #${sched.red2} vs Blue #${sched.blue1} & #${sched.blue2}. Compare strengths, Auto deconfliction, Swarm RP (>=16) odds, G418 descore & G410 risk alerts.`
+}
+
+export interface PlayoffBriefPromptParams {
+  matchLabel?: string
+  redAllianceNumber?: number | null
+  blueAllianceNumber?: number | null
+  redTeams?: number[]
+  blueTeams?: number[]
+  highlightAllianceNumber?: number | null
+}
+
+export function buildPlayoffBriefPrompt(locale = 'zh', params?: PlayoffBriefPromptParams): string {
+  const isZh = isZhLocale(locale)
+  const redNums = (params?.redTeams || []).filter(n => Number(n) > 0)
+  const blueNums = (params?.blueTeams || []).filter(n => Number(n) > 0)
+  if (redNums.length > 0 && blueNums.length > 0) {
+    const label = params?.matchLabel || 'Playoff'
+    const redTag = params?.redAllianceNumber ? `A${params.redAllianceNumber} ` : ''
+    const blueTag = params?.blueAllianceNumber ? `A${params.blueAllianceNumber} ` : ''
+    const redStr = redNums.map(n => `#${n}`).join(' + ')
+    const blueStr = blueNums.map(n => `#${n}`).join(' + ')
+    return isZh
+      ? `请针对季后赛 ${label}（红方 ${redTag}${redStr} vs 蓝方 ${blueTag}${blueStr}）生成战术简报与双败路径推演：评估双方预期得分与胜率、Auto 避让与 Swarm RP (≥16) 方案、胜/败后对后续轮次的影响（仅基于已录入联盟，勿自动代选）。`
+      : `Generate a Playoff brief and bracket impact analysis for ${label} (Red ${redTag}${redStr} vs Blue ${blueTag}${blueStr}): compare expected scores & win odds, Auto deconfliction & Swarm RP (>=16) plan, and upper/lower bracket implications without auto-picking alliances.`
+  }
+  if (params?.highlightAllianceNumber) {
+    const aNum = params.highlightAllianceNumber
+    return isZh
+      ? `请基于当前 Playoff 推演与官方赛况，深度分析 Alliance ${aNum} 的夺冠概率、胜者组/败者组晋级路径及最关键的胜负手场次（仅基于当前手动阵容，勿自动代选联盟）。`
+      : `Based on the current Playoff simulation and official results, analyze Alliance ${aNum}'s title probability, upper/lower bracket paths, and top swing matches (using current manual rosters only; do not auto-pick alliances).`
+  }
+  return isZh
+    ? '请结合当前 Playoff 双败推演、官方赛果与蒙特卡洛夺冠率，分析各联盟晋级前景、最可能决赛对阵及关键胜负手场次（勿自动代选联盟）。'
+    : 'Analyze the current Playoff double-elimination bracket, official results, and Monte Carlo title odds: evaluate contender paths, likely Finals matchups, and key swing matches (do not auto-pick alliances).'
 }

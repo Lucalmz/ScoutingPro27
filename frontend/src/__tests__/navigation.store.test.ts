@@ -1,6 +1,6 @@
 import { setActivePinia, createPinia } from 'pinia'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { useNavigationStore } from '../stores/navigation'
+import { useNavigationStore, VALID_EVENT_TABS } from '../stores/navigation'
 
 describe('Navigation Store', () => {
   beforeEach(() => {
@@ -119,5 +119,19 @@ describe('Navigation Store', () => {
 
     expect(store.getEventPosition('event-B')?.fromTab).toBe('ai')
     expect(store.getEventPosition('event-B')?.aiChatScrollTop).toBe(350)
+  })
+
+  it('includes playoff in VALID_EVENT_TABS and persists playoff navigation state', () => {
+    expect(VALID_EVENT_TABS).toContain('playoff')
+    const store = useNavigationStore()
+    store.saveEventPosition({
+      eventId: 'evt-playoff',
+      fromTab: 'playoff',
+      contentScrollTop: 120
+    })
+
+    const retrieved = store.getEventPosition('evt-playoff')
+    expect(retrieved?.fromTab).toBe('playoff')
+    expect(retrieved?.contentScrollTop).toBe(120)
   })
 })

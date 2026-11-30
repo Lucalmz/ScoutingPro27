@@ -34,6 +34,7 @@ export interface ContextOptions {
   myTeamNumber?: number | null
   focusTeams?: number[]
   focusMatch?: AiContextFocusMatch | null
+  playoffContextText?: string
   sections?: Partial<AiContextSections>
   maxCharsBudget?: number
 }
@@ -516,8 +517,16 @@ function appendBudgetedMatchesSection(
     return false
   }
 
-  const baseChars = lines.join('\n').length + 140
-  let remainingChars = Math.max(2000, maxCharsBudget - baseChars)
+  const headerLines = [
+    '\n[Detailed Match Scouting Records]',
+    'Match # | Team # | Scouter | Total Score | Auto | TeleOp | Endgame | Broken | Notes | Endgame Details | Predict Cycle',
+    '---|---|---|---|---|---|---|---|---|---|---'
+  ]
+  const headerChars = headerLines.join('\n').length + 1
+  const footerChars = '\n=== END OF EVENT DATA ==='.length
+  const omissionNotice = `[... ${sorted.length} earlier non-focus match records omitted to stay within ~${maxCharsBudget} chars context budget ...]`
+  const baseChars = lines.join('\n').length + headerChars + omissionNotice.length + 1 + footerChars
+  let remainingChars = Math.max(0, maxCharsBudget - baseChars)
   const focusedIndices = new Set<number>()
   const builtLines = sorted.map(buildMatchLine)
 
@@ -541,9 +550,18 @@ function appendBudgetedMatchesSection(
     selectedIndices.add(i)
   }
 
-  lines.push('\n[Detailed Match Scouting Records]')
-  lines.push('Match # | Team # | Scouter | Total Score | Auto | TeleOp | Endgame | Broken | Notes | Endgame Details | Predict Cycle')
-  lines.push('---|---|---|---|---|---|---|---|---|---|---')
+  if (
+    selectedIndices.size === 0 &&
+    lines.join('\n').length + headerChars + omissionNotice.length + 1 + footerChars > maxCharsBudget
+  ) {
+    const compactNotice = `\n[... ${sorted.length} match records omitted to stay within ~${maxCharsBudget} chars context budget ...]`
+    if (lines.join('\n').length + compactNotice.length + 1 + footerChars <= maxCharsBudget) {
+      lines.push(compactNotice)
+    }
+    return sorted.length
+  }
+
+  lines.push(...headerLines)
   for (let i = 0; i < sorted.length; i++) {
     if (selectedIndices.has(i)) {
       lines.push(builtLines[i]!)
@@ -553,6 +571,60 @@ function appendBudgetedMatchesSection(
     lines.push(`[... ${truncatedMatchesCount} earlier non-focus match records omitted to stay within ~${maxCharsBudget} chars context budget ...]`)
   }
   return truncatedMatchesCount
+}
+
+function appendBudgetedPlayoffSection(
+  lines: string[],
+  cleanPlayoffContext: string,
+  maxCharsBudget: number,
+  reserveForMatches: boolean
+): void {
+  if (!cleanPlayoffContext) return
+  const currentChars = lines.join('\n').length
+  const footerChars = '\n=== END OF EVENT DATA ==='.length
+  const availableTotal = Math.max(0, maxCharsBudget - currentChars - 2 - footerChars)
+  const matchesReserve = reserveForMatches
+    ? Math.min(2000, Math.floor(availableTotal * 0.45))
+    : 0
+  const playoffBudget = Math.max(0, availableTotal - matchesReserve)
+
+  if (cleanPlayoffContext.length <= playoffBudget) {
+    lines.push(`\n${cleanPlayoffContext}`)
+    return
+  }
+
+  if (playoffBudget <= 0) return
+
+  const marker = `[... Playoff context truncated to stay within ~${maxCharsBudget} chars context budget ...]`
+  if (playoffBudget <= marker.length + 10) {
+    const shortMarker = '[... Playoff context truncated ...]'
+    if (playoffBudget >= shortMarker.length) {
+      lines.push(`\n${shortMarker}`)
+    }
+    return
+  }
+
+  const contentBudget = playoffBudget - marker.length - 1
+  const rawLines = cleanPlayoffContext.split('\n')
+  const kept: string[] = []
+  let used = 0
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i]!
+    const cost = i === 0 ? line.length : line.length + 1
+    if (used + cost <= contentBudget) {
+      kept.push(line)
+      used += cost
+    } else {
+      if (i === 0 && contentBudget > 20) {
+        kept.push(line.slice(0, contentBudget))
+      }
+      break
+    }
+  }
+
+  kept.push(marker)
+  lines.push(`\n${kept.join('\n')}`)
 }
 
 function buildContextInternal(options: ContextOptions): {
@@ -575,6 +647,7 @@ function buildContextInternal(options: ContextOptions): {
     myTeamNumber,
     focusTeams,
     focusMatch,
+    playoffContextText,
     sections,
     maxCharsBudget = DEFAULT_MAX_CHARS_BUDGET
   } = options
@@ -584,6 +657,12 @@ function buildContextInternal(options: ContextOptions): {
   const secPit = sections?.pit !== false
   const secMatches = sections?.matches !== false
   const secTags = sections?.tags !== false
+  const secPlayoff = sections?.playoff !== false
+
+  const cleanPlayoffContext = (playoffContextText || '')
+    .replace(/```+/g, "'''")
+    .replace(/={3,}/g, '---')
+    .trim()
 
   const targetEventId = event?.id || ''
   const activeRecords = records.filter(r => !r.isDeleted && (!targetEventId || !r.eventId || r.eventId === targetEventId))
@@ -597,7 +676,8 @@ function buildContextInternal(options: ContextOptions): {
     rankings.length === 0 &&
     scopedTags.length === 0 &&
     activePitRecords.length === 0 &&
-    scheduleList.length === 0
+    scheduleList.length === 0 &&
+    !(secPlayoff && cleanPlayoffContext.length > 0)
   ) {
     return {
       text: '[Current Event Data: No scouting records or match data have been recorded yet.]',
@@ -628,6 +708,9 @@ function buildContextInternal(options: ContextOptions): {
   }
   if (secRankings) appendRankingsSection(lines, rankings)
   if (secSchedule) appendScheduleSection(lines, scheduleList, myTeamNumber, focusSet, focusMatch)
+  if (secPlayoff && cleanPlayoffContext) {
+    appendBudgetedPlayoffSection(lines, cleanPlayoffContext, maxCharsBudget, secMatches && activeRecords.length > 0)
+  }
   if (secTags) appendTagsSection(lines, scopedTags)
   if (secPit) appendPitSection(lines, activePitRecords, activeRecords)
   appendCustomMetricsSection(lines, customFields, activeRecords, rankings, activePitRecords)

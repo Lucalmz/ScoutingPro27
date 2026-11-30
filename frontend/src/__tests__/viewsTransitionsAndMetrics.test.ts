@@ -124,7 +124,21 @@ describe('Views Transitions, Custom Metrics, DashboardView & TeamDetailView', ()
       expect(trans.activeTab.value).toBe('rankings')
       expect(aiStore.isDockOpen).toBe(true)
       expect(trans.tabs.value.some(t => t.key === 'scouts')).toBe(true)
+      expect(trans.tabs.value.some(t => t.key === 'playoff')).toBe(true)
       expect(trans.tabs.value.some(t => t.key === 'ai')).toBe(false)
+
+      // ?tab=playoff initializes activeTab to 'playoff'
+      mockRouteState.query = { tab: 'playoff' }
+      const playoffTrans = useEventTransitions({
+        route: mockRouteState as any,
+        router: routerMock,
+        eventId: ref('evt-v1-playoff'),
+        contentRef,
+        isMobile: isMobileRef,
+        t: (k: string) => k
+      })
+      expect(playoffTrans.activeTab.value).toBe('playoff')
+      mockRouteState.query = { tab: 'ai' }
 
       // Desktop switchTab('ai') opens dock without changing activeTab
       aiStore.setDockOpen(false)

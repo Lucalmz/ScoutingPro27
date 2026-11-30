@@ -97,14 +97,14 @@ function onMyTeamFieldInput(e: Event) {
     <Transition name="ai-ribbon-reveal">
       <div v-if="showContextDetails" class="section-toggles-bar">
         <button
-          v-for="sec in (['rankings', 'schedule', 'pit', 'matches', 'tags'] as const)"
+          v-for="sec in (['rankings', 'schedule', 'pit', 'matches', 'tags', 'playoff'] as const)"
           :key="sec"
-        type="button"
-        class="sec-pill"
-        :class="{ active: contextConfig.sections[sec] }"
-        @click="emit('toggle-section', sec)"
-      >
-        {{ t(`ai.ctx_sec_${sec}`) }}
+          type="button"
+          class="sec-pill"
+          :class="{ active: contextConfig.sections[sec] !== false }"
+          @click="emit('toggle-section', sec)"
+        >
+          {{ t(`ai.ctx_sec_${sec}`) }}
         </button>
       </div>
     </Transition>

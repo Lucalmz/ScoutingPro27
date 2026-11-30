@@ -1,7 +1,28 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export type EventTab = 'scout' | 'rankings' | 'history' | 'schedule' | 'whiteboard' | 'scouts' | 'ai' | 'pit'
+export type EventTab =
+  | 'scout'
+  | 'rankings'
+  | 'history'
+  | 'schedule'
+  | 'whiteboard'
+  | 'scouts'
+  | 'ai'
+  | 'pit'
+  | 'playoff'
+
+export const VALID_EVENT_TABS: readonly EventTab[] = [
+  'scout',
+  'pit',
+  'schedule',
+  'whiteboard',
+  'rankings',
+  'playoff',
+  'history',
+  'scouts',
+  'ai'
+] as const
 
 export interface EventNavigationState {
   eventId: string

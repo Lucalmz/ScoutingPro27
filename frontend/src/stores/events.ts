@@ -396,6 +396,7 @@ export const useEventStore = defineStore('events', () => {
         localStorage.removeItem(`sp27_official_matches_${eventId}`)
         localStorage.removeItem(`sp27_advancement_${eventId}`)
         localStorage.removeItem(`sp27_banned_teams_${eventId}`)
+        localStorage.removeItem(`sp27_playoff_v1_${eventId}`)
         // 同步清理全局合并存储中属于该赛事的记录与标签
         try {
           const rawRecs = localStorage.getItem('scoutingpro_records')

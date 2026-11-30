@@ -505,11 +505,25 @@ export function createMatchPlan(
   }
 }
 
+export interface WhiteboardTeamLineup {
+  red1: number
+  red2: number
+  blue1: number
+  blue2: number
+}
+
+export interface WhiteboardInitialMatch {
+  matchNumber: number
+  tournamentLevel?: string
+  series?: number
+  teams?: WhiteboardTeamLineup
+}
+
 export interface UseTacticalWhiteboardOptions {
   eventId: Ref<string>
   schedules: Ref<MatchScheduleItem[]>
   officialMatches: Ref<OfficialMatch[]>
-  initialMatch?: Ref<{ matchNumber: number; tournamentLevel?: string; series?: number } | null | undefined>
+  initialMatch?: Ref<WhiteboardInitialMatch | null | undefined>
 }
 
 export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
@@ -698,10 +712,11 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
         isCustom: Boolean(existingCustom)
       }
     }
+    const existingCustom = plansByMatchKey.value[key]?.customTeams
     return {
       matchNumber: 1,
       tournamentLevel: 'QUALIFICATION',
-      teams: { red1: 0, red2: 0, blue1: 0, blue2: 0 },
+      teams: existingCustom || { red1: 0, red2: 0, blue1: 0, blue2: 0 },
       isCustom: true
     }
   }
@@ -963,13 +978,43 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     savePlansToStorage()
   }
 
+  function applyInitialMatch(target: WhiteboardInitialMatch) {
+    const hasTeams = Boolean(target.teams)
+    const hasSeries = typeof target.series === 'number' && target.series > 0
+    const isPlayoff = normalizeTournamentLevel(target.tournamentLevel) === 'PLAYOFF'
+    const hasMatchKey = target.matchNumber > 0 || hasSeries || (hasTeams && isPlayoff)
+
+    if (hasMatchKey) {
+      selectMatchByNumber(target.matchNumber, target.tournamentLevel, target.series || 0)
+    } else if (hasTeams) {
+      selectMatch('CUSTOM')
+    } else {
+      return
+    }
+
+    if (target.teams) {
+      setCustomMatchTeams(target.teams)
+      const firstValid = STATION_LIST.find((st) => currentTeams.value[st] > 0) || 'red1'
+      selectedStation.value = firstValid
+    }
+  }
+
+  function hasUsableInitialMatch(target?: WhiteboardInitialMatch | null): target is WhiteboardInitialMatch {
+    if (!target) return false
+    return (
+      target.matchNumber > 0 ||
+      Boolean(target.teams) ||
+      (typeof target.series === 'number' && target.series > 0)
+    )
+  }
+
   // 初始化与监听赛事/赛程变化
   watch(
     () => eventId.value,
     (newEvtId) => {
       loadPlansFromStorage(newEvtId)
-      if (initialMatch?.value) {
-        selectMatchByNumber(initialMatch.value.matchNumber, initialMatch.value.tournamentLevel, initialMatch.value.series || 0)
+      if (hasUsableInitialMatch(initialMatch?.value)) {
+        applyInitialMatch(initialMatch.value)
       } else if (availableMatches.value.length > 0) {
         const first = availableMatches.value[0]!
         selectMatchByNumber(first.matchNumber, first.tournamentLevel, first.series || 0)
@@ -983,8 +1028,8 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
   watch(
     () => initialMatch?.value,
     (target) => {
-      if (target && target.matchNumber > 0) {
-        selectMatchByNumber(target.matchNumber, target.tournamentLevel, target.series || 0)
+      if (hasUsableInitialMatch(target)) {
+        applyInitialMatch(target)
       }
     },
     { deep: true }
@@ -994,8 +1039,8 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     () => availableMatches.value.length,
     (newLen, oldLen) => {
       if (newLen > 0 && (!oldLen || selectedMatchKey.value === 'CUSTOM')) {
-        if (initialMatch?.value && initialMatch.value.matchNumber > 0) {
-          selectMatchByNumber(initialMatch.value.matchNumber, initialMatch.value.tournamentLevel, initialMatch.value.series || 0)
+        if (hasUsableInitialMatch(initialMatch?.value)) {
+          applyInitialMatch(initialMatch.value)
         } else {
           const first = availableMatches.value[0]!
           selectMatchByNumber(first.matchNumber, first.tournamentLevel, first.series || 0)

@@ -20,7 +20,8 @@ export function createDefaultContextConfig(): AiContextConfig {
       schedule: true,
       pit: true,
       matches: true,
-      tags: true
+      tags: true,
+      playoff: true
     },
     focusTeams: [],
     focusMatch: null
@@ -37,7 +38,8 @@ export function normalizeContextConfig(raw?: Partial<AiContextConfig> | null): A
       schedule: raw.sections?.schedule !== false,
       pit: raw.sections?.pit !== false,
       matches: raw.sections?.matches !== false,
-      tags: raw.sections?.tags !== false
+      tags: raw.sections?.tags !== false,
+      playoff: raw.sections?.playoff !== false
     },
     focusTeams: Array.isArray(raw.focusTeams)
       ? Array.from(new Set(raw.focusTeams.map(Number).filter(n => !isNaN(n) && n > 0)))
@@ -46,7 +48,8 @@ export function normalizeContextConfig(raw?: Partial<AiContextConfig> | null): A
       raw.focusMatch && typeof raw.focusMatch.matchNumber === 'number'
         ? {
             matchNumber: raw.focusMatch.matchNumber,
-            tournamentLevel: raw.focusMatch.tournamentLevel
+            tournamentLevel: raw.focusMatch.tournamentLevel,
+            ...(typeof raw.focusMatch.series === 'number' ? { series: raw.focusMatch.series } : {})
           }
         : null
   }

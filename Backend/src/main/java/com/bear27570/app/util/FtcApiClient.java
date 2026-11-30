@@ -120,7 +120,8 @@ public class FtcApiClient {
             JsonObject hybridObj = fetchJsonWithCache(hybridPath);
             collectNormalizedArray(hybridObj, "schedule", forcedLevel, collected);
 
-            if (collected.isEmpty()) {
+            boolean anyHasScores = collected.stream().anyMatch(FtcApiClient::hasScoreObject);
+            if (collected.isEmpty() || !anyHasScores) {
                 String matchesPath = "/v2.0/" + season + "/matches/" + eventCode + "?tournamentLevel=" + apiLevel;
                 JsonObject matchesObj = fetchJsonWithCache(matchesPath);
                 collectNormalizedArray(matchesObj, "matches", forcedLevel, collected);
@@ -130,14 +131,23 @@ public class FtcApiClient {
             JsonObject qualHybridObj = fetchJsonWithCache(qualHybridPath);
             collectNormalizedArray(qualHybridObj, "schedule", "QUALIFICATION", collected);
 
+            int playoffStartIdx = collected.size();
             String playoffHybridPath = "/v2.0/" + season + "/schedule/" + eventCode + "/playoff/hybrid";
             JsonObject playoffHybridObj = fetchJsonWithCache(playoffHybridPath);
             collectNormalizedArray(playoffHybridObj, "schedule", "PLAYOFF", collected);
+
+            boolean playoffHasScores = collected.subList(playoffStartIdx, collected.size())
+                    .stream()
+                    .anyMatch(FtcApiClient::hasScoreObject);
 
             if (collected.isEmpty()) {
                 String matchesPath = "/v2.0/" + season + "/matches/" + eventCode;
                 JsonObject matchesObj = fetchJsonWithCache(matchesPath);
                 collectNormalizedArray(matchesObj, "matches", null, collected);
+            } else if (collected.size() == playoffStartIdx || !playoffHasScores) {
+                String playoffMatchesPath = "/v2.0/" + season + "/matches/" + eventCode + "?tournamentLevel=playoff";
+                JsonObject playoffMatchesObj = fetchJsonWithCache(playoffMatchesPath);
+                collectNormalizedArray(playoffMatchesObj, "matches", "PLAYOFF", collected);
             }
         }
 

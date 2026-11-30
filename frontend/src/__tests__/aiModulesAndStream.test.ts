@@ -9,7 +9,9 @@ import { exportThreadToMarkdown } from '@/components/ai/exportThread'
 import {
   DEFAULT_PERSONA_ID,
   LEGACY_GENERIC_PROMPT,
+  SLASH_COMMANDS,
   assembleSystemPrompt,
+  buildPlayoffBriefPrompt,
   buildStarterCards,
   generateFollowUpSuggestions,
   getPersonaById
@@ -168,11 +170,18 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
       enabled: true,
       sections: { rankings: false } as any,
       focusTeams: [27570, 27570, -1, NaN, 19600],
-      focusMatch: { matchNumber: 8, tournamentLevel: 'PLAYOFF' }
+      focusMatch: { matchNumber: 8, tournamentLevel: 'PLAYOFF', series: 2 }
     })
-    expect(normalized.sections).toEqual({ rankings: false, schedule: true, pit: true, matches: true, tags: true })
+    expect(normalized.sections).toEqual({
+      rankings: false,
+      schedule: true,
+      pit: true,
+      matches: true,
+      tags: true,
+      playoff: true
+    })
     expect(normalized.focusTeams).toEqual([27570, 19600])
-    expect(normalized.focusMatch).toEqual({ matchNumber: 8, tournamentLevel: 'PLAYOFF' })
+    expect(normalized.focusMatch).toEqual({ matchNumber: 8, tournamentLevel: 'PLAYOFF', series: 2 })
     expect(normalizeContextConfig(null).focusTeams).toEqual([])
 
     let failPut = false
@@ -395,6 +404,31 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
     aiStore.clearPendingAutoSend('evt-s')
     expect(aiStore.pendingAutoSendByEvent['evt-s']).toBeUndefined()
 
+    // openCopilotForPlayoff sets sections.playoff, preserves focusMatch.series, supports autoSend: false & true
+    await aiStore.openCopilotForPlayoff('evt-s', 'Analyze playoff bracket', {
+      focusTeams: [27570, 19600, 24068, 11111],
+      focusMatch: { matchNumber: 1, tournamentLevel: 'PLAYOFF', series: 3 },
+      personaId: 'strategist',
+      autoSend: false
+    })
+    const playoffThread = aiStore.getActiveThread('evt-s')
+    expect(playoffThread?.personaId).toBe('strategist')
+    expect(playoffThread?.contextConfig.sections.playoff).toBe(true)
+    expect(playoffThread?.contextConfig.focusMatch).toEqual({
+      matchNumber: 1,
+      tournamentLevel: 'PLAYOFF',
+      series: 3
+    })
+    expect(aiStore.draftPromptByEvent['evt-s']).toBe('Analyze playoff bracket')
+    expect(aiStore.pendingAutoSendByEvent['evt-s']).toBeUndefined()
+
+    await aiStore.openCopilotForPlayoff('evt-s', 'Auto send playoff', {
+      focusTeams: [27570, 19600]
+    })
+    expect(aiStore.pendingAutoSendByEvent['evt-s']?.prompt).toBe('Auto send playoff')
+    expect(aiStore.pendingAutoSendByEvent['evt-s']?.focusTeams).toEqual([27570, 19600])
+    aiStore.clearPendingAutoSend('evt-s')
+
     // Concurrent send on same thread is rejected while streaming, stopStreaming aborts it
     const pSend1 = aiStore.sendChatMessage({
       eventId: 'evt-s',
@@ -520,6 +554,19 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
     expect(followUps).toHaveLength(3)
     expect(followUps[0]!.label).toContain('#27570 & #19600')
     expect(followUps[2]!.label).toContain('#12345')
+
+    const playoffCmd = SLASH_COMMANDS.find(c => c.command === '/playoff')
+    expect(playoffCmd).toBeDefined()
+    expect(playoffCmd?.templateEn).toContain('do not auto-pick')
+    expect(
+      buildPlayoffBriefPrompt('en', {
+        matchLabel: 'M1',
+        redAllianceNumber: 1,
+        blueAllianceNumber: 4,
+        redTeams: [27570, 19600],
+        blueTeams: [24068, 11111]
+      })
+    ).toContain('#27570')
 
     expect(findPresetByBaseUrl('https://api.siliconflow.cn/v1', 'OPENAI').id).toBe('siliconflow')
     expect(findPresetByBaseUrl('https://api.moonshot.cn/v1', 'OPENAI').id).toBe('moonshot')

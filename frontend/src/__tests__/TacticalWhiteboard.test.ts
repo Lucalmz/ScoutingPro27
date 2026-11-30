@@ -363,6 +363,76 @@ describe('useTacticalWhiteboard Composable State & Persistence', () => {
     expect(wb.currentPhaseBoard.value.strokes[0]!.points[0]!.x).toBeCloseTo(0.2, 5)
     expect(wb.currentPhaseBoard.value.strokes[0]!.points[0]!.y).toBeCloseTo(0.3, 5)
   })
+
+  it('applies initialMatch.teams for projected Playoff matches (not in availableMatches, matchNumber 0, or series >= 0) and preserves them when schedule loads', async () => {
+    const eventId = ref('evt-wb-playoff')
+    const schedules = ref<MatchScheduleItem[]>([])
+    const officialMatches = ref<OfficialMatch[]>([])
+    const initialMatch = ref<{
+      matchNumber: number
+      tournamentLevel?: string
+      series?: number
+      teams?: { red1: number; red2: number; blue1: number; blue2: number }
+    } | null>({
+      matchNumber: 0,
+      tournamentLevel: 'PLAYOFF',
+      series: 0,
+      teams: { red1: 27570, red2: 19600, blue1: 24068, blue2: 11111 }
+    })
+
+    const wb = useTacticalWhiteboard({
+      eventId,
+      schedules,
+      officialMatches,
+      initialMatch
+    })
+
+    expect(wb.selectedMatchKey.value).toBe('PLAYOFF_0')
+    expect(wb.currentTeams.value).toEqual({
+      red1: 27570,
+      red2: 19600,
+      blue1: 24068,
+      blue2: 11111
+    })
+
+    // Updating initialMatch reactively to another projected series match applies the new 4 teams
+    initialMatch.value = {
+      matchNumber: 1,
+      tournamentLevel: 'PLAYOFF',
+      series: 3,
+      teams: { red1: 30001, red2: 30002, blue1: 30003, blue2: 30004 }
+    }
+    await nextTick()
+
+    expect(wb.selectedMatchKey.value).toBe('PLAYOFF_S3_1')
+    expect(wb.currentTeams.value).toEqual({
+      red1: 30001,
+      red2: 30002,
+      blue1: 30003,
+      blue2: 30004
+    })
+
+    // Loading Qualification schedule afterwards must NOT overwrite the projected Playoff 4-team handoff
+    schedules.value = [
+      {
+        eventId: 'evt-wb-playoff',
+        matchNumber: 1,
+        tournamentLevel: 'QUALIFICATION',
+        red1: 90001,
+        red2: 90002,
+        blue1: 90003,
+        blue2: 90004
+      }
+    ]
+    await nextTick()
+    expect(wb.selectedMatchKey.value).toBe('PLAYOFF_S3_1')
+    expect(wb.currentTeams.value).toEqual({
+      red1: 30001,
+      red2: 30002,
+      blue1: 30003,
+      blue2: 30004
+    })
+  })
 })
 
 describe('TacticalWhiteboardView Component Integration (Match -> 4 Teams -> Sidebar Detail)', () => {
@@ -686,5 +756,30 @@ describe('TacticalWhiteboardView Component Integration (Match -> 4 Teams -> Side
     expect(detailText).toContain('终局停泊率0%')
     expect(detailText).toContain('100%')
     expect(detailText).toContain('紧凑小车')
+  })
+
+  it('renders 4 robots immediately in TacticalWhiteboardView when jumped from a projected Playoff match with teams', async () => {
+    const wrapper = track(mount(TacticalWhiteboardView, {
+      props: {
+        eventId: 'evt-wb-proj',
+        initialMatch: {
+          matchNumber: 1,
+          tournamentLevel: 'PLAYOFF',
+          series: 2,
+          teams: { red1: 27570, red2: 19600, blue1: 24068, blue2: 11111 }
+        }
+      },
+      global: {
+        plugins: [createTestI18n()]
+      }
+    }))
+    await nextTick()
+
+    const text = wrapper.text()
+    expect(text).toContain('#27570')
+    expect(text).toContain('#19600')
+    expect(text).toContain('#24068')
+    expect(text).toContain('#11111')
+    expect(wrapper.find('[data-testid="wb-custom-teams-editor"]').exists()).toBe(false)
   })
 })

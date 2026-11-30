@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { ScoutingEvent, OfficialMatch, MatchScheduleItem } from '@/types'
 import { useScheduleStore } from '@/stores/schedule'
 import { useRecordStore } from '@/stores/records'
+import { usePlayoffStore } from '@/stores/playoff'
 import { useToastStore } from '@/stores/toast'
 import { fetchEventMatches } from '@/services/ftcApi'
 import { formatMatchBadge, getMatchCompositeKey } from '@/utils/tournament'
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const scheduleStore = useScheduleStore()
 const recordStore = useRecordStore()
+const playoffStore = usePlayoffStore()
 const toastStore = useToastStore()
 
 const activeImportTab = ref<'official' | 'csv'>('official')
@@ -61,13 +63,14 @@ async function handleSyncOfficial() {
       return
     }
 
-    // 2. 更新 recordsStore 中的官方比分与官方晋级分
+    // 2. 更新 recordsStore 中的官方比分与官方晋级分，并静默写入 Playoff 缓存
     if (!recordStore.currentEventId || recordStore.currentEventId === props.event.id) {
       recordStore.officialMatches = matches
       await recordStore.refreshAdvancement(year, code).catch(err => {
         console.warn('[handleSyncOfficial] Failed to refresh advancement:', err)
       })
     }
+    playoffStore.ingestOfficialDataIntoCache(props.event.id, { matches })
 
     // 3. 将官方比赛映射转入赛程表
     const res = await scheduleStore.importFromFtcOfficial(

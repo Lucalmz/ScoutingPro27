@@ -5,10 +5,11 @@ import { useUserStore } from '@/stores/user'
 import { useEventStore } from '@/stores/events'
 import { useRecordStore } from '@/stores/records'
 import { useConnectionStore } from '@/stores/connection'
-import { useNavigationStore, type EventTab } from '@/stores/navigation'
+import { useNavigationStore, VALID_EVENT_TABS, type EventTab } from '@/stores/navigation'
 import { useInboxStore } from '@/stores/inbox'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useScheduleStore } from '@/stores/schedule'
+import { usePlayoffStore } from '@/stores/playoff'
 import { flushOfflinePhotos, isDesktopHost } from '@/services/photoStorage'
 import { useI18n } from 'vue-i18n'
 import type { ScoutingRecord } from '@/types'
@@ -24,6 +25,8 @@ import { useAiStore } from '@/stores/ai'
 import EventScoutsPanel from '@/components/scouting/EventScoutsPanel.vue'
 import ScheduleManager from '@/components/schedule/ScheduleManager.vue'
 import TacticalWhiteboardView from '@/components/whiteboard/TacticalWhiteboardView.vue'
+import type { WhiteboardInitialMatch } from '@/components/whiteboard/useTacticalWhiteboard'
+import PlayoffSimulatorView from '@/components/playoff/PlayoffSimulatorView.vue'
 import SasVerificationModal from '@/components/common/SasVerificationModal.vue'
 import SessionConflictModal from '@/components/common/SessionConflictModal.vue'
 import TakeoverPromptModal from '@/components/common/TakeoverPromptModal.vue'
@@ -52,14 +55,14 @@ const recordStore = useRecordStore()
 const toastStore = useToastStore()
 
 const activeScoutTask = ref<{ matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number } | null>(null)
-const activeWhiteboardMatch = ref<{ matchNumber: number; tournamentLevel?: string; series?: number } | null>(null)
+const activeWhiteboardMatch = ref<WhiteboardInitialMatch | null>(null)
 
 function handleStartScouting(task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number }) {
   activeScoutTask.value = task
   switchTab('scout')
 }
 
-function handleOpenWhiteboard(match: { matchNumber: number; tournamentLevel?: string; series?: number }) {
+function handleOpenWhiteboard(match: WhiteboardInitialMatch) {
   activeWhiteboardMatch.value = match
   switchTab('whiteboard')
 }
@@ -68,6 +71,7 @@ const navStore = useNavigationStore()
 const inboxStore = useInboxStore()
 const pitStore = usePitScoutStore()
 const scheduleStore = useScheduleStore()
+const playoffStore = usePlayoffStore()
 const aiStore = useAiStore()
 const { t } = useI18n()
 
@@ -207,7 +211,7 @@ onMounted(async () => {
     state.loading = false
   }
 
-  // Load records, tags, schedule and pit data
+  // Load records, tags, schedule, pit and playoff state
   const evt = event.value
   if (evt) {
     await Promise.all([
@@ -216,6 +220,7 @@ onMounted(async () => {
       scheduleStore.loadSchedule(eventId.value),
       pitStore.fetchPitData(eventId.value)
     ])
+    playoffStore.loadEventState(eventId.value)
   }
 
   await initEventCrdt()
@@ -225,7 +230,7 @@ onMounted(async () => {
     restorePosition(savedPos)
   } else if (route.query.tab) {
     const tabQuery = route.query.tab as string
-    if (['scout', 'pit', 'schedule', 'whiteboard', 'rankings', 'history', 'scouts', 'ai'].includes(tabQuery)) {
+    if (VALID_EVENT_TABS.includes(tabQuery as EventTab)) {
       if (tabQuery === 'ai' && !isMobile.value) {
         aiStore.setDockOpen(true)
         activeTab.value = 'rankings'
@@ -258,6 +263,7 @@ onUnmounted(() => {
   headerResizeObserver = null
   document.documentElement.style.setProperty('--ai-dock-right-offset', '0px')
   void aiStore.flushPendingSaves()
+  playoffStore.resetMemoryState()
   cleanupWebRTC()
   void disposeEventCrdtSession()
 })
@@ -265,12 +271,21 @@ onUnmounted(() => {
 watch(
   () => route.query,
   (newQuery) => {
-    if (newQuery.tab && ['scout', 'pit', 'schedule', 'whiteboard', 'rankings', 'history', 'scouts', 'ai'].includes(newQuery.tab as string)) {
+    if (newQuery.tab && VALID_EVENT_TABS.includes(newQuery.tab as EventTab)) {
       if (newQuery.tab === 'ai' && !isMobile.value) {
         aiStore.setDockOpen(true)
       } else {
         activeTab.value = newQuery.tab as EventTab
       }
+    }
+  }
+)
+
+watch(
+  () => playoffStore.focusTabSignal,
+  (val) => {
+    if (val > 0) {
+      switchTab('playoff')
     }
   }
 )
@@ -292,6 +307,7 @@ onBeforeRouteLeave((to) => {
       eventStore.setCurrentEvent(null)
       pitStore.clearLocalCache()
       scheduleStore.clearLocalCache()
+      playoffStore.resetMemoryState()
     }
   }
 })
@@ -320,6 +336,10 @@ onBeforeRouteUpdate((to, from) => {
     eventStore.setCurrentEvent(null)
     pitStore.clearLocalCache()
     scheduleStore.clearLocalCache()
+    playoffStore.resetMemoryState()
+    if (typeof to.params.eventId === 'string' && to.params.eventId) {
+      playoffStore.loadEventState(to.params.eventId)
+    }
   }
 })
 
@@ -336,6 +356,7 @@ async function goBack() {
   eventStore.setCurrentEvent(null)
   pitStore.clearLocalCache()
   scheduleStore.clearLocalCache()
+  playoffStore.resetMemoryState()
   if (event.value) {
     transitionState.startSharedTransition(`event-card-${event.value.id}`)
   }
@@ -567,6 +588,11 @@ async function handleTakeoverHost() {
               v-else-if="activeTab === 'rankings'"
               :rankings="recordStore.rankings"
               :loading="recordStore.loading"
+            />
+            <PlayoffSimulatorView
+              v-else-if="activeTab === 'playoff'"
+              :event-id="eventId"
+              @openWhiteboard="handleOpenWhiteboard"
             />
             <HistoryList
               v-else-if="activeTab === 'history'"

@@ -268,6 +268,8 @@ describe('Events Store', () => {
       localStorage.setItem('scoutingpro_current_event', JSON.stringify(evt1))
       localStorage.setItem('sp27_records_evt-del-1', '[]')
       localStorage.setItem('scoutingpro27_schedule_evt-del-1', '[]')
+      localStorage.setItem('sp27_playoff_v1_evt-del-1', JSON.stringify({ bracketSize: 4 }))
+      localStorage.setItem('sp27_playoff_v1_evt-del-2', JSON.stringify({ bracketSize: 8 }))
 
       await store.deleteEvent('evt-del-1')
 
@@ -278,6 +280,8 @@ describe('Events Store', () => {
       expect(localStorage.getItem('scoutingpro_current_event')).toBeNull()
       expect(localStorage.getItem('sp27_records_evt-del-1')).toBeNull()
       expect(localStorage.getItem('scoutingpro27_schedule_evt-del-1')).toBeNull()
+      expect(localStorage.getItem('sp27_playoff_v1_evt-del-1')).toBeNull()
+      expect(localStorage.getItem('sp27_playoff_v1_evt-del-2')).not.toBeNull()
       expect(api.deleteEvent).toHaveBeenCalledWith('evt-del-1')
     })
 

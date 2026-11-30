@@ -12,14 +12,15 @@ import {
   WHITEBOARD_COLORS,
   STATION_LIST,
   type WhiteboardTool,
-  type WhiteboardPhase
+  type WhiteboardPhase,
+  type WhiteboardInitialMatch
 } from './useTacticalWhiteboard'
 import type { StationType } from '@/types'
 import { formatMatchBadge, getMatchCompositeKey } from '@/utils/tournament'
 
 const props = defineProps<{
   eventId: string
-  initialMatch?: { matchNumber: number; tournamentLevel?: string; series?: number } | null
+  initialMatch?: WhiteboardInitialMatch | null
 }>()
 
 const { t } = useI18n()

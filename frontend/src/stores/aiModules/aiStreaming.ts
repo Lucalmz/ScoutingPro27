@@ -504,6 +504,70 @@ export function createAiStreamingModule(deps: {
     }
   }
 
+  async function openCopilotForPlayoff(
+    eventId: string,
+    prompt: string,
+    options?: {
+      focusTeams?: number[]
+      focusMatch?: AiContextFocusMatch | null
+      personaId?: string
+      autoSend?: boolean
+    }
+  ): Promise<void> {
+    if (!eventId) return
+    setDockOpen(true)
+    const cleanPrompt = (prompt || '').trim()
+    const hasFocusTeamsOpt = options?.focusTeams !== undefined
+    const focusTeams = Array.isArray(options?.focusTeams)
+      ? Array.from(new Set(options.focusTeams.map(Number).filter(n => !isNaN(n) && n > 0)))
+      : []
+    const hasFocusMatchOpt = options?.focusMatch !== undefined
+    const normalizedFocusMatch: AiContextFocusMatch | null | undefined = hasFocusMatchOpt
+      ? options?.focusMatch && typeof options.focusMatch.matchNumber === 'number'
+        ? {
+            matchNumber: options.focusMatch.matchNumber,
+            tournamentLevel: options.focusMatch.tournamentLevel || 'PLAYOFF',
+            ...(typeof options.focusMatch.series === 'number' ? { series: options.focusMatch.series } : {})
+          }
+        : null
+      : undefined
+
+    const thread = await threads.ensureActiveThread(eventId)
+    if (thread) {
+      if (options?.personaId) {
+        thread.personaId = options.personaId
+      }
+      thread.contextConfig = normalizeContextConfig({
+        ...thread.contextConfig,
+        enabled: true,
+        sections: {
+          ...thread.contextConfig.sections,
+          playoff: true
+        },
+        ...(hasFocusTeamsOpt ? { focusTeams } : {}),
+        ...(hasFocusMatchOpt ? { focusMatch: normalizedFocusMatch } : {})
+      })
+      threads.scheduleSaveThread(thread)
+    }
+
+    if (!cleanPrompt) return
+    if (options?.autoSend !== false && canSendWithActiveProfile.value) {
+      threads.pendingAutoSendByEvent.value = {
+        ...threads.pendingAutoSendByEvent.value,
+        [eventId]: {
+          prompt: cleanPrompt,
+          ...(focusTeams.length > 0 ? { focusTeams } : {}),
+          ...(normalizedFocusMatch ? { focusMatch: normalizedFocusMatch } : {})
+        }
+      }
+    } else {
+      threads.draftPromptByEvent.value = {
+        ...threads.draftPromptByEvent.value,
+        [eventId]: cleanPrompt
+      }
+    }
+  }
+
   return {
     streamingByThread,
     isAnyStreaming,
@@ -515,6 +579,7 @@ export function createAiStreamingModule(deps: {
     editAndResendUserMessage,
     clearPendingAutoSend,
     openCopilotForTeam,
-    openCopilotForMatch
+    openCopilotForMatch,
+    openCopilotForPlayoff
   }
 }

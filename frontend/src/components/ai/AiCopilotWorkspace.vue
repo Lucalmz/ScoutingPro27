@@ -9,7 +9,8 @@ import { usePitScoutStore } from '@/stores/pitScout'
 import { useScheduleStore } from '@/stores/schedule'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { useUserStore } from '@/stores/user'
-import { useNavigationStore, type EventTab } from '@/stores/navigation'
+import { VALID_EVENT_TABS, useNavigationStore, type EventTab } from '@/stores/navigation'
+import { usePlayoffStore } from '@/stores/playoff'
 import { useConfirm } from '@/composables/useConfirm'
 import type { AiContextSections, AiChatMessage } from '@/types'
 import { AI_LAYOUT, DEFAULT_DOCK_WIDTH, isZhLocale } from '@/components/ai/constants'
@@ -24,7 +25,8 @@ import { buildContextPreviewStats } from '@/components/ai/contextBuilder'
 import {
   buildTurboEditableEntitySnapshot,
   buildTurboSystemPromptSection,
-  stripTurboActionBlocks
+  stripTurboActionBlocks,
+  type TurboPlayoffSnapshot
 } from '@/components/ai/turboAgent'
 import { exportThreadToMarkdown } from '@/components/ai/exportThread'
 import { buildTeamRegex } from '@/components/ai/teamMatcher'
@@ -61,6 +63,7 @@ const scheduleStore = useScheduleStore()
 const customFieldsStore = useCustomFieldsStore()
 const userStore = useUserStore()
 const navStore = useNavigationStore()
+const playoffStore = usePlayoffStore()
 const { showConfirm } = useConfirm()
 
 // Container width measurement for responsive @container thread sidebar docking
@@ -220,6 +223,27 @@ watch(
   { immediate: true }
 )
 
+const playoffContextText = computed(() => {
+  if (!props.eventId) return ''
+  return playoffStore.buildAiContextText(props.eventId)
+})
+
+const playoffTurboSnapshot = computed<TurboPlayoffSnapshot | null>(() => {
+  if (!props.eventId || playoffStore.currentEventId !== props.eventId) return null
+  return {
+    bracketSize: playoffStore.bracketSize,
+    allianceSize: playoffStore.allianceSize,
+    alliances: playoffStore.alliances,
+    overrides: playoffStore.overrides,
+    officialSyncStatus: playoffStore.officialSyncStatus,
+    lastOfficialSyncAt: playoffStore.lastOfficialSyncAt,
+    projections: playoffStore.projections,
+    viewMode: playoffStore.viewMode,
+    highlightedAlliance: playoffStore.highlightedAlliance,
+    scenarios: playoffStore.scenarios.map(s => ({ id: s.id, name: s.name }))
+  }
+})
+
 // Context Snapshot & Token Stats
 const contextStats = computed(() => {
   if (!contextConfig.value.enabled) {
@@ -247,6 +271,7 @@ const contextStats = computed(() => {
     myTeamNumber: aiStore.getMyTeamNumber(props.eventId),
     focusTeams: contextConfig.value.focusTeams,
     focusMatch: contextConfig.value.focusMatch,
+    playoffContextText: playoffContextText.value,
     sections: contextConfig.value.sections
   })
 })
@@ -284,6 +309,9 @@ function buildEffectiveSystemPrompt(opts?: { forVoice?: boolean }): string {
   let fullDataContext = baseDataContext
 
   if (aiStore.aiMode === 'turbo' && !opts?.forVoice) {
+    if (props.eventId && playoffStore.currentEventId !== props.eventId) {
+      playoffStore.loadEventState(props.eventId)
+    }
     const turboInstructions = buildTurboSystemPromptSection({
       username: userStore.username || 'User',
       userId: userStore.userId || '',
@@ -297,7 +325,8 @@ function buildEffectiveSystemPrompt(opts?: { forVoice?: boolean }): string {
       schedules: scopedSchedules.value,
       assignments: scopedAssignments.value,
       tags: scopedTags.value,
-      bannedTeams: scopedBannedTeams.value
+      bannedTeams: scopedBannedTeams.value,
+      playoff: playoffTurboSnapshot.value
     })
     fullDataContext = [baseDataContext, turboInstructions, entitySnapshot]
       .filter(s => Boolean(s && s.trim()))
@@ -399,7 +428,7 @@ async function handleEditResend(payload: { messageId: string; newContent: string
 }
 
 function toggleSection(sec: keyof AiContextSections) {
-  const cur = contextConfig.value.sections[sec]
+  const cur = contextConfig.value.sections[sec] !== false
   if (!activeThread.value) {
     void aiStore.ensureActiveThread(props.eventId).then(() => {
       aiStore.updateThreadContextConfig(props.eventId, { sections: { [sec]: !cur } as any })
@@ -488,11 +517,10 @@ function handleTeamClick(teamNum: number) {
     ? (document.querySelector('.tab-content') as HTMLElement | null)
     : null
   const queryTab = route?.query?.tab as EventTab | undefined
-  const validTabs: EventTab[] = ['scout', 'pit', 'schedule', 'whiteboard', 'rankings', 'history', 'scouts', 'ai']
   const fromTab: EventTab =
     props.mode === 'mobile'
       ? 'ai'
-      : queryTab && validTabs.includes(queryTab)
+      : queryTab && VALID_EVENT_TABS.includes(queryTab)
         ? queryTab
         : 'rankings'
   navStore.saveEventPosition({
@@ -619,6 +647,9 @@ watch(
       voiceSession.stopSession()
     }
     if (newEvtId) {
+      if (playoffStore.currentEventId !== newEvtId) {
+        playoffStore.loadEventState(newEvtId)
+      }
       await Promise.all([
         aiStore.loadEventThreads(newEvtId),
         syncCustomFieldsSilently(newEvtId)
@@ -640,6 +671,9 @@ onMounted(async () => {
     await aiStore.fetchProfiles()
   }
   if (props.eventId) {
+    if (playoffStore.currentEventId !== props.eventId) {
+      playoffStore.loadEventState(props.eventId)
+    }
     await Promise.all([
       aiStore.loadEventThreads(props.eventId),
       syncCustomFieldsSilently(props.eventId)

@@ -17,20 +17,20 @@
 | §0 | `[10, 58]` | 快速导航目录与多 Agent 并行改码分片地图 | `CONTRACT.md` |
 | §1 | `[90, 156]` | 用户与鉴权模块（注册/登录/校验/改名/账号合并） | `UserRoutes.java`, `UserDao.java`, `stores/user.ts` |
 | §2 | `[160, 213]` | 系统与网络模块（网卡探测/防火墙/日志/测试清理） | `SystemRoutes.java`, `NetworkUtil.java` |
-| §3 | `[217, 359]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `services/webrtc/*` |
-| §4 | `[363, 456]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
-| §5 | `[460, 492]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
+| §3 | `[217, 361]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `services/webrtc/*` |
+| §4 | `[364, 457]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
+| §5 | `[461, 493]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
 | §6 | `[497, 559]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
 | §7 | `[563, 705]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
 | §8 | `[709, 822]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
 | §9 | `[826, 984]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
 | §10 | `[988, 1041]` | CRDT 状态快照与 TinyBase 8 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/crdt/*` |
 | §11 | `[1045, 1224]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1228, 1622]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1626, 1655]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1659, 1713]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1717, 1879]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[1883, 1960]` | 前端持久化存储、Pinia Stores、路由、i18n 与离线同步格式 | `stores/*`, `router/index.ts`, `i18n.ts`, `offlineSync.ts` |
+| §12 | `[1228, 1632]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1636, 1665]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1669, 1723]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1727, 1889]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[1893, 1986]` | 前端持久化存储、Pinia Stores、路由、i18n 与离线同步格式 | `stores/*`, `router/index.ts`, `i18n.ts`, `offlineSync.ts` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -48,9 +48,9 @@
 | **§9 自定义字段与公式** | `routes/CustomFieldRoutes.java`, `model/CustomFieldDefinition.java`, `dao/CustomFieldDao.java`, `util/FormulaValidator.java` | `services/api.ts`, `stores/customFields.ts`, `utils/formula/{types,tokenizer,parser,functions,evaluator,dependencyGraph,dataSources,templates,index}.ts`, `shared/formula-conformance-cases.json` |
 | **§10 CRDT 快照与投影** | `routes/CrdtRoutes.java`, `service/CrdtProjectionService.java` | `services/crdt/{crdtApi,crdtPersistence,crdtStore,crdtStoreBridge,crdtChunker,hlcGuard,schema,webrtcCrdtSynchronizer,index}.ts` |
 | **§11 FTC 代理与晋级分** | `routes/FtcProxyRoutes.java`, `util/{FtcApiClient,AdvancementCalculator}.java` | `services/api.ts`, `services/ftcApi.ts`, `utils/analytics/advancement.ts`, `types/index.ts` |
-| **§12 AI 路由与中继** | `routes/AiRoutes.java`, `routes/ai/{AiProfileRoutes,AiStreamAndProbeRoutes,AiThreadRoutes,AiVoiceRoutes,AiUrlGuard,AiSchemaBootstrap}.java`, `util/AiClient.java`, `util/ai/{AiProxyResolver,AiStreamSupport,AiVoiceRelaySession,AbstractVoiceWsRelay,GeminiLiveRelaySession,OpenAiRealtimeRelaySession,OpenAiProtocolAdapter,GeminiProtocolAdapter,AnthropicProtocolAdapter}.java`, `model/{AiProviderProfile,AiSettings,AiChatThread,AiChatSession}.java`, `dao/{AiProviderProfileDao,AiSettingsDao,AiChatThreadDao,AiChatSessionDao}.java` | `stores/ai.ts`, `stores/aiModules/{aiDockState,aiProfiles,aiThreads,aiStreaming}.ts`, `components/ai/{constants,personas,presets,protocolCatalog,keyMatcher,contextBuilder,useAiChatStream,teamMatcher,exportThread}.ts`, `components/ai/voice/{useAiVoiceSession,voiceCatalog,audioEngine}.ts`, `components/ai/**/*.vue`, `types/index.ts` |
+| **§12 AI 路由与中继** | `routes/AiRoutes.java`, `routes/ai/{AiProfileRoutes,AiStreamAndProbeRoutes,AiThreadRoutes,AiVoiceRoutes,AiUrlGuard,AiSchemaBootstrap}.java`, `util/AiClient.java`, `util/ai/{AiProxyResolver,AiStreamSupport,AiVoiceRelaySession,AbstractVoiceWsRelay,GeminiLiveRelaySession,OpenAiRealtimeRelaySession,OpenAiProtocolAdapter,GeminiProtocolAdapter,AnthropicProtocolAdapter}.java`, `model/{AiProviderProfile,AiSettings,AiChatThread,AiChatSession}.java`, `dao/{AiProviderProfileDao,AiSettingsDao,AiChatThreadDao,AiChatSessionDao}.java` | `stores/ai.ts`, `stores/aiModules/{aiDockState,aiProfiles,aiThreads,aiStreaming}.ts`, `components/ai/{constants,personas,presets,protocolCatalog,keyMatcher,contextBuilder,useAiChatStream,teamMatcher,exportThread,turboAgent}.ts`, `components/ai/voice/{useAiVoiceSession,voiceCatalog,audioEngine}.ts`, `components/ai/workspace/AiContextRibbon.vue`, `components/ai/**/*.vue`, `types/index.ts` |
 | **§13–§15 桌面/配置/DB** | `Main.java`, `SplashScreen.java`, `db/{AppConfig,JdbiConfig}.java`, `ui/{CustomTitleBar,WindowResizer}.java`, `Backend/src/main/resources/db/V*.sql` | `utils/desktopShell.ts` |
-| **§16 路由/存储/工具/分析** | — | `router/index.ts`, `i18n.ts`, `locales/{en,zh}.json`, `stores/{navigation,inbox,toast}.ts`, `utils/{identityStore,tournament,bragIndex,errorHelper,csvExport,pwaUpdater}.ts`, `utils/analytics/{npOpr,rankings,predictCycleTime,audit}.ts` |
+| **§16 路由/存储/工具/分析** | — | `router/index.ts`, `i18n.ts`, `locales/{en,zh}.json`, `types/playoff.ts`, `stores/{navigation,inbox,toast,playoff}.ts`, `components/playoff/*`, `utils/{identityStore,tournament,bragIndex,errorHelper,csvExport,pwaUpdater,offlineSync}.ts`, `utils/analytics/{npOpr,rankings,predictCycleTime,audit,playoffBracketTemplates,playoffEngine,playoffWorker,playoffAsyncRunner}.ts` |
 
 - **测试目录、质量门禁与分工契约**：
   - **后端测试 (`Backend/src/test/java/com/bear27570/app/`)**：按模块对应 `db/`、`routes/`（含 `RouteTestSupport.java` 与 `*RoutesTest.java`）、`service/`、`ui/`、`util/`；JaCoCo 构建期门禁 `LINE COVEREDRATIO >= 0.76`（`Backend/pom.xml`）。
@@ -1048,9 +1048,9 @@ interface FormulaValidationErrorResponse {
 > 底层 `FtcApiClient` 内置 **45 秒内存 TTL 缓存**（`CACHE_TTL_MS = 45_000L`）与 `ETag` / `Last-Modified` HTTP `304` 协商缓存保护（上游 `404` 返回空 `{}`；其余非 `2xx` 抛出异常）；支持通过环境变量 `FTC_API_BASE_URL` / `FTC_API_USER` / `FTC_API_TOKEN` 覆盖默认官方端点与凭证（**环境变量优先于** `-Dftc.api.*` JVM 属性，见 `§14.4`）。
 
 ### `GET /api/ftc/{season}/matches/{eventCode}`
-- **说明**：优先通过 FTC Events API v2.0 双通道 **`/v2.0/{season}/schedule/{eventCode}/qual/hybrid`** 与 **`/v2.0/{season}/schedule/{eventCode}/playoff/hybrid`** 拉取混合赛程（同时包含未开赛 `scores: null` 与已完赛比分、`series`、`description`、`startTime`、`station` 与 `onField`），并按请求来源强绑定归一化 `tournamentLevel`；当混合赛程接口均返回 `404`/空集时自动回退至 `/v2.0/{season}/matches/{eventCode}`。自动过滤 `PRACTICE` 场次，将 `SEMIFINAL` / `FINAL` / `ELIM*` 统一归类为 `PLAYOFF`（保留 `rawTournamentLevel`），并计算净得分（`totalPointsNp = max(0, scoreFinal - opponentFoul)`）。结果按 `(tournamentLevel, series, matchNum)` 去重后按 `QUALIFICATION -> PLAYOFF -> OTHER`、`series ASC`、`matchNum ASC` 排序；`teams` 按 `Red1, Red2, Red3, Blue1, Blue2, Blue3` 排序。不支持 `BIOBUZZ_SYNTHETIC`/`SYNTHETIC` 合成数据。
+- **说明**：优先通过 FTC Events API v2.0 双通道 **`/v2.0/{season}/schedule/{eventCode}/qual/hybrid`** 与 **`/v2.0/{season}/schedule/{eventCode}/playoff/hybrid`** 拉取混合赛程（同时包含未开赛 `scores: null` 与已完赛比分、`series`、`description`、`startTime`、`station` 与 `onField`），并按请求来源强绑定归一化 `tournamentLevel`；当单通道返回空集或无有效已完赛比分（含混合接口仅下发赛程占位、或未指定 `tournamentLevel` 时 `qual/hybrid` 已有数据而 `playoff/hybrid` 尚空/未出分）时，自动补充回退至 `/v2.0/{season}/matches/{eventCode}`（必要时附带 `?tournamentLevel=playoff`）。自动过滤 `PRACTICE` 场次，将 `SEMIFINAL` / `FINAL` / `ELIM*` 统一归类为 `PLAYOFF`（保留 `rawTournamentLevel`），并计算净得分（`totalPointsNp = max(0, scoreFinal - opponentFoul)`）。结果按 `(tournamentLevel, series, matchNum)` 去重后按 `QUALIFICATION -> PLAYOFF -> OTHER`、`series ASC`、`matchNum ASC` 排序；`teams` 按 `Red1, Red2, Red3, Blue1, Blue2, Blue3` 排序。不支持 `BIOBUZZ_SYNTHETIC`/`SYNTHETIC` 合成数据。
 - **设计取舍与有意边界**：
-  - **为什么主用 `/schedule/{code}/{level}/hybrid` 而非 `/matches/{code}`**：官方 OpenAPI 契约（`docs/ftc-events-api-v2.0-openapi.json`）明确 `/matches/{code}` 仅含已出分历史场次且官方无参查询混杂 `PRACTICE`/`SEMIFINAL`/`FINAL`/`PLAYOFF` 标签，而 `/hybrid` 既包含未开赛赛程、又通过路径严格隔离 `qual` 与 `playoff`，同时保留 `/matches/{code}` 回退以兼容未生成混合赛程的极少数赛事与 Mock 测试。
+  - **为什么主用 `/schedule/{code}/{level}/hybrid` 而非 `/matches/{code}`**：官方 OpenAPI 契约（`docs/ftc-events-api-v2.0-openapi.json`）明确 `/matches/{code}` 仅含已出分历史场次且官方无参查询混杂 `PRACTICE`/`SEMIFINAL`/`FINAL`/`PLAYOFF` 标签，而 `/hybrid` 既包含未开赛赛程、又通过路径严格隔离 `qual` 与 `playoff`，同时保留 `/matches/{code}` 按通道补充回退以兼容混合赛程缺失比分、延迟更新或 Mock 测试场景。
   - **3 机联盟过滤 (`onField !== false`)**：Playoff 阶段联盟含第 3 顺位或替补机器人（`Red3`/`Blue3` 或轮休标记 `onField === false`）。赛程导入与 NP-OPR 求解先按 `station` 顺序排列再过滤 `onField !== false` 选取实际出场的 2 台机器（若不足 2 台则按站位顺延回填），避免将场边替补席机器误判为当场上场车。
   - **未开赛场次 (`scores: null`) 严格透传 `null`**：绝不将未完赛场次夹紧为 `0:0`；前端对账审计 (`audit.ts`)、排行榜 (`rankings.ts`)、NP-OPR (`npOpr.ts`) 与双端晋级算分 (`AdvancementCalculator.java` / `advancement.ts`) 均要求显式跳过 `scores === null` 的未开赛场次。
 - **Request**：`Path: { season: number; eventCode: string }`, `Query: { tournamentLevel?: 'QUAL' | 'QUALIFICATION' | 'PLAYOFF' }`（大小写不敏感；`play*` 归一化为 `playoff`，其余归一化为 `qual`；缺省时并发/串行合并 `qual/hybrid` + `playoff/hybrid`）
@@ -1509,11 +1509,13 @@ interface AiContextSections {
   pit: boolean;
   matches: boolean;
   tags: boolean;
+  playoff?: boolean; // 前端 normalizeContextConfig() 默认补全为 true，兼容历史会话
 }
 
 interface AiContextFocusMatch {
   matchNumber: number;
   tournamentLevel?: string;
+  series?: number;
 }
 
 interface AiContextConfig {
@@ -1523,7 +1525,7 @@ interface AiContextConfig {
   focusMatch: AiContextFocusMatch | null;
 }
 ```
-> **前后端默认差异**：后端创建线程时若省略 `contextConfig`，默认持久化 `{"enabled":true}`（无 `sections`/`focusTeams`/`focusMatch`）；前端 `normalizeContextConfig()` 会将缺省字段补全为全 `true`、`focusTeams: []`、`focusMatch: null`。
+> **前后端默认差异**：后端创建线程时若省略 `contextConfig`，默认持久化 `{"enabled":true}`（无 `sections`/`focusTeams`/`focusMatch`）；前端 `normalizeContextConfig()` 会将缺省字段补全为全 `true`（含 `sections.playoff = true`）、`focusTeams: []`、`focusMatch: null`（若存在 `focusMatch.series` 则原样保留，兼容 Playoff 分组场次定位）。
 
 ### `GET /api/events/{id}/ai-threads`
 - **说明**：赛事成员获取本人在该赛事下的 AI 战术会话线程摘要列表（若无线程但有旧版 `ai_chat_sessions` 记录则自动迁移生成）。
@@ -1611,15 +1613,23 @@ interface AiContextConfig {
   - 错误码：`400` (`"Body must be a JSON array"` / `"Invalid JSON"`), `401`, `403` (`"Not a member of this event"`), `500`
 
 ### AI 前端目录、人设与上下文构建关键不变量
-- **`personas.ts`**：`DEFAULT_PERSONA_ID = 'strategist'`；内置 5 个 `personaId`：`strategist`、`match_coach`、`brag_auditor`、`concise_brief`、`custom`。`assembleSystemPrompt` 对非 `custom` 人设自动注入 `getBiobuzzRulesBase(locale)` + 人设指令 + 非 `LEGACY_GENERIC_PROMPT` 的档案附加提示词 + `dataContext`；若 `personaId === 'custom'` 且 `profileSystemPrompt` 为空则回退至 `strategist`。队号须按 `#27570` 或 `Team 27570` 格式输出以支持前端团队芯片解析。
+- **`personas.ts`**：`DEFAULT_PERSONA_ID = 'strategist'`；内置 5 个 `personaId`：`strategist`、`match_coach`、`brag_auditor`、`concise_brief`、`custom`。`SLASH_COMMANDS` 提供 `/pick`、`/match`、`/compare`、`/audit`、`/brief` 与 `/playoff`（季后赛对阵、晋级路径与概率推演分析指令）。`assembleSystemPrompt` 对非 `custom` 人设自动注入 `getBiobuzzRulesBase(locale)` + 人设指令 + 非 `LEGACY_GENERIC_PROMPT` 的档案附加提示词 + `dataContext`；若 `personaId === 'custom'` 且 `profileSystemPrompt` 为空则回退至 `strategist`。队号须按 `#27570` 或 `Team 27570` 格式输出以支持前端团队芯片解析。
 - **`protocolCatalog.ts` / `presets.ts`**：
   - `PROTOCOL_META` 定义三协议默认基址与鉴权头：`OPENAI` (`https://api.openai.com/v1`, `Authorization: Bearer <KEY>`)、`GEMINI` (`https://generativelanguage.googleapis.com/v1beta`, `x-goog-api-key: <KEY>`)、`ANTHROPIC` (`https://api.anthropic.com`, `x-api-key: <KEY>` + `anthropic-version: 2023-06-01`)。
   - `GEMINI_DEFAULT_MODELS` 为 `['gemini-flash-latest', 'gemini-pro-latest', 'gemini-flash-lite-latest']`。
   - `AI_PROFILE_DEFAULTS` 与后端一致：`temperature: 0.4`, `maxTokens: 4096`, `enableThinking: false`, `thinkingBudget: 4096`, `anthropicVersion: '2023-06-01'`, `maxContextMsgs: 16`。
   - `isMaskedOrPlaceholderApiKey` 识别空串、`****`、`ERR_KEY_LOST` 或含 `***` 的脱敏串，避免前端回传覆盖后端密文。
-- **`turboAgent.ts` & `sp27-action` 协议隔离**：Turbo 模式以当前登录用户身份执行前端/CRDT/后端真实写入（`add_tag`/`remove_tag`/`create_match_record`/`update_match_record`/`delete_match_record`/`upsert_pit_record`/`ban_team`/`unban_team`/`assign_scout`/`set_my_team`/`create_custom_field`/`update_custom_field`/`delete_custom_field`），严格校验 Host/作者权限；`ask` 模式严格只读不执行任何 `sp27-action` 块。`sp27-action` 块在历史上下文（`payloadMessages`）、消息复制、Markdown 导出、TTS 朗读（流式推送同步保留末尾反引号前缀缓冲）及侧边栏摘要中统一剥离，仅持久化人类可读正文 + `turboActions` 回执；纯 action 无正文且有已执行回执时**不填充** `ai.no_content_returned`；SSE 流错误响应仅单次读取 `res.text()` 后尝试 `JSON.parse`，保留上游非 JSON 明文错误提示。
+- **`AiContextRibbon.vue` (`frontend/src/components/ai/workspace/AiContextRibbon.vue`)**：上下文分段开关栏除 `rankings` / `schedule` / `pit` / `matches` / `tags` 外包含 `playoff` 分段开关（`ai.ctx_sec_playoff`），允许用户按需开关 Playoff 推演上下文注入。
+- **`turboAgent.ts` & `sp27-action` 协议隔离**：
+  - 公共数据写入 actions：Turbo 模式以当前登录用户身份执行前端/CRDT/后端真实写入（`add_tag`/`remove_tag`/`create_match_record`/`update_match_record`/`delete_match_record`/`upsert_pit_record`/`ban_team`/`unban_team`/`assign_scout`/`set_my_team`/`create_custom_field`/`update_custom_field`/`delete_custom_field`），严格校验 Host/作者权限。
+  - Playoff 推演沙盘 actions（7 类）：`playoff_configure`（切换 4/6/8 联盟或 2/3 机）、`playoff_set_alliance`（按用户指定队号录入联盟阵容）、`playoff_set_match_winner`（假设/覆盖指定场次 `M1..M15` 胜方或清除单场覆盖）、`playoff_clear_overrides`（清空所有用户手动假设锁）、`playoff_sync_official`（触发拉取最新 FTC 官方 Playoff 赛况）、`playoff_switch_view`（切换 `'bracket' | 'matrix' | 'schedule' | 'path'` 视图）、`playoff_save_scenario`（保存当前推演为命名方案快照）。`buildTurboEditableEntitySnapshot` 同步提供当前 Playoff 赛制、联盟阵容、官方赛果及 `M1..M15` 场次状态索引。
+  - **Playoff 权限与安全边界（强约束）**：
+    1. **全员可执行本地沙盘**：Playoff 状态仅存储于本机 `localStorage`（见 `§16.1`），不写入任何共享侦察记录、WebRTC 广播、CRDT 表或后端 DB，因此**所有赛事成员（Host 与 Scout）在 `turbo` 模式下均可执行 `playoff_*` action**（仍受单轮 `MAX_ACTIONS_PER_TURN = 20` 限制）。
+    2. **`ask` 模式严格只读**：在 `ask` 模式下严格只读不执行任何 `sp27-action` 块（含 `playoff_*`）。
+    3. **严禁自动选联盟 / 自动排种子**：系统提示词与 `playoff_set_alliance` 契约**严禁 AI 在未经用户明确指定具体队号的情况下擅自编造、自动挑选联盟搭档或自动排种子**；仅当用户明确提供具体队号时方可写入对应联盟。
+  - 剥离与持久化规则：`sp27-action` 块在历史上下文（`payloadMessages`）、消息复制、Markdown 导出、TTS 朗读（流式推送同步保留末尾反引号前缀缓冲）及侧边栏摘要中统一剥离，仅持久化人类可读正文 + `turboActions` 回执；纯 action 无正文且有已执行回执时**不填充** `ai.no_content_returned`；SSE 流错误响应仅单次读取 `res.text()` 后尝试 `JSON.parse`，保留上游非 JSON 明文错误提示。
 - **`teamMatcher.ts` 设计取舍（3–6 位 FTC 队号约束）**：交互式队号高亮与芯片解析刻意限定匹配 3–6 位数字（`100..999999`），避免比赛场号/得分等 1–2 位常见数字误触发战队跳转芯片（`#1`、`Q2` 等）。
-- **`contextBuilder.ts`**：`DEFAULT_MAX_CHARS_BUDGET = 28000`；`buildEventDataContext` 按 Focus/MyTeam → BannedTeams → Rankings（含 SP-NP OPR、Predict Cycle、Advancement）→ Schedule（优先相关场次，最多 32 场）→ Tags → Pit → CustomMetrics → Budgeted Matches 组装紧凑文本快照。
+- **`contextBuilder.ts`**：`DEFAULT_MAX_CHARS_BUDGET = 28000`；`ContextOptions` 新增 `playoffContextText?: string`；`buildEventDataContext` 按 Focus/MyTeam → BannedTeams → Rankings（含 SP-NP OPR、Predict Cycle、Advancement）→ Schedule（优先相关场次，最多 32 场）→ Playoff（当 `sections.playoff !== false` 且 `playoffContextText` 非空时注入 `[Playoff Bracket & Simulation Snapshot]`，含赛制、手动联盟阵容、官方实时/离线快照状态、用户假设锁、剩余胜率与夺冠率；**即使赛事侦察记录 `records` 为空也照常注入**）→ Tags → Pit → CustomMetrics → Budgeted Matches 组装紧凑文本快照。
 
 ---
 
@@ -1886,7 +1896,7 @@ interface AiContextConfig {
 - **`user.ts` (`useUserStore`)**：
   - 监听 `window` 事件 `'auth-unauthorized'` 自动登出；`logout()` 先并发执行 `beforeLogoutHooks`（上限 `2000ms`），同步调用 `useAiStore().resetUserSession()` 清理 AI 用户态，再断连 WebRTC、清除用户态与单赛事内存态缓存（`scoutingpro-user`、`recordStore.clearMemoryOnly()`、`pitStore.clearLocalCache()`、`scheduleStore.clearLocalCache()` 等），**刻意保留**跨账号共享缓存（`sp27_epoch_*`, `sp27_clock_anchor_*`, IndexedDB 密钥与离线照片）。
 - **`events.ts` (`useEventsStore`)**：
-  - `isHost` 强制要求 `!isMobileDevice() && isDesktopHost()`；`sanitizeEventList` 自动剔除与权威 UUID 同 `inviteCode` 的 `evt-*` / `ext_*` 占位符；删除赛事时同步清理 `scoutingpro27_schedule_<id>`、`scoutingpro27_assignments_<id>`、`sp27_*_<id>`；切换 `currentEvent` 时同步更新 `connectivity.ts` 的自定义 TURN 配置。
+  - `isHost` 强制要求 `!isMobileDevice() && isDesktopHost()`；`sanitizeEventList` 自动剔除与权威 UUID 同 `inviteCode` 的 `evt-*` / `ext_*` 占位符；删除赛事时同步清理 `scoutingpro27_schedule_<id>`、`scoutingpro27_assignments_<id>`、`sp27_playoff_v1_<id>` 及其余 `sp27_*_<id>` 缓存键；切换 `currentEvent` 时同步更新 `connectivity.ts` 的自定义 TURN 配置。
 - **`records.ts` (`useRecordStore`)**：
   - 维护跨赛事严格隔离：`currentRecords` 与 `currentTeamTags` 按 `currentEventId` 过滤，提供 `getTagsForEvent(eventId)` 与 `getTagsForTeam(teamNumber, eventId)`；`fetchRecords` 切换赛事前先冲刷上一赛事防抖持久化，并通过单调序号 `fetchSeq` 拦截过期异步返回对 `officialMatches`/`officialAdvancement`/`bannedTeams` 的回写；跨 Tab `storage` 监听仅按 `sp27_*_<currentEventId>` 同步当前赛事；`applyTagsFullSync` 严格剔除非目标赛事标签后再落盘与投影至 CRDT。
 - **`pitScout.ts` (`usePitScoutStore`) & `schedule.ts` (`useScheduleStore`)**：
@@ -1900,8 +1910,18 @@ interface AiContextConfig {
   - `aiStreaming.ts`：仅允许同一线程单并发流式请求；每次发送至 `/api/ai/chat/stream` 时按 `profile.maxContextMsgs`（默认 `16`）截断历史消息并过滤含 `error` 的失败消息。
   - `AiCopilotWorkspace.vue` & `contextBuilder.ts`：注入至 AI 系统提示词、Token 预算统计、队伍 `@` 自动补全与 Hover 预览卡的全部赛事数据（`records`、`teamTags`、`pitRecords`、`officialTeams`、`schedules`、`assignments`、`rankings`、`bannedTeams`）均按当前 `props.eventId` 严格过滤，杜绝跨赛事上下文串台。
 - **`navigation.ts` (`useNavigationStore`)**：
-  - 管理跨页面跳转前的滚动位置与上下文恢复（`EventTab = 'scout' | 'rankings' | 'history' | 'schedule' | 'whiteboard' | 'scouts' | 'ai' | 'pit'`）。
+  - 管理跨页面跳转前的滚动位置与上下文恢复（`EventTab = 'scout' | 'rankings' | 'history' | 'schedule' | 'whiteboard' | 'scouts' | 'ai' | 'pit' | 'playoff'`）。
   - 持久化至 `sessionStorage` 键 `sp27_nav_pos_<eventId>`；提供 `saveEventPosition`、`getEventPosition`、`consumeEventPosition`（读取后删除）、`clearEventPosition`。
+- **`playoff.ts` (`usePlayoffStore`)**：
+  - **按赛事隔离的纯本地存储**：全部推演状态按 `eventId` 持久化至 `localStorage['sp27_playoff_v1_<eventId>']`（含 `bracketSize: 4 | 6 | 8`、`allianceSize: 2 | 3`、`alliances`、`overrides`、`scenarios`、已激活官网数据 `lastOfficialSnapshot`/`lastOfficialAlliances`/`lastOfficialTeamCount`/`lastOfficialSyncAt`、后台静默缓存 `cachedOfficialSnapshot`/`cachedOfficialAlliances`/`cachedOfficialTeamCount`/`cachedOfficialSyncAt` 与状态标记 `hasCachedUpdate`/`wasOfflineOrFailed`、`viewMode`、`highlightedAlliance`），并在 `events.ts` 删除赛事或 `clearAllLocalCache()` 时同步清除（读取旧版存储键时不强依赖新缓存字段，自动从 `lastOfficial*` 向下兼容回填）。
+  - **刻意不跨用户同步设计边界（Deliberate Non-Cross-User-Sync Boundary）**：Playoff Mode **故意不接入** WebRTC DataChannel（不新增 `WebRtcMessage` 类型）、TinyBase CRDT 8 张表（见 `§10`）及后端 DB/HTTP 接口（零数据库表、零 Flyway 迁移）。原因在于季后赛推演与 What-If 假设属于个人/教练组战术沙盘，跨用户同步会导致成员间互相覆盖联盟配置与假设锁，同时纯本地化使离线 PWA 与静态云端托管场景零开销运行；跨设备/成员离线交流统一通过 `.playoff.json` 单文件导出/导入完成（见 `§16.4`）。
+  - **单按钮官方同步与全图覆盖语义（已退役 45s 定时轮询）**：
+    - 顶部唯一同步主控按钮（`syncOfficialNow`，`[data-testid="playoff-auto-sync-btn"]`）在线时通过 `Promise.allSettled` 并发拉取 `fetchFtcMatches(season, code, 'playoff')`、`fetchFtcAlliances(season, code)` 与（缺省时）`fetchFtcTeams(season, code)`；按 `(tournamentLevel, series, matchNum)` 增量合并 `PLAYOFF` 场次至 `recordStore.officialMatches`（**绝不清空既有 `QUALIFICATION` 场次**），并更新激活态与后台缓存（`officialSyncStatus = 'live'`、`hasCachedUpdate = false`）。
+    - **自动跳表与全图直接覆盖（Overwrite-All）**：每次点击同步都会直接用最新官方数据包覆盖当前工作台：按 `inferPlayoffFormatFromOfficialData` 自动匹配 `bracketSize`（`/alliances` 最大种子/数量 → 赛程连通聚类与队伍总数 → FTC 官方竞赛手册 Table 13-2 阈值：`<=20 -> 4`、`21..40 -> 6`、`>=41 -> 8`）与 `allianceSize`（`2` 或 `3` 机），若有 `/alliances` 数据则全量覆盖 `alliances`（若 `/alliances` 为空且当前联盟全空而官方赛程已存在，则通过 `inferProvisionalAlliancesFromMatches` 暂态推导；若 `/alliances` 与 `teamCount` 均缺省则保留用户当前手动配置以避免误缩表），并**强制清空全部手动 `overrides = {}`**、恢复全官方真实对阵（含替补席/第 4 台机器人 `backup`/`round3` 辅助匹配与实际出场阵容回显 `officialResult.redTeams`/`blueTeams`）。
+    - **没网→有网静默入缓存、点击后再覆盖**：监听浏览器 `online`/`offline` 事件与前次失败状态 `wasOfflineOrFailed`；当设备从离线/失败恢复在线（或在 `ScheduleImportModal` 执行官方赛程导入触发 `ingestOfficialDataIntoCache`）时，仅在后台静默拉取并比对数据包签名写入 `cachedOfficial*`、点亮 `hasCachedUpdate = true` 提示，**绝不打断或偷偷修改用户屏幕上正在进行的 What-If 手动推演**，直到用户主动点击同步按钮后再将缓存整套覆盖上屏。
+    - **断网 / 失败 / 静态托管缓存覆盖兜底**：当设备离线、请求超时/失败或静态托管降级返回全空（且本地 `cachedOfficial*` / `lastOfficial*` / 同赛事 `recordStore.officialMatches` 非空）时，取最新可用缓存包执行全图覆盖（包含 `bracketSize`、`allianceSize`、官方联盟、清零 `overrides` 与赛果），并将 `officialSyncStatus` 置为 `'offline_cached'`；**严禁用失败空响应 `[]` 覆盖既有缓存**。
+    - **平时推演优先级与失效保护**：在同步覆盖之后的沙盘推演期间，单场严格执行 `manualOverride > officialResult > officialSchedule / predictedFavorite`（`0-0` 未出分占位识别为 `officialSchedule`「官方已排」并透传 `P#-##` 场次标识而不误标为已完赛 `OFFICIAL`），支持点击红/蓝行自由假设、单场恢复官方赛果与一键清空覆盖；上游联盟阵容或上游胜负变动导致某场参战联盟变化时，自动清理过期下游 `overrides` 且不误套用失效的官方旧场次比分。
+  - **Web Worker 异步蒙特卡洛仿真（`playoffWorker.ts` + `playoffAsyncRunner.ts`）**：确定性路径在主线程即时计算，蒙特卡洛全盘采样与目标联盟 Swing Match 敏感度计算卸载至独立 Vite ESM Web Worker；`playoffAsyncRunner.ts` 实现 `60ms` 轻防抖合并、单调递增 `seq` 竞态丢弃、硬件核数自适应采样迭代（`hardwareConcurrency <= 4` 默认 `3000` 次，桌面端 `5000` 次），以及无 `Worker` 环境下的分片异步 Promise 降级。
 - **`inbox.ts` (`useInboxStore`)**：
   - 管理站内系统通知（`messages: SystemMessage[]`，按 `msg.id` 幂等去重）与 P2P 直发消息发件箱（`outbox: DirectMessageOutboxItem[]`）。
   - 按 `userStore.userId` 隔离持久化至 `localStorage`：`inbox-messages-<userId>` 与 `inbox-outbox-<userId>`；切换/登出用户时自动重载或清理。
@@ -1935,6 +1955,7 @@ interface AiContextConfig {
 | `localStorage` | `sp27_mobile_active_draft_<eventId>` | `useMobileWizardForm.ts` | 移动端向导比赛侦察未提交草稿 |
 | `localStorage` | `sp27_clock_anchor_<eventId>` | `services/clock/calibratedClock.ts` | 赛事校准时钟锚点偏移缓存 |
 | `localStorage` | `sp27_whiteboard_v1_<eventId>` | `useTacticalWhiteboard.ts` | 战术白板本地状态 |
+| `localStorage` | `sp27_playoff_v1_<eventId>` | `stores/playoff.ts`, `stores/events.ts` | Playoff Mode 纯本地推演状态（赛制/阵容/假设锁/方案快照、已生效官网数据与离线恢复后台静默缓存，不跨用户同步） |
 | `localStorage` | `scoutingpro_rankings_custom_cols` | `useRankingsCustomColumns.ts` | 排行榜自定义显示列 |
 | `localStorage` | `sp27_ai_dock_open` / `sp27_ai_dock_width` / `sp27_ai_dock_expanded` / `sp27_ai_my_team_by_event` / `sp27_ai_active_profile_id` / `sp27_ai_voice_prefs` / `sp27_ai_mode` / `sp27_ai_thinking_mode` | `stores/aiModules/{aiDockState,aiProfiles}.ts`, `voiceCatalog.ts` | AI 侧边栏布局、我方队号、激活档案 ID、语音偏好、Ask/Turbo 模式与按次思考深度 |
 | `localStorage` | `sp27-cloud-pwa-url` / `sp27-custom-broker` / `sp27-disable-turn` | `MobileQrModal.vue`, `signaling.ts`, `clientSession.ts` | 云端 PWA 地址、自定义 MQTT/WS 信令、禁用 TURN 开关 |
@@ -1947,9 +1968,13 @@ interface AiContextConfig {
 | `IndexedDB` | `ScoutingPro_MobileMedia` | `services/mobilePhotoCache.ts` | 移动端 Pit 照片离线二进制缓存 |
 
 ### `16.4 离线包导出格式 (frontend/src/utils/offlineSync.ts) 与共享前端工具 (frontend/src/utils/)`
-- **离线包导出格式 (`offlineSync.ts`)**：
+- **离线包导出格式 (`offlineSync.ts` / `stores/playoff.ts`)**：
   - `.event` (`EventPackageFile`)：`{ format: 'SCOUTING_PRO_27_EVENT', version: 1, exportedAt, exportedBy: { userId, username, role }, event, schedule?, assignments? }`
   - `.info` (`SyncPackageFile`)：`{ format: 'SCOUTING_PRO_27_SYNC', version: 1, packetType: 'CLIENT_PUSH' | 'HOST_BROADCAST', eventId, eventName, sender, target: { recipientType, targetUserId?, targetUsername? }, syncRange: { recordCount, hasCrdtSnapshot? }, exportedAt, payload: { records, teamTags?, hostSessionId?, crdtSnapshot? } }`（客户端导出时仅保留 `scouting_records`, `member_identities`, `pit_records`, `pit_photo_keys`, `team_tags` 五张表及本人记录）。
+  - `.playoff.json` (`PlayoffPackageFile`)：`{ format: 'SCOUTING_PRO_27_PLAYOFF', version: 1, exportedAt, eventMeta?: { eventId?, eventName?, ftcYear?, ftcEventCode? }, bracketSize: 4 | 6 | 8, allianceSize: 2 | 3, alliances: PlayoffAlliance[], overrides: Record<string, 'red' | 'blue'>, scenarios: PlayoffScenario[], lastOfficialSnapshot?: OfficialMatch[], lastOfficialAlliances?: OfficialAlliance[], lastOfficialTeamCount?: number | null, lastOfficialSyncAt?: string | null }`。
+    - **严格 Schema 校验**：导入时校验 JSON 可解析性与顶层对象、`format === 'SCOUTING_PRO_27_PLAYOFF'`、`version === 1`、`bracketSize ∈ {4, 6, 8}`、`allianceSize ∈ {2, 3}`、`alliances` 数组元素合法性（联盟号与 2/3 机队号）、`overrides` 枚举 `'red' | 'blue'`、可选 `lastOfficialSnapshot`/`lastOfficialAlliances`/`lastOfficialTeamCount` 与 `scenarios` 结构；非法或损坏 JSON 拒绝导入并明确报错。
+    - **双模式导入**：`'replace'` 模式以导入内容覆盖当前赛事推演状态并持久化（若包含 `lastOfficialSnapshot`/`lastOfficialAlliances` 则同步恢复官网快照与后台缓存）；`'as_scenario'` 模式保留当前推演不变，将导入包保存为一个新的命名 `PlayoffScenario` 快照。
+    - **JCEF / PWA 下载兼容**：导出复用 `triggerFileDownload(filename, content, 'application/json')`（`offlineSync.ts`，通过 `Blob` + `<a download>` 触发浏览器/PWA 下载并兼容 JCEF `CefDownloadHandler.onBeforeDownload` 原生保存对话框）。
 - **关键共享工具 (`frontend/src/utils/`)**：
   - `userId.ts`：RFC 4122 v3 MD5 确定性 `userId` 生成器，与后端 `UserUtil.generateDeterministicUserId` 字节级一致。
   - `identityStore.ts`：IndexedDB 设备 ECDH/ECDSA P-256 密钥与 TOFU 多设备信任评估（`TRUSTED_MATCH` / `TOFU_FIRST_SEEN` / `KEY_ROTATION_ALERT` / `MULTI_USER_DEVICE_SWITCH`）。
@@ -1958,3 +1983,6 @@ interface AiContextConfig {
   - `errorHelper.ts`：`ApiError` 与 `formatUserFriendlyError()`（网络离线、超时、鉴权失败等统一中文化/i18n 转译）。
   - `csvExport.ts`：`downloadCSV(filename, headers, rows)`（触发浏览器/JCEF 下载回调）。
   - `pwaUpdater.ts`：`registerPwaServiceWorker()`（仅非桌面端 `isDesktopHost() === false` 时以 `updateViaCache: 'none'` 注册 `./sw.js`，监听 `visibilitychange`/`pageshow`/`online` 与周期探测 `registration.update()`，并在旧版控制器被新 SW 接管时经 `sp27_sw_reloaded_at` 5s 防循环冷却保护自动刷新页面）。
+  - `analytics/playoffBracketTemplates.ts`：FTC 官方 4 / 6 / 8 联盟双败拓扑模板、败者组交叉防过早重赛连线与条件 Grand Finals Bracket Reset。
+  - `analytics/playoffEngine.ts`：纯 TypeScript 无 DOM/Vue 计算内核（`inferPlayoffFormatFromOfficialData`、`inferProvisionalAlliancesFromMatches`、`buildTeamStrengthMap`、`evaluateAllianceStrength`、`matchOfficialPlayoffResults`、`matchOfficialPlayoffSchedules`、`calculateMatchupWinProb`、`resolveProjectedBracket`、`simulatePlayoffMonteCarlo`、`computeSwingMatches`）。
+  - `analytics/playoffWorker.ts` & `analytics/playoffAsyncRunner.ts`：Vite ESM Web Worker 入口与异步调度器（`60ms` 防抖、单调 `seq` 竞态丢弃、低核移动端 3,000 / 桌面端 5,000 自适应采样及无 `Worker` 异步 Promise 降级）。

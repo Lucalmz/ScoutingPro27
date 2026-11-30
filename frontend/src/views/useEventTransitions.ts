@@ -2,7 +2,12 @@ import { ref, computed, nextTick, type Ref } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import { useEventStore } from '@/stores/events'
 import { useAiStore } from '@/stores/ai'
-import { useNavigationStore, type EventTab, type EventNavigationState } from '@/stores/navigation'
+import {
+  useNavigationStore,
+  VALID_EVENT_TABS,
+  type EventTab,
+  type EventNavigationState
+} from '@/stores/navigation'
 
 export interface EventTransitionsOptions {
   route: RouteLocationNormalizedLoaded
@@ -36,7 +41,7 @@ export function useEventTransitions({
       return saved.fromTab
     }
     const tabQuery = route.query.tab as string
-    if (tabQuery && ['scout', 'pit', 'schedule', 'whiteboard', 'rankings', 'history', 'scouts', 'ai'].includes(tabQuery)) {
+    if (tabQuery && VALID_EVENT_TABS.includes(tabQuery as EventTab)) {
       if (tabQuery === 'ai' && !(isMobile?.value)) {
         aiStore.setDockOpen(true)
         return 'rankings'
@@ -55,6 +60,7 @@ export function useEventTransitions({
       { key: 'schedule' as const, label: t('event.tab_schedule') },
       { key: 'whiteboard' as const, label: t('event.tab_whiteboard') },
       { key: 'rankings' as const, label: t('event.tab_rankings') },
+      { key: 'playoff' as const, label: t('event.tab_playoff') },
       { key: 'history' as const, label: t('event.tab_history') }
     ]
     if (isMobile?.value) {

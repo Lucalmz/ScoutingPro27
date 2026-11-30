@@ -20,6 +20,7 @@
     "test:e2e:qr": "node e2e/qr-mobile-join.e2e.js",
     "test:e2e:interactive": "node e2e/comprehensive-interactive.e2e.js",
     "test:e2e:resilience": "node e2e/webrtc-resilience.e2e.js",
+    "test:e2e:playoff": "node e2e/playoff-mode.e2e.js",
     "capture:userguide": "node generators/capture-userguide-screens.js",
     "export:userguide-pdf": "node generators/export-userguide-pdf.js"
   },

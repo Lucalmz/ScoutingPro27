@@ -527,4 +527,156 @@ class FtcApiClientTest {
         assertThat(finalTeams.get(2).getAsJsonObject().get("station").getAsString()).isEqualTo("Red3");
         assertThat(finalTeams.get(2).getAsJsonObject().get("onField").getAsBoolean()).isTrue();
     }
+
+    @Test
+    void testFetchNormalizedMatchesFallsBackToPlayoffMatchesWhenQualHybridPresentAndPlayoffHybridEmpty() throws Exception {
+        String qualHybrid = """
+            {
+              "schedule": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "QUALIFICATION",
+                  "series": 0,
+                  "scoreRedFinal": 110,
+                  "scoreBlueFinal": 95,
+                  "teams": [
+                    {"teamNumber": 101, "station": "Red1", "onField": true},
+                    {"teamNumber": 102, "station": "Red2", "onField": true},
+                    {"teamNumber": 201, "station": "Blue1", "onField": true},
+                    {"teamNumber": 202, "station": "Blue2", "onField": true}
+                  ]
+                }
+              ]
+            }
+            """;
+        String playoffMatchesJson = """
+            {
+              "matches": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "PLAYOFF",
+                  "description": "Upper Bracket Round 1 Match 1",
+                  "series": 1,
+                  "scoreRedFinal": 175,
+                  "scoreRedFoul": 0,
+                  "scoreBlueFinal": 140,
+                  "scoreBlueFoul": 0,
+                  "teams": [
+                    {"teamNumber": 101, "station": "Red1", "onField": true},
+                    {"teamNumber": 102, "station": "Red2", "onField": true},
+                    {"teamNumber": 401, "station": "Blue1", "onField": true},
+                    {"teamNumber": 402, "station": "Blue2", "onField": true}
+                  ]
+                }
+              ]
+            }
+            """;
+
+        mockServer.createContext("/v2.0/2026/schedule/Q_AND_PM/qual/hybrid", exchange -> {
+            byte[] bytes = qualHybrid.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        mockServer.createContext("/v2.0/2026/schedule/Q_AND_PM/playoff/hybrid", exchange -> {
+            byte[] bytes = "{\"schedule\":[]}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        mockServer.createContext("/v2.0/2026/matches/Q_AND_PM", exchange -> {
+            String query = exchange.getRequestURI().getQuery();
+            String body = (query != null && query.contains("tournamentLevel=playoff"))
+                    ? playoffMatchesJson
+                    : "{\"matches\":[]}";
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+
+        FtcApiClient client = new FtcApiClient("http://127.0.0.1:" + mockPort, "testuser", "testtoken");
+        JsonArray matches = client.fetchNormalizedMatches(2026, "Q_AND_PM", null);
+
+        assertThat(matches).hasSize(2);
+        assertThat(matches.get(0).getAsJsonObject().get("tournamentLevel").getAsString()).isEqualTo("QUALIFICATION");
+        JsonObject p1 = matches.get(1).getAsJsonObject();
+        assertThat(p1.get("tournamentLevel").getAsString()).isEqualTo("PLAYOFF");
+        assertThat(p1.getAsJsonObject("scores").getAsJsonObject("red").get("finalScore").getAsInt()).isEqualTo(175);
+    }
+
+    @Test
+    void testFetchNormalizedMatchesFallsBackWhenPlayoffHybridHasUnscoredEntries() throws Exception {
+        String unscoredHybrid = """
+            {
+              "schedule": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "PLAYOFF",
+                  "description": "Upper Bracket Round 1 Match 1",
+                  "series": 1,
+                  "teams": [
+                    {"teamNumber": 101, "station": "Red1", "onField": true},
+                    {"teamNumber": 102, "station": "Red2", "onField": true},
+                    {"teamNumber": 401, "station": "Blue1", "onField": true},
+                    {"teamNumber": 402, "station": "Blue2", "onField": true}
+                  ]
+                }
+              ]
+            }
+            """;
+        String scoredMatches = """
+            {
+              "matches": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "PLAYOFF",
+                  "description": "Upper Bracket Round 1 Match 1",
+                  "series": 1,
+                  "scoreRedFinal": 162,
+                  "scoreRedFoul": 0,
+                  "scoreBlueFinal": 118,
+                  "scoreBlueFoul": 0,
+                  "teams": [
+                    {"teamNumber": 101, "station": "Red1", "onField": true},
+                    {"teamNumber": 102, "station": "Red2", "onField": true},
+                    {"teamNumber": 401, "station": "Blue1", "onField": true},
+                    {"teamNumber": 402, "station": "Blue2", "onField": true}
+                  ]
+                }
+              ]
+            }
+            """;
+
+        mockServer.createContext("/v2.0/2026/schedule/UNSCORED_HYB/playoff/hybrid", exchange -> {
+            byte[] bytes = unscoredHybrid.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        mockServer.createContext("/v2.0/2026/matches/UNSCORED_HYB", exchange -> {
+            byte[] bytes = scoredMatches.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+
+        FtcApiClient client = new FtcApiClient("http://127.0.0.1:" + mockPort, "testuser", "testtoken");
+        JsonArray matches = client.fetchNormalizedMatches(2026, "UNSCORED_HYB", "playoff");
+
+        assertThat(matches).hasSize(1);
+        JsonObject m1 = matches.get(0).getAsJsonObject();
+        assertThat(m1.getAsJsonObject("scores").getAsJsonObject("red").get("finalScore").getAsInt()).isEqualTo(162);
+        assertThat(m1.getAsJsonObject("scores").getAsJsonObject("blue").get("finalScore").getAsInt()).isEqualTo(118);
+    }
 }

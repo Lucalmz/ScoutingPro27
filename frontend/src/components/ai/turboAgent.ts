@@ -13,6 +13,14 @@ import type {
   TeamTagItem,
   CustomFieldDefinition
 } from '@/types'
+import type {
+  AllianceSize,
+  BracketSize,
+  MatchProjection,
+  PlayoffAlliance,
+  PlayoffSyncStatus,
+  PlayoffViewMode
+} from '@/types/playoff'
 import { isZhLocale } from '@/components/ai/constants'
 import { calcBiobuzzEndgameScore, parseBiobuzzEndgame, parseScoutRawData } from '@/utils/analytics/rankings'
 import {
@@ -29,6 +37,7 @@ import { usePitScoutStore } from '@/stores/pitScout'
 import { useScheduleStore } from '@/stores/schedule'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { useAiStore } from '@/stores/ai'
+import { usePlayoffStore } from '@/stores/playoff'
 
 export interface TurboParsedAction {
   type: string
@@ -42,6 +51,19 @@ export interface TurboSystemPromptParams {
   locale: string
 }
 
+export interface TurboPlayoffSnapshot {
+  bracketSize: BracketSize
+  allianceSize: AllianceSize
+  alliances: PlayoffAlliance[]
+  overrides: Record<string, 'red' | 'blue'>
+  officialSyncStatus?: PlayoffSyncStatus
+  lastOfficialSyncAt?: string | null
+  projections?: MatchProjection[]
+  viewMode?: PlayoffViewMode
+  highlightedAlliance?: number | null
+  scenarios?: Array<{ id: string; name: string }>
+}
+
 export interface TurboSnapshotParams {
   userId: string
   records: ScoutingRecord[]
@@ -50,6 +72,7 @@ export interface TurboSnapshotParams {
   assignments: Record<string, { matchNumber: number; tournamentLevel?: string; station: StationType; teamNumber: number; scoutId?: string | null; scoutName?: string | null }>
   tags: TeamTagItem[]
   bannedTeams: number[]
+  playoff?: TurboPlayoffSnapshot | null
 }
 
 export interface TurboExecutionParams {
@@ -71,6 +94,9 @@ const VALID_PHASES = new Set<CustomFieldPhase>(['auto', 'teleop', 'endgame', 'ov
 const VALID_FIELD_TYPES = new Set<CustomFieldType>(['boolean', 'number', 'timer', 'level', 'select', 'multi_select', 'text', 'formula'])
 const VALID_AGG_MODES = new Set<CustomFieldAggregationMode>(['avg', 'median', 'max', 'min', 'sum', 'last3', 'trimmed_avg', 'stddev', 'rate'])
 const VALID_DISPLAY_FORMATS = new Set<CustomFieldDisplayFormat>(['number', 'integer', 'percent', 'boolean', 'tier'])
+const VALID_BRACKET_SIZES = new Set<BracketSize>([4, 6, 8])
+const VALID_ALLIANCE_SIZES = new Set<AllianceSize>([2, 3])
+const VALID_PLAYOFF_VIEW_MODES = new Set<PlayoffViewMode>(['bracket', 'matrix', 'schedule', 'path'])
 
 function clampInt(val: unknown, min: number, max: number): number {
   const n = Number(val)
@@ -102,9 +128,10 @@ export function buildTurboSystemPromptSection(params: TurboSystemPromptParams): 
     return [
       '【⚡ TURBO 直接执行模式已开启】',
       `当前操作用户身份：${params.username || 'User'} (userId: ${params.userId || 'unknown'}) | 权限角色：${roleLabel}`,
-      '当且仅当用户明确要求创建、修改、删除、打标、禁选、排班、设置我方队号或管理自定义字段时，你必须在回复末尾输出一个或多个 ```sp27-action 代码块（JSON 格式），前端将立即以该用户身份真实写入系统并同步给团队。',
+      '当且仅当用户明确要求创建、修改、删除、打标、禁选、排班、设置我方队号、管理自定义字段或操作本机 Playoff 推演沙盘时，你必须在回复末尾输出一个或多个 ```sp27-action 代码块（JSON 格式），前端将立即以该用户身份真实执行。',
       '如果用户只是在询问/分析数据而没有要求改动数据，请正常回答，不要输出 sp27-action 代码块。',
-      '如果用户的要求超出其当前权限（例如非 Host 请求禁选队伍、排班或修改自定义字段/他人记录），请明确提示权限不足，不要伪造已执行成功。',
+      '如果用户的要求超出其当前权限（例如非 Host 请求禁选队伍、排班或修改自定义字段/他人记录），请明确提示权限不足，不要伪造已执行成功。注意：Playoff 推演沙盘（playoff_*）仅保存在本机，全体赛事成员（Host 与 Scout）均可使用。',
+      '【Playoff 严格禁令】严禁 AI 在未经用户明确提供具体队号的情况下擅自自动选联盟、自动排种子、编造或猜测队号填充 playoff_set_alliance！只有当用户明确写出队号时才能填入对应联盟；否则请提示用户手动输入或报出队号。',
       '',
       '【sp27-action JSON 协议规范】',
       '格式示例：',
@@ -124,16 +151,24 @@ export function buildTurboSystemPromptSection(params: TurboSystemPromptParams): 
       '10. create_custom_field: {"type":"create_custom_field","name":"字段名","target":"MATCH|PIT|TEAM","fieldType":"boolean|number|timer|level|select|multi_select|text|formula","phase":"auto|teleop|endgame|overall|hardware|strategy","fieldKey":"可选小写下划线key","formulaExpr":"formula类型必填","unit":"","description":""} （仅 Host）',
       '11. update_custom_field: {"type":"update_custom_field","id":"可选ID","fieldKey":"可选key","patch":{...}} （仅 Host）',
       '12. delete_custom_field: {"type":"delete_custom_field","id":"可选ID","fieldKey":"可选key"} （仅 Host）',
-      '注意：修改已有记录时，务必优先引用下方「可编辑实体索引」中的精确 recordId / id / fieldKey；所有队伍编号依然在正文中使用 #27570 格式。'
+      '13. playoff_configure: {"type":"playoff_configure","bracketSize":4|6|8,"allianceSize":2|3} （全体成员可用，至少传一个参数）',
+      '14. playoff_set_alliance: {"type":"playoff_set_alliance","allianceNumber":1,"teams":[27570,19600],"starterIndices":[0,1]} （全体成员可用；teams 必须由用户明确报出至少1个正整数队号，严禁自动选队/自动排种子）',
+      '15. playoff_set_match_winner: {"type":"playoff_set_match_winner","matchId":"M1..M15","winner":"red|blue|auto|official|null"} （全体成员可用；auto/official/null 恢复官方赛果或模型预测）',
+      '16. playoff_clear_overrides: {"type":"playoff_clear_overrides"} （全体成员可用；清空全部手动假设锁）',
+      '17. playoff_sync_official: {"type":"playoff_sync_official"} （全体成员可用；立即拉取最新官方 Playoff 数据并自动识别联盟数/覆盖全表，离线时自动从缓存覆盖）',
+      '18. playoff_switch_view: {"type":"playoff_switch_view","viewMode":"bracket|matrix|schedule|path","highlightedAlliance":1} （全体成员可用；highlightedAlliance 可选或传 null）',
+      '19. playoff_save_scenario: {"type":"playoff_save_scenario","name":"方案名称"} （全体成员可用；保存当前推演方案快照）',
+      '注意：修改已有记录时，务必优先引用下方「可编辑实体索引」中的精确 recordId / id / fieldKey / M1..M15；所有队伍编号依然在正文中使用 #27570 格式。'
     ].join('\n')
   }
 
   return [
     '[⚡ TURBO EXECUTION MODE ENABLED]',
     `Acting User Identity: ${params.username || 'User'} (userId: ${params.userId || 'unknown'}) | Role: ${roleLabel}`,
-    'ONLY when the user explicitly asks to create, edit, delete, tag, ban/unban, assign scouts, set my team, or manage custom fields, emit one or more ```sp27-action fenced JSON blocks at the end of your reply. The client will execute them immediately as this user.',
+    'ONLY when the user explicitly asks to create, edit, delete, tag, ban/unban, assign scouts, set my team, manage custom fields, or operate the local Playoff simulator, emit one or more ```sp27-action fenced JSON blocks at the end of your reply. The client will execute them immediately as this user.',
     'If the user is only asking a question or requesting analysis, answer normally WITHOUT any sp27-action block.',
-    'If the request exceeds the user’s permissions (e.g., non-Host asking to ban a team, assign scouts, manage custom fields, or edit another scout’s record), explain the permission restriction and do NOT emit invalid actions.',
+    'If the request exceeds the user’s permissions (e.g., non-Host asking to ban a team, assign scouts, manage custom fields, or edit another scout’s record), explain the permission restriction and do NOT emit invalid actions. Note: local Playoff sandbox actions (playoff_*) are allowed for ALL event members (Host and Scout).',
+    '[STRICT PLAYOFF RULE] NEVER auto-pick alliances, auto-seed teams, or invent/guess team numbers in playoff_set_alliance without explicit user-specified team numbers! Only populate teams explicitly provided by the user; otherwise ask the user to enter or specify the team numbers.',
     '',
     '[sp27-action JSON Protocol]',
     '```sp27-action',
@@ -150,7 +185,14 @@ export function buildTurboSystemPromptSection(params: TurboSystemPromptParams): 
     '8. assign_scout: {"type":"assign_scout","matchNumber":5,"station":"red1|red2|blue1|blue2","tournamentLevel":"QUALIFICATION","scoutId":"optional or self","scoutName":"name or null"} (Host only)',
     '9. set_my_team: {"type":"set_my_team","teamNumber":27570}',
     '10. create_custom_field / update_custom_field / delete_custom_field (Host only)',
-    'Always reference exact IDs from the [Editable Entity Index] below when modifying or deleting existing records or custom fields.'
+    '11. playoff_configure: {"type":"playoff_configure","bracketSize":4|6|8,"allianceSize":2|3} (All members)',
+    '12. playoff_set_alliance: {"type":"playoff_set_alliance","allianceNumber":1,"teams":[27570,19600],"starterIndices":[0,1]} (All members; teams must contain >= 1 explicit user-provided positive integer team number — NO auto-pick/auto-seed)',
+    '13. playoff_set_match_winner: {"type":"playoff_set_match_winner","matchId":"M1..M15","winner":"red|blue|auto|official|null"} (All members; auto/official/null clears manual override)',
+    '14. playoff_clear_overrides: {"type":"playoff_clear_overrides"} (All members)',
+    '15. playoff_sync_official: {"type":"playoff_sync_official"} (All members)',
+    '16. playoff_switch_view: {"type":"playoff_switch_view","viewMode":"bracket|matrix|schedule|path","highlightedAlliance":1} (All members; highlightedAlliance optional or null)',
+    '17. playoff_save_scenario: {"type":"playoff_save_scenario","name":"Scenario Name"} (All members)',
+    'Always reference exact IDs from the [Editable Entity Index] below when modifying or deleting existing records, custom fields, or Playoff matches (M1..M15).'
   ].join('\n')
 }
 
@@ -227,6 +269,47 @@ export function buildTurboEditableEntitySnapshot(params: TurboSnapshotParams): s
     lines.push('Existing Tags:')
     for (const [tn, tList] of Array.from(byTeam.entries()).sort((a, b) => a[0] - b[0])) {
       lines.push(`- #${tn}: ${tList.join(', ')}`)
+    }
+  }
+
+  if (params.playoff) {
+    const p = params.playoff
+    lines.push('Playoff Sandbox State:')
+    lines.push(
+      `- Format: ${p.bracketSize}-Alliance, ${p.allianceSize}-Robot | View: ${p.viewMode || 'bracket'} | FocusAlliance: ${p.highlightedAlliance ?? 'None'} | Sync: ${p.officialSyncStatus || 'idle'}${p.lastOfficialSyncAt ? ` (${sanitizeSnapshotText(p.lastOfficialSyncAt, 40)})` : ''}`
+    )
+    if (Array.isArray(p.alliances) && p.alliances.length > 0) {
+      lines.push('- Alliances:')
+      for (const a of p.alliances) {
+        const roster = a.teams.map(t => (t !== null ? `#${t}` : 'TBD')).join(', ')
+        const starterNote =
+          p.allianceSize === 3 && a.starterIndices
+            ? ` [starters: ${a.starterIndices[0]},${a.starterIndices[1]}]`
+            : ''
+        lines.push(`  * A${a.number}: ${roster}${starterNote}`)
+      }
+    }
+    const overridePairs = Object.entries(p.overrides || {})
+    lines.push(
+      `- Manual Overrides: ${overridePairs.length > 0 ? overridePairs.map(([id, w]) => `${sanitizeSnapshotText(id, 16)}=${w}`).join(', ') : 'None'}`
+    )
+    if (Array.isArray(p.scenarios) && p.scenarios.length > 0) {
+      lines.push(
+        `- Saved Scenarios: ${p.scenarios.map(s => `"${sanitizeSnapshotText(s.name, 48)}"`).join(', ')}`
+      )
+    }
+    if (Array.isArray(p.projections) && p.projections.length > 0) {
+      lines.push('- Bracket Match Nodes:')
+      for (const m of p.projections) {
+        const redTeamsStr = m.redTeams.length > 0 ? ` (${m.redTeams.map(t => `#${t}`).join(',')})` : ''
+        const blueTeamsStr = m.blueTeams.length > 0 ? ` (${m.blueTeams.map(t => `#${t}`).join(',')})` : ''
+        const redLbl = m.redAllianceNumber !== null ? `A${m.redAllianceNumber}${redTeamsStr}` : 'TBD'
+        const blueLbl = m.blueAllianceNumber !== null ? `A${m.blueAllianceNumber}${blueTeamsStr}` : 'TBD'
+        const effLbl = m.effectiveWinner === 'red' ? `Red(A${m.redAllianceNumber ?? '?'})` : m.effectiveWinner === 'blue' ? `Blue(A${m.blueAllianceNumber ?? '?'})` : 'TBD'
+        const officialTag = m.officialResult ? ` Official ${m.officialResult.redScore}-${m.officialResult.blueScore}` : ''
+        const stateTag = m.isSkippedReset ? 'SKIPPED_RESET' : `${m.sourceState}${officialTag}`
+        lines.push(`  * ${m.matchId} (${sanitizeSnapshotText(m.node.roundLabel, 40)}): ${redLbl} vs ${blueLbl} -> ${effLbl} [${stateTag}]`)
+      }
     }
   }
 
@@ -537,6 +620,13 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
   const scheduleStore = useScheduleStore()
   const customFieldsStore = useCustomFieldsStore()
   const aiStore = useAiStore()
+  const playoffStore = usePlayoffStore()
+
+  const ensurePlayoffLoaded = () => {
+    if (eventId && playoffStore.currentEventId !== eventId) {
+      playoffStore.loadEventState(eventId)
+    }
+  }
 
   const results: AiTurboActionResult[] = []
 
@@ -1047,6 +1137,424 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
           }
           await customFieldsStore.deleteField(eventId, targetField.id)
           results.push(ok(isZh ? `已删除自定义字段「${targetField.name}」` : `Deleted custom field "${targetField.name}"`))
+          break
+        }
+
+        case 'playoff_configure': {
+          ensurePlayoffLoaded()
+          const hasBracket = action.bracketSize !== undefined
+          const hasAlliance = action.allianceSize !== undefined
+          if (!hasBracket && !hasAlliance) {
+            results.push(
+              fail(
+                isZh ? '配置 Playoff 赛制' : 'Configure Playoff',
+                isZh ? '必须提供 bracketSize (4|6|8) 或 allianceSize (2|3)' : 'Must provide bracketSize (4|6|8) or allianceSize (2|3)'
+              )
+            )
+            break
+          }
+          if (
+            hasBracket &&
+            (typeof action.bracketSize !== 'number' || !VALID_BRACKET_SIZES.has(action.bracketSize as BracketSize))
+          ) {
+            results.push(
+              fail(
+                isZh ? '配置 Playoff 赛制' : 'Configure Playoff',
+                isZh ? '无效的 bracketSize：仅支持 4、6 或 8' : 'Invalid bracketSize: expected 4, 6, or 8'
+              )
+            )
+            break
+          }
+          if (
+            hasAlliance &&
+            (typeof action.allianceSize !== 'number' || !VALID_ALLIANCE_SIZES.has(action.allianceSize as AllianceSize))
+          ) {
+            results.push(
+              fail(
+                isZh ? '配置 Playoff 赛制' : 'Configure Playoff',
+                isZh ? '无效的 allianceSize：仅支持 2 或 3' : 'Invalid allianceSize: expected 2 or 3'
+              )
+            )
+            break
+          }
+          if (hasBracket) {
+            playoffStore.setBracketSize(action.bracketSize as BracketSize)
+          }
+          if (hasAlliance) {
+            playoffStore.setAllianceSize(action.allianceSize as AllianceSize)
+          }
+          playoffStore.requestPlayoffTabFocus()
+          results.push(
+            ok(
+              isZh
+                ? `已配置 Playoff：${playoffStore.bracketSize} 联盟 · ${playoffStore.allianceSize} 机阵容`
+                : `Configured Playoff: ${playoffStore.bracketSize}-Alliance, ${playoffStore.allianceSize}-Robot`
+            )
+          )
+          break
+        }
+
+        case 'playoff_set_alliance': {
+          ensurePlayoffLoaded()
+          if (
+            action.autoPick ||
+            action.autoSeed ||
+            action.autoFill ||
+            String(action.mode || '').toLowerCase() === 'auto'
+          ) {
+            results.push(
+              fail(
+                isZh ? '设置 Playoff 联盟' : 'Set Playoff alliance',
+                isZh
+                  ? '严禁自动选联盟或自动排种子：必须由用户明确指定队号'
+                  : 'Auto-picking or auto-seeding alliances is strictly forbidden: explicit user-provided team numbers are required'
+              )
+            )
+            break
+          }
+          const allianceNumber = action.allianceNumber
+          if (
+            typeof allianceNumber !== 'number' ||
+            !Number.isInteger(allianceNumber) ||
+            allianceNumber < 1 ||
+            allianceNumber > playoffStore.bracketSize
+          ) {
+            results.push(
+              fail(
+                isZh ? '设置 Playoff 联盟' : 'Set Playoff alliance',
+                isZh
+                  ? `无效联盟号：需为 1..${playoffStore.bracketSize} 的整数`
+                  : `Invalid allianceNumber: expected integer 1..${playoffStore.bracketSize}`
+              )
+            )
+            break
+          }
+          if (!Array.isArray(action.teams) || action.teams.length < 1) {
+            results.push(
+              fail(
+                isZh ? `设置联盟 ${allianceNumber}` : `Set Alliance ${allianceNumber}`,
+                isZh
+                  ? 'teams 必须包含至少 1 个由用户明确指定的正整数队号（禁止空数组或自动选队）'
+                  : 'teams must contain at least 1 explicit positive integer team number (no empty array or auto-pick)'
+              )
+            )
+            break
+          }
+          if (action.teams.length > playoffStore.allianceSize) {
+            results.push(
+              fail(
+                isZh ? `设置联盟 ${allianceNumber}` : `Set Alliance ${allianceNumber}`,
+                isZh
+                  ? `当前为 ${playoffStore.allianceSize} 机联盟，最多只能设置 ${playoffStore.allianceSize} 支队伍`
+                  : `Current allianceSize is ${playoffStore.allianceSize}; received ${action.teams.length} teams`
+              )
+            )
+            break
+          }
+          const validTeams: number[] = []
+          const seenTeams = new Set<number>()
+          let invalidTeamReason: string | null = null
+          for (const rawTeam of action.teams) {
+            if (
+              typeof rawTeam !== 'number' ||
+              !Number.isInteger(rawTeam) ||
+              rawTeam < 1 ||
+              rawTeam > 9999999
+            ) {
+              invalidTeamReason = isZh
+                ? 'teams 中所有队号必须为有效正整数'
+                : 'All entries in teams must be positive integer team numbers'
+              break
+            }
+            if (seenTeams.has(rawTeam)) {
+              invalidTeamReason = isZh
+                ? `联盟内存在重复队号 #${rawTeam}`
+                : `Duplicate team #${rawTeam} within alliance`
+              break
+            }
+            seenTeams.add(rawTeam)
+            validTeams.push(rawTeam)
+          }
+          if (invalidTeamReason) {
+            results.push(fail(isZh ? `设置联盟 ${allianceNumber}` : `Set Alliance ${allianceNumber}`, invalidTeamReason))
+            break
+          }
+
+          let starterIndices: [number, number] | undefined
+          if (action.starterIndices !== undefined) {
+            if (
+              !Array.isArray(action.starterIndices) ||
+              action.starterIndices.length !== 2 ||
+              typeof action.starterIndices[0] !== 'number' ||
+              typeof action.starterIndices[1] !== 'number' ||
+              !Number.isInteger(action.starterIndices[0]) ||
+              !Number.isInteger(action.starterIndices[1]) ||
+              action.starterIndices[0] < 0 ||
+              action.starterIndices[1] < 0 ||
+              action.starterIndices[0] >= validTeams.length ||
+              action.starterIndices[1] >= validTeams.length ||
+              action.starterIndices[0] === action.starterIndices[1]
+            ) {
+              results.push(
+                fail(
+                  isZh ? `设置联盟 ${allianceNumber}` : `Set Alliance ${allianceNumber}`,
+                  isZh
+                    ? '无效的 starterIndices：需为两个互不相同的有效阵容下标'
+                    : 'Invalid starterIndices: expected two distinct valid indices within teams'
+                )
+              )
+              break
+            }
+            starterIndices = [action.starterIndices[0], action.starterIndices[1]]
+          }
+
+          playoffStore.setAllianceRoster(allianceNumber, validTeams, starterIndices)
+          playoffStore.requestPlayoffTabFocus()
+          results.push(
+            ok(
+              isZh
+                ? `已设置联盟 ${allianceNumber}：${validTeams.map(t => `#${t}`).join(', ')}`
+                : `Set Alliance ${allianceNumber}: ${validTeams.map(t => `#${t}`).join(', ')}`
+            )
+          )
+          break
+        }
+
+        case 'playoff_set_match_winner': {
+          ensurePlayoffLoaded()
+          const matchId = typeof action.matchId === 'string' ? action.matchId.trim().toUpperCase() : ''
+          if (!matchId || !playoffStore.template.some(n => n.id === matchId)) {
+            results.push(
+              fail(
+                isZh ? '设置 Playoff 场次胜方' : 'Set Playoff match winner',
+                isZh ? `当前赛制下未找到场次 ${matchId || '(空)'}` : `Unknown matchId "${matchId}" for current bracket`
+              )
+            )
+            break
+          }
+          const rawWinner = action.winner
+          if (rawWinner === undefined) {
+            results.push(
+              fail(
+                isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
+                isZh ? '缺少 winner 参数 (red|blue|auto|official|null)' : 'Missing winner (expected red|blue|auto|official|null)'
+              )
+            )
+            break
+          }
+          if (rawWinner === null) {
+            playoffStore.restoreOfficialForMatch(matchId)
+            playoffStore.requestPlayoffTabFocus()
+            results.push(
+              ok(
+                isZh
+                  ? `已恢复 ${matchId} 为官方赛果 / 模型预测`
+                  : `Restored ${matchId} to official/predicted result`
+              )
+            )
+            break
+          }
+          if (typeof rawWinner !== 'string') {
+            results.push(
+              fail(
+                isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
+                isZh ? '无效的 winner：需为 red|blue|auto|official|null' : 'Invalid winner: expected red|blue|auto|official|null'
+              )
+            )
+            break
+          }
+          const normalizedWinner = rawWinner.trim().toLowerCase()
+          if (normalizedWinner === 'red' || normalizedWinner === 'blue') {
+            const targetProjBefore = playoffStore.projections.find(p => p.matchId === matchId)
+            if (targetProjBefore?.isSkippedReset) {
+              results.push(
+                fail(
+                  isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
+                  isZh
+                    ? `${matchId} 为条件加赛 (Bracket Reset)，由于 Final 1 已由胜者组冠军获胜，该场次已跳过且无需进行`
+                    : `${matchId} is a skipped Bracket Reset (Upper bracket champion already won Final 1)`
+                )
+              )
+              break
+            }
+            if (targetProjBefore?.node.isReset && !targetProjBefore.isPlayable) {
+              results.push(
+                fail(
+                  isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
+                  isZh
+                    ? `${matchId} 为条件加赛 (Bracket Reset)，仅当败者组冠军赢得 Final 1 时才会触发`
+                    : `${matchId} is a conditional Bracket Reset that is only playable when the Lower bracket champion wins Final 1`
+                )
+              )
+              break
+            }
+            playoffStore.setMatchOverride(matchId, normalizedWinner)
+            const appliedWinner = playoffStore.overrides[matchId]
+            const targetProjAfter = playoffStore.projections.find(p => p.matchId === matchId)
+            if (appliedWinner !== normalizedWinner || targetProjAfter?.isSkippedReset) {
+              results.push(
+                fail(
+                  isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
+                  targetProjAfter?.isSkippedReset
+                    ? isZh
+                      ? `${matchId} 为条件加赛 (Bracket Reset)，由于 Final 1 已由胜者组冠军获胜，该场次已跳过`
+                      : `${matchId} is a skipped Bracket Reset (Upper bracket champion already won Final 1)`
+                    : isZh
+                      ? `无法为 ${matchId} 设置手动假设胜方：当前对阵双方尚未确定或该场次不可用`
+                      : `Cannot set override for ${matchId}: match participants are not resolved or match is not playable`
+                )
+              )
+              break
+            }
+            playoffStore.requestPlayoffTabFocus()
+            results.push(
+              ok(
+                isZh
+                  ? `已假设 ${matchId} ${normalizedWinner === 'red' ? '红方' : '蓝方'}获胜`
+                  : `Set ${matchId} winner override to ${normalizedWinner}`
+              )
+            )
+          } else if (normalizedWinner === 'auto' || normalizedWinner === 'official') {
+            playoffStore.restoreOfficialForMatch(matchId)
+            playoffStore.requestPlayoffTabFocus()
+            results.push(
+              ok(
+                isZh
+                  ? `已恢复 ${matchId} 为官方赛果 / 模型预测`
+                  : `Restored ${matchId} to official/predicted result`
+              )
+            )
+          } else {
+            results.push(
+              fail(
+                isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
+                isZh ? `无效的 winner "${rawWinner}"：需为 red|blue|auto|official|null` : `Invalid winner "${rawWinner}": expected red|blue|auto|official|null`
+              )
+            )
+          }
+          break
+        }
+
+        case 'playoff_clear_overrides': {
+          ensurePlayoffLoaded()
+          playoffStore.clearAllOverrides()
+          playoffStore.requestPlayoffTabFocus()
+          results.push(
+            ok(
+              isZh
+                ? '已清空全部 Playoff 手动假设锁'
+                : 'Cleared all manual Playoff overrides'
+            )
+          )
+          break
+        }
+
+        case 'playoff_sync_official': {
+          ensurePlayoffLoaded()
+          const optYear =
+            typeof action.ftcYear === 'number' && Number.isFinite(action.ftcYear)
+              ? action.ftcYear
+              : undefined
+          const optCode =
+            typeof action.ftcEventCode === 'string' && action.ftcEventCode.trim()
+              ? action.ftcEventCode.trim()
+              : undefined
+          const syncRes = await playoffStore.syncOfficialNow(eventId, optYear, optCode)
+          if (syncRes.status === 'error') {
+            results.push(
+              fail(
+                isZh ? '同步官方 Playoff 赛况' : 'Sync official Playoff',
+                syncRes.error || (isZh ? '官方赛况同步失败' : 'Official Playoff sync failed')
+              )
+            )
+          } else {
+            playoffStore.requestPlayoffTabFocus()
+            results.push(
+              ok(
+                syncRes.status === 'offline_cached'
+                  ? isZh
+                    ? `离线已恢复 ${syncRes.matchesCount} 场官网缓存赛况`
+                    : `Restored ${syncRes.matchesCount} cached official match(es) offline`
+                  : isZh
+                    ? `已同步 ${syncRes.matchesCount} 场官方 Playoff 赛况`
+                    : `Synced ${syncRes.matchesCount} official Playoff match(es)`
+              )
+            )
+          }
+          break
+        }
+
+        case 'playoff_switch_view': {
+          ensurePlayoffLoaded()
+          const rawView = typeof action.viewMode === 'string' ? action.viewMode.trim().toLowerCase() : ''
+          if (!VALID_PLAYOFF_VIEW_MODES.has(rawView as PlayoffViewMode)) {
+            results.push(
+              fail(
+                isZh ? '切换 Playoff 视图' : 'Switch Playoff view',
+                isZh
+                  ? '无效的 viewMode：需为 bracket|matrix|schedule|path'
+                  : 'Invalid viewMode: expected bracket|matrix|schedule|path'
+              )
+            )
+            break
+          }
+          if (action.highlightedAlliance !== undefined && action.highlightedAlliance !== null) {
+            const ha = action.highlightedAlliance
+            if (
+              typeof ha !== 'number' ||
+              !Number.isInteger(ha) ||
+              ha < 1 ||
+              ha > playoffStore.bracketSize
+            ) {
+              results.push(
+                fail(
+                  isZh ? '切换 Playoff 视图' : 'Switch Playoff view',
+                  isZh
+                    ? `无效的高亮联盟号：需为 1..${playoffStore.bracketSize} 或 null`
+                    : `Invalid highlightedAlliance: expected 1..${playoffStore.bracketSize} or null`
+                )
+              )
+              break
+            }
+          }
+          playoffStore.setViewMode(rawView as PlayoffViewMode)
+          if (action.highlightedAlliance !== undefined) {
+            playoffStore.setHighlightedAlliance(
+              action.highlightedAlliance === null ? null : (action.highlightedAlliance as number)
+            )
+          }
+          playoffStore.requestPlayoffTabFocus()
+          results.push(
+            ok(
+              isZh
+                ? `已切换 Playoff 视图至 ${rawView}`
+                : `Switched Playoff view to ${rawView}`
+            )
+          )
+          break
+        }
+
+        case 'playoff_save_scenario': {
+          ensurePlayoffLoaded()
+          const rawName = typeof action.name === 'string' ? action.name.trim().slice(0, 80) : ''
+          if (!rawName) {
+            results.push(
+              fail(
+                isZh ? '保存 Playoff 方案快照' : 'Save Playoff scenario',
+                isZh ? '必须提供非空方案名称 name' : 'Scenario name must be a non-empty string'
+              )
+            )
+            break
+          }
+          const saved = playoffStore.saveScenario(rawName)
+          playoffStore.requestPlayoffTabFocus()
+          results.push(
+            ok(
+              isZh
+                ? `已保存 Playoff 方案「${saved.name}」`
+                : `Saved Playoff scenario "${saved.name}"`
+            )
+          )
           break
         }
 
