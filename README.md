@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/CRDT-TinyBase_10_%2B_HLC-8A2BE2?style=for-the-badge" alt="CRDT" />
   <img src="https://img.shields.io/badge/Architecture-P2P_Mesh_%2B_Local_Host-00B0FF?style=for-the-badge&logo=webrtc&logoColor=white" alt="P2P" />
   <img src="https://img.shields.io/badge/Security-Zero_Trust_%26_ECDSA-00C853?style=for-the-badge&logo=auth0&logoColor=white" alt="Security" />
-  <img src="https://img.shields.io/badge/Tests-1409_Unit_%2B_6_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-1417_Unit_%2B_6_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Vue_3_%2B_Vite_8-35495E?style=for-the-badge&logo=vue.js&logoColor=4FC08D" alt="Vue.js" />
   <img src="https://img.shields.io/badge/TypeScript_6-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
@@ -250,11 +250,11 @@ sequenceDiagram
 
 | Layer | Core Technologies & Responsibilities |
 | :--- | :--- |
-| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9** (`2,002` bilingual keys) + **Workbox PWA** |
+| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9** (`2,027` bilingual keys) + **Workbox PWA** |
 | **CRDT & Cryptography (`frontend/src/services/`)** | **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **Desktop Host & Container (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146** (custom frameless rounded title bar on Windows; native frame on macOS/Linux) |
 | **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`133` files / `1,136` tests), **JUnit 5** (`51` classes / `273` tests), **Puppeteer** (`6` E2E suites) |
+| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`135` files / `1,143` tests), **JUnit 5** (`51` classes / `274` tests), **Puppeteer** (`6` E2E suites) |
 
 ---
 
@@ -308,10 +308,10 @@ Download the latest release packages from **[GitHub Releases](https://github.com
 cd frontend
 npm run type-check
 
-# 2. Frontend Vitest unit & component suite (133 test files / 1,136 tests)
+# 2. Frontend Vitest unit & component suite (135 test files / 1,143 tests)
 npx vitest run
 
-# 3. Backend Maven JUnit 5 suite (51 test classes / 273 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
+# 3. Backend Maven JUnit 5 suite (51 test classes / 274 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
 cd ../Backend
 mvn test
 
