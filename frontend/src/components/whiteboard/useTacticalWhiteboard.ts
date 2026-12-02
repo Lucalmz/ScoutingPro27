@@ -30,6 +30,9 @@ export interface WhiteboardStroke {
   width: number
   points: NormalizedPoint[]
   text?: string
+  chainId?: string
+  order?: number
+  linkedFromId?: string
   createdAt: number
 }
 
@@ -253,9 +256,12 @@ export function isStrokeHitByEraser(
   const p0 = pts[0]!
 
   if (stroke.type === 'text') {
-    const textLen = Math.max(3, (stroke.text || '').length)
-    const halfW = Math.min(0.25, textLen * 0.014 + eraserRadiusNorm)
-    const halfH = 0.03 + eraserRadiusNorm
+    const lines = (stroke.text || '').split('\n')
+    const maxLineLen = Math.max(3, ...lines.map((ln) => ln.length))
+    const lineCount = Math.max(1, lines.length)
+    const sizeScale = stroke.width >= 8 ? 1.25 : stroke.width <= 3 ? 0.85 : 1
+    const halfW = Math.min(0.28, maxLineLen * 0.013 * sizeScale + eraserRadiusNorm)
+    const halfH = Math.min(0.22, lineCount * 0.024 * sizeScale + eraserRadiusNorm)
     return Math.abs(pt.x - p0.x) <= halfW && Math.abs(pt.y - p0.y) <= halfH
   }
 
@@ -543,6 +549,10 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
   const fieldFlipH = ref<boolean>(false)
   const showGridCoords = ref<boolean>(true)
   const snapToGrid = ref<boolean>(false)
+  const autoChainMode = ref<boolean>(true)
+  const showStepNumbers = ref<boolean>(true)
+  const activeChainId = ref<string | null>(null)
+  const selectedStrokeId = ref<string | null>(null)
   const isFullscreen = ref<boolean>(false)
   const showSidebar = ref<boolean>(true)
   const sidebarMode = ref<'overview' | 'detail'>('overview')
@@ -818,15 +828,211 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     board.redoStack = []
   }
 
+  function isPathStrokeType(type: WhiteboardStroke['type']): boolean {
+    return type === 'pen' || type === 'arrow' || type === 'dashed-arrow' || type === 'line'
+  }
+
+  function renumberChainSiblings(board: PhaseBoardState, chainId: string) {
+    const siblings = board.strokes
+      .filter((s) => s.chainId === chainId)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+
+    if (siblings.length <= 1) {
+      for (const s of siblings) {
+        delete s.chainId
+        delete s.order
+        delete s.linkedFromId
+      }
+      if (activeChainId.value === chainId) {
+        activeChainId.value = null
+      }
+      return
+    }
+
+    siblings.forEach((s, idx) => {
+      s.order = idx + 1
+      if (idx === 0) {
+        delete s.linkedFromId
+      } else {
+        s.linkedFromId = siblings[idx - 1]!.id
+      }
+    })
+  }
+
   function addStroke(stroke: WhiteboardStroke) {
     const board = currentPhaseBoard.value
     pushUndoSnapshot(board)
-    board.strokes.push({
+
+    const nextStroke: WhiteboardStroke = {
       ...stroke,
       points: stroke.points.map((p) => ({ x: clamp01(p.x), y: clamp01(p.y) }))
+    }
+
+    if (nextStroke.linkedFromId) {
+      const pred = board.strokes.find((s) => s.id === nextStroke.linkedFromId)
+      if (pred && isPathStrokeType(pred.type)) {
+        const resolvedChainId = pred.chainId || nextStroke.chainId || `chain-${pred.id}`
+        if (!pred.chainId) {
+          pred.chainId = resolvedChainId
+          pred.order = pred.order ?? 1
+        }
+        const maxOrd = board.strokes
+          .filter((s) => s.chainId === resolvedChainId)
+          .reduce((m, s, idx) => Math.max(m, s.order ?? idx + 1), 1)
+        nextStroke.chainId = resolvedChainId
+        nextStroke.order = nextStroke.order ?? maxOrd + 1
+      }
+    }
+
+    board.strokes.push(nextStroke)
+    if (isPathStrokeType(nextStroke.type)) {
+      activeChainId.value = nextStroke.chainId || `chain-${nextStroke.id}`
+    }
+    currentPlan.value.updatedAt = Date.now()
+    savePlansToStorage()
+  }
+
+  function startNewChain() {
+    activeChainId.value = null
+  }
+
+  function selectStroke(strokeId: string | null) {
+    selectedStrokeId.value = strokeId
+  }
+
+  function updateStrokeText(strokeId: string, text: string) {
+    const board = currentPhaseBoard.value
+    const idx = board.strokes.findIndex((s) => s.id === strokeId)
+    if (idx === -1) return
+    const trimmed = text.trim()
+    if (!trimmed) {
+      deleteStrokeById(strokeId)
+      return
+    }
+    if (board.strokes[idx]!.text === trimmed) return
+    pushUndoSnapshot(board)
+    board.strokes[idx]!.text = trimmed
+    currentPlan.value.updatedAt = Date.now()
+    savePlansToStorage()
+  }
+
+  function deleteStrokeById(strokeId: string): boolean {
+    const board = currentPhaseBoard.value
+    const target = board.strokes.find((s) => s.id === strokeId)
+    if (!target) return false
+    pushUndoSnapshot(board)
+    const oldChainId = target.chainId
+    board.strokes = board.strokes.filter((s) => s.id !== strokeId)
+    if (oldChainId) {
+      renumberChainSiblings(board, oldChainId)
+    }
+    if (selectedStrokeId.value === strokeId) {
+      selectedStrokeId.value = null
+    }
+    currentPlan.value.updatedAt = Date.now()
+    savePlansToStorage()
+    return true
+  }
+
+  function beginStrokeEndpointDrag(strokeId: string): boolean {
+    const board = currentPhaseBoard.value
+    const exists = board.strokes.some((s) => s.id === strokeId && s.points.length >= 2)
+    if (!exists) return false
+    pushUndoSnapshot(board)
+    return true
+  }
+
+  function updateStrokeEndpoint(
+    strokeId: string,
+    which: 'start' | 'end',
+    fx: number,
+    fy: number,
+    syncConnected = true
+  ) {
+    const board = currentPhaseBoard.value
+    const stroke = board.strokes.find((s) => s.id === strokeId)
+    if (!stroke || stroke.points.length < 2) return
+    const ptIdx = which === 'start' ? 0 : stroke.points.length - 1
+    const oldPt = { ...stroke.points[ptIdx]! }
+    const nextPt = { x: clamp01(fx), y: clamp01(fy) }
+    stroke.points[ptIdx] = nextPt
+
+    if (syncConnected && stroke.chainId) {
+      const siblings = board.strokes
+        .filter((s) => s.chainId === stroke.chainId)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      const curIdx = siblings.findIndex((s) => s.id === strokeId)
+      if (which === 'start' && curIdx > 0) {
+        const prev = siblings[curIdx - 1]!
+        const prevEnd = prev.points[prev.points.length - 1]
+        if (prevEnd && Math.hypot(prevEnd.x - oldPt.x, prevEnd.y - oldPt.y) <= 0.015) {
+          prev.points[prev.points.length - 1] = { ...nextPt }
+        }
+      } else if (which === 'end' && curIdx >= 0 && curIdx < siblings.length - 1) {
+        const next = siblings[curIdx + 1]!
+        const nextStart = next.points[0]
+        if (nextStart && Math.hypot(nextStart.x - oldPt.x, nextStart.y - oldPt.y) <= 0.015) {
+          next.points[0] = { ...nextPt }
+        }
+      }
+    }
+
+    currentPlan.value.updatedAt = Date.now()
+    savePlansToStorage()
+  }
+
+  function reverseStrokeDirection(strokeId: string): boolean {
+    const board = currentPhaseBoard.value
+    const stroke = board.strokes.find((s) => s.id === strokeId)
+    if (!stroke || stroke.points.length < 2) return false
+    pushUndoSnapshot(board)
+    stroke.points = [...stroke.points].reverse()
+    currentPlan.value.updatedAt = Date.now()
+    savePlansToStorage()
+    return true
+  }
+
+  function unlinkStrokeFromChain(strokeId: string): boolean {
+    const board = currentPhaseBoard.value
+    const stroke = board.strokes.find((s) => s.id === strokeId)
+    if (!stroke || !stroke.chainId) return false
+    pushUndoSnapshot(board)
+    const oldChainId = stroke.chainId
+    delete stroke.chainId
+    delete stroke.order
+    delete stroke.linkedFromId
+    renumberChainSiblings(board, oldChainId)
+    currentPlan.value.updatedAt = Date.now()
+    savePlansToStorage()
+    return true
+  }
+
+  function reorderChainStroke(strokeId: string, delta: -1 | 1): boolean {
+    const board = currentPhaseBoard.value
+    const stroke = board.strokes.find((s) => s.id === strokeId)
+    if (!stroke || !stroke.chainId) return false
+    const siblings = board.strokes
+      .filter((s) => s.chainId === stroke.chainId)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    const idx = siblings.findIndex((s) => s.id === strokeId)
+    const targetIdx = idx + delta
+    if (idx === -1 || targetIdx < 0 || targetIdx >= siblings.length) return false
+
+    pushUndoSnapshot(board)
+    const reordered = [...siblings]
+    const [moved] = reordered.splice(idx, 1)
+    reordered.splice(targetIdx, 0, moved!)
+    reordered.forEach((s, i) => {
+      s.order = i + 1
+      if (i === 0) {
+        delete s.linkedFromId
+      } else {
+        s.linkedFromId = reordered[i - 1]!.id
+      }
     })
     currentPlan.value.updatedAt = Date.now()
     savePlansToStorage()
+    return true
   }
 
   function eraseStrokesAt(pt: NormalizedPoint, eraserRadiusNorm = 0.032): number {
@@ -835,7 +1041,16 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     if (hits.length === 0) return 0
     pushUndoSnapshot(board)
     const hitIds = new Set(hits.map((h) => h.id))
+    const affectedChains = new Set(
+      hits.map((h) => h.chainId).filter((cid): cid is string => Boolean(cid))
+    )
     board.strokes = board.strokes.filter((s) => !hitIds.has(s.id))
+    for (const cid of affectedChains) {
+      renumberChainSiblings(board, cid)
+    }
+    if (selectedStrokeId.value && hitIds.has(selectedStrokeId.value)) {
+      selectedStrokeId.value = null
+    }
     currentPlan.value.updatedAt = Date.now()
     savePlansToStorage()
     return hits.length
@@ -868,6 +1083,8 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     if (board.strokes.length === 0) return
     pushUndoSnapshot(board)
     board.strokes = []
+    activeChainId.value = null
+    selectedStrokeId.value = null
     currentPlan.value.updatedAt = Date.now()
     savePlansToStorage()
   }
@@ -1049,6 +1266,14 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     }
   )
 
+  watch(
+    [activePhase, selectedMatchKey, activeColor],
+    () => {
+      activeChainId.value = null
+      selectedStrokeId.value = null
+    }
+  )
+
   return {
     getMatchPlanKey,
     activePhase,
@@ -1059,6 +1284,10 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     fieldFlipH,
     showGridCoords,
     snapToGrid,
+    autoChainMode,
+    showStepNumbers,
+    activeChainId,
+    selectedStrokeId,
     isFullscreen,
     showSidebar,
     sidebarMode,
@@ -1078,6 +1307,15 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     stepMatch,
     setCustomMatchTeams,
     addStroke,
+    startNewChain,
+    selectStroke,
+    updateStrokeText,
+    deleteStrokeById,
+    beginStrokeEndpointDrag,
+    updateStrokeEndpoint,
+    reverseStrokeDirection,
+    unlinkStrokeFromChain,
+    reorderChainStroke,
     eraseStrokesAt,
     beginStrokeTranslate,
     translateStrokeById,
@@ -1096,3 +1334,5 @@ export function useTacticalWhiteboard(options: UseTacticalWhiteboardOptions) {
     updateTacticalNotes
   }
 }
+
+export * from './whiteboardChains'

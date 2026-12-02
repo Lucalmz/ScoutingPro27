@@ -17,6 +17,12 @@ import {
   interpolatePointAlongPolyline,
   createDefaultPhaseRobots,
   useTacticalWhiteboard,
+  findEndpointSnapTarget,
+  buildStrokeChains,
+  getStrokeStepBadges,
+  evaluateChainAtProgress,
+  resolveRobotChainForStation,
+  hitTestStrokeEndpointHandle,
   type FieldRotation,
   type WhiteboardStroke
 } from '@/components/whiteboard/useTacticalWhiteboard'
@@ -781,5 +787,391 @@ describe('TacticalWhiteboardView Component Integration (Match -> 4 Teams -> Side
     expect(text).toContain('#24068')
     expect(text).toContain('#11111')
     expect(wrapper.find('[data-testid="wb-custom-teams-editor"]').exists()).toBe(false)
+  })
+})
+
+describe('Multi-Stroke Chaining Engine & Sequential Playback', () => {
+  it('snaps to endpoints within radius, preferring end anchors and matching colors', () => {
+    const strokes: WhiteboardStroke[] = [
+      {
+        id: 's1',
+        type: 'arrow',
+        color: '#FF5D52',
+        width: 5,
+        points: [
+          { x: 0.2, y: 0.2 },
+          { x: 0.4, y: 0.4 }
+        ],
+        createdAt: 10
+      },
+      {
+        id: 's2',
+        type: 'arrow',
+        color: '#4FA3FF',
+        width: 5,
+        points: [
+          { x: 0.41, y: 0.41 },
+          { x: 0.7, y: 0.7 }
+        ],
+        createdAt: 20
+      }
+    ]
+
+    // Near (0.405, 0.405) both s1.end and s2.start are within 0.045; preferEnd prioritizes s1.end
+    const snapEnd = findEndpointSnapTarget(strokes, { x: 0.405, y: 0.405 }, {
+      activeColor: '#FF5D52',
+      preferEnd: true
+    })
+    expect(snapEnd).not.toBeNull()
+    expect(snapEnd!.strokeId).toBe('s1')
+    expect(snapEnd!.which).toBe('end')
+
+    // Far away returns null
+    const farSnap = findEndpointSnapTarget(strokes, { x: 0.9, y: 0.1 })
+    expect(farSnap).toBeNull()
+  })
+
+  it('builds ordered multi-stroke chains (welded & bridged) and evaluates sequential progress 1 -> 2 -> 3', () => {
+    const strokes: WhiteboardStroke[] = [
+      {
+        id: 'a1',
+        type: 'arrow',
+        color: '#FF5D52',
+        width: 5,
+        points: [
+          { x: 0.1, y: 0.3 },
+          { x: 0.3, y: 0.3 }
+        ],
+        chainId: 'ch-1',
+        order: 1,
+        createdAt: 1
+      },
+      {
+        id: 'a2',
+        type: 'arrow',
+        color: '#FF5D52',
+        width: 5,
+        points: [
+          { x: 0.3, y: 0.3 },
+          { x: 0.5, y: 0.3 }
+        ],
+        chainId: 'ch-1',
+        order: 2,
+        linkedFromId: 'a1',
+        createdAt: 2
+      },
+      {
+        id: 'a3',
+        type: 'dashed-arrow',
+        color: '#FF5D52',
+        width: 5,
+        points: [
+          { x: 0.55, y: 0.3 },
+          { x: 0.55, y: 0.6 }
+        ],
+        chainId: 'ch-1',
+        order: 3,
+        linkedFromId: 'a2',
+        createdAt: 3
+      }
+    ]
+
+    const chains = buildStrokeChains(strokes)
+    expect(chains).toHaveLength(1)
+    const ch = chains[0]!
+    expect(ch.strokes.map((s) => s.id)).toEqual(['a1', 'a2', 'a3'])
+    // Should include bridge between a2.end (0.5, 0.3) and a3.start (0.55, 0.3)
+    expect(ch.segments.some((seg) => seg.kind === 'bridge')).toBe(true)
+
+    const badges = getStrokeStepBadges(chains)
+    expect(badges.get('a1')).toEqual({ chainId: 'ch-1', step: 1, total: 3, isChained: true })
+    expect(badges.get('a3')).toEqual({ chainId: 'ch-1', step: 3, total: 3, isChained: true })
+
+    // At t = 0.15 -> stroke 1 in progress, strokes 2 and 3 not started (0)
+    const ev1 = evaluateChainAtProgress(ch, 0.15)
+    expect(ev1.strokeProgress.a1).toBeGreaterThan(0)
+    expect(ev1.strokeProgress.a1).toBeLessThan(1)
+    expect(ev1.strokeProgress.a2).toBe(0)
+    expect(ev1.strokeProgress.a3).toBe(0)
+
+    // At t = 0.45 -> stroke 1 complete (1), stroke 2 in progress, stroke 3 not started
+    const ev2 = evaluateChainAtProgress(ch, 0.45)
+    expect(ev2.strokeProgress.a1).toBe(1)
+    expect(ev2.strokeProgress.a2).toBeGreaterThan(0)
+    expect(ev2.strokeProgress.a2).toBeLessThan(1)
+    expect(ev2.strokeProgress.a3).toBe(0)
+
+    // At t = 0.85 -> strokes 1 & 2 complete (1), stroke 3 in progress
+    const ev3 = evaluateChainAtProgress(ch, 0.85)
+    expect(ev3.strokeProgress.a1).toBe(1)
+    expect(ev3.strokeProgress.a2).toBe(1)
+    expect(ev3.strokeProgress.a3).toBeGreaterThan(0)
+    expect(ev3.strokeProgress.a3).toBeLessThan(1)
+
+    // Robot chain resolution follows all 3 strokes from start to end
+    const robots = createDefaultPhaseRobots('auto', { red1: 1, red2: 2, blue1: 3, blue2: 4 })
+    const rChain = resolveRobotChainForStation('red1', robots.red1, chains, '#FF5D52')
+    expect(rChain).not.toBeNull()
+    const endEval = evaluateChainAtProgress(rChain!, 1)
+    expect(endEval.headPose?.x).toBeCloseTo(0.55, 5)
+    expect(endEval.headPose?.y).toBeCloseTo(0.6, 5)
+
+    // Endpoint handle hit-testing
+    expect(hitTestStrokeEndpointHandle(strokes[0]!, { x: 0.3, y: 0.3 })).toBe('end')
+    expect(hitTestStrokeEndpointHandle(strokes[0]!, { x: 0.1, y: 0.3 })).toBe('start')
+  })
+
+  it('supports retroactive chain linking, reordering, reversing, unlinking, welded endpoint dragging, and text updates with Undo/Redo', () => {
+    const wb = useTacticalWhiteboard({
+      eventId: ref('evt-chain-state'),
+      schedules: ref([]),
+      officialMatches: ref([])
+    })
+
+    // Add stroke 1 without explicit chainId
+    wb.addStroke({
+      id: 'st-1',
+      type: 'arrow',
+      color: '#FF5D52',
+      width: 5,
+      points: [
+        { x: 0.2, y: 0.2 },
+        { x: 0.4, y: 0.2 }
+      ],
+      createdAt: 100
+    })
+
+    // Add stroke 2 linkedFromId 'st-1' -> retroactively assigns shared chainId and order 1, 2
+    wb.addStroke({
+      id: 'st-2',
+      type: 'arrow',
+      color: '#FF5D52',
+      width: 5,
+      points: [
+        { x: 0.4, y: 0.2 },
+        { x: 0.4, y: 0.5 }
+      ],
+      linkedFromId: 'st-1',
+      createdAt: 200
+    })
+
+    const strokes = wb.currentPhaseBoard.value.strokes
+    expect(strokes[0]!.chainId).toBeTruthy()
+    expect(strokes[0]!.chainId).toBe(strokes[1]!.chainId)
+    expect(strokes[0]!.order).toBe(1)
+    expect(strokes[1]!.order).toBe(2)
+
+    // Drag st-1 end handle -> welded st-2 start point moves with it
+    expect(wb.beginStrokeEndpointDrag('st-1')).toBe(true)
+    wb.updateStrokeEndpoint('st-1', 'end', 0.45, 0.25)
+    expect(strokes[0]!.points[1]).toEqual({ x: 0.45, y: 0.25 })
+    expect(strokes[1]!.points[0]).toEqual({ x: 0.45, y: 0.25 })
+
+    // Reverse st-2 direction
+    expect(wb.reverseStrokeDirection('st-2')).toBe(true)
+    expect(strokes[1]!.points[0]).toEqual({ x: 0.4, y: 0.5 })
+    expect(strokes[1]!.points[1]).toEqual({ x: 0.45, y: 0.25 })
+
+    // Reorder st-2 earlier
+    expect(wb.reorderChainStroke('st-2', -1)).toBe(true)
+    expect(strokes.find((s) => s.id === 'st-2')!.order).toBe(1)
+    expect(strokes.find((s) => s.id === 'st-1')!.order).toBe(2)
+
+    // Unlink st-2 -> remaining singleton st-1 clears chainId
+    expect(wb.unlinkStrokeFromChain('st-2')).toBe(true)
+    expect(strokes.find((s) => s.id === 'st-2')!.chainId).toBeUndefined()
+    expect(strokes.find((s) => s.id === 'st-1')!.chainId).toBeUndefined()
+
+    // Undo restores chain membership
+    expect(wb.undo()).toBe(true)
+    expect(wb.currentPhaseBoard.value.strokes.find((s) => s.id === 'st-2')!.chainId).toBeTruthy()
+
+    // Direct text update & empty text deletion
+    wb.addStroke({
+      id: 'txt-1',
+      type: 'text',
+      color: '#39FF14',
+      width: 5,
+      points: [{ x: 0.5, y: 0.5 }],
+      text: 'Line 1',
+      createdAt: 300
+    })
+    wb.updateStrokeText('txt-1', 'Line 1\nLine 2')
+    expect(wb.currentPhaseBoard.value.strokes.find((s) => s.id === 'txt-1')!.text).toBe('Line 1\nLine 2')
+
+    wb.updateStrokeText('txt-1', '   ')
+    expect(wb.currentPhaseBoard.value.strokes.find((s) => s.id === 'txt-1')).toBeUndefined()
+  })
+})
+
+describe('TacticalWhiteboardView Multi-Stroke Chaining & Direct On-Board Typing DOM Flow', () => {
+  const origGetContext = HTMLCanvasElement.prototype.getContext
+  const mountedWrappers: VueWrapper<any>[] = []
+  const track = <T extends VueWrapper<any>>(w: T): T => {
+    mountedWrappers.push(w)
+    return w
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue({
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      closePath: vi.fn(),
+      stroke: vi.fn(),
+      fill: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      arc: vi.fn(),
+      rect: vi.fn(),
+      roundRect: vi.fn(),
+      fillText: vi.fn(),
+      setLineDash: vi.fn(),
+      measureText: vi.fn().mockReturnValue({ width: 48 }),
+      createLinearGradient: vi.fn().mockReturnValue({
+        addColorStop: vi.fn()
+      })
+    }) as any
+  })
+
+  afterEach(() => {
+    while (mountedWrappers.length > 0) {
+      mountedWrappers.pop()?.unmount()
+    }
+    HTMLCanvasElement.prototype.getContext = origGetContext
+    localStorage.clear()
+  })
+
+  function mockCanvasRect(canvasEl: HTMLCanvasElement) {
+    vi.spyOn(canvasEl, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 600,
+      height: 600,
+      right: 600,
+      bottom: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    })
+  }
+
+  it('draws multi-stroke chained arrows via drag + click-to-continue, supports IME-safe direct on-board typing, and deletes via selection bar', async () => {
+    const wrapper = track(mount(TacticalWhiteboardView, {
+      props: {
+        eventId: 'evt-wb-dom-chain'
+      },
+      global: {
+        plugins: [createTestI18n()]
+      }
+    }))
+    await nextTick()
+
+    // Chain mode button is active by default
+    const chainBtn = wrapper.find('[data-testid="wb-btn-chain-mode"]')
+    expect(chainBtn.exists()).toBe(true)
+    expect(chainBtn.attributes('aria-pressed')).toBe('true')
+
+    // Switch to arrow tool
+    const arrowToolBtn = wrapper.find('[data-testid="wb-tool-arrow"]')
+    expect(arrowToolBtn.exists()).toBe(true)
+    await arrowToolBtn.trigger('click')
+    expect(arrowToolBtn.attributes('aria-pressed')).toBe('true')
+
+    const canvasWrapper = wrapper.find('[data-testid="whiteboard-canvas"]')
+    const canvasEl = canvasWrapper.element as HTMLCanvasElement
+    mockCanvasRect(canvasEl)
+
+    // Stroke 1: drag from (120, 180) -> (240, 180)
+    await canvasWrapper.trigger('pointerdown', { button: 0, pointerType: 'mouse', clientX: 120, clientY: 180 })
+    await canvasWrapper.trigger('pointermove', { clientX: 240, clientY: 180 })
+    await canvasWrapper.trigger('pointerup', { clientX: 240, clientY: 180 })
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="wb-phase-auto"]').text()).toContain('1')
+
+    // Stroke 2: click at (360, 300) -> click-to-continue automatically chains from (240, 180) -> (360, 300)
+    await canvasWrapper.trigger('pointerdown', { button: 0, pointerType: 'mouse', clientX: 360, clientY: 300 })
+    await canvasWrapper.trigger('pointerup', { clientX: 360, clientY: 300 })
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="wb-phase-auto"]').text()).toContain('2')
+
+    // Verify Select mode selects chained stroke #2 and exposes selection bar
+    await wrapper.find('[data-testid="wb-tool-select"]').trigger('click')
+    await canvasWrapper.trigger('pointerdown', { button: 0, pointerType: 'mouse', clientX: 300, clientY: 240 })
+    await canvasWrapper.trigger('pointerup', { clientX: 300, clientY: 240 })
+    await nextTick()
+
+    const selBar = wrapper.find('[data-testid="wb-selection-bar"]')
+    expect(selBar.exists()).toBe(true)
+    expect(selBar.find('[data-testid="wb-sel-step"]').text()).toBe('#2/2')
+
+    // Direct On-Board Typing: switch to Text tool and click board at (300, 420)
+    await wrapper.find('[data-testid="wb-tool-text"]').trigger('click')
+    await canvasWrapper.trigger('pointerdown', { button: 0, pointerType: 'mouse', clientX: 300, clientY: 420 })
+    await nextTick()
+
+    const inlineEditor = wrapper.find('[data-testid="wb-inline-text-editor"]')
+    expect(inlineEditor.exists()).toBe(true)
+    const textarea = wrapper.find('[data-testid="wb-inline-text-input"]')
+    expect(textarea.exists()).toBe(true)
+
+    // Immediate spurious blur from pointer gesture must NOT prematurely close the editor
+    await textarea.trigger('blur')
+    await nextTick()
+    expect(wrapper.find('[data-testid="wb-inline-text-editor"]').exists()).toBe(true)
+
+    await textarea.setValue('延迟2秒\n抢中场')
+
+    // IME-safe check: Enter during composition (isComposing: true or keyCode: 229) MUST NOT close/submit
+    await textarea.trigger('keydown', { key: 'Enter', isComposing: true, keyCode: 229 })
+    await nextTick()
+    expect(wrapper.find('[data-testid="wb-inline-text-editor"]').exists()).toBe(true)
+
+    // Shift+Enter keeps editor open
+    await textarea.trigger('keydown', { key: 'Enter', shiftKey: true })
+    await nextTick()
+    expect(wrapper.find('[data-testid="wb-inline-text-editor"]').exists()).toBe(true)
+
+    // Regular Enter commits inline text onto the board
+    await textarea.trigger('keydown', { key: 'Enter', isComposing: false, keyCode: 13 })
+    await nextTick()
+    expect(wrapper.find('[data-testid="wb-inline-text-editor"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="wb-phase-auto"]').text()).toContain('3')
+
+    // Double-click existing text annotation opens inline editor pre-filled for in-place edit
+    await canvasWrapper.trigger('dblclick', { clientX: 300, clientY: 420 })
+    await nextTick()
+    const editBox = wrapper.find('[data-testid="wb-inline-text-input"]')
+    expect(editBox.exists()).toBe(true)
+    expect((editBox.element as HTMLTextAreaElement).value).toBe('延迟2秒\n抢中场')
+
+    await editBox.setValue('改为抢花')
+    await editBox.trigger('keydown', { key: 'Enter', isComposing: false, keyCode: 13 })
+    await nextTick()
+    // Updated in place -> stroke count remains 3
+    expect(wrapper.find('[data-testid="wb-phase-auto"]').text()).toContain('3')
+
+    // Select the text annotation and delete it via selection micro-bar
+    await wrapper.find('[data-testid="wb-tool-select"]').trigger('click')
+    await canvasWrapper.trigger('pointerdown', { button: 0, pointerType: 'mouse', clientX: 300, clientY: 420 })
+    await canvasWrapper.trigger('pointerup', { clientX: 300, clientY: 420 })
+    await nextTick()
+    const delBtn = wrapper.find('[data-testid="wb-sel-delete"]')
+    expect(delBtn.exists()).toBe(true)
+    await delBtn.trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="wb-phase-auto"]').text()).toContain('2')
   })
 })

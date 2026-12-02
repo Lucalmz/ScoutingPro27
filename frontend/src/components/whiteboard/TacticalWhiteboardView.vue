@@ -42,6 +42,7 @@ const wb = useTacticalWhiteboard({
 })
 
 const canvasCompRef = ref<InstanceType<typeof WhiteboardFieldCanvas> | null>(null)
+const toolRailRef = ref<HTMLElement | null>(null)
 const showCustomTeamsEditor = ref(false)
 const showShortcutsHelp = ref(false)
 const isSimPlaying = ref(false)
@@ -77,16 +78,40 @@ function applyCustomTeams() {
   showCustomTeamsEditor.value = false
 }
 
-const toolsList = computed<Array<{ key: WhiteboardTool; icon: string; label: string }>>(() => [
-  { key: 'select', icon: 'open_with', label: t('whiteboard.tool_select') },
-  { key: 'pen', icon: 'gesture', label: t('whiteboard.tool_pen') },
-  { key: 'arrow', icon: 'trending_flat', label: t('whiteboard.tool_arrow') },
-  { key: 'dashed-arrow', icon: 'Multiple_stop', label: t('whiteboard.tool_dashed_arrow') },
-  { key: 'line', icon: 'horizontal_rule', label: t('whiteboard.tool_line') },
-  { key: 'rect', icon: 'crop_din', label: t('whiteboard.tool_rect') },
-  { key: 'circle', icon: 'radio_button_unchecked', label: t('whiteboard.tool_circle') },
-  { key: 'text', icon: 'title', label: t('whiteboard.tool_text') },
-  { key: 'eraser', icon: 'ink_eraser', label: t('whiteboard.tool_eraser') }
+const toolGroups = computed<
+  Array<{
+    id: string
+    label: string
+    tools: Array<{ key: WhiteboardTool; icon: string; label: string }>
+  }>
+>(() => [
+  {
+    id: 'select-text',
+    label: t('whiteboard.group_select_text'),
+    tools: [
+      { key: 'select', icon: 'open_with', label: t('whiteboard.tool_select') },
+      { key: 'text', icon: 'title', label: t('whiteboard.tool_text') }
+    ]
+  },
+  {
+    id: 'path-routing',
+    label: t('whiteboard.group_path_routing'),
+    tools: [
+      { key: 'pen', icon: 'gesture', label: t('whiteboard.tool_pen') },
+      { key: 'arrow', icon: 'trending_flat', label: t('whiteboard.tool_arrow') },
+      { key: 'dashed-arrow', icon: 'Multiple_stop', label: t('whiteboard.tool_dashed_arrow') },
+      { key: 'line', icon: 'horizontal_rule', label: t('whiteboard.tool_line') }
+    ]
+  },
+  {
+    id: 'shapes-erase',
+    label: t('whiteboard.group_shapes_erase'),
+    tools: [
+      { key: 'rect', icon: 'crop_din', label: t('whiteboard.tool_rect') },
+      { key: 'circle', icon: 'radio_button_unchecked', label: t('whiteboard.tool_circle') },
+      { key: 'eraser', icon: 'ink_eraser', label: t('whiteboard.tool_eraser') }
+    ]
+  }
 ])
 
 const phasesList = computed<Array<{ key: WhiteboardPhase; label: string; count: number }>>(() => [
@@ -150,7 +175,13 @@ function handleStationQuickClick(st: StationType) {
 
 function onKeyDown(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  ) {
     return
   }
   if (e.key === 'Escape') {
@@ -158,10 +189,19 @@ function onKeyDown(e: KeyboardEvent) {
       showShortcutsHelp.value = false
       return
     }
+    if (wb.selectedStrokeId.value) {
+      wb.selectStroke(null)
+      return
+    }
     if (wb.isFullscreen.value) {
       wb.isFullscreen.value = false
       return
     }
+  }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && wb.activeTool.value === 'select' && wb.selectedStrokeId.value) {
+    e.preventDefault()
+    wb.deleteStrokeById(wb.selectedStrokeId.value)
+    return
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
     if (e.shiftKey) {
@@ -187,6 +227,14 @@ function onKeyDown(e: KeyboardEvent) {
   }
   if (e.key === '?') {
     showShortcutsHelp.value = !showShortcutsHelp.value
+    return
+  }
+  if (e.key.toLowerCase() === 'k') {
+    wb.autoChainMode.value = !wb.autoChainMode.value
+    return
+  }
+  if (e.key.toLowerCase() === 'n') {
+    wb.startNewChain()
     return
   }
 
@@ -225,12 +273,68 @@ watch(
   }
 )
 
+let cleanupToolRailFallback: (() => void) | null = null
+
+function setupToolRailRovingFallback() {
+  const bar = toolRailRef.value
+  if (!bar || typeof HTMLElement === 'undefined' || 'focusGroup' in HTMLElement.prototype) return
+  const getItems = () => Array.from(bar.querySelectorAll<HTMLButtonElement>('button'))
+  const items = getItems()
+  items.forEach((b, i) => {
+    b.tabIndex = i === 0 ? 0 : -1
+  })
+  const onFocusIn = (ev: FocusEvent) => {
+    const t = ev.target as HTMLElement | null
+    if (!t || t.tagName !== 'BUTTON') return
+    getItems().forEach((b) => {
+      b.tabIndex = b === t ? 0 : -1
+    })
+  }
+  const onRailKeyDown = (ev: KeyboardEvent) => {
+    const list = getItems()
+    if (list.length === 0) return
+    const curIdx = list.indexOf(document.activeElement as HTMLButtonElement)
+    if (curIdx === -1) return
+    const style = getComputedStyle(bar)
+    const isRow = style.flexDirection === 'row'
+    const rtl = style.direction === 'rtl'
+    let delta = 0
+    if (isRow) {
+      if (ev.key === 'ArrowRight') delta = rtl ? -1 : 1
+      else if (ev.key === 'ArrowLeft') delta = rtl ? 1 : -1
+    } else {
+      if (ev.key === 'ArrowDown') delta = 1
+      else if (ev.key === 'ArrowUp') delta = -1
+    }
+    let nextIdx = -1
+    if (delta !== 0) {
+      nextIdx = (curIdx + delta + list.length) % list.length
+    } else if (ev.key === 'Home') {
+      nextIdx = 0
+    } else if (ev.key === 'End') {
+      nextIdx = list.length - 1
+    }
+    if (nextIdx >= 0) {
+      ev.preventDefault()
+      list[nextIdx]?.focus()
+    }
+  }
+  bar.addEventListener('focusin', onFocusIn)
+  bar.addEventListener('keydown', onRailKeyDown)
+  cleanupToolRailFallback = () => {
+    bar.removeEventListener('focusin', onFocusIn)
+    bar.removeEventListener('keydown', onRailKeyDown)
+  }
+}
+
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
+  setupToolRailRovingFallback()
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
+  cleanupToolRailFallback?.()
 })
 </script>
 
@@ -444,193 +548,6 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 顶部第 2 栏：画笔、几何图形、橡皮擦、颜色、粗细与场地变换工具栏 -->
-    <div class="wb-drawing-toolbar toolbar">
-      <!-- 绘图工具组 -->
-      <div class="wb-tool-group" role="toolbar" :aria-label="t('whiteboard.title')">
-        <button
-          v-for="tl in toolsList"
-          :key="tl.key"
-          type="button"
-          :data-testid="`wb-tool-${tl.key}`"
-          class="wb-tool-btn"
-          :class="{ active: wb.activeTool.value === tl.key }"
-          :title="tl.label"
-          :aria-label="tl.label"
-          @click="wb.activeTool.value = tl.key"
-        >
-          <span class="material-icons" aria-hidden="true">{{ tl.icon }}</span>
-          <span class="tool-lbl">{{ tl.label }}</span>
-        </button>
-      </div>
-
-      <!-- 颜色预设组 -->
-      <div class="wb-color-group">
-        <button
-          v-for="c in WHITEBOARD_COLORS"
-          :key="c.id"
-          type="button"
-          :data-testid="`wb-color-${c.id}`"
-          class="wb-color-swatch"
-          :class="{ active: wb.activeColor.value === c.hex }"
-          :style="{ '--swatch-color': c.hex }"
-          :title="t(c.labelKey)"
-          :aria-label="t(c.labelKey)"
-          @click="wb.activeColor.value = c.hex"
-        ></button>
-      </div>
-
-      <!-- 线宽选择 -->
-      <div class="wb-width-group">
-        <button
-          v-for="w in ([{ val: 3, lbl: t('whiteboard.stroke_size_sm') }, { val: 5, lbl: t('whiteboard.stroke_size_md') }, { val: 8, lbl: t('whiteboard.stroke_size_lg') }])"
-          :key="w.val"
-          type="button"
-          class="wb-width-btn"
-          :class="{ active: wb.activeStrokeWidth.value === w.val }"
-          @click="wb.activeStrokeWidth.value = w.val"
-        >
-          {{ w.lbl }}
-        </button>
-      </div>
-
-      <!-- 撤销 / 重做 / 清空 / 机位与场地控制 -->
-      <div class="wb-action-group">
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-undo"
-          :disabled="!wb.canUndo.value"
-          :title="t('whiteboard.btn_undo')"
-          :aria-label="t('whiteboard.btn_undo')"
-          @click="wb.undo()"
-        >
-          <span class="material-icons" aria-hidden="true">undo</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-redo"
-          :disabled="!wb.canRedo.value"
-          :title="t('whiteboard.btn_redo')"
-          :aria-label="t('whiteboard.btn_redo')"
-          @click="wb.redo()"
-        >
-          <span class="material-icons" aria-hidden="true">redo</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-clear"
-          :disabled="wb.currentPhaseBoard.value.strokes.length === 0"
-          :title="t('whiteboard.btn_clear_phase')"
-          :aria-label="t('whiteboard.btn_clear_phase')"
-          @click="wb.clearCurrentPhaseStrokes()"
-        >
-          <span class="material-icons" aria-hidden="true">delete_sweep</span>
-        </button>
-
-        <span class="wb-divider"></span>
-
-        <button
-          v-if="wb.activePhase.value !== 'auto'"
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-sync-robots"
-          :title="t('whiteboard.btn_sync_from_auto')"
-          :aria-label="t('whiteboard.btn_sync_from_auto')"
-          @click="handleSyncRobotsFromPrev"
-        >
-          <span class="material-icons" aria-hidden="true">move_down</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-reset-robots"
-          :title="t('whiteboard.btn_reset_robots')"
-          :aria-label="t('whiteboard.btn_reset_robots')"
-          @click="wb.resetCurrentPhaseRobots()"
-        >
-          <span class="material-icons" aria-hidden="true">restart_alt</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-rotate-field"
-          :title="t('whiteboard.btn_rotate_field')"
-          :aria-label="t('whiteboard.btn_rotate_field')"
-          @click="wb.rotateField()"
-        >
-          <span class="material-icons" aria-hidden="true">rotate_90_degrees_cw</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-flip-field"
-          :class="{ active: wb.fieldFlipH.value }"
-          :title="t('whiteboard.btn_flip_field')"
-          :aria-label="t('whiteboard.btn_flip_field')"
-          @click="wb.toggleFlipField()"
-        >
-          <span class="material-icons" aria-hidden="true">flip</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-play-sim"
-          :class="{ active: isSimPlaying }"
-          :title="isSimPlaying ? t('whiteboard.btn_stop_sim') : t('whiteboard.btn_play_sim')"
-          :aria-label="isSimPlaying ? t('whiteboard.btn_stop_sim') : t('whiteboard.btn_play_sim')"
-          @click="handleToggleSimulation"
-        >
-          <span class="material-icons" aria-hidden="true">{{ isSimPlaying ? 'stop_circle' : 'play_circle' }}</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-snap-grid"
-          :class="{ active: wb.snapToGrid.value }"
-          :title="t('whiteboard.btn_snap_grid')"
-          :aria-label="t('whiteboard.btn_snap_grid')"
-          @click="wb.snapToGrid.value = !wb.snapToGrid.value"
-        >
-          <span class="material-icons" aria-hidden="true">grid_goldenratio</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-toggle-grid"
-          :class="{ active: wb.showGridCoords.value }"
-          :title="t('whiteboard.btn_toggle_grid')"
-          :aria-label="t('whiteboard.btn_toggle_grid')"
-          @click="wb.showGridCoords.value = !wb.showGridCoords.value"
-        >
-          <span class="material-icons" aria-hidden="true">grid_on</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-export-png"
-          :title="t('whiteboard.btn_export_png')"
-          :aria-label="t('whiteboard.btn_export_png')"
-          @click="handleExportPng"
-        >
-          <span class="material-icons" aria-hidden="true">download</span>
-        </button>
-        <button
-          type="button"
-          class="wb-icon-btn"
-          data-testid="wb-btn-shortcuts"
-          :class="{ active: showShortcutsHelp }"
-          :title="t('whiteboard.btn_shortcuts')"
-          :aria-label="t('whiteboard.btn_shortcuts')"
-          @click="showShortcutsHelp = !showShortcutsHelp"
-        >
-          <span class="material-icons" aria-hidden="true">keyboard</span>
-        </button>
-      </div>
-    </div>
-
     <!-- 可展开：快捷键与手势高阶指南浮层 -->
     <div v-if="showShortcutsHelp" class="wb-shortcuts-panel" data-testid="wb-shortcuts-panel">
       <div class="wb-shortcuts-hdr">
@@ -642,6 +559,8 @@ onUnmounted(() => {
       </div>
       <div class="wb-shortcuts-grid">
         <div class="wb-sc-item">{{ t('whiteboard.shortcut_tools') }}</div>
+        <div class="wb-sc-item">{{ t('whiteboard.shortcut_chain') }}</div>
+        <div class="wb-sc-item">{{ t('whiteboard.shortcut_direct_text') }}</div>
         <div class="wb-sc-item">{{ t('whiteboard.shortcut_sim') }}</div>
         <div class="wb-sc-item">{{ t('whiteboard.shortcut_undo') }}</div>
         <div class="wb-sc-item">{{ t('whiteboard.shortcut_snap') }}</div>
@@ -650,32 +569,297 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 主工作区：左侧 FTC 战术场地画布 + 右侧四队情报侧栏 -->
+    <!-- 主工作区：左侧分组工具轨 + 中部紧凑画布工作室 + 右侧四队情报侧栏 -->
     <div class="wb-workspace">
-      <WhiteboardFieldCanvas
-        ref="canvasCompRef"
-        :phase="wb.activePhase.value"
-        :tool="wb.activeTool.value"
-        :color="wb.activeColor.value"
-        :stroke-width="wb.activeStrokeWidth.value"
-        :rotation="wb.fieldRotation.value"
-        :flip-h="wb.fieldFlipH.value"
-        :show-grid-coords="wb.showGridCoords.value"
-        :snap-to-grid="wb.snapToGrid.value"
-        :strokes="wb.currentPhaseBoard.value.strokes"
-        :robots="wb.currentPhaseBoard.value.robots"
-        :selected-station="wb.selectedStation.value"
-        :highlighted-station="wb.highlightedStation.value"
-        :match-label="currentMatchLabel"
-        @add-stroke="wb.addStroke"
-        @erase-at="wb.eraseStrokesAt"
-        @begin-stroke-drag="wb.beginStrokeTranslate"
-        @move-stroke="(p) => wb.translateStrokeById(p.strokeId, p.dx, p.dy)"
-        @move-robot="(p) => wb.moveRobotToken(p.station, p.x, p.y)"
-        @rotate-robot="wb.rotateRobotToken"
-        @select-station="(st) => wb.selectStationForDetail(st, true)"
-        @simulation-change="(v) => (isSimPlaying = v)"
-      />
+      <nav
+        ref="toolRailRef"
+        class="wb-tool-rail"
+        role="toolbar"
+        aria-orientation="vertical"
+        focusgroup="toolbar wrap block"
+        :aria-label="t('whiteboard.title')"
+      >
+        <template v-for="(grp, gIdx) in toolGroups" :key="grp.id">
+          <span
+            v-if="gIdx > 0"
+            role="separator"
+            aria-orientation="horizontal"
+            class="wb-rail-sep"
+          ></span>
+          <div role="group" :aria-label="grp.label" class="wb-rail-group">
+            <button
+              v-for="tl in grp.tools"
+              :key="tl.key"
+              type="button"
+              :data-testid="`wb-tool-${tl.key}`"
+              class="wb-tool-btn"
+              :class="{ active: wb.activeTool.value === tl.key }"
+              :aria-pressed="wb.activeTool.value === tl.key"
+              :title="tl.label"
+              :aria-label="tl.label"
+              @click="wb.activeTool.value = tl.key"
+            >
+              <span class="material-icons" aria-hidden="true">{{ tl.icon }}</span>
+            </button>
+          </div>
+        </template>
+      </nav>
+
+      <div class="wb-canvas-column">
+        <!-- 紧凑画布控制条：颜色、线宽、多笔连接、撤销重做、推演回放与场地控制 -->
+        <div class="wb-studio-bar toolbar" role="toolbar" :aria-label="t('whiteboard.studio_controls_label')">
+          <div class="wb-color-group" role="group" :aria-label="t('whiteboard.color_group_label')">
+            <button
+              v-for="c in WHITEBOARD_COLORS"
+              :key="c.id"
+              type="button"
+              :data-testid="`wb-color-${c.id}`"
+              class="wb-color-swatch"
+              :class="{ active: wb.activeColor.value === c.hex }"
+              :aria-pressed="wb.activeColor.value === c.hex"
+              :style="{ '--swatch-color': c.hex }"
+              :title="t(c.labelKey)"
+              :aria-label="t(c.labelKey)"
+              @click="wb.activeColor.value = c.hex"
+            ></button>
+          </div>
+
+          <div class="wb-width-group" role="group" :aria-label="t('whiteboard.width_group_label')">
+            <button
+              v-for="w in ([{ val: 3, lbl: t('whiteboard.stroke_size_sm') }, { val: 5, lbl: t('whiteboard.stroke_size_md') }, { val: 8, lbl: t('whiteboard.stroke_size_lg') }])"
+              :key="w.val"
+              type="button"
+              class="wb-width-btn"
+              :class="{ active: wb.activeStrokeWidth.value === w.val }"
+              :aria-pressed="wb.activeStrokeWidth.value === w.val"
+              @click="wb.activeStrokeWidth.value = w.val"
+            >
+              {{ w.lbl }}
+            </button>
+          </div>
+
+          <span role="separator" aria-orientation="vertical" class="wb-divider"></span>
+
+          <!-- 多笔连接控制组 -->
+          <div class="wb-chain-group" role="group" :aria-label="t('whiteboard.chain_group_label')">
+            <button
+              type="button"
+              class="wb-pill-toggle"
+              data-testid="wb-btn-chain-mode"
+              :class="{ active: wb.autoChainMode.value }"
+              :aria-pressed="wb.autoChainMode.value"
+              :title="t('whiteboard.btn_chain_mode_tip')"
+              @click="wb.autoChainMode.value = !wb.autoChainMode.value"
+            >
+              <span class="material-icons" aria-hidden="true">conversion_path</span>
+              <span>{{ t('whiteboard.btn_chain_mode') }}</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-new-chain"
+              :disabled="!wb.activeChainId.value && wb.currentPhaseBoard.value.strokes.length === 0"
+              :title="t('whiteboard.btn_new_chain')"
+              :aria-label="t('whiteboard.btn_new_chain')"
+              @click="wb.startNewChain()"
+            >
+              <span class="material-icons" aria-hidden="true">add_link</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-step-numbers"
+              :class="{ active: wb.showStepNumbers.value }"
+              :aria-pressed="wb.showStepNumbers.value"
+              :title="t('whiteboard.btn_step_numbers')"
+              :aria-label="t('whiteboard.btn_step_numbers')"
+              @click="wb.showStepNumbers.value = !wb.showStepNumbers.value"
+            >
+              <span class="material-icons" aria-hidden="true">format_list_numbered</span>
+            </button>
+          </div>
+
+          <span role="separator" aria-orientation="vertical" class="wb-divider"></span>
+
+          <div class="wb-action-group">
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-undo"
+              :disabled="!wb.canUndo.value"
+              :title="t('whiteboard.btn_undo')"
+              :aria-label="t('whiteboard.btn_undo')"
+              @click="wb.undo()"
+            >
+              <span class="material-icons" aria-hidden="true">undo</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-redo"
+              :disabled="!wb.canRedo.value"
+              :title="t('whiteboard.btn_redo')"
+              :aria-label="t('whiteboard.btn_redo')"
+              @click="wb.redo()"
+            >
+              <span class="material-icons" aria-hidden="true">redo</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-clear"
+              :disabled="wb.currentPhaseBoard.value.strokes.length === 0"
+              :title="t('whiteboard.btn_clear_phase')"
+              :aria-label="t('whiteboard.btn_clear_phase')"
+              @click="wb.clearCurrentPhaseStrokes()"
+            >
+              <span class="material-icons" aria-hidden="true">delete_sweep</span>
+            </button>
+
+            <span role="separator" aria-orientation="vertical" class="wb-divider"></span>
+
+            <button
+              v-if="wb.activePhase.value !== 'auto'"
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-sync-robots"
+              :title="t('whiteboard.btn_sync_from_auto')"
+              :aria-label="t('whiteboard.btn_sync_from_auto')"
+              @click="handleSyncRobotsFromPrev"
+            >
+              <span class="material-icons" aria-hidden="true">move_down</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-reset-robots"
+              :title="t('whiteboard.btn_reset_robots')"
+              :aria-label="t('whiteboard.btn_reset_robots')"
+              @click="wb.resetCurrentPhaseRobots()"
+            >
+              <span class="material-icons" aria-hidden="true">restart_alt</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-rotate-field"
+              :title="t('whiteboard.btn_rotate_field')"
+              :aria-label="t('whiteboard.btn_rotate_field')"
+              @click="wb.rotateField()"
+            >
+              <span class="material-icons" aria-hidden="true">rotate_90_degrees_cw</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-flip-field"
+              :class="{ active: wb.fieldFlipH.value }"
+              :aria-pressed="wb.fieldFlipH.value"
+              :title="t('whiteboard.btn_flip_field')"
+              :aria-label="t('whiteboard.btn_flip_field')"
+              @click="wb.toggleFlipField()"
+            >
+              <span class="material-icons" aria-hidden="true">flip</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-play-sim"
+              :class="{ active: isSimPlaying }"
+              :aria-pressed="isSimPlaying"
+              :title="isSimPlaying ? t('whiteboard.btn_stop_sim') : t('whiteboard.btn_play_sim')"
+              :aria-label="isSimPlaying ? t('whiteboard.btn_stop_sim') : t('whiteboard.btn_play_sim')"
+              @click="handleToggleSimulation"
+            >
+              <span class="material-icons" aria-hidden="true">{{ isSimPlaying ? 'stop_circle' : 'play_circle' }}</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-snap-grid"
+              :class="{ active: wb.snapToGrid.value }"
+              :aria-pressed="wb.snapToGrid.value"
+              :title="t('whiteboard.btn_snap_grid')"
+              :aria-label="t('whiteboard.btn_snap_grid')"
+              @click="wb.snapToGrid.value = !wb.snapToGrid.value"
+            >
+              <span class="material-icons" aria-hidden="true">grid_goldenratio</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-toggle-grid"
+              :class="{ active: wb.showGridCoords.value }"
+              :aria-pressed="wb.showGridCoords.value"
+              :title="t('whiteboard.btn_toggle_grid')"
+              :aria-label="t('whiteboard.btn_toggle_grid')"
+              @click="wb.showGridCoords.value = !wb.showGridCoords.value"
+            >
+              <span class="material-icons" aria-hidden="true">grid_on</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-export-png"
+              :title="t('whiteboard.btn_export_png')"
+              :aria-label="t('whiteboard.btn_export_png')"
+              @click="handleExportPng"
+            >
+              <span class="material-icons" aria-hidden="true">download</span>
+            </button>
+            <button
+              type="button"
+              class="wb-icon-btn"
+              data-testid="wb-btn-shortcuts"
+              :class="{ active: showShortcutsHelp }"
+              :aria-pressed="showShortcutsHelp"
+              :title="t('whiteboard.btn_shortcuts')"
+              :aria-label="t('whiteboard.btn_shortcuts')"
+              @click="showShortcutsHelp = !showShortcutsHelp"
+            >
+              <span class="material-icons" aria-hidden="true">keyboard</span>
+            </button>
+          </div>
+        </div>
+
+        <WhiteboardFieldCanvas
+          ref="canvasCompRef"
+          :phase="wb.activePhase.value"
+          :tool="wb.activeTool.value"
+          :color="wb.activeColor.value"
+          :stroke-width="wb.activeStrokeWidth.value"
+          :rotation="wb.fieldRotation.value"
+          :flip-h="wb.fieldFlipH.value"
+          :show-grid-coords="wb.showGridCoords.value"
+          :snap-to-grid="wb.snapToGrid.value"
+          :auto-chain-mode="wb.autoChainMode.value"
+          :show-step-numbers="wb.showStepNumbers.value"
+          :active-chain-id="wb.activeChainId.value"
+          :selected-stroke-id="wb.selectedStrokeId.value"
+          :strokes="wb.currentPhaseBoard.value.strokes"
+          :robots="wb.currentPhaseBoard.value.robots"
+          :selected-station="wb.selectedStation.value"
+          :highlighted-station="wb.highlightedStation.value"
+          :match-label="currentMatchLabel"
+          @add-stroke="wb.addStroke"
+          @update-stroke-text="(p) => wb.updateStrokeText(p.strokeId, p.text)"
+          @delete-stroke="wb.deleteStrokeById"
+          @select-stroke="wb.selectStroke"
+          @erase-at="wb.eraseStrokesAt"
+          @begin-stroke-drag="wb.beginStrokeTranslate"
+          @move-stroke="(p) => wb.translateStrokeById(p.strokeId, p.dx, p.dy)"
+          @begin-endpoint-drag="wb.beginStrokeEndpointDrag"
+          @move-endpoint="(p) => wb.updateStrokeEndpoint(p.strokeId, p.which, p.x, p.y)"
+          @reverse-stroke="wb.reverseStrokeDirection"
+          @unlink-stroke="wb.unlinkStrokeFromChain"
+          @reorder-stroke="(p) => wb.reorderChainStroke(p.strokeId, p.delta)"
+          @start-new-chain="wb.startNewChain"
+          @move-robot="(p) => wb.moveRobotToken(p.station, p.x, p.y)"
+          @rotate-robot="wb.rotateRobotToken"
+          @select-station="(st) => wb.selectStationForDetail(st, true)"
+          @simulation-change="(v) => (isSimPlaying = v)"
+        />
+      </div>
 
       <WhiteboardSidebar
         v-if="wb.showSidebar.value"
@@ -940,7 +1124,15 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.wb-drawing-toolbar {
+.wb-canvas-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wb-studio-bar {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -950,34 +1142,87 @@ onUnmounted(() => {
   padding: 6px 10px;
 }
 
-.wb-tool-group {
+.wb-tool-rail {
   display: flex;
+  flex-direction: row;
   align-items: center;
-  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.wb-rail-group {
+  display: flex;
+  flex-direction: inherit;
   gap: 4px;
 }
 
+.wb-rail-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+  border-left: 1px solid transparent;
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
 .wb-tool-btn {
+  min-inline-size: var(--target-size);
   min-block-size: var(--target-size);
-  padding: 4px 8px;
-  border-radius: 7px;
+  padding: 5px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: var(--surface-elevated);
   color: var(--g-200);
-  font-size: 12px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.wb-tool-btn .material-icons {
+  font-size: 18px;
+}
+
+.wb-tool-btn.active,
+.wb-tool-btn[aria-pressed='true'] {
+  background: var(--status-success-bg);
+  color: var(--primary);
+  border-color: var(--status-success-border);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.wb-chain-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wb-pill-toggle {
+  min-block-size: var(--target-size);
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--g-200);
+  font-size: 11.5px;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   cursor: pointer;
-  transition: all var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.wb-tool-btn .material-icons {
-  font-size: 17px;
+.wb-pill-toggle .material-icons {
+  font-size: 16px;
 }
 
-.wb-tool-btn.active {
+.wb-pill-toggle.active,
+.wb-pill-toggle[aria-pressed='true'] {
   background: var(--status-success-bg);
   color: var(--primary);
   border-color: var(--status-success-border);
@@ -1061,9 +1306,11 @@ onUnmounted(() => {
   cursor: not-allowed;
 }
 
-.wb-icon-btn.active {
+.wb-icon-btn.active,
+.wb-icon-btn[aria-pressed='true'] {
   border-color: var(--primary);
   color: var(--primary);
+  background: var(--status-success-bg);
 }
 
 .wb-btn-secondary {
@@ -1183,12 +1430,21 @@ onUnmounted(() => {
     flex-direction: row;
     align-items: stretch;
   }
+  .wb-tool-rail {
+    flex-direction: column;
+    align-self: flex-start;
+    overflow-x: visible;
+  }
+  .wb-rail-sep {
+    width: 24px;
+    height: 1px;
+    border-left: none;
+    border-top: 1px solid transparent;
+    margin: 2px 0;
+  }
 }
 
 @container whiteboard-workspace (inline-size < 46rem) {
-  .tool-lbl {
-    display: none;
-  }
   .wb-sidebar {
     width: 100%;
   }
