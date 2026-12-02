@@ -77,6 +77,9 @@ export interface CrdtBoundStores {
     syncTagsFromCrdt: (eventId: string) => void
     syncRecordsFromCrdt?: (eventId: string) => void
   }
+  pitBoxStore?: {
+    syncFromCrdt: (eventId: string) => void
+  }
 }
 
 export interface HydrateAndBindParams extends CreateEventCrdtOptions {
@@ -275,6 +278,9 @@ export async function hydrateAndBindEventCrdt(params: HydrateAndBindParams): Pro
   if (hasAnyRowInTable(handle, CRDT_TABLES.SCOUTING_RECORDS)) {
     stores.recordStore.syncRecordsFromCrdt?.(cleanId)
   }
+  if (hasAnyRowInTable(handle, CRDT_TABLES.PIT_BATTERIES) || hasAnyRowInTable(handle, CRDT_TABLES.PIT_OPS_STATE)) {
+    stores.pitBoxStore?.syncFromCrdt(cleanId)
+  }
 
   if (isDesktopHost && (didSeed || h2Res.hasLocalDiff || (!h2Res.loaded && hadIdbData))) {
     handle.persistence.markAllRowsDirty()
@@ -300,6 +306,9 @@ export async function hydrateAndBindEventCrdt(params: HydrateAndBindParams): Pro
     }
     if (changedTables[CRDT_TABLES.SCOUTING_RECORDS]) {
       stores.recordStore.syncRecordsFromCrdt?.(cleanId)
+    }
+    if (changedTables[CRDT_TABLES.PIT_BATTERIES] || changedTables[CRDT_TABLES.PIT_OPS_STATE]) {
+      stores.pitBoxStore?.syncFromCrdt(cleanId)
     }
   })
 

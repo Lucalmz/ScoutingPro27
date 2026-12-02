@@ -259,6 +259,8 @@ public class CrdtProjectionService {
                 int projectedScoutingCount = projectScoutingRecords(
                         handle, eventId, callerUserId, isHost, persistedSnapshotEl, dirtyRows, projectAll, rejectedScoutingRowIds);
 
+                sanitizePitBoxTables(eventId, persistedSnapshotEl);
+
                 final String snapshotJson = gson.toJson(persistedSnapshotEl);
                 handle.createUpdate("""
                         MERGE INTO event_crdt_state (event_id, host_epoch, snapshot_revision, crdt_snapshot_json, updated_at)
@@ -603,7 +605,8 @@ public class CrdtProjectionService {
             String eventHostId,
             String callerUserId,
             String rowId,
-            JsonObject row
+            JsonObject row,
+            EcdsaRecordVerifier.KeyBindings[] cachedBindingsHolder
     ) {
         if (row == null) return false;
         String rowEventId = getStr(row, "eventId", eventId);
@@ -624,8 +627,11 @@ public class CrdtProjectionService {
         if (Objects.equals(candidate.getScoutId(), callerUserId)) {
             return existing == null || Objects.equals(existing.getScoutId(), callerUserId);
         }
+        if (cachedBindingsHolder[0] == null) {
+            cachedBindingsHolder[0] = EcdsaRecordVerifier.loadTrustedKeyBindings(handle, eventId, eventHostId);
+        }
         return EcdsaRecordVerifier.verifyNonHostPeerRecordAuthorization(
-                handle, eventId, eventHostId, callerUserId, candidate, existing).allowed();
+                handle, eventId, eventHostId, callerUserId, candidate, existing, cachedBindingsHolder[0]).allowed();
     }
 
     /**
@@ -654,6 +660,7 @@ public class CrdtProjectionService {
         }
 
         String eventHostId = queryEventHostId(handle, eventId);
+        EcdsaRecordVerifier.KeyBindings[] cachedBindingsHolder = new EcdsaRecordVerifier.KeyBindings[1];
         Set<String> rejectedRowIds = new HashSet<>();
         boolean snapshotMutated = false;
 
@@ -664,7 +671,7 @@ public class CrdtProjectionService {
                 continue;
             }
             JsonObject row = incomingPlainRows.get(rowId);
-            if (!isNonHostScoutingRowAuthorized(handle, eventId, eventHostId, callerUserId, rowId, row)) {
+            if (!isNonHostScoutingRowAuthorized(handle, eventId, eventHostId, callerUserId, rowId, row, cachedBindingsHolder)) {
                 rejectedRowIds.add(rowId);
                 if (previousRaw != null) {
                     tableHandle.rowsObj().add(rowId, previousRaw.deepCopy());
@@ -972,6 +979,311 @@ public class CrdtProjectionService {
             trimStampHash(tableHandle.tablesStamp());
         }
         return rejectedRowIds;
+    }
+
+    private static final Set<String> VALID_BATTERY_COLORS = Set.of("red", "blue", "green", "amber", "purple", "slate");
+    private static final Set<String> VALID_BATTERY_STATUSES = Set.of("READY", "IN_ROBOT", "COOLDOWN", "CHARGING", "RETIRED");
+    private static final Set<String> VALID_BATTERY_GRADES = Set.of("A", "B", "C", "WARN");
+    private static final Set<String> VALID_BATTERY_CHEMISTRIES = Set.of("NIMH_12V", "SLA_12V");
+
+    /**
+     * Sanitizes collaborative Pit Hub CRDT tables (`pit_batteries`, `pit_ops_state`) in-place
+     * before persisting `event_crdt_state.crdt_snapshot_json`: enforces eventId isolation,
+     * length/range clamping, enum whitelists, and row-count caps without blocking team-wide edits.
+     */
+    private void sanitizePitBoxTables(String eventId, JsonElement persistedSnapshotEl) {
+        sanitizePitBatteriesTable(eventId, persistedSnapshotEl);
+        sanitizePitOpsStateTable(eventId, persistedSnapshotEl);
+    }
+
+    private void sanitizePitBatteriesTable(String eventId, JsonElement persistedSnapshotEl) {
+        Map<String, JsonElement> rawRows = extractRawTableRows(persistedSnapshotEl, "pit_batteries");
+        if (rawRows.isEmpty()) return;
+
+        MutableTableHandle tableHandle = getOrCreateMutableTable(persistedSnapshotEl, "pit_batteries");
+        if (tableHandle == null) return;
+        Map<String, JsonObject> plainRows = extractTableRows(persistedSnapshotEl, "pit_batteries");
+
+        boolean snapshotMutated = false;
+        List<Map.Entry<String, Long>> validEntries = new ArrayList<>();
+
+        for (String rowId : new ArrayList<>(rawRows.keySet())) {
+            JsonObject row = plainRows.get(rowId);
+            JsonElement rawRowEl = rawRows.get(rowId);
+            if (row == null || rawRowEl == null || !rawRowEl.isJsonArray()) {
+                tableHandle.rowsObj().remove(rowId);
+                snapshotMutated = true;
+                continue;
+            }
+            String rowEventId = getStr(row, "eventId", "").trim();
+            if (!rowEventId.isEmpty() && !eventId.equals(rowEventId)) {
+                tableHandle.rowsObj().remove(rowId);
+                snapshotMutated = true;
+                continue;
+            }
+
+            JsonArray rowStamp = rawRowEl.getAsJsonArray();
+            if (rowStamp.size() < 1 || !rowStamp.get(0).isJsonObject()) {
+                tableHandle.rowsObj().remove(rowId);
+                snapshotMutated = true;
+                continue;
+            }
+            JsonObject cellsObj = rowStamp.get(0).getAsJsonObject();
+            boolean rowMutated = false;
+
+            rowMutated |= clampStringCell(cellsObj, "id", truncate(nonBlankOr(getStr(row, "id", ""), rowId), 64));
+            rowMutated |= clampStringCell(cellsObj, "eventId", eventId);
+            rowMutated |= clampStringCell(cellsObj, "label", truncate(nonBlankOr(getStr(row, "label", ""), "BAT-01"), 24));
+            rowMutated |= clampStringCell(cellsObj, "notes", truncate(getStr(row, "notes", "").trim(), 160));
+            rowMutated |= clampStringCell(cellsObj, "lastMatchKey", truncate(getStr(row, "lastMatchKey", "").trim(), 24));
+            rowMutated |= clampStringCell(cellsObj, "updatedBy", truncate(getStr(row, "updatedBy", "").trim(), 64));
+
+            String rawColor = getStr(row, "tagColor", "slate").trim().toLowerCase(Locale.ROOT);
+            rowMutated |= clampStringCell(cellsObj, "tagColor", VALID_BATTERY_COLORS.contains(rawColor) ? rawColor : "slate");
+
+            String rawStatus = getStr(row, "status", "READY").trim().toUpperCase(Locale.ROOT);
+            rowMutated |= clampStringCell(cellsObj, "status", VALID_BATTERY_STATUSES.contains(rawStatus) ? rawStatus : "READY");
+
+            String rawGrade = getStr(row, "healthGrade", "A").trim().toUpperCase(Locale.ROOT);
+            rowMutated |= clampStringCell(cellsObj, "healthGrade", VALID_BATTERY_GRADES.contains(rawGrade) ? rawGrade : "A");
+
+            String rawChemistry = getStr(row, "chemistry", "NIMH_12V").trim().toUpperCase(Locale.ROOT);
+            rowMutated |= clampStringCell(cellsObj, "chemistry", VALID_BATTERY_CHEMISTRIES.contains(rawChemistry) ? rawChemistry : "NIMH_12V");
+
+            double rawVolt = getDouble(row, "voltageV", -1.0);
+            double clampedVolt = (!Double.isFinite(rawVolt) || rawVolt < 0.0)
+                    ? -1.0
+                    : Math.round(Math.min(30.0, rawVolt) * 100.0) / 100.0;
+            rowMutated |= clampNumberCell(cellsObj, "voltageV", clampedVolt);
+
+            double rawRes = getDouble(row, "internalResistanceMOhm", -1.0);
+            double clampedRes = (!Double.isFinite(rawRes) || rawRes < 0.0)
+                    ? -1.0
+                    : Math.round(Math.min(5000.0, rawRes) * 10.0) / 10.0;
+            rowMutated |= clampNumberCell(cellsObj, "internalResistanceMOhm", clampedRes);
+
+            rowMutated |= clampNumberCell(cellsObj, "loadedVoltageV", clampOptionalVoltage(getDouble(row, "loadedVoltageV", -1.0)));
+            rowMutated |= clampNumberCell(cellsObj, "postChargeVoltageV", clampOptionalVoltage(getDouble(row, "postChargeVoltageV", -1.0)));
+            rowMutated |= clampNumberCell(cellsObj, "postMatchVoltageV", clampOptionalVoltage(getDouble(row, "postMatchVoltageV", -1.0)));
+
+            double rawLoadCurr = getDouble(row, "loadTestCurrentA", -1.0);
+            double clampedLoadCurr = (!Double.isFinite(rawLoadCurr) || rawLoadCurr < 0.0)
+                    ? -1.0
+                    : Math.round(Math.min(200.0, rawLoadCurr) * 100.0) / 100.0;
+            rowMutated |= clampNumberCell(cellsObj, "loadTestCurrentA", clampedLoadCurr);
+
+            double rawBaseIr = getDouble(row, "baselineIrMOhm", -1.0);
+            double clampedBaseIr = (!Double.isFinite(rawBaseIr) || rawBaseIr < 0.0)
+                    ? -1.0
+                    : Math.round(Math.min(5000.0, rawBaseIr) * 10.0) / 10.0;
+            rowMutated |= clampNumberCell(cellsObj, "baselineIrMOhm", clampedBaseIr);
+
+            double rawChargeDur = getDouble(row, "lastChargeDurationMin", -1.0);
+            int clampedChargeDur = (!Double.isFinite(rawChargeDur) || rawChargeDur < 0.0)
+                    ? -1
+                    : (int) Math.round(Math.min(600.0, rawChargeDur));
+            rowMutated |= clampNumberCell(cellsObj, "lastChargeDurationMin", clampedChargeDur);
+
+            double rawMah = getDouble(row, "lastChargedMah", -1.0);
+            int clampedMah = (!Double.isFinite(rawMah) || rawMah < 0.0)
+                    ? -1
+                    : (int) Math.round(Math.min(10000.0, rawMah));
+            rowMutated |= clampNumberCell(cellsObj, "lastChargedMah", clampedMah);
+
+            double rawChargedAt = getDouble(row, "chargedAt", 0.0);
+            long chargedAt = (Double.isFinite(rawChargedAt) && rawChargedAt >= 0.0) ? (long) Math.floor(rawChargedAt) : 0L;
+            rowMutated |= clampNumberCell(cellsObj, "chargedAt", chargedAt);
+
+            double rawMeasuredAt = getDouble(row, "lastMeasuredAt", 0.0);
+            long lastMeasuredAt = (Double.isFinite(rawMeasuredAt) && rawMeasuredAt >= 0.0) ? (long) Math.floor(rawMeasuredAt) : 0L;
+            rowMutated |= clampNumberCell(cellsObj, "lastMeasuredAt", lastMeasuredAt);
+
+            rowMutated |= clampBooleanCell(cellsObj, "skippedCooldown", getBool(row, "skippedCooldown", false));
+
+            int cycles = Math.max(0, Math.min(10000, getInt(row, "cycleCount", 0)));
+            rowMutated |= clampNumberCell(cellsObj, "cycleCount", cycles);
+
+            int cooldown = Math.max(0, Math.min(60, getInt(row, "cooldownMinutes", 15)));
+            rowMutated |= clampNumberCell(cellsObj, "cooldownMinutes", cooldown);
+
+            int chargeTarget = Math.max(10, Math.min(180, getInt(row, "chargeTargetMinutes", 45)));
+            rowMutated |= clampNumberCell(cellsObj, "chargeTargetMinutes", chargeTarget);
+
+            double rawChanged = getDouble(row, "statusChangedAt", 0.0);
+            long changedAt = (Double.isFinite(rawChanged) && rawChanged >= 0.0) ? (long) Math.floor(rawChanged) : 0L;
+            rowMutated |= clampNumberCell(cellsObj, "statusChangedAt", changedAt);
+
+            boolean isDeleted = getBool(row, "isDeleted", false);
+            rowMutated |= clampBooleanCell(cellsObj, "isDeleted", isDeleted);
+
+            if (rowMutated) {
+                trimStampHash(rowStamp);
+                snapshotMutated = true;
+            }
+
+            long sortPriority = isDeleted ? -1L : changedAt;
+            validEntries.add(Map.entry(rowId, sortPriority));
+        }
+
+        if (validEntries.size() > 64) {
+            validEntries.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+            for (int i = 64; i < validEntries.size(); i++) {
+                tableHandle.rowsObj().remove(validEntries.get(i).getKey());
+            }
+            snapshotMutated = true;
+        }
+
+        if (snapshotMutated) {
+            trimStampHash(tableHandle.tableStamp());
+            trimStampHash(tableHandle.tablesStamp());
+        }
+    }
+
+    private static double clampOptionalVoltage(double rawVolt) {
+        if (!Double.isFinite(rawVolt) || rawVolt < 0.0) return -1.0;
+        return Math.round(Math.min(30.0, rawVolt) * 100.0) / 100.0;
+    }
+
+    private void sanitizePitOpsStateTable(String eventId, JsonElement persistedSnapshotEl) {
+        Map<String, JsonElement> rawRows = extractRawTableRows(persistedSnapshotEl, "pit_ops_state");
+        if (rawRows.isEmpty()) return;
+
+        MutableTableHandle tableHandle = getOrCreateMutableTable(persistedSnapshotEl, "pit_ops_state");
+        if (tableHandle == null) return;
+        Map<String, JsonObject> plainRows = extractTableRows(persistedSnapshotEl, "pit_ops_state");
+
+        boolean snapshotMutated = false;
+        for (String rowId : new ArrayList<>(rawRows.keySet())) {
+            if (!"ops".equals(rowId)) {
+                tableHandle.rowsObj().remove(rowId);
+                snapshotMutated = true;
+                continue;
+            }
+            JsonObject row = plainRows.get(rowId);
+            JsonElement rawRowEl = rawRows.get(rowId);
+            if (row == null || rawRowEl == null || !rawRowEl.isJsonArray()) {
+                tableHandle.rowsObj().remove(rowId);
+                snapshotMutated = true;
+                continue;
+            }
+            String rowEventId = getStr(row, "eventId", "").trim();
+            if (!rowEventId.isEmpty() && !eventId.equals(rowEventId)) {
+                tableHandle.rowsObj().remove(rowId);
+                snapshotMutated = true;
+                continue;
+            }
+            JsonArray rowStamp = rawRowEl.getAsJsonArray();
+            if (rowStamp.size() < 1 || !rowStamp.get(0).isJsonObject()) {
+                tableHandle.rowsObj().remove(rowId);
+                snapshotMutated = true;
+                continue;
+            }
+            JsonObject cellsObj = rowStamp.get(0).getAsJsonObject();
+            boolean rowMutated = false;
+
+            rowMutated |= clampStringCell(cellsObj, "eventId", eventId);
+            rowMutated |= clampNumberCell(cellsObj, "targetTeamNumber",
+                    Math.max(0, Math.min(999999, getInt(row, "targetTeamNumber", 0))));
+            rowMutated |= clampNumberCell(cellsObj, "delayOffsetMin",
+                    Math.max(-60, Math.min(180, getInt(row, "delayOffsetMin", 0))));
+            rowMutated |= clampNumberCell(cellsObj, "manualCurrentMatchNum",
+                    Math.max(0, Math.min(9999, getInt(row, "manualCurrentMatchNum", 0))));
+            rowMutated |= clampNumberCell(cellsObj, "avgMatchIntervalMin",
+                    Math.max(1, Math.min(60, getInt(row, "avgMatchIntervalMin", 7))));
+
+            double rawManualEpoch = getDouble(row, "manualTargetEpochMs", 0.0);
+            long manualEpoch = (Double.isFinite(rawManualEpoch) && rawManualEpoch >= 0.0) ? (long) Math.floor(rawManualEpoch) : 0L;
+            rowMutated |= clampNumberCell(cellsObj, "manualTargetEpochMs", manualEpoch);
+
+            rowMutated |= clampStringCell(cellsObj, "updatedBy", truncate(getStr(row, "updatedBy", "").trim(), 64));
+
+            double rawUpdatedAt = getDouble(row, "updatedAt", 0.0);
+            long updatedAt = (Double.isFinite(rawUpdatedAt) && rawUpdatedAt >= 0.0) ? (long) Math.floor(rawUpdatedAt) : 0L;
+            rowMutated |= clampNumberCell(cellsObj, "updatedAt", updatedAt);
+
+            if (rowMutated) {
+                trimStampHash(rowStamp);
+                snapshotMutated = true;
+            }
+        }
+
+        if (snapshotMutated) {
+            trimStampHash(tableHandle.tableStamp());
+            trimStampHash(tableHandle.tablesStamp());
+        }
+    }
+
+    private boolean clampStringCell(JsonObject cellsObj, String cellId, String targetVal) {
+        JsonElement el = cellsObj.get(cellId);
+        if (el != null && el.isJsonArray()) {
+            JsonArray arr = el.getAsJsonArray();
+            if (arr.size() >= 1 && arr.get(0).isJsonPrimitive() && arr.get(0).getAsJsonPrimitive().isString()) {
+                if (Objects.equals(arr.get(0).getAsString(), targetVal)) {
+                    return false;
+                }
+            }
+            if (arr.size() >= 1) {
+                arr.set(0, gson.toJsonTree(targetVal));
+            } else {
+                arr.add(targetVal);
+            }
+            trimStampHash(arr);
+            return true;
+        }
+        JsonArray created = new JsonArray();
+        created.add(targetVal);
+        created.add("");
+        cellsObj.add(cellId, created);
+        return true;
+    }
+
+    private boolean clampNumberCell(JsonObject cellsObj, String cellId, Number targetVal) {
+        JsonElement el = cellsObj.get(cellId);
+        if (el != null && el.isJsonArray()) {
+            JsonArray arr = el.getAsJsonArray();
+            if (arr.size() >= 1 && arr.get(0).isJsonPrimitive() && arr.get(0).getAsJsonPrimitive().isNumber()) {
+                double existing = arr.get(0).getAsDouble();
+                if (Double.compare(existing, targetVal.doubleValue()) == 0) {
+                    return false;
+                }
+            }
+            if (arr.size() >= 1) {
+                arr.set(0, gson.toJsonTree(targetVal));
+            } else {
+                arr.add(targetVal);
+            }
+            trimStampHash(arr);
+            return true;
+        }
+        JsonArray created = new JsonArray();
+        created.add(targetVal);
+        created.add("");
+        cellsObj.add(cellId, created);
+        return true;
+    }
+
+    private boolean clampBooleanCell(JsonObject cellsObj, String cellId, boolean targetVal) {
+        JsonElement el = cellsObj.get(cellId);
+        if (el != null && el.isJsonArray()) {
+            JsonArray arr = el.getAsJsonArray();
+            if (arr.size() >= 1 && arr.get(0).isJsonPrimitive() && arr.get(0).getAsJsonPrimitive().isBoolean()) {
+                if (arr.get(0).getAsBoolean() == targetVal) {
+                    return false;
+                }
+            }
+            if (arr.size() >= 1) {
+                arr.set(0, gson.toJsonTree(targetVal));
+            } else {
+                arr.add(targetVal);
+            }
+            trimStampHash(arr);
+            return true;
+        }
+        JsonArray created = new JsonArray();
+        created.add(targetVal);
+        created.add("");
+        cellsObj.add(cellId, created);
+        return true;
     }
 
     /**
@@ -1566,6 +1878,7 @@ public class CrdtProjectionService {
         Map<String, JsonObject> rows = extractTableRows(snapshotEl, "scouting_records");
         Set<String> targetRowIds = collectTargetRowIds(rows, dirtyRows, "scouting_records", projectAll);
         String eventHostId = isHost ? null : queryEventHostId(handle, eventId);
+        EcdsaRecordVerifier.KeyBindings[] cachedBindingsHolder = new EcdsaRecordVerifier.KeyBindings[1];
         int count = 0;
 
         for (String rowId : targetRowIds) {
@@ -1587,7 +1900,7 @@ public class CrdtProjectionService {
             if (existing != null && !Objects.equals(existing.getEventId(), eventId)) {
                 continue;
             }
-            if (!isHost && !isNonHostScoutingRowAuthorized(handle, eventId, eventHostId, callerUserId, rowId, row)) {
+            if (!isHost && !isNonHostScoutingRowAuthorized(handle, eventId, eventHostId, callerUserId, rowId, row, cachedBindingsHolder)) {
                 continue;
             }
 

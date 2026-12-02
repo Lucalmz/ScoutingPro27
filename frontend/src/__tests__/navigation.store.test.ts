@@ -134,4 +134,18 @@ describe('Navigation Store', () => {
     expect(retrieved?.fromTab).toBe('playoff')
     expect(retrieved?.contentScrollTop).toBe(120)
   })
+
+  it('includes pitbox in VALID_EVENT_TABS and persists pitbox navigation state', () => {
+    expect(VALID_EVENT_TABS).toContain('pitbox')
+    const store = useNavigationStore()
+    store.saveEventPosition({
+      eventId: 'evt-pitbox',
+      fromTab: 'pitbox',
+      contentScrollTop: 80
+    })
+
+    const retrieved = store.getEventPosition('evt-pitbox')
+    expect(retrieved?.fromTab).toBe('pitbox')
+    expect(retrieved?.contentScrollTop).toBe(80)
+  })
 })

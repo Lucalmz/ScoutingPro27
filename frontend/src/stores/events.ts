@@ -105,33 +105,61 @@ export const useEventStore = defineStore('events', () => {
     } catch {}
   }
 
+  let suppressStorageSync = false
+  let persistEventsTimer: ReturnType<typeof setTimeout> | null = null
+  let persistCurrentTimer: ReturnType<typeof setTimeout> | null = null
+
+  function persistEventsNow() {
+    if (suppressStorageSync || typeof localStorage === 'undefined') return
+    try {
+      localStorage.setItem('scoutingpro_events', JSON.stringify(events.value))
+    } catch {}
+  }
+
+  function persistCurrentEventNow() {
+    if (suppressStorageSync || typeof localStorage === 'undefined') return
+    try {
+      if (currentEvent.value) {
+        localStorage.setItem('scoutingpro_current_event', JSON.stringify(currentEvent.value))
+      } else {
+        localStorage.removeItem('scoutingpro_current_event')
+      }
+    } catch {}
+  }
+
   watch(
     events,
-    (evts) => {
-      if (typeof localStorage !== 'undefined') {
-        try {
-          localStorage.setItem('scoutingpro_events', JSON.stringify(evts))
-        } catch {}
-      }
+    () => {
+      if (suppressStorageSync || typeof localStorage === 'undefined') return
+      if (persistEventsTimer) clearTimeout(persistEventsTimer)
+      persistEventsTimer = setTimeout(() => {
+        persistEventsTimer = null
+        persistEventsNow()
+      }, 150)
     },
-    { deep: true, flush: 'sync' }
+    { deep: true }
+  )
+
+  watch(
+    () => currentEvent.value?.customTurnConfig,
+    (cfg) => {
+      setCustomTurnConfig(cfg ?? null)
+    },
+    { flush: 'sync' }
   )
 
   watch(
     currentEvent,
     (cur) => {
       setCustomTurnConfig(cur?.customTurnConfig ?? null)
-      if (typeof localStorage !== 'undefined') {
-        try {
-          if (cur) {
-            localStorage.setItem('scoutingpro_current_event', JSON.stringify(cur))
-          } else {
-            localStorage.removeItem('scoutingpro_current_event')
-          }
-        } catch {}
-      }
+      if (suppressStorageSync || typeof localStorage === 'undefined') return
+      if (persistCurrentTimer) clearTimeout(persistCurrentTimer)
+      persistCurrentTimer = setTimeout(() => {
+        persistCurrentTimer = null
+        persistCurrentEventNow()
+      }, 150)
     },
-    { deep: true, flush: 'sync' }
+    { deep: true }
   )
 
   const isHost = computed(() => {
@@ -397,6 +425,9 @@ export const useEventStore = defineStore('events', () => {
         localStorage.removeItem(`sp27_advancement_${eventId}`)
         localStorage.removeItem(`sp27_banned_teams_${eventId}`)
         localStorage.removeItem(`sp27_playoff_v1_${eventId}`)
+        localStorage.removeItem(`sp27_pitbox_local_v1_${eventId}`)
+        localStorage.removeItem(`sp27_pitbox_bat_logs_v1_${eventId}`)
+        void import('@/services/cadAssetStorage').then(({ deleteCadAssetsByEvent }) => deleteCadAssetsByEvent(eventId)).catch(() => {})
         // 同步清理全局合并存储中属于该赛事的记录与标签
         try {
           const rawRecs = localStorage.getItem('scoutingpro_records')
@@ -454,43 +485,73 @@ export const useEventStore = defineStore('events', () => {
   }
 
   function clearUserSessionCache() {
-    events.value = []
-    currentEvent.value = null
-    setCustomTurnConfig(null)
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.removeItem('scoutingpro_events')
-        localStorage.removeItem('scoutingpro_current_event')
-      } catch {}
+    suppressStorageSync = true
+    if (persistEventsTimer) {
+      clearTimeout(persistEventsTimer)
+      persistEventsTimer = null
+    }
+    if (persistCurrentTimer) {
+      clearTimeout(persistCurrentTimer)
+      persistCurrentTimer = null
+    }
+    try {
+      events.value = []
+      currentEvent.value = null
+      setCustomTurnConfig(null)
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.removeItem('scoutingpro_events')
+          localStorage.removeItem('scoutingpro_current_event')
+        } catch {}
+      }
+    } finally {
+      queueMicrotask(() => {
+        suppressStorageSync = false
+      })
     }
   }
 
   function clearAllLocalCache() {
-    events.value = []
-    currentEvent.value = null
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const toRemove: string[] = []
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i)
-          if (
-            key &&
-            key !== 'scoutingpro-user' &&
-            (key.startsWith('scoutingpro_') ||
-              key.startsWith('scoutingpro27_') ||
-              key.startsWith('sp27_') ||
-              key.startsWith('sp_inbox_') ||
-              key.startsWith('sp_outbox_') ||
-              key.startsWith('inbox-messages-') ||
-              key.startsWith('inbox-outbox-'))
-          ) {
-            toRemove.push(key)
+    suppressStorageSync = true
+    if (persistEventsTimer) {
+      clearTimeout(persistEventsTimer)
+      persistEventsTimer = null
+    }
+    if (persistCurrentTimer) {
+      clearTimeout(persistCurrentTimer)
+      persistCurrentTimer = null
+    }
+    try {
+      events.value = []
+      currentEvent.value = null
+      if (typeof localStorage !== 'undefined') {
+        try {
+          const toRemove: string[] = []
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i)
+            if (
+              key &&
+              key !== 'scoutingpro-user' &&
+              (key.startsWith('scoutingpro_') ||
+                key.startsWith('scoutingpro27_') ||
+                key.startsWith('sp27_') ||
+                key.startsWith('sp_inbox_') ||
+                key.startsWith('sp_outbox_') ||
+                key.startsWith('inbox-messages-') ||
+                key.startsWith('inbox-outbox-'))
+            ) {
+              toRemove.push(key)
+            }
           }
-        }
-        for (const k of toRemove) {
-          localStorage.removeItem(k)
-        }
-      } catch {}
+          for (const k of toRemove) {
+            localStorage.removeItem(k)
+          }
+        } catch {}
+      }
+    } finally {
+      queueMicrotask(() => {
+        suppressStorageSync = false
+      })
     }
   }
 

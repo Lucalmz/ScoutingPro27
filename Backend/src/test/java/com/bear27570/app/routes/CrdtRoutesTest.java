@@ -1353,4 +1353,162 @@ class CrdtRoutesTest {
             assertThat(JsonParser.parseString(coldRes.body().string()).getAsJsonObject().get("hostEpoch").getAsInt()).isEqualTo(3);
         });
     }
+
+    @Test
+    void pitBoxTablesCollaborativelySyncAndClampInvalidFields() {
+        JavalinTest.test(app, (server, client) -> {
+            Map<?, ?> alice = registerUser(client, "alice_pitbox");
+            Map<?, ?> bob = registerUser(client, "bob_pitbox");
+            String aliceToken = (String) alice.get("token");
+            String bobToken = (String) bob.get("token");
+
+            Map<?, ?> evt = createEvent(client, aliceToken, "PitBox Sync Event");
+            String eventId = (String) evt.get("id");
+            String inviteCode = (String) evt.get("inviteCode");
+
+            var joinRes = client.post("/api/events/join", gson.toJson(Map.of("inviteCode", inviteCode)),
+                    req -> req.header("Authorization", "Bearer " + bobToken));
+            assertThat(joinRes.code()).isEqualTo(200);
+
+            String longLabel = "BAT-012345678901234567890123456789"; // > 24 chars
+            Map<String, Map<String, Map<String, Object>>> tables = new LinkedHashMap<>();
+            tables.put("pit_batteries", Map.of(
+                    "bat_valid", new LinkedHashMap<>(Map.ofEntries(
+                            Map.entry("id", "bat_valid"),
+                            Map.entry("eventId", eventId),
+                            Map.entry("label", longLabel),
+                            Map.entry("tagColor", "neon_bogus"),
+                            Map.entry("status", "FLYING"),
+                            Map.entry("chemistry", "LIION_FAKE"),
+                            Map.entry("voltageV", 99.987),
+                            Map.entry("internalResistanceMOhm", -5.0),
+                            Map.entry("loadedVoltageV", 45.2),
+                            Map.entry("loadTestCurrentA", 350.0),
+                            Map.entry("postChargeVoltageV", 40.0),
+                            Map.entry("lastChargeDurationMin", 999),
+                            Map.entry("lastChargedMah", 25000),
+                            Map.entry("baselineIrMOhm", 6000.0),
+                            Map.entry("postMatchVoltageV", -3.0),
+                            Map.entry("skippedCooldown", true),
+                            Map.entry("cycleCount", 3),
+                            Map.entry("cooldownMinutes", 999),
+                            Map.entry("chargeTargetMinutes", 2),
+                            Map.entry("healthGrade", "Z"),
+                            Map.entry("notes", "Ready"),
+                            Map.entry("updatedBy", "Bob"),
+                            Map.entry("isDeleted", false)
+                    )),
+                    "bat_neg", new LinkedHashMap<>(Map.ofEntries(
+                            Map.entry("id", "bat_neg"),
+                            Map.entry("eventId", eventId),
+                            Map.entry("label", "BAT-NEG"),
+                            Map.entry("voltageV", -5.0),
+                            Map.entry("cooldownMinutes", -10),
+                            Map.entry("chargeTargetMinutes", 500),
+                            Map.entry("cycleCount", -3),
+                            Map.entry("isDeleted", false)
+                    )),
+                    "bat_cross_event", new LinkedHashMap<>(Map.of(
+                            "id", "bat_cross_event",
+                            "eventId", "foreign-event-999",
+                            "label", "ROGUE",
+                            "status", "READY"
+                    ))
+            ));
+            tables.put("pit_ops_state", Map.of(
+                    "ops", new LinkedHashMap<>(Map.of(
+                            "eventId", eventId,
+                            "targetTeamNumber", 27570,
+                            "delayOffsetMin", 500,
+                            "manualCurrentMatchNum", 4,
+                            "avgMatchIntervalMin", 0,
+                            "manualTargetEpochMs", 0,
+                            "updatedBy", "Bob",
+                            "updatedAt", 1700000000000L
+                    )),
+                    "illegal_extra_row", new LinkedHashMap<>(Map.of(
+                            "eventId", eventId,
+                            "delayOffsetMin", 10
+                    ))
+            ));
+
+            JsonObject putReq = new JsonObject();
+            putReq.addProperty("hostEpoch", 1);
+            putReq.addProperty("snapshotRevision", 1);
+            putReq.add("snapshot", buildSnapshot(tables));
+
+            // Non-Host Bob can collaboratively update batteries & ops state
+            var putRes = client.put("/api/events/" + eventId + "/crdt-state", gson.toJson(putReq),
+                    req -> req.header("Authorization", "Bearer " + bobToken));
+            assertThat(putRes.code()).isEqualTo(200);
+
+            var getRes = client.get("/api/events/" + eventId + "/crdt-state",
+                    req -> req.header("Authorization", "Bearer " + aliceToken));
+            assertThat(getRes.code()).isEqualTo(200);
+            JsonObject savedBody = JsonParser.parseString(getRes.body().string()).getAsJsonObject();
+            JsonElement snapshotEl = savedBody.get("snapshot");
+            JsonObject savedTables = snapshotEl.getAsJsonArray().get(0).getAsJsonArray().get(0).getAsJsonObject();
+
+            JsonObject batRows = savedTables.getAsJsonArray("pit_batteries").get(0).getAsJsonObject();
+            assertThat(batRows.has("bat_cross_event")).isFalse();
+            assertThat(batRows.has("bat_valid")).isTrue();
+            assertThat(batRows.has("bat_neg")).isTrue();
+
+            JsonObject batCells = batRows.getAsJsonArray("bat_valid").get(0).getAsJsonObject();
+            assertThat(batCells.getAsJsonArray("label").get(0).getAsString()).hasSize(24);
+            assertThat(batCells.getAsJsonArray("tagColor").get(0).getAsString()).isEqualTo("slate");
+            assertThat(batCells.getAsJsonArray("status").get(0).getAsString()).isEqualTo("READY");
+            assertThat(batCells.getAsJsonArray("chemistry").get(0).getAsString()).isEqualTo("NIMH_12V");
+            assertThat(batCells.getAsJsonArray("healthGrade").get(0).getAsString()).isEqualTo("A");
+            assertThat(batCells.getAsJsonArray("voltageV").get(0).getAsDouble()).isEqualTo(30.0);
+            assertThat(batCells.getAsJsonArray("internalResistanceMOhm").get(0).getAsDouble()).isEqualTo(-1.0);
+            assertThat(batCells.getAsJsonArray("loadedVoltageV").get(0).getAsDouble()).isEqualTo(30.0);
+            assertThat(batCells.getAsJsonArray("loadTestCurrentA").get(0).getAsDouble()).isEqualTo(200.0);
+            assertThat(batCells.getAsJsonArray("lastChargeDurationMin").get(0).getAsInt()).isEqualTo(600);
+            assertThat(batCells.getAsJsonArray("lastChargedMah").get(0).getAsInt()).isEqualTo(10000);
+            assertThat(batCells.getAsJsonArray("baselineIrMOhm").get(0).getAsDouble()).isEqualTo(5000.0);
+            assertThat(batCells.getAsJsonArray("postMatchVoltageV").get(0).getAsDouble()).isEqualTo(-1.0);
+            assertThat(batCells.getAsJsonArray("skippedCooldown").get(0).getAsBoolean()).isTrue();
+            assertThat(batCells.getAsJsonArray("cooldownMinutes").get(0).getAsInt()).isEqualTo(60);
+            assertThat(batCells.getAsJsonArray("chargeTargetMinutes").get(0).getAsInt()).isEqualTo(10);
+
+            JsonObject negCells = batRows.getAsJsonArray("bat_neg").get(0).getAsJsonObject();
+            assertThat(negCells.getAsJsonArray("voltageV").get(0).getAsDouble()).isEqualTo(-1.0);
+            assertThat(negCells.getAsJsonArray("cooldownMinutes").get(0).getAsInt()).isEqualTo(0);
+            assertThat(negCells.getAsJsonArray("chargeTargetMinutes").get(0).getAsInt()).isEqualTo(180);
+            assertThat(negCells.getAsJsonArray("cycleCount").get(0).getAsInt()).isEqualTo(0);
+
+            JsonObject opsRows = savedTables.getAsJsonArray("pit_ops_state").get(0).getAsJsonObject();
+            assertThat(opsRows.has("illegal_extra_row")).isFalse();
+            assertThat(opsRows.has("ops")).isTrue();
+            JsonObject opsCells = opsRows.getAsJsonArray("ops").get(0).getAsJsonObject();
+            assertThat(opsCells.getAsJsonArray("delayOffsetMin").get(0).getAsInt()).isEqualTo(180);
+            assertThat(opsCells.getAsJsonArray("avgMatchIntervalMin").get(0).getAsInt()).isEqualTo(1);
+
+            // Negative delayOffsetMin clamping (-500 -> -60)
+            tables.put("pit_ops_state", Map.of(
+                    "ops", new LinkedHashMap<>(Map.of(
+                            "eventId", eventId,
+                            "targetTeamNumber", 27570,
+                            "delayOffsetMin", -500
+                    ))
+            ));
+            JsonObject putNegReq = new JsonObject();
+            putNegReq.addProperty("hostEpoch", 1);
+            putNegReq.addProperty("snapshotRevision", 2);
+            putNegReq.add("snapshot", buildSnapshot(tables));
+            var putNegRes = client.put("/api/events/" + eventId + "/crdt-state", gson.toJson(putNegReq),
+                    req -> req.header("Authorization", "Bearer " + aliceToken));
+            assertThat(putNegRes.code()).isEqualTo(200);
+
+            var getNegRes = client.get("/api/events/" + eventId + "/crdt-state",
+                    req -> req.header("Authorization", "Bearer " + aliceToken));
+            assertThat(getNegRes.code()).isEqualTo(200);
+            JsonObject savedNegTables = JsonParser.parseString(getNegRes.body().string()).getAsJsonObject()
+                    .get("snapshot").getAsJsonArray().get(0).getAsJsonArray().get(0).getAsJsonObject();
+            assertThat(savedNegTables.getAsJsonArray("pit_ops_state").get(0).getAsJsonObject()
+                    .getAsJsonArray("ops").get(0).getAsJsonObject()
+                    .getAsJsonArray("delayOffsetMin").get(0).getAsInt()).isEqualTo(-60);
+        });
+    }
 }

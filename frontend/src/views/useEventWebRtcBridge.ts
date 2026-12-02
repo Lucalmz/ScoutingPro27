@@ -9,6 +9,7 @@ import { useToastStore } from '@/stores/toast'
 import { useScheduleStore } from '@/stores/schedule'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useCustomFieldsStore } from '@/stores/customFields'
+import { usePitBoxStore } from '@/stores/pitBox'
 import {
   createWebRtcService,
   saveEpochWitnessRecord,
@@ -28,6 +29,8 @@ import {
   isCrdtTransportActive,
   migrateEventCrdtId,
   readAssignmentsFromCrdt,
+  readPitBatteriesFromCrdt,
+  readPitOpsStateFromCrdt,
   readPitRecordsFromCrdt,
   readSchedulesFromCrdt,
   readScoutingRecordsFromCrdt,
@@ -67,6 +70,7 @@ export function useEventWebRtcBridge({
   const scheduleStore = useScheduleStore()
   const pitStore = usePitScoutStore()
   const customFieldsStore = useCustomFieldsStore()
+  const pitBoxStore = usePitBoxStore()
   const toastStore = useToastStore()
 
   const syncedMemberIds = new Set<string>()
@@ -226,7 +230,7 @@ export function useEventWebRtcBridge({
       eventHostId: evt?.hostId,
       getHostEpoch: () => connStore.rtcService?.getHostEpoch?.() || 1,
       isDesktopHost: isDesktopHost() && !isMobileDevice(),
-      stores: { pitStore, scheduleStore, customFieldsStore, recordStore }
+      stores: { pitStore, scheduleStore, customFieldsStore, recordStore, pitBoxStore }
     })
     activeCrdtEventId = eid
     crdtUnbind = session.unbind
@@ -330,6 +334,16 @@ export function useEventWebRtcBridge({
                 a.matchNumber - b.matchNumber ||
                 a.station.localeCompare(b.station)
             ),
+          pitBatteries: readPitBatteriesFromCrdt(h.store, eid)
+            .map((b) => ({
+              id: b.id,
+              label: b.label,
+              status: b.status,
+              cycleCount: b.cycleCount,
+              isDeleted: b.isDeleted
+            }))
+            .sort((a, b) => a.id.localeCompare(b.id)),
+          pitOpsState: readPitOpsStateFromCrdt(h.store, eid),
           conflicts: Array.from(recordStore.conflictCoords).sort()
         }
       },
@@ -629,7 +643,7 @@ export function useEventWebRtcBridge({
       eventHostId: curEvt?.hostId,
       getHostEpoch: () => connStore.rtcService?.getHostEpoch?.() || 1,
       isDesktopHost: isDesktopHost() && !isMobileDevice(),
-      stores: { pitStore, scheduleStore, customFieldsStore, recordStore }
+      stores: { pitStore, scheduleStore, customFieldsStore, recordStore, pitBoxStore }
     })
     await recordStore.reSignEventAuthorRecords?.(newId)
     activeCrdtEventId = newId

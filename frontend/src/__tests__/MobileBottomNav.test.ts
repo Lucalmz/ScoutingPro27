@@ -13,6 +13,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
         const dict: Record<string, string> = {
           'bottom_nav.scout': 'Scout',
           'bottom_nav.pit': 'Pit',
+          'bottom_nav.pitbox': 'Pit Hub',
           'bottom_nav.schedule': 'Schedule',
           'bottom_nav.rankings': 'Rankings',
           'bottom_nav.playoff': 'Playoff',
@@ -113,13 +114,14 @@ describe('MobileBottomNav.vue', () => {
     expect(sheet).not.toBeNull()
 
     const sheetBtns = sheet!.querySelectorAll('.sheet-item-btn')
-    // Host has whiteboard, playoff, history, ai, scouts
-    expect(sheetBtns.length).toBe(5)
-    expect(sheetBtns[1].textContent).toContain('Playoff')
-    expect(sheetBtns[4].textContent).toContain('Scouts')
+    // Host has pitbox, whiteboard, playoff, history, ai, scouts
+    expect(sheetBtns.length).toBe(6)
+    expect(sheetBtns[0].textContent).toContain('Pit Hub')
+    expect(sheetBtns[2].textContent).toContain('Playoff')
+    expect(sheetBtns[5].textContent).toContain('Scouts')
 
     // Click playoff button in sheet
-    await (sheetBtns[1] as HTMLButtonElement).click()
+    await (sheetBtns[2] as HTMLButtonElement).click()
     expect(wrapper.emitted('update:activeTab')).toBeTruthy()
     expect(wrapper.emitted('update:activeTab')![0]).toEqual(['playoff'])
     expect(document.body.querySelector('.more-sheet')).toBeNull()
@@ -156,6 +158,23 @@ describe('MobileBottomNav.vue', () => {
     const buttons = teleportedNav!.querySelectorAll('.nav-item-btn')
     expect(buttons.length).toBe(5)
     expect(buttons[4].textContent).toContain('Playoff')
+    expect(buttons[4].classList.contains('is-active')).toBe(true)
+  })
+
+  it('dynamically displays Pit Hub on 5th button when activeTab is pitbox', () => {
+    const eventStore = useEventStore()
+    eventStore.currentEvent = { id: 'evt_1', name: 'Test Event', hostId: 'u1' } as any
+
+    track(mount(MobileBottomNav, {
+      props: {
+        activeTab: 'pitbox'
+      }
+    }))
+
+    const teleportedNav = document.body.querySelector('.mobile-bottom-nav')
+    const buttons = teleportedNav!.querySelectorAll('.nav-item-btn')
+    expect(buttons.length).toBe(5)
+    expect(buttons[4].textContent).toContain('Pit Hub')
     expect(buttons[4].classList.contains('is-active')).toBe(true)
   })
 })

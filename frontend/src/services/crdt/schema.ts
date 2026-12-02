@@ -16,6 +16,8 @@ import type {
   StationType,
   TeamTagItem
 } from '@/types'
+import type { BatteryAsset, PitOpsState } from '@/types/pitBox'
+import { clampBatteryFields } from '@/utils/pitbox/batteryEngine'
 import { normalizeMatchSeries, normalizeTournamentLevel } from '@/utils/tournament'
 
 export const CRDT_TABLES = {
@@ -26,7 +28,9 @@ export const CRDT_TABLES = {
   SCHEDULES: 'schedules',
   ASSIGNMENTS: 'assignments',
   MEMBER_IDENTITIES: 'member_identities',
-  SCOUTING_RECORDS: 'scouting_records'
+  SCOUTING_RECORDS: 'scouting_records',
+  PIT_BATTERIES: 'pit_batteries',
+  PIT_OPS_STATE: 'pit_ops_state'
 } as const
 
 export type CrdtTableId = (typeof CRDT_TABLES)[keyof typeof CRDT_TABLES]
@@ -93,6 +97,12 @@ export function memberIdentityRowId(userId: string, deviceId: string): string {
 
 export function scoutingRecordRowId(recordId: string): string {
   return recordId
+}
+
+export const PIT_OPS_ROW_ID = 'ops'
+
+export function pitBatteryRowId(batteryId: string): string {
+  return batteryId
 }
 
 // ============================================================
@@ -822,4 +832,150 @@ export function readScoutingRecordsFromCrdt(store: MergeableStore, eventId?: str
     })
   }
   return out
+}
+
+// ============================================================
+// Pit Hub Battery Inventory & Operations State Codecs
+// ============================================================
+
+export function writePitBatteryToCrdt(store: MergeableStore, battery: BatteryAsset): string {
+  if (!battery || !battery.id) return ''
+  const clean = clampBatteryFields(battery)
+  const rowId = pitBatteryRowId(clean.id)
+  setChangedCells(store, CRDT_TABLES.PIT_BATTERIES, rowId, {
+    id: clean.id,
+    eventId: clean.eventId,
+    label: clean.label,
+    tagColor: clean.tagColor,
+    status: clean.status,
+    chemistry: clean.chemistry,
+    voltageV: clean.voltageV,
+    internalResistanceMOhm: clean.internalResistanceMOhm,
+    loadedVoltageV: clean.loadedVoltageV,
+    loadTestCurrentA: clean.loadTestCurrentA,
+    postChargeVoltageV: clean.postChargeVoltageV,
+    chargedAt: clean.chargedAt,
+    lastChargeDurationMin: clean.lastChargeDurationMin,
+    lastChargedMah: clean.lastChargedMah,
+    lastMeasuredAt: clean.lastMeasuredAt,
+    skippedCooldown: clean.skippedCooldown,
+    baselineIrMOhm: clean.baselineIrMOhm,
+    postMatchVoltageV: clean.postMatchVoltageV,
+    cycleCount: clean.cycleCount,
+    lastMatchKey: clean.lastMatchKey,
+    statusChangedAt: clean.statusChangedAt,
+    cooldownMinutes: clean.cooldownMinutes,
+    chargeTargetMinutes: clean.chargeTargetMinutes,
+    healthGrade: clean.healthGrade,
+    notes: clean.notes,
+    updatedBy: clean.updatedBy,
+    isDeleted: clean.isDeleted
+  })
+  return rowId
+}
+
+export function readPitBatteriesFromCrdt(store: MergeableStore, eventId?: string): BatteryAsset[] {
+  const table = store.getTable(CRDT_TABLES.PIT_BATTERIES)
+  const out: BatteryAsset[] = []
+  for (const [rowId, row] of Object.entries(table)) {
+    const id = typeof row.id === 'string' && row.id ? row.id : rowId
+    if (!id) continue
+    const rowEventId = typeof row.eventId === 'string' ? row.eventId : ''
+    if (eventId && rowEventId && rowEventId !== eventId) continue
+    out.push(
+      clampBatteryFields({
+        id,
+        eventId: rowEventId || eventId || '',
+        label: typeof row.label === 'string' ? row.label : 'BAT-01',
+        tagColor: (typeof row.tagColor === 'string' ? row.tagColor : 'slate') as BatteryAsset['tagColor'],
+        status: (typeof row.status === 'string' ? row.status : 'READY') as BatteryAsset['status'],
+        chemistry: (typeof row.chemistry === 'string' ? row.chemistry : 'NIMH_12V') as BatteryAsset['chemistry'],
+        voltageV: typeof row.voltageV === 'number' ? row.voltageV : -1,
+        internalResistanceMOhm: typeof row.internalResistanceMOhm === 'number' ? row.internalResistanceMOhm : -1,
+        loadedVoltageV: typeof row.loadedVoltageV === 'number' ? row.loadedVoltageV : -1,
+        loadTestCurrentA: typeof row.loadTestCurrentA === 'number' ? row.loadTestCurrentA : -1,
+        postChargeVoltageV: typeof row.postChargeVoltageV === 'number' ? row.postChargeVoltageV : -1,
+        chargedAt: typeof row.chargedAt === 'number' ? row.chargedAt : 0,
+        lastChargeDurationMin: typeof row.lastChargeDurationMin === 'number' ? row.lastChargeDurationMin : -1,
+        lastChargedMah: typeof row.lastChargedMah === 'number' ? row.lastChargedMah : -1,
+        lastMeasuredAt: typeof row.lastMeasuredAt === 'number' ? row.lastMeasuredAt : 0,
+        skippedCooldown: row.skippedCooldown === true,
+        baselineIrMOhm: typeof row.baselineIrMOhm === 'number' ? row.baselineIrMOhm : -1,
+        postMatchVoltageV: typeof row.postMatchVoltageV === 'number' ? row.postMatchVoltageV : -1,
+        cycleCount: typeof row.cycleCount === 'number' ? row.cycleCount : 0,
+        lastMatchKey: typeof row.lastMatchKey === 'string' ? row.lastMatchKey : '',
+        statusChangedAt: typeof row.statusChangedAt === 'number' ? row.statusChangedAt : 0,
+        cooldownMinutes: typeof row.cooldownMinutes === 'number' ? row.cooldownMinutes : 15,
+        chargeTargetMinutes: typeof row.chargeTargetMinutes === 'number' ? row.chargeTargetMinutes : 45,
+        healthGrade: (typeof row.healthGrade === 'string' ? row.healthGrade : 'A') as BatteryAsset['healthGrade'],
+        notes: typeof row.notes === 'string' ? row.notes : '',
+        updatedBy: typeof row.updatedBy === 'string' ? row.updatedBy : '',
+        isDeleted: row.isDeleted === true
+      })
+    )
+  }
+  return out
+}
+
+export function clampPitOpsState(raw: Partial<PitOpsState> & { eventId: string }): PitOpsState {
+  const targetNum = Number(raw.targetTeamNumber)
+  const targetTeamNumber = Number.isFinite(targetNum) ? Math.max(0, Math.min(999999, Math.round(targetNum))) : 0
+
+  const delayNum = Number(raw.delayOffsetMin)
+  const delayOffsetMin = Number.isFinite(delayNum) ? Math.max(-60, Math.min(180, Math.round(delayNum))) : 0
+
+  const matchNum = Number(raw.manualCurrentMatchNum)
+  const manualCurrentMatchNum = Number.isFinite(matchNum) ? Math.max(0, Math.min(9999, Math.round(matchNum))) : 0
+
+  const intervalNum = Number(raw.avgMatchIntervalMin)
+  const avgMatchIntervalMin = Number.isFinite(intervalNum) ? Math.max(1, Math.min(60, Math.round(intervalNum))) : 7
+
+  const manualEpochNum = Number(raw.manualTargetEpochMs)
+  const manualTargetEpochMs = Number.isFinite(manualEpochNum) && manualEpochNum >= 0 ? Math.floor(manualEpochNum) : 0
+
+  const updatedAtNum = Number(raw.updatedAt)
+  const updatedAt = Number.isFinite(updatedAtNum) && updatedAtNum >= 0 ? Math.floor(updatedAtNum) : 0
+
+  return {
+    eventId: (raw.eventId || '').trim(),
+    targetTeamNumber,
+    delayOffsetMin,
+    manualCurrentMatchNum,
+    avgMatchIntervalMin,
+    manualTargetEpochMs,
+    updatedBy: (raw.updatedBy ?? '').trim().slice(0, 64),
+    updatedAt
+  }
+}
+
+export function writePitOpsStateToCrdt(store: MergeableStore, ops: PitOpsState): string {
+  const clean = clampPitOpsState(ops)
+  setChangedCells(store, CRDT_TABLES.PIT_OPS_STATE, PIT_OPS_ROW_ID, {
+    eventId: clean.eventId,
+    targetTeamNumber: clean.targetTeamNumber,
+    delayOffsetMin: clean.delayOffsetMin,
+    manualCurrentMatchNum: clean.manualCurrentMatchNum,
+    avgMatchIntervalMin: clean.avgMatchIntervalMin,
+    manualTargetEpochMs: clean.manualTargetEpochMs,
+    updatedBy: clean.updatedBy,
+    updatedAt: clean.updatedAt
+  })
+  return PIT_OPS_ROW_ID
+}
+
+export function readPitOpsStateFromCrdt(store: MergeableStore, eventId?: string): PitOpsState | null {
+  const row = store.getRow(CRDT_TABLES.PIT_OPS_STATE, PIT_OPS_ROW_ID)
+  if (!row || Object.keys(row).length === 0) return null
+  const rowEventId = typeof row.eventId === 'string' ? row.eventId : ''
+  if (eventId && rowEventId && rowEventId !== eventId) return null
+  return clampPitOpsState({
+    eventId: rowEventId || eventId || '',
+    targetTeamNumber: typeof row.targetTeamNumber === 'number' ? row.targetTeamNumber : 0,
+    delayOffsetMin: typeof row.delayOffsetMin === 'number' ? row.delayOffsetMin : 0,
+    manualCurrentMatchNum: typeof row.manualCurrentMatchNum === 'number' ? row.manualCurrentMatchNum : 0,
+    avgMatchIntervalMin: typeof row.avgMatchIntervalMin === 'number' ? row.avgMatchIntervalMin : 7,
+    manualTargetEpochMs: typeof row.manualTargetEpochMs === 'number' ? row.manualTargetEpochMs : 0,
+    updatedBy: typeof row.updatedBy === 'string' ? row.updatedBy : '',
+    updatedAt: typeof row.updatedAt === 'number' ? row.updatedAt : 0
+  })
 }

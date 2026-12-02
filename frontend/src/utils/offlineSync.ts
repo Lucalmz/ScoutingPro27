@@ -225,7 +225,9 @@ const CLIENT_ALLOWED_CRDT_TABLES = new Set([
   'member_identities',
   'pit_records',
   'pit_photo_keys',
-  'team_tags'
+  'team_tags',
+  'pit_batteries',
+  'pit_ops_state'
 ])
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

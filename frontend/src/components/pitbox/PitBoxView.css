@@ -1,0 +1,171 @@
+.pitbox-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.pitbox-root.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: var(--background);
+  padding: 16px;
+  block-size: 100dvh;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.pitbox-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+
+.pitbox-identity-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-num-input {
+  inline-size: 96px;
+  min-block-size: 36px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--input);
+  color: var(--primary);
+  font-weight: 800;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.robot-name-input {
+  inline-size: 180px;
+  min-block-size: 36px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--input);
+  color: var(--foreground);
+  font-size: 13px;
+}
+
+.pitbox-actions-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-pitbox-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: 38px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--g-800);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-pitbox-tool.primary {
+  border-color: var(--s-700);
+  background: var(--s-900);
+  color: var(--primary);
+}
+
+.btn-pitbox-tool .material-icons {
+  font-size: 16px;
+}
+
+.pitbox-workbench-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.pitbox-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-inline-size: 0;
+}
+
+.fullscreen-pit-layout {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  min-block-size: 0;
+}
+
+.fs-header-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+
+.fs-team-badge {
+  font-family: 'Orbitron', 'Manrope', sans-serif;
+  font-size: 28px;
+  font-weight: 900;
+  color: var(--primary);
+}
+
+.fs-robot-subtitle {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.fs-countdown-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.fs-countdown-time {
+  font-family: 'Orbitron', 'Manrope', monospace;
+  font-size: 32px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-footer-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+
+@media (max-width: 1080px) {
+  .pitbox-workbench-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

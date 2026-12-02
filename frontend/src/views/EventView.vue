@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, watch, computed, nextTick } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, watch, computed, nextTick, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useEventStore } from '@/stores/events'
@@ -10,29 +10,35 @@ import { useInboxStore } from '@/stores/inbox'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useScheduleStore } from '@/stores/schedule'
 import { usePlayoffStore } from '@/stores/playoff'
+import { usePitBoxStore } from '@/stores/pitBox'
 import { flushOfflinePhotos, isDesktopHost } from '@/services/photoStorage'
 import { useI18n } from 'vue-i18n'
 import type { ScoutingRecord } from '@/types'
 import ConnectionStatus from '@/components/common/ConnectionStatus.vue'
 import ScoutingForm from '@/components/scouting/ScoutingForm.vue'
-import PitScoutView from '@/components/pit/PitScoutView.vue'
-import RankingsTable from '@/components/rankings/RankingsTable.vue'
-import HistoryList from '@/components/history/HistoryList.vue'
-import AiChatView from '@/components/ai/AiChatView.vue'
-import AiCopilotDock from '@/components/ai/AiCopilotDock.vue'
-import AiSettingsModal from '@/components/ai/AiSettingsModal.vue'
+const PitScoutView = defineAsyncComponent(() => import('@/components/pit/PitScoutView.vue'))
+const RankingsTable = defineAsyncComponent(() => import('@/components/rankings/RankingsTable.vue'))
+const HistoryList = defineAsyncComponent(() => import('@/components/history/HistoryList.vue'))
+const AiChatView = defineAsyncComponent(() => import('@/components/ai/AiChatView.vue'))
+const AiCopilotDock = defineAsyncComponent(() => import('@/components/ai/AiCopilotDock.vue'))
+const AiSettingsModal = defineAsyncComponent(() => import('@/components/ai/AiSettingsModal.vue'))
 import { useAiStore } from '@/stores/ai'
-import EventScoutsPanel from '@/components/scouting/EventScoutsPanel.vue'
-import ScheduleManager from '@/components/schedule/ScheduleManager.vue'
-import TacticalWhiteboardView from '@/components/whiteboard/TacticalWhiteboardView.vue'
+import { useCustomFieldsStore } from '@/stores/customFields'
+import { evictMobilePhotoMemoryCache } from '@/services/mobilePhotoCache'
+import { evictTrustedPeersMemoryCache } from '@/utils/identityStore'
+import { releaseCalibratedClock } from '@/services/clock'
+const EventScoutsPanel = defineAsyncComponent(() => import('@/components/scouting/EventScoutsPanel.vue'))
+const ScheduleManager = defineAsyncComponent(() => import('@/components/schedule/ScheduleManager.vue'))
+const TacticalWhiteboardView = defineAsyncComponent(() => import('@/components/whiteboard/TacticalWhiteboardView.vue'))
 import type { WhiteboardInitialMatch } from '@/components/whiteboard/useTacticalWhiteboard'
-import PlayoffSimulatorView from '@/components/playoff/PlayoffSimulatorView.vue'
+const PlayoffSimulatorView = defineAsyncComponent(() => import('@/components/playoff/PlayoffSimulatorView.vue'))
+const PitBoxView = defineAsyncComponent(() => import('@/components/pitbox/PitBoxView.vue'))
 import SasVerificationModal from '@/components/common/SasVerificationModal.vue'
 import SessionConflictModal from '@/components/common/SessionConflictModal.vue'
 import TakeoverPromptModal from '@/components/common/TakeoverPromptModal.vue'
 import RenameModal from '@/components/common/RenameModal.vue'
-import OfflineSyncModal from '@/components/common/OfflineSyncModal.vue'
-import MobileQrModal from '@/components/common/MobileQrModal.vue'
+const OfflineSyncModal = defineAsyncComponent(() => import('@/components/common/OfflineSyncModal.vue'))
+const MobileQrModal = defineAsyncComponent(() => import('@/components/common/MobileQrModal.vue'))
 import MobileBottomNav from '@/components/common/MobileBottomNav.vue'
 import MobileStatusPill from '@/components/common/MobileStatusPill.vue'
 import MobilePhaseWizardForm from '@/components/scouting/mobile/MobilePhaseWizardForm.vue'
@@ -72,6 +78,7 @@ const inboxStore = useInboxStore()
 const pitStore = usePitScoutStore()
 const scheduleStore = useScheduleStore()
 const playoffStore = usePlayoffStore()
+const pitBoxStore = usePitBoxStore()
 const aiStore = useAiStore()
 const { t } = useI18n()
 
@@ -218,7 +225,8 @@ onMounted(async () => {
       recordStore.fetchRecords(eventId.value, evt.ftcYear, evt.ftcEventCode),
       recordStore.fetchTags(eventId.value),
       scheduleStore.loadSchedule(eventId.value),
-      pitStore.fetchPitData(eventId.value)
+      pitStore.fetchPitData(eventId.value),
+      pitBoxStore.loadEventState(eventId.value, { loadCadBinary: activeTab.value === 'pitbox' })
     ])
     playoffStore.loadEventState(eventId.value)
   }
@@ -256,16 +264,29 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  const leavingEventId = eventId.value
   window.removeEventListener('beforeunload', handleAiBeforeUnload)
   window.removeEventListener('keydown', handleCopilotHotkeys)
   window.removeEventListener('resize', syncWorkspaceTopOffset)
   headerResizeObserver?.disconnect()
   headerResizeObserver = null
   document.documentElement.style.setProperty('--ai-dock-right-offset', '0px')
-  void aiStore.flushPendingSaves()
+  void aiStore.flushPendingSaves().finally(() => {
+    if (leavingEventId) {
+      aiStore.clearEventThreadDetails(leavingEventId)
+    }
+  })
   playoffStore.resetMemoryState()
+  pitBoxStore.resetMemoryState()
   cleanupWebRTC()
   void disposeEventCrdtSession()
+  recordStore.releaseEventMemory()
+  useCustomFieldsStore().clearMemoryOnly()
+  if (leavingEventId) {
+    evictMobilePhotoMemoryCache(leavingEventId)
+    evictTrustedPeersMemoryCache(leavingEventId)
+    releaseCalibratedClock(leavingEventId)
+  }
 })
 
 watch(
@@ -308,6 +329,7 @@ onBeforeRouteLeave((to) => {
       pitStore.clearLocalCache()
       scheduleStore.clearLocalCache()
       playoffStore.resetMemoryState()
+      pitBoxStore.resetMemoryState()
     }
   }
 })
@@ -337,8 +359,10 @@ onBeforeRouteUpdate((to, from) => {
     pitStore.clearLocalCache()
     scheduleStore.clearLocalCache()
     playoffStore.resetMemoryState()
+    pitBoxStore.resetMemoryState()
     if (typeof to.params.eventId === 'string' && to.params.eventId) {
       playoffStore.loadEventState(to.params.eventId)
+      void pitBoxStore.loadEventState(to.params.eventId, { loadCadBinary: activeTab.value === 'pitbox' })
     }
   }
 })
@@ -357,6 +381,7 @@ async function goBack() {
   pitStore.clearLocalCache()
   scheduleStore.clearLocalCache()
   playoffStore.resetMemoryState()
+  pitBoxStore.resetMemoryState()
   if (event.value) {
     transitionState.startSharedTransition(`event-card-${event.value.id}`)
   }
@@ -572,6 +597,11 @@ async function handleTakeoverHost() {
               v-else-if="activeTab === 'pit'"
               :event-id="eventId"
             />
+            <PitBoxView
+              v-else-if="activeTab === 'pitbox'"
+              :event-id="eventId"
+              @openWhiteboard="handleOpenWhiteboard"
+            />
             <ScheduleManager
               v-else-if="activeTab === 'schedule'"
               :event="event"
@@ -610,7 +640,7 @@ async function handleTakeoverHost() {
       </div>
     </div>
 
-    <AiSettingsModal />
+    <AiSettingsModal v-if="aiStore.settingsModalOpen" />
     <SasVerificationModal />
     <SessionConflictModal />
     <TakeoverPromptModal />

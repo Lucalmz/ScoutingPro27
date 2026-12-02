@@ -361,7 +361,7 @@ export const useUserStore = defineStore('user', () => {
       const { useConnectionStore } = await import('@/stores/connection')
       const connStore = useConnectionStore()
       connStore.rtcService?.disconnect()
-      connStore.rtcService = null
+      connStore.setRtcService(null)
       connStore.status = 'offline'
       connStore.clearConnectedScouts()
       connStore.setPendingSas(null)
@@ -375,15 +375,35 @@ export const useUserStore = defineStore('user', () => {
     // (H2, sp27_epoch_*, sp27_clock_anchor_*, IndexedDB identity keys, and offline cached photos)
     // so switching accounts on a shared standby/teammate laptop preserves offline work seamlessly.
     try {
-      const [{ useRecordStore }, { useEventStore }, { useInboxStore }, { usePitScoutStore }, { useScheduleStore }, { useAiStore }] =
-        await Promise.all([
-          import('@/stores/records'),
-          import('@/stores/events'),
-          import('@/stores/inbox'),
-          import('@/stores/pitScout'),
-          import('@/stores/schedule'),
-          import('@/stores/ai')
-        ])
+      const [
+        { useRecordStore },
+        { useEventStore },
+        { useInboxStore },
+        { usePitScoutStore },
+        { useScheduleStore },
+        { useAiStore },
+        { usePitBoxStore },
+        { useCustomFieldsStore },
+        { useNavigationStore },
+        { evictMobilePhotoMemoryCache },
+        { evictTrustedPeersMemoryCache },
+        { clearPhotoChunkBuffers },
+        { clearAllCalibratedClocks }
+      ] = await Promise.all([
+        import('@/stores/records'),
+        import('@/stores/events'),
+        import('@/stores/inbox'),
+        import('@/stores/pitScout'),
+        import('@/stores/schedule'),
+        import('@/stores/ai'),
+        import('@/stores/pitBox'),
+        import('@/stores/customFields'),
+        import('@/stores/navigation'),
+        import('@/services/mobilePhotoCache'),
+        import('@/utils/identityStore'),
+        import('@/services/webrtc/channelPhotoHandler'),
+        import('@/services/clock')
+      ])
 
       useRecordStore().clearMemoryOnly()
       useEventStore().clearUserSessionCache()
@@ -391,6 +411,13 @@ export const useUserStore = defineStore('user', () => {
       usePitScoutStore().clearLocalCache()
       useScheduleStore().clearLocalCache()
       useAiStore().resetUserSession()
+      usePitBoxStore().resetMemoryState()
+      useCustomFieldsStore().clearMemoryOnly()
+      useNavigationStore().clearAllPositions()
+      evictMobilePhotoMemoryCache()
+      evictTrustedPeersMemoryCache()
+      clearPhotoChunkBuffers()
+      clearAllCalibratedClocks()
     } catch (e) {
       console.warn('[userStore] Error clearing user session caches on logout:', e)
     }

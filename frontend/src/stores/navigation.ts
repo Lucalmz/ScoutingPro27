@@ -10,11 +10,13 @@ export type EventTab =
   | 'scouts'
   | 'ai'
   | 'pit'
+  | 'pitbox'
   | 'playoff'
 
 export const VALID_EVENT_TABS: readonly EventTab[] = [
   'scout',
   'pit',
+  'pitbox',
   'schedule',
   'whiteboard',
   'rankings',
@@ -36,6 +38,7 @@ export interface EventNavigationState {
 }
 
 const STORAGE_PREFIX = 'sp27_nav_pos_'
+const MAX_SAVED_POSITIONS = 10
 
 function loadFromStorage(eventId: string): EventNavigationState | null {
   try {
@@ -88,6 +91,17 @@ export const useNavigationStore = defineStore('navigation', () => {
       timestamp: Date.now()
     }
     savedPositions.value[params.eventId] = state
+    const keys = Object.keys(savedPositions.value)
+    if (keys.length > MAX_SAVED_POSITIONS) {
+      keys.sort((a, b) => (savedPositions.value[a]?.timestamp || 0) - (savedPositions.value[b]?.timestamp || 0))
+      const toEvict = keys.length - MAX_SAVED_POSITIONS
+      for (let i = 0; i < toEvict; i++) {
+        const k = keys[i]
+        if (k) {
+          delete savedPositions.value[k]
+        }
+      }
+    }
     saveToStorage(state)
   }
 
@@ -118,11 +132,30 @@ export const useNavigationStore = defineStore('navigation', () => {
     removeFromStorage(eventId)
   }
 
+  function clearAllPositions() {
+    savedPositions.value = {}
+    if (typeof sessionStorage !== 'undefined') {
+      try {
+        const toRemove: string[] = []
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const k = sessionStorage.key(i)
+          if (k && k.startsWith(STORAGE_PREFIX)) {
+            toRemove.push(k)
+          }
+        }
+        for (const k of toRemove) {
+          sessionStorage.removeItem(k)
+        }
+      } catch {}
+    }
+  }
+
   return {
     savedPositions,
     saveEventPosition,
     getEventPosition,
     consumeEventPosition,
     clearEventPosition,
+    clearAllPositions,
   }
 })

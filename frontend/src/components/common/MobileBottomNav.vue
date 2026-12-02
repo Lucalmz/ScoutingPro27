@@ -35,6 +35,9 @@ interface NavItem {
 
 // Dynamic 5th tab
 const fifthItem = computed<NavItem>(() => {
+  if (props.activeTab === 'pitbox') {
+    return { key: 'pitbox', label: t('bottom_nav.pitbox'), icon: 'precision_manufacturing' }
+  }
   if (props.activeTab === 'whiteboard') {
     return { key: 'whiteboard', label: t('bottom_nav.whiteboard'), icon: 'draw' }
   }
@@ -66,6 +69,7 @@ const navItems = computed<NavItem[]>(() => {
 // Secondary Tabs (in More sheet)
 const moreItems = computed<NavItem[]>(() => {
   const items: NavItem[] = [
+    { key: 'pitbox', label: t('bottom_nav.pitbox'), icon: 'precision_manufacturing' },
     { key: 'whiteboard', label: t('bottom_nav.whiteboard'), icon: 'draw' },
     { key: 'playoff', label: t('bottom_nav.playoff'), icon: 'account_tree' },
     { key: 'history', label: t('bottom_nav.history'), icon: 'history' },
@@ -78,7 +82,7 @@ const moreItems = computed<NavItem[]>(() => {
 })
 
 const isFifthActive = computed(() => {
-  return ['whiteboard', 'playoff', 'history', 'ai', 'scouts'].includes(props.activeTab)
+  return ['pitbox', 'whiteboard', 'playoff', 'history', 'ai', 'scouts'].includes(props.activeTab)
 })
 
 function handleSelect(key: EventTab | 'more') {

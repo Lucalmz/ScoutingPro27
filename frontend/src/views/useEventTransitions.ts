@@ -57,6 +57,7 @@ export function useEventTransitions({
     const baseTabs: Array<{ key: EventTab; label: string }> = [
       { key: 'scout' as const, label: t('event.tab_scout') },
       { key: 'pit' as const, label: t('event.tab_pit') },
+      { key: 'pitbox' as const, label: t('event.tab_pitbox') },
       { key: 'schedule' as const, label: t('event.tab_schedule') },
       { key: 'whiteboard' as const, label: t('event.tab_whiteboard') },
       { key: 'rankings' as const, label: t('event.tab_rankings') },
