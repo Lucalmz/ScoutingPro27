@@ -22,6 +22,7 @@
 | [**`USER_GUIDE.md`**](./USER_GUIDE.md) | 中英双语速查总入口（含安装指引与 BIOBUZZ 赛规 30 秒备忘） |
 | [**`USER_GUIDE.zh.md`**](./USER_GUIDE.zh.md) | 简体中文零基础分步图文手册（第 0–16 章，含 Windows `.msi`/macOS `.dmg` Gatekeeper 绕过与 `17` 张高清标注截图） |
 | [**`USER_GUIDE.en.md`**](./USER_GUIDE.en.md) | English Step-by-Step Illustrated User Guide (Ch 0–16 incl. Windows `.msi`/macOS `.dmg` Gatekeeper bypass & `17` annotated screenshots) |
+| [**`PIT_HUB_GUIDE.md`**](./PIT_HUB_GUIDE.md) · [**`PIT_HUB_GUIDE.zh.md`**](./PIT_HUB_GUIDE.zh.md) · [**`PIT_HUB_GUIDE.en.md`**](./PIT_HUB_GUIDE.en.md) | 独立 Pit Hub（备战展台）完全指南：`.glb`/`.fbx`/`.3mf` 3D 模型导出/幽灵透视/DOF 运动学/全屏轮播 + 智能电池防虚电诊断 + `<20m` 换电倒计时 |
 | **`ScoutingPro27_UserGuide_ZH.pdf`** / **`ScoutingPro27_UserGuide_EN.pdf`** | 由 `frontend/generators/export-userguide-pdf.js` 导出的离线 PDF 手册；`docs/*.pdf` 与 `docs/images/userguide/` 均为 Git 忽略的本地生成产物（`npm run capture:userguide` / `npm run export:userguide-pdf`） |
 
 ---

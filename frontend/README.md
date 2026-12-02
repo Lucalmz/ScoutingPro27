@@ -25,8 +25,9 @@ npm install
 | `npm run type-check` | Run `vue-tsc --build` static type checking |
 | `npm run build` | Type-check and build bundled assets into `Backend/src/main/resources/public/` |
 | `npm run build:pwa` | Build standalone static PWA bundle into `frontend/dist-pwa/` |
-| `npm test` | Run Vitest unit & component suite (`vitest run`, 120 files / 1,029 tests) |
+| `npm test` | Run Vitest unit & component suite (`vitest run`, 133 files / 1,136 tests) |
 | `npm run test:e2e` | Run all 5 canonical Puppeteer E2E suites sequentially |
+| `npm run test:e2e:playoff` | Run Playoff Simulator & Monte Carlo Worker E2E (`e2e/playoff-mode.e2e.js`) |
 | `npm run test:e2e:multi` | Run 12-step multi-host disaster-recovery E2E (`e2e/multi-client.e2e.js`; `test:e2e:ui` shows browser UI) |
 | `npm run test:e2e:qr` | Run QR mobile join & single-handed wizard E2E (`e2e/qr-mobile-join.e2e.js`) |
 | `npm run test:e2e:inbox` | Run Inbox outbox/delivery E2E (`e2e/inbox-lifecycle.e2e.js`) |
@@ -37,6 +38,6 @@ npm install
 
 ## Directory Layout
 
-- `src/` — Views, components (`ai/`, `pit/`, `rankings/`, `schedule/`, `scouting/`, `whiteboard/`, `customFields/`, `common/`, `history/`), Pinia stores, TinyBase CRDT/HLC + WebRTC + CalibratedClock services, i18n (`en.json` / `zh.json`, 1,430 keys each), and unit tests (`src/__tests__/`).
+- `src/` — Views, components (`ai/`, `pit/`, `pitbox/`, `playoff/`, `rankings/`, `schedule/`, `scouting/`, `whiteboard/`, `customFields/`, `common/`, `history/`), Pinia stores, TinyBase 10-table CRDT/HLC + WebRTC + CalibratedClock services, Three.js CAD & Web Workers, i18n (`en.json` / `zh.json`, 2,002 keys each), and unit tests (`src/__tests__/`).
 - `e2e/` — Canonical Puppeteer E2E suites and multi-JVM H2 cluster helpers (`e2e/helpers/`).
 - `generators/` — Standalone visual capture, offline PDF export, and judge demo scripts (`capture-userguide-screens.js`, `export-userguide-pdf.js`, `capture-promo-screens.js`, `demo-judges.js`).

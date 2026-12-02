@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/CRDT-TinyBase_10_%2B_HLC-8A2BE2?style=for-the-badge" alt="CRDT" />
   <img src="https://img.shields.io/badge/Architecture-P2P_Mesh_%2B_Local_Host-00B0FF?style=for-the-badge&logo=webrtc&logoColor=white" alt="P2P" />
   <img src="https://img.shields.io/badge/Security-Zero_Trust_%26_ECDSA-00C853?style=for-the-badge&logo=auth0&logoColor=white" alt="Security" />
-  <img src="https://img.shields.io/badge/Tests-1301_Unit_%2B_5_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-1409_Unit_%2B_6_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Vue_3_%2B_Vite_8-35495E?style=for-the-badge&logo=vue.js&logoColor=4FC08D" alt="Vue.js" />
   <img src="https://img.shields.io/badge/TypeScript_6-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
@@ -47,14 +47,26 @@
       <sub><b>Live Rankings Ladder &amp; Telemetry</b> — Predict Cycle Time, Swarm RP Mobility &amp; Rule A215 Advancement</sub>
     </td>
   </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/promo/screenshots/09_rankings_and_ai_copilot.jpg" alt="Rankings Ladder & Docked AI Copilot" width="100%" />
+      <br />
+      <sub><b>Rankings Ladder &amp; Docked AI Copilot</b> — Rule A215 advancement status with multi-protocol Ask / Turbo / Voice copilot</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/promo/screenshots/10_match_scouting_cycles.jpg" alt="Match Scouting Cycles & Qual/Playoff Input" width="100%" />
+      <br />
+      <sub><b>Match Scouting Cycles</b> — High-speed Auto/Teleop cycle logger supporting Qualification &amp; Playoff series</sub>
+    </td>
+  </tr>
 </table>
 
 ---
 
 ## 📖 Documentation Map
 
-- **For Scouts & Team Leads**: Start with the illustrated guides 👉 **[Bilingual User Guide Hub](docs/USER_GUIDE.md)** · **[English Step-by-Step Guide](docs/USER_GUIDE.en.md)** · **[中文保姆级教程](docs/USER_GUIDE.zh.md)** (includes Windows `.msi` / macOS `.dmg` installation & Gatekeeper bypass in [Chapter 0](docs/USER_GUIDE.en.md#chapter-0-download--install-macos-users-read-this-first); run `npm run export:userguide-pdf` in `frontend/` to generate offline PDFs).
-- **For Developers & Contributors**: Full HTTP REST routes, WebSocket signaling, TinyBase 8-table CRDT schema, ECDSA verification, and JCEF desktop bridge specifications live in **[CONTRACT.md](CONTRACT.md)**; QA & release docs live in **[docs/README.md](docs/README.md)**.
+- **For Scouts & Team Leads**: Start with the illustrated guides 👉 **[Bilingual User Guide Hub](docs/USER_GUIDE.md)** · **[English Step-by-Step Guide](docs/USER_GUIDE.en.md)** · **[中文保姆级教程](docs/USER_GUIDE.zh.md)** (includes Windows `.msi` / macOS `.dmg` installation & Gatekeeper bypass in [Chapter 0](docs/USER_GUIDE.en.md#chapter-0-download--install-macos-users-read-this-first); run `npm run export:userguide-pdf` in `frontend/` to generate offline PDFs). For the standalone Pit Hub (3D CAD, Battery False-Charge Lab & Next-Match Countdown) manual, see **[Pit Hub Guide](docs/PIT_HUB_GUIDE.md)** (**[EN](docs/PIT_HUB_GUIDE.en.md)** · **[中文](docs/PIT_HUB_GUIDE.zh.md)**).
+- **For Developers & Contributors**: Full HTTP REST routes, WebSocket signaling, TinyBase 10-table CRDT schema, ECDSA verification, and JCEF desktop bridge specifications live in **[CONTRACT.md](CONTRACT.md)**; QA & release docs live in **[docs/README.md](docs/README.md)**.
 - **Engineering Deep Dive**: Read the architecture story on DEV.to 👉 **[Building a Local-First, WebRTC P2P + TinyBase CRDT Platform for Offline Robotics Arenas (Zero Cloud Cost)](https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk)**.
 
 ---
@@ -77,7 +89,7 @@ Under 3,000-person congested venue Wi-Fi, strict RF spectrum rules, and cross-ca
 | **Concurrent Team Edits** | **Cell-Level LWW-HLC + Derived Conflict** | Accidental row overwrites | Whole-record overwrite | Manual merge gaps | Last POST wins |
 | **Host Crash Recovery** | **`hostEpoch` Fencing + Signed Peer Relay** | Account/net lock halts | Host crash halts team | Master failure = rescan | DB outage halts team |
 | **Clock & Zero-Trust** | **3-RTT Crystal Clock + ECDH/SAS + ECDSA** | Leaked link vandalism | Plaintext / basic auth | QR easily photographed | Standard HTTPS + login |
-| **Built-In Analytics** | **SP-NP OPR + A215 Adv. + Formula AST + AI** | Raw number grid | External scripts needed | External Tableau needed | Basic averages / OPR |
+| **Built-In Analytics & Ops** | **SP-NP OPR + A215 + Playoff Monte Carlo + Formula AST + AI Turbo + 3D Pit Hub** | Raw number grid | External scripts needed | External Tableau needed | Basic averages / OPR |
 
 ---
 
@@ -157,8 +169,8 @@ Real-world WebRTC hole-punching on Windows laptops faces two classic obstacles: 
 
 1. **Dual-Stack Signaling & 4-Digit SAS Zero-Trust Gate**: Peers exchange PBKDF2-HMAC-signed signaling frames (`NonceLruCache` replay defense) over multi-broker MQTT over WSS + LAN `/ws/signal/{room}`, run ECDH P-256 key exchange, and gate all business traffic behind a **4-digit SAS verification prompt** persisted in an IndexedDB TOFU trust store.
 2. **Crystal-Oscillator Monotonic Clock (`CalibratedMonotonicClock`)**: Post-SAS, 3 rounds of `CLOCK_SYNC_REQ/RES` anchor zero-point time using minimum RTT; runtime HLC generation **never calls `Date.now()`**, advancing strictly via `performance.now()` and rejecting inbound packets with `>300s` future HLC skew.
-3. **TinyBase 8-Table Cell-Level CRDT Merge & Write-Time ECDSA Signatures**:
-   - State lives in 8 normalized `MergeableStore` tables (`scouting_records`, `pit_records`, `pit_photo_keys`, `team_tags`, `custom_fields`, `schedules`, `assignments`, `member_identities`).
+3. **TinyBase 10-Table Cell-Level CRDT Merge & Write-Time ECDSA Signatures**:
+   - State lives in 10 normalized `MergeableStore` tables (`scouting_records`, `pit_records`, `pit_photo_keys`, `team_tags`, `custom_fields`, `schedules`, `assignments`, `member_identities`, plus Pit Hub's `pit_batteries` and `pit_ops_state`).
    - Concurrent Pit edits merge at the **individual cell level** with automatic BIOBUZZ endgame/total score normalization across REST, CRDT read, and H2 projection.
    - Match records are signed at write time with the scout device's ECDSA P-256 key (`authorSig`, backed by Host-countersigned `member_identities` `hostSig`); duplicate same-match team entries are preserved side-by-side with derived conflict badges.
 4. **Control-Plane `hostEpoch` Fencing & Signed Teammate Relay**: Detailed in `§3.1` below.
@@ -214,10 +226,22 @@ sequenceDiagram
 4. **Brag Index Reality Auditor**:
    - Evaluates $\text{OverallRatio} = \frac{\text{ClaimedTotalScore}}{\max(\text{MaxActualScore}, \text{AvgActualScore} \times 1.05, 1)}$ (excluding `isBroken` matches) into **🎯 Realistic (`≤1.25x`)**, **🟡 Optimistic (`1.25x~1.65x`)**, **⚠️ Overclaimed (`1.65x~2.20x`)**, and **🔥 Mythical (`>2.20x`)**, with verified **`Flower 🌸`** and **`Park ✅`** badges.
 
-### 3.3 Multi-Protocol AI Copilot & Full-Duplex Live Voice (`V9`)
+### 3.3 Playoff Double-Elimination Simulator (`playoffEngine.ts` + Web Worker)
 
-- **Native Multi-Protocol Profiles**: Supports **OpenAI-compatible** (GPT / DeepSeek / Kimi / SiliconFlow / local Ollama), **Google Gemini (`v1beta`)**, and **Anthropic Claude**, with `AES-256-GCM` encrypted keys at rest and `AiUrlGuard` SSRF protection.
-- **Budgeted Tactical Context (`contextBuilder.ts`)**: Packs focus teams, banned teams, SP-NP OPR & advancement rankings, schedules, tags, Pit specs, custom formula metrics, and match logs within a `28,000`-char budget across 5 personas and 5 `/` commands.
+- **Official FTC 4 / 6 / 8-Alliance Bracket Topologies**: Supports 2- and 3-robot alliances (including backup / Round 3 robots), lower-bracket anti-rematch routing, conditional Grand Finals Bracket Reset, and Qualification/Playoff series schedules (`V11`).
+- **One-Click Official Sync & Silent Offline Recovery**: Pulls live playoff brackets, alliances, and series scores from the FTC Events API v2.0 proxy, silently caches updates upon network recovery without interrupting What-If locks, and falls back to local snapshots offline (`localStorage` per-event sandbox + portable `.playoff.json` export/import).
+- **Off-Thread Monte Carlo Worker (`playoffWorker.ts`)**: Runs adaptive `3,000`–`5,000` iteration Monte Carlo simulations (`playoffAsyncRunner.ts`) to compute championship odds, Round-by-Round survival probabilities, and Swing Match sensitivity rankings for any target alliance.
+
+### 3.4 Pit Hub — 3D Robot CAD Stage, DOF Kinematics & Battery Ops (`pitBox.ts` + `Three.js`)
+
+- **Local-First 3D CAD Stage (`RobotCadStage.vue`)**: Renders `.glb`/`.gltf`/`.fbx`/`.3mf` assembly hierarchies via a decoupled `CadModelLoaderFn` adapter registry (`cadModelLoader.ts` wrapping bundled Draco, Meshopt, `FBXLoader`, `ThreeMFLoader`, plus Web Worker-parsed `.stl`/`.obj` fallback) directly from IndexedDB (`sp27_cad_assets_v1`), keeping multi-MB binary models completely off the WebRTC DataChannel.
+- **Ghost / X-Ray Focus & DOF Kinematics (`cadKinematics.ts`)**: Click any 3D subassembly or tree node to isolate it while rendering outer armor semi-transparently; bind Hinge (`deg`) and Slider (`mm`) DOF joints using deterministic `nodePath` anchors, record cubic-eased pose presets, launch **Fullscreen Pit Display** auto-carousel mode, and share bundles via `.pitbox.json`.
+- **Team-Synced Battery Ledger & Next-Match Cockpit (`pit_batteries` + `pit_ops_state`)**: Synchronizes 12V NiMH/SLA battery states, voltage/IR/load diagnostics, false-peak & cooldown timers, and `IN_ROBOT` conflict detection across team devices via TinyBase CRDT, paired with a calibrated next-match countdown and `< 20m` battery-swap alerts.
+
+### 3.5 Multi-Protocol AI Copilot, ⚡ Turbo Agent & Live Voice (`V9`)
+
+- **Native Multi-Protocol Profiles**: Supports **OpenAI-compatible** (GPT / DeepSeek / Kimi / SiliconFlow / local Ollama), **Google Gemini (`v1beta`)**, and **Anthropic Claude**, with `AES-256-GCM` encrypted keys at rest, `AiUrlGuard` SSRF protection, and per-turn Thinking Depth control.
+- **Ask & ⚡ Turbo Execution Modes (`turboAgent.ts`)**: Packs focus teams, banned teams, SP-NP OPR & advancement rankings, schedules, tags, Pit specs, custom formula metrics, Playoff sandbox state, and match logs within a `28,000`-char budget across 5 personas and 5 `/` commands; **Turbo Mode** executes up to 20 structured `sp27-action` commands per turn (match/pit CRUD, tags, bans, scout assignments, custom fields, Playoff simulation control) under strict Host/Scout RBAC checks.
 - **Two-Tier Direct Voice**: Full-duplex native **`Gemini Live` / `OpenAI Realtime`** via `/ws/ai/voice` (VAD, barge-in, PTT, live captions, and automatic `usage` token persistence) plus universal `/api/ai/audio/transcribe` turn-based voice for all other models.
 
 ---
@@ -226,11 +250,11 @@ sequenceDiagram
 
 | Layer | Core Technologies & Responsibilities |
 | :--- | :--- |
-| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Vue I18n 9** (bilingual parity) + **Workbox PWA** |
-| **CRDT & Cryptography (`frontend/src/services/`)** | **TinyBase 10.1** `MergeableStore`, `CalibratedMonotonicClock`, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
+| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9** (`2,002` bilingual keys) + **Workbox PWA** |
+| **CRDT & Cryptography (`frontend/src/services/`)** | **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **Desktop Host & Container (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146** (custom frameless rounded title bar on Windows; native frame on macOS/Linux) |
 | **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (120 files / 1,034 tests), **JUnit 5** (51 classes / 267 tests), **Puppeteer** (5 multi-node E2E suites) |
+| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`133` files / `1,136` tests), **JUnit 5** (`51` classes / `273` tests), **Puppeteer** (`6` E2E suites) |
 
 ---
 
@@ -284,16 +308,17 @@ Download the latest release packages from **[GitHub Releases](https://github.com
 cd frontend
 npm run type-check
 
-# 2. Frontend Vitest unit & component suite (120 test files / 1,034 tests)
+# 2. Frontend Vitest unit & component suite (133 test files / 1,136 tests)
 npx vitest run
 
-# 3. Backend Maven JUnit 5 suite (51 test classes / 267 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
+# 3. Backend Maven JUnit 5 suite (51 test classes / 273 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
 cd ../Backend
 mvn test
 
-# 4. Full-stack multi-node disaster-recovery & interactive E2E suites (5 suites incl. webrtc-resilience)
+# 4. Full-stack multi-node disaster-recovery & interactive E2E suites (5 core suites + Playoff Simulator E2E)
 cd ../frontend
 npm run test:e2e
+npm run test:e2e:playoff
 ```
 
 ---

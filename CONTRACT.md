@@ -24,13 +24,13 @@
 | §7 | `[563, 705]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
 | §8 | `[709, 822]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
 | §9 | `[826, 984]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
-| §10 | `[988, 1041]` | CRDT 状态快照与 TinyBase 8 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/crdt/*` |
-| §11 | `[1045, 1224]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1228, 1632]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1636, 1665]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1669, 1723]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1727, 1889]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[1893, 1986]` | 前端持久化存储、Pinia Stores、路由、i18n 与离线同步格式 | `stores/*`, `router/index.ts`, `i18n.ts`, `offlineSync.ts` |
+| §10 | `[988, 1043]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/crdt/*` |
+| §11 | `[1047, 1226]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
+| §12 | `[1230, 1634]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1638, 1667]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1671, 1725]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1729, 1891]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[1895, 2004]` | 前端持久化存储、Pinia Stores、路由、i18n 与离线同步格式 | `stores/*`, `router/index.ts`, `i18n.ts`, `offlineSync.ts` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -50,7 +50,7 @@
 | **§11 FTC 代理与晋级分** | `routes/FtcProxyRoutes.java`, `util/{FtcApiClient,AdvancementCalculator}.java` | `services/api.ts`, `services/ftcApi.ts`, `utils/analytics/advancement.ts`, `types/index.ts` |
 | **§12 AI 路由与中继** | `routes/AiRoutes.java`, `routes/ai/{AiProfileRoutes,AiStreamAndProbeRoutes,AiThreadRoutes,AiVoiceRoutes,AiUrlGuard,AiSchemaBootstrap}.java`, `util/AiClient.java`, `util/ai/{AiProxyResolver,AiStreamSupport,AiVoiceRelaySession,AbstractVoiceWsRelay,GeminiLiveRelaySession,OpenAiRealtimeRelaySession,OpenAiProtocolAdapter,GeminiProtocolAdapter,AnthropicProtocolAdapter}.java`, `model/{AiProviderProfile,AiSettings,AiChatThread,AiChatSession}.java`, `dao/{AiProviderProfileDao,AiSettingsDao,AiChatThreadDao,AiChatSessionDao}.java` | `stores/ai.ts`, `stores/aiModules/{aiDockState,aiProfiles,aiThreads,aiStreaming}.ts`, `components/ai/{constants,personas,presets,protocolCatalog,keyMatcher,contextBuilder,useAiChatStream,teamMatcher,exportThread,turboAgent}.ts`, `components/ai/voice/{useAiVoiceSession,voiceCatalog,audioEngine}.ts`, `components/ai/workspace/AiContextRibbon.vue`, `components/ai/**/*.vue`, `types/index.ts` |
 | **§13–§15 桌面/配置/DB** | `Main.java`, `SplashScreen.java`, `db/{AppConfig,JdbiConfig}.java`, `ui/{CustomTitleBar,WindowResizer}.java`, `Backend/src/main/resources/db/V*.sql` | `utils/desktopShell.ts` |
-| **§16 路由/存储/工具/分析** | — | `router/index.ts`, `i18n.ts`, `locales/{en,zh}.json`, `types/playoff.ts`, `stores/{navigation,inbox,toast,playoff}.ts`, `components/playoff/*`, `utils/{identityStore,tournament,bragIndex,errorHelper,csvExport,pwaUpdater,offlineSync}.ts`, `utils/analytics/{npOpr,rankings,predictCycleTime,audit,playoffBracketTemplates,playoffEngine,playoffWorker,playoffAsyncRunner}.ts` |
+| **§16 路由/存储/工具/分析/Pit Hub** | — | `router/index.ts`, `i18n.ts`, `locales/{en,zh}.json`, `types/{playoff,pitBox}.ts`, `services/cadAssetStorage.ts`, `stores/{navigation,inbox,toast,playoff,pitBox}.ts`, `components/{playoff,pitbox}/*`, `utils/{identityStore,tournament,bragIndex,errorHelper,csvExport,pwaUpdater,offlineSync}.ts`, `utils/cad/{cadParseCore,cadThreeMfParser,cadParseWorker,cadWorkerRunner,cadModelLoader,cadKinematics,cadSceneOptimizer}.ts`, `utils/pitbox/{batteryEngine,nextMatchEngine}.ts`, `utils/analytics/{npOpr,rankings,predictCycleTime,audit,playoffBracketTemplates,playoffEngine,playoffWorker,playoffAsyncRunner}.ts` |
 
 - **测试目录、质量门禁与分工契约**：
   - **后端测试 (`Backend/src/test/java/com/bear27570/app/`)**：按模块对应 `db/`、`routes/`（含 `RouteTestSupport.java` 与 `*RoutesTest.java`）、`service/`、`ui/`、`util/`；JaCoCo 构建期门禁 `LINE COVEREDRATIO >= 0.76`（`Backend/pom.xml`）。
@@ -985,9 +985,9 @@ interface FormulaValidationErrorResponse {
 
 ---
 
-## 10. CRDT 状态快照与关系表投影模块 (`CrdtRoutes` & TinyBase 8 表架构)
+## 10. CRDT 状态快照与关系表投影模块 (`CrdtRoutes` & TinyBase 10 表架构)
 
-### 10.1 TinyBase `MergeableStore` 快照结构与 8 张表 Schema (`services/crdt/schema.ts`)
+### 10.1 TinyBase `MergeableStore` 快照结构与 10 张表 Schema (`services/crdt/schema.ts`)
 - **快照 JSON 形态 (`[tablesStamp, valuesStamp]`)**：
   ```
   [
@@ -995,7 +995,7 @@ interface FormulaValidationErrorResponse {
     [ { [valueId]: [primitiveVal, hlc?, hash?] }, hlc?, hash? ]
   ]
   ```
-- **8 张受管表定义**（注意：`pit_records` 与 `scouting_records` 中 JSON 单元格名均为 **`rawDataJson`** 而非 `rawData`）：
+- **10 张受管表定义**（注意：`pit_records` 与 `scouting_records` 中 JSON 单元格名均为 **`rawDataJson`** 而非 `rawData`）：
 
 | TinyBase `tableId` | `rowId` 格式 | 单元格 (`cellId: type`) | 投影目标 / 备注 |
 | :--- | :--- | :--- | :--- |
@@ -1007,6 +1007,8 @@ interface FormulaValidationErrorResponse {
 | `schedules` | `series > 0 ? ${LEVEL}_S${series}_${matchNumber} : ${LEVEL}_${matchNumber}` | `id`, `eventId`, `matchNumber: number`, `tournamentLevel` (`'QUALIFICATION' \| 'PLAYOFF'`), `series: number`, `description: string`, `red1..blue2: number`, `scoreRedFinal: number\|""`, `scoreBlueFinal: number\|""`, `isDeleted: boolean` | `isDeleted=true` 硬删 `match_schedules`；否则 `MERGE KEY(event_id, match_number, tournament_level, series)`（`QUALIFICATION` 下 `series` 强归 `0`） |
 | `assignments` | `series > 0 ? ${LEVEL}_S${series}_${matchNumber}_${station} : ${LEVEL}_${matchNumber}_${station}` | `id`, `eventId`, `matchNumber: number`, `tournamentLevel` (`'QUALIFICATION' \| 'PLAYOFF'`), `series: number`, `station`, `teamNumber: number`, `scoutId`, `scoutName`, `isDeleted: boolean` | `isDeleted=true` 硬删 `scout_assignments`；否则 `MERGE KEY(event_id, match_number, tournament_level, series, station)` |
 | `member_identities` | `${userId}::${deviceId}` | `eventId`, `userId`, `deviceId`, `signingPubKeyHex`, `trustedAt: number`, `hostPubKey`, `hostSig` | **仅存快照，不投影至关系表**；供 `EcdsaRecordVerifier` 与前端 P2P 验签读取 |
+| `pit_batteries` | `batteryId` | `id`, `eventId`, `label`, `tagColor`, `status`, `chemistry` (`'NIMH_12V'\|'SLA_12V'`), `voltageV: number`, `internalResistanceMOhm: number`, `loadedVoltageV: number`, `loadTestCurrentA: number`, `postChargeVoltageV: number`, `chargedAt: number`, `lastChargeDurationMin: number`, `lastChargedMah: number`, `lastMeasuredAt: number`, `skippedCooldown: boolean`, `baselineIrMOhm: number`, `postMatchVoltageV: number`, `cycleCount: number`, `lastMatchKey`, `statusChangedAt: number`, `cooldownMinutes: number`, `chargeTargetMinutes: number`, `healthGrade`, `notes`, `updatedBy`, `isDeleted: boolean` | **仅存快照（零 Flyway 迁移）**；全队协同可写，`CrdtProjectionService.sanitizePitBoxTables` 执行跨赛事隔离、字段长度与数值范围钳位及 64 行上限 |
+| `pit_ops_state` | `'ops'` | `eventId`, `targetTeamNumber: number`, `delayOffsetMin: number`, `manualCurrentMatchNum: number`, `avgMatchIntervalMin: number`, `manualTargetEpochMs: number`, `updatedBy`, `updatedAt: number` | **仅存快照（零 Flyway 迁移）**；全队协同可写，仅保留 `rowId='ops'`，后端钳位 `delayOffsetMin ∈ [-60,180]` 等边界 |
 
 ### 10.2 接口契约
 
@@ -1030,7 +1032,7 @@ interface FormulaValidationErrorResponse {
     - `pit_records`：非 Host 在权威 Host 本机库上不得将他人提交的 Pit 记录标记为 `isDeleted = true`（越权软删回滚为原记录）。
   - **设计取舍与有意边界（CRDT 离线协作模型）**：
     - **冷备副本例外 (`!hostIsRegisteredLocalUser`)**：当赛事由 `POST /api/events/external-sync` 同步进只读备机（`events.host_id` 为无密码占位符），允许授权事件成员将远端 P2P `Host Takeover` 产生的高 `hostEpoch` 与配置快照镜像写入本地备机，保证备机跨主切换与接管后不与远端主库分裂。
-    - **Pit 侦察协同写入**：与 `PitScoutRoutes` 一致，`pit_records` 与 `pit_photo_keys` 允许同赛事侦察员协作增补展位信息与照片，仅禁止非 Host 软删除他人 Pit 记录。
+    - **Pit 侦察与备战展台协同写入**：与 `PitScoutRoutes` 一致，`pit_records` 与 `pit_photo_keys` 允许同赛事侦察员协作增补展位信息与照片，仅禁止非 Host 软删除他人 Pit 记录；`pit_batteries` 与 `pit_ops_state` 沿用 `member_identities` 的零 Flyway 快照持久化策略（全队协同可写，后端入库前执行 `sanitizePitBoxTables` 数值钳位与行上限清理；CAD 二进制模型与 DOF 关节配置刻意不进入 CRDT）。
     - **CRDT 离线公式环容错**：`projectCustomFields` 对离线同步的公式强制校验语法、注入、DoS 与命名空间白名单，但有意容忍多端离线编辑合入的潜在公式环并落盘持久化（前端求值器运行期通过 `CIRCULAR_DEPENDENCY_RUNTIME` 安全降级，避免单条坏公式阻塞整包 CRDT 同步）。
   - **Pit 投影归一化**：`projectPitAndPhotos` 写入 `pit_scouting_records` 前统一调用 `PitScoutRoutes.normalizePitRecord` 执行 BIOBUZZ 终局与总分归一化。
   - **`dirtyRows` 键名**：必须严格使用 snake_case（`scouting_records`, `pit_records`, `pit_photo_keys`, `team_tags`, `custom_fields`, `schedules`, `assignments`）。
@@ -1659,10 +1661,10 @@ interface AiContextConfig {
 - **无 SPA History Fallback**：未配置 Javalin `spaRoot`；前端强制使用 `vue-router` 的 `createWebHashHistory()`（`#/...`），未知 HTTP 路径直接返回 `404`。
 
 ### `JCEF & Javalin Network / Profile / Bundle Storage`（端口、请求上限、目录隔离与原生库缓存）
-- **HTTP/WS 上限与端口开孔**：Javalin `config.http.maxRequestSize = 15_000_000L`（15 MB）；Jetty WebSocket 配置 `maxTextMessageSize = 2 * 1024 * 1024`（2 MB）、`maxBinaryMessageSize = 2 * 1024 * 1024`（2 MB）、`idleTimeout = 15 min`；JCEF 启动参数固定包含 `--use-fake-ui-for-media-stream`、`--disable-features=WebRtcHideLocalIpsWithMdns,WebUsb,MediaRouter,CalculateNativeWinOcclusion`、`--force-fieldtrials=WebRTC-IPv6Default/Enabled/WebRTC-BindUsingInterfaceIndex/Enabled/WebRTC-IceFieldTrials/send_ping_on_switch_ice_controlling:true,send_ping_on_selected_ice_controlling:true,send_ping_on_nomination_ice_controlled:true/WebRTC-Bwe-Bbr/Enabled/`、`--disable-device-discovery-notifications`、`--disable-usb-keyboard-detect`（macOS 追加 `--no-sandbox`）；`onContextInitialized` 锁定 `webrtc.udp_port_range=50000-50099`；后台 `PortForwardingService` 在物理网卡上以 `12_000 ms` 预算异步探测 UPnP IGDv1/v2（含 `WANIPv6FirewallControl:1`）、NAT-PMP、PCP，为 `50000-50009/UDP` 申请短租约（默认 `300s`，上限 `600s`，退出时自动清理）。
-- **Profile 隔离（`<dataDir>/jcef_profile*`）**：`Main.resolveJcefProfileDir()` 优先锁定持久化主目录 `<dataDir>/jcef_profile`（检查 Chromium `lockfile` 并持有应用级 `.instance.lock`）；被占用时依次探测 `jcef_profile_2` .. `jcef_profile_10`；全满时回退至 `java.io.tmpdir/scoutingpro-jcef-<timestamp>`。注意：仅桌面窗口 `windowClosing` 回调会递归删除 `scoutingpro-jcef-*` 临时目录，`gracefulShutdown`（`/api/test/shutdown` 或 JVM ShutdownHook）仅释放锁不删除临时目录。
+- **HTTP/WS 上限与端口开孔**：Javalin `config.http.maxRequestSize = 15_000_000L`（15 MB）；Jetty WebSocket 配置 `maxTextMessageSize = 2 * 1024 * 1024`（2 MB）、`maxBinaryMessageSize = 2 * 1024 * 1024`（2 MB）、`idleTimeout = 15 min`；JCEF 启动参数固定包含 `--use-fake-ui-for-media-stream`、`--disable-features=WebRtcHideLocalIpsWithMdns,WebUsb,MediaRouter`（保留原生窗口遮挡节流 `CalculateNativeWinOcclusion`）、`--force-fieldtrials=WebRTC-IPv6Default/Enabled/WebRTC-BindUsingInterfaceIndex/Enabled/WebRTC-IceFieldTrials/send_ping_on_switch_ice_controlling:true,send_ping_on_selected_ice_controlling:true,send_ping_on_nomination_ice_controlled:true/WebRTC-Bwe-Bbr/Enabled/`、`--disable-device-discovery-notifications`、`--disable-usb-keyboard-detect`、`--disable-extensions`、`--disable-component-update`、`--disk-cache-size=33554432`、`--media-cache-size=16777216`、`--js-flags=--max-old-space-size=512`（macOS 追加 `--no-sandbox`）；`onContextInitialized` 锁定 `webrtc.udp_port_range=50000-50099`；后台 `PortForwardingService` 在物理网卡上以 `12_000 ms` 预算异步探测 UPnP IGDv1/v2（含 `WANIPv6FirewallControl:1`）、NAT-PMP、PCP，为 `50000-50009/UDP` 申请短租约（默认 `300s`，上限 `600s`，退出时自动清理）。
+- **Profile 隔离（`<dataDir>/jcef_profile*`）**：`Main.resolveJcefProfileDir()` 优先锁定持久化主目录 `<dataDir>/jcef_profile`（检查 Chromium `lockfile` 并持有应用级 `.instance.lock`）；被占用时依次探测 `jcef_profile_2` .. `jcef_profile_10`；全满时回退至 `java.io.tmpdir/scoutingpro-jcef-<timestamp>`。`gracefulShutdown`（含 `windowClosing`、`/api/test/shutdown` 与 JVM ShutdownHook）统一执行 `cefApp.dispose()`、释放实例锁并清理 `scoutingpro-jcef-*` 临时目录（绝不删除持久化主目录 `jcef_profile`）。
 - **原生二进制缓存**：`Main.ensureJcefBundle()` 固定使用 `~/.scoutingpro27/jcef-bundle`（以 `.extracted_v3_ok` 标记校验；当打包内嵌离线归档 `/jcef-bundle.tar.gz` 或 `/jcef-bundle.zip` 存在时，额外通过 `CefInstallationChecker.checkInstallation()` 校验 `install.lock` 与 `build_meta.json` 版本匹配，防止跨版本升级后残留旧版 JCEF 触发离线联网下载；macOS 解压或复用时自动执行 `xattr -r -d com.apple.quarantine`；且 GUI 模式下在 `ensureJcefBundle()` 完成后再异步触发 `firewall-check`，确保 Windows 防火墙规则 `ScoutingPro27 App JCEF` 命中刚解压的 `jcef_helper.exe`）。
-- **原生安装包构建规范（`.github/workflows/build-installer.yml`）**：Windows `.msi` 固定 `--win-upgrade-uuid 1640af3f-2837-35d3-b98a-d8d8fe87e5e7` 与 `--vendor "FTC Team 27570 B.E.A.R."`；macOS Apple Silicon 先产出 `.app` (`--type app-image` + `java.awt.peer`/`sun.awt`/`sun.lwawt`/`sun.lwawt.macosx` `--add-opens`)，向 `Info.plist` 注入 `NSMicrophoneUsageDescription`、`NSCameraUsageDescription` 与 `LSMinimumSystemVersion=11.0`，由内向外执行 Apple Silicon ad-hoc `codesign --force --sign -` 验签后通过 `ditto` + `ln -s /Applications` + `hdiutil create -format UDZO` 封装 `.dmg`，并在 CI 挂载 `.dmg` 复验签名与 `Info.plist`。
+- **原生安装包构建规范（`.github/workflows/build-installer.yml`）**：Windows `.msi` 固定 `--win-upgrade-uuid 1640af3f-2837-35d3-b98a-d8d8fe87e5e7` 与 `--vendor "FTC Team 27570 B.E.A.R."`；Windows 与 macOS `jpackage` 均固定注入 JVM 内存上限与空闲归还参数（`-Xms64m -Xmx512m -XX:MaxMetaspaceSize=192m -XX:+UseG1GC -XX:MinHeapFreeRatio=15 -XX:MaxHeapFreeRatio=35 -XX:G1PeriodicGCInterval=60000`）；macOS Apple Silicon 先产出 `.app` (`--type app-image` + `java.awt.peer`/`sun.awt`/`sun.lwawt`/`sun.lwawt.macosx` `--add-opens`)，向 `Info.plist` 注入 `NSMicrophoneUsageDescription`、`NSCameraUsageDescription` 与 `LSMinimumSystemVersion=11.0`，由内向外执行 Apple Silicon ad-hoc `codesign --force --sign -` 验签后通过 `ditto` + `ln -s /Applications` + `hdiutil create -format UDZO` 封装 `.dmg`，并在 CI 挂载 `.dmg` 复验签名与 `Info.plist`。
 
 ---
 
@@ -1898,20 +1900,23 @@ interface AiContextConfig {
 - **`events.ts` (`useEventsStore`)**：
   - `isHost` 强制要求 `!isMobileDevice() && isDesktopHost()`；`sanitizeEventList` 自动剔除与权威 UUID 同 `inviteCode` 的 `evt-*` / `ext_*` 占位符；删除赛事时同步清理 `scoutingpro27_schedule_<id>`、`scoutingpro27_assignments_<id>`、`sp27_playoff_v1_<id>` 及其余 `sp27_*_<id>` 缓存键；切换 `currentEvent` 时同步更新 `connectivity.ts` 的自定义 TURN 配置。
 - **`records.ts` (`useRecordStore`)**：
-  - 维护跨赛事严格隔离：`currentRecords` 与 `currentTeamTags` 按 `currentEventId` 过滤，提供 `getTagsForEvent(eventId)` 与 `getTagsForTeam(teamNumber, eventId)`；`fetchRecords` 切换赛事前先冲刷上一赛事防抖持久化，并通过单调序号 `fetchSeq` 拦截过期异步返回对 `officialMatches`/`officialAdvancement`/`bannedTeams` 的回写；跨 Tab `storage` 监听仅按 `sp27_*_<currentEventId>` 同步当前赛事；`applyTagsFullSync` 严格剔除非目标赛事标签后再落盘与投影至 CRDT。
+  - 维护跨赛事严格隔离：`currentRecords` 与 `currentTeamTags` 按 `currentEventId` 过滤，提供 `getTagsForEvent(eventId)` 与 `getTagsForTeam(teamNumber, eventId)`；`officialMatches` 与 `officialAdvancement` 采用 `shallowRef` 避免大数组深度响应式代理；`fetchRecords` 切换赛事前先冲刷上一赛事防抖持久化，并通过单调序号 `fetchSeq` 拦截过期异步返回对 `officialMatches`/`officialAdvancement`/`bannedTeams` 的回写，同时仅在内存中保留当前赛事记录及跨赛事待同步 `PENDING` 记录（通过 `releaseEventMemory()` 在离场时释放大赛事内存并保留 `localStorage` 中其他赛事缓存）；跨 Tab `storage` 监听仅按 `sp27_*_<currentEventId>` 同步当前赛事；`applyTagsFullSync` 严格剔除非目标赛事标签后再落盘与投影至 CRDT。
 - **`pitScout.ts` (`usePitScoutStore`) & `schedule.ts` (`useScheduleStore`)**：
-  - 单赛事内存态模型：切换或离开赛事（`fetchPitData` / `loadSchedule` / `EventView` 离开路由）时先清空内存并仅加载目标 `eventId` 缓存，同时对 `localStorage` 反序列化与持久化执行 `eventId` 自愈过滤，严禁将上一赛事数据带入新赛事缓存或后端合并；所有异步拉取均带 `fetchSeq` 过期丢弃守卫，CRDT/WebRTC 同步入口严格校对 `eventId` 并暴露 `clearLocalCache()` 供登出与离场清理。
+  - 单赛事内存态模型：切换或离开赛事（`fetchPitData` / `loadSchedule` / `EventView` 离开路由）时先清空内存并仅加载目标 `eventId` 缓存，同时对 `localStorage` 反序列化与持久化执行 `eventId` 自愈过滤，严禁将上一赛事数据带入新赛事缓存或后端合并；所有异步拉取均带 `fetchSeq` 过期丢弃守卫，CRDT/WebRTC 同步入口严格校对 `eventId` 并暴露 `clearLocalCache()` 供登出与离场清理；`customFields.ts` 亦暴露 `clearMemoryOnly()` 在离场/登出时清理跨赛事内存缓存。
 - **`connection.ts` (`useConnectionStore`)**：
-  - `isStandbyHost` 在移动端强制为 `false`；`takeoverHost` 受 `3000ms` 互斥冷却保护；`setRtcService` 挂载 `window.__rtcDisconnect` 与 `window.__rtcSimulateNetworkDrop`；`pendingSasQueue` 驱动 `isSasModalOpen`。
+  - `isStandbyHost` 在移动端强制为 `false`；`takeoverHost` 受 `3000ms` 互斥冷却保护；`setRtcService(svc)` 在传入实例时挂载 `window.__rtcDisconnect` 与 `window.__rtcSimulateNetworkDrop`，传入 `null`（如登出或清理）时立即删除上述全局闭包引用；`pendingSasQueue` 驱动 `isSasModalOpen`。
 - **`ai.ts` & `stores/aiModules/*` (`useAiStore`)**：
   - `aiProfiles.ts`：`activeProfile` 优先取服务端 `isActive` 标志，其次 `localStorage['sp27_ai_active_profile_id']`，再回退列表首项。
   - `aiDockState.ts`：`sp27_ai_dock_width` 强制夹紧至 `[360, 680]`，默认 `420`。
-  - `aiThreads.ts`：采用 `650ms` 防抖保存（`scheduleSaveThread`），切换/创建线程或卸载前通过 `flushPendingSaves(threadId, keepalive)` 冲刷挂起 `PUT` 请求；删除或清空线程前必须先调用 `stopStreaming(threadId)` 中止 `AbortController`。
+  - `aiThreads.ts`：采用 `650ms` 防抖保存（`scheduleSaveThread`），切换/创建线程或卸载前通过 `flushPendingSaves(threadId, keepalive)` 冲刷挂起 `PUT` 请求；`threadDetailsById` 强制 `6` 条有界 LRU 上限（自动保护活跃线程与未落盘脏线程），并在离开赛事时经 `clearEventThreadDetails(eventId)` 清理非脏缓存；删除或清空线程前必须先调用 `stopStreaming(threadId)` 中止 `AbortController`。
   - `aiStreaming.ts`：仅允许同一线程单并发流式请求；每次发送至 `/api/ai/chat/stream` 时按 `profile.maxContextMsgs`（默认 `16`）截断历史消息并过滤含 `error` 的失败消息。
   - `AiCopilotWorkspace.vue` & `contextBuilder.ts`：注入至 AI 系统提示词、Token 预算统计、队伍 `@` 自动补全与 Hover 预览卡的全部赛事数据（`records`、`teamTags`、`pitRecords`、`officialTeams`、`schedules`、`assignments`、`rankings`、`bannedTeams`）均按当前 `props.eventId` 严格过滤，杜绝跨赛事上下文串台。
 - **`navigation.ts` (`useNavigationStore`)**：
-  - 管理跨页面跳转前的滚动位置与上下文恢复（`EventTab = 'scout' | 'rankings' | 'history' | 'schedule' | 'whiteboard' | 'scouts' | 'ai' | 'pit' | 'playoff'`）。
-  - 持久化至 `sessionStorage` 键 `sp27_nav_pos_<eventId>`；提供 `saveEventPosition`、`getEventPosition`、`consumeEventPosition`（读取后删除）、`clearEventPosition`。
+  - 管理跨页面跳转前的滚动位置与上下文恢复（`EventTab = 'scout' | 'rankings' | 'history' | 'schedule' | 'whiteboard' | 'scouts' | 'ai' | 'pit' | 'pitbox' | 'playoff'`）。
+  - 持久化至 `sessionStorage` 键 `sp27_nav_pos_<eventId>`；内存态按时间戳保留最多 `10` 条赛事位置，提供 `saveEventPosition`、`getEventPosition`、`consumeEventPosition`（读取后删除）、`clearEventPosition`、`clearAllPositions`（登出时清理全部位置状态与 `sessionStorage`）。
+- **`pitBox.ts` (`usePitBoxStore`)**：
+  - **混合同步边界**：电池台账（`pit_batteries`）与赛程延误偏移（`pit_ops_state`）通过 TinyBase CRDT + WebRTC + `event_crdt_state` 队内实时同步（换电通过单次 `store.transaction()` 原子切换旧 `IN_ROBOT -> COOLDOWN` 并挂载新电池）；3D CAD 二进制资产存本机 IndexedDB（`sp27_cad_assets_v1`），模型单位、确定性 `nodePath` DOF 关节绑定与动作预设存 `localStorage['sp27_pitbox_local_v1_<eventId>']`，不进入 CRDT/WebRTC，支持 `.pitbox.json` 单文件导出导入。
+  - **按需加载与资源释放**：进入赛事时仅加载轻量本地配置（`loadEventState(eventId, { loadCadBinary: activeTab === 'pitbox' })`），切入 `PitBoxView` 时才按需调用 `ensureCadAssetLoaded()` 从 IndexedDB 读取 CAD 二进制并按需初始化 `WebGLRenderer`；离开 `PitBoxView` 时调用 `releaseCadAssetData()` 释放内存缓冲与 WebGL 资源；`events.ts` 删除赛事时同步清理 `sp27_pitbox_local_v1_<id>` 与 IndexedDB `sp27_cad_assets_v1` 中对应 `eventId` 资产；`user.ts` 登出时调用 `resetMemoryState()`。
 - **`playoff.ts` (`usePlayoffStore`)**：
   - **按赛事隔离的纯本地存储**：全部推演状态按 `eventId` 持久化至 `localStorage['sp27_playoff_v1_<eventId>']`（含 `bracketSize: 4 | 6 | 8`、`allianceSize: 2 | 3`、`alliances`、`overrides`、`scenarios`、已激活官网数据 `lastOfficialSnapshot`/`lastOfficialAlliances`/`lastOfficialTeamCount`/`lastOfficialSyncAt`、后台静默缓存 `cachedOfficialSnapshot`/`cachedOfficialAlliances`/`cachedOfficialTeamCount`/`cachedOfficialSyncAt` 与状态标记 `hasCachedUpdate`/`wasOfflineOrFailed`、`viewMode`、`highlightedAlliance`），并在 `events.ts` 删除赛事或 `clearAllLocalCache()` 时同步清除（读取旧版存储键时不强依赖新缓存字段，自动从 `lastOfficial*` 向下兼容回填）。
   - **刻意不跨用户同步设计边界（Deliberate Non-Cross-User-Sync Boundary）**：Playoff Mode **故意不接入** WebRTC DataChannel（不新增 `WebRtcMessage` 类型）、TinyBase CRDT 8 张表（见 `§10`）及后端 DB/HTTP 接口（零数据库表、零 Flyway 迁移）。原因在于季后赛推演与 What-If 假设属于个人/教练组战术沙盘，跨用户同步会导致成员间互相覆盖联盟配置与假设锁，同时纯本地化使离线 PWA 与静态云端托管场景零开销运行；跨设备/成员离线交流统一通过 `.playoff.json` 单文件导出/导入完成（见 `§16.4`）。
@@ -1923,7 +1928,7 @@ interface AiContextConfig {
     - **平时推演优先级与失效保护**：在同步覆盖之后的沙盘推演期间，单场严格执行 `manualOverride > officialResult > officialSchedule / predictedFavorite`（`0-0` 未出分占位识别为 `officialSchedule`「官方已排」并透传 `P#-##` 场次标识而不误标为已完赛 `OFFICIAL`），支持点击红/蓝行自由假设、单场恢复官方赛果与一键清空覆盖；上游联盟阵容或上游胜负变动导致某场参战联盟变化时，自动清理过期下游 `overrides` 且不误套用失效的官方旧场次比分。
   - **Web Worker 异步蒙特卡洛仿真（`playoffWorker.ts` + `playoffAsyncRunner.ts`）**：确定性路径在主线程即时计算，蒙特卡洛全盘采样与目标联盟 Swing Match 敏感度计算卸载至独立 Vite ESM Web Worker；`playoffAsyncRunner.ts` 实现 `60ms` 轻防抖合并、单调递增 `seq` 竞态丢弃、硬件核数自适应采样迭代（`hardwareConcurrency <= 4` 默认 `3000` 次，桌面端 `5000` 次），以及无 `Worker` 环境下的分片异步 Promise 降级。
 - **`inbox.ts` (`useInboxStore`)**：
-  - 管理站内系统通知（`messages: SystemMessage[]`，按 `msg.id` 幂等去重）与 P2P 直发消息发件箱（`outbox: DirectMessageOutboxItem[]`）。
+  - 管理站内系统通知（`messages: SystemMessage[]`，按 `msg.id` 幂等去重，上限 `200` 条）与 P2P 直发消息发件箱（`outbox: DirectMessageOutboxItem[]`，上限 `100` 条并优先保留 `PENDING_DELIVERY` / `DELIVERING` 待投递项）。
   - 按 `userStore.userId` 隔离持久化至 `localStorage`：`inbox-messages-<userId>` 与 `inbox-outbox-<userId>`；切换/登出用户时自动重载或清理。
 - **`toast.ts` (`useToastStore`)**：
   - 全局轻提示队列（`toasts: Toast[]`，支持 `error | success | info | warning`，默认 `3500ms`，同 `message + type + detail` 去重防刷屏）；`showError()` 自动经 `errorHelper.formatUserFriendlyError()` 转译后展示（默认 `4500ms`）。
@@ -1954,8 +1959,10 @@ interface AiContextConfig {
 | `localStorage` | `sp27_active_draft_<eventId>` | `useScoutingDraft.ts` | 桌面端比赛侦察未提交草稿 |
 | `localStorage` | `sp27_mobile_active_draft_<eventId>` | `useMobileWizardForm.ts` | 移动端向导比赛侦察未提交草稿 |
 | `localStorage` | `sp27_clock_anchor_<eventId>` | `services/clock/calibratedClock.ts` | 赛事校准时钟锚点偏移缓存 |
-| `localStorage` | `sp27_whiteboard_v1_<eventId>` | `useTacticalWhiteboard.ts` | 战术白板本地状态 |
+| `localStorage` | `sp27_whiteboard_v1_<eventId>` | `useTacticalWhiteboard.ts`, `whiteboardChains.ts` | 战术白板本地状态（含 `WhiteboardStroke` 可选多笔连线元数据 `chainId`/`order`/`linkedFromId` 与多行直接板面文本标注，向后兼容 v1） |
 | `localStorage` | `sp27_playoff_v1_<eventId>` | `stores/playoff.ts`, `stores/events.ts` | Playoff Mode 纯本地推演状态（赛制/阵容/假设锁/方案快照、已生效官网数据与离线恢复后台静默缓存，不跨用户同步） |
+| `localStorage` | `sp27_pitbox_local_v1_<eventId>` | `stores/pitBox.ts`, `stores/events.ts` | Pit Hub 纯本地 3D CAD 元数据、模型单位、DOF 关节绑定与动作预设（不进入 CRDT） |
+| `localStorage` | `sp27_pitbox_bat_logs_v1_<eventId>` | `stores/pitBox.ts`, `stores/events.ts` | Pit Hub 本地电池带载/充电/赛后检测趋势日志（每块电池最多保留 24 条） |
 | `localStorage` | `scoutingpro_rankings_custom_cols` | `useRankingsCustomColumns.ts` | 排行榜自定义显示列 |
 | `localStorage` | `sp27_ai_dock_open` / `sp27_ai_dock_width` / `sp27_ai_dock_expanded` / `sp27_ai_my_team_by_event` / `sp27_ai_active_profile_id` / `sp27_ai_voice_prefs` / `sp27_ai_mode` / `sp27_ai_thinking_mode` | `stores/aiModules/{aiDockState,aiProfiles}.ts`, `voiceCatalog.ts` | AI 侧边栏布局、我方队号、激活档案 ID、语音偏好、Ask/Turbo 模式与按次思考深度 |
 | `localStorage` | `sp27-cloud-pwa-url` / `sp27-custom-broker` / `sp27-disable-turn` | `MobileQrModal.vue`, `signaling.ts`, `clientSession.ts` | 云端 PWA 地址、自定义 MQTT/WS 信令、禁用 TURN 开关 |
@@ -1963,14 +1970,16 @@ interface AiContextConfig {
 | `sessionStorage` | `sp27_nav_pos_<eventId>` | `stores/navigation.ts` | 页面跳转滚动位置与 Tab 上下文 |
 | `sessionStorage` | `sp27-active-broker` | `LoginView.vue`, `QrScannerModal.vue`, `webrtc/index.ts` | 当前会话激活的信令 Broker 地址 |
 | `sessionStorage` | `sp27_sw_reloaded_at` | `utils/pwaUpdater.ts` | PWA Service Worker 自动更新防循环重载冷却时间戳 |
-| `IndexedDB` | `scoutingpro_security_v1` (`device_identity`, `trusted_peers`) | `utils/identityStore.ts` | ECDH/ECDSA P-256 设备密钥对与 TOFU 信任库 |
+| `IndexedDB` | `scoutingpro_security_v1` (`device_identity`, `trusted_peers`) | `utils/identityStore.ts` | ECDH/ECDSA P-256 设备密钥对与 TOFU 信任库（复用单例 IDB 连接，内存 `memTrustedPeers` 限 `200` 条 LRU） |
 | `IndexedDB` | `sp27_crdt_<eventId>` | `services/crdt/crdtPersistence.ts` | TinyBase MergeableStore 本地持久化 |
-| `IndexedDB` | `ScoutingPro_MobileMedia` | `services/mobilePhotoCache.ts` | 移动端 Pit 照片离线二进制缓存 |
+| `IndexedDB` | `ScoutingPro_MobileMedia` | `services/mobilePhotoCache.ts` | 移动端 Pit 照片离线二进制缓存（复用单例 IDB 连接，内存缓存限 `24` 条 LRU，已同步照片按需读取） |
+| `IndexedDB` | `sp27_cad_assets_v1` | `services/cadAssetStorage.ts`, `stores/pitBox.ts` | Pit Hub 离线 3D CAD 模型二进制（`.glb`/`.gltf`/`.fbx`/`.3mf`/`.stl`/`.obj`）与 SHA-256 去重缓存（复用单例 IDB 连接） |
 
 ### `16.4 离线包导出格式 (frontend/src/utils/offlineSync.ts) 与共享前端工具 (frontend/src/utils/)`
 - **离线包导出格式 (`offlineSync.ts` / `stores/playoff.ts`)**：
   - `.event` (`EventPackageFile`)：`{ format: 'SCOUTING_PRO_27_EVENT', version: 1, exportedAt, exportedBy: { userId, username, role }, event, schedule?, assignments? }`
-  - `.info` (`SyncPackageFile`)：`{ format: 'SCOUTING_PRO_27_SYNC', version: 1, packetType: 'CLIENT_PUSH' | 'HOST_BROADCAST', eventId, eventName, sender, target: { recipientType, targetUserId?, targetUsername? }, syncRange: { recordCount, hasCrdtSnapshot? }, exportedAt, payload: { records, teamTags?, hostSessionId?, crdtSnapshot? } }`（客户端导出时仅保留 `scouting_records`, `member_identities`, `pit_records`, `pit_photo_keys`, `team_tags` 五张表及本人记录）。
+  - `.info` (`SyncPackageFile`)：`{ format: 'SCOUTING_PRO_27_SYNC', version: 1, packetType: 'CLIENT_PUSH' | 'HOST_BROADCAST', eventId, eventName, sender, target: { recipientType, targetUserId?, targetUsername? }, syncRange: { recordCount, hasCrdtSnapshot? }, exportedAt, payload: { records, teamTags?, hostSessionId?, crdtSnapshot? } }`（客户端导出时仅保留 `scouting_records`, `member_identities`, `pit_records`, `pit_photo_keys`, `team_tags`, `pit_batteries`, `pit_ops_state` 七张表及本人记录）。
+  - `.pitbox.json` (`PitBoxPackageFile`)：`{ format: 'SCOUTING_PRO_27_PITBOX', version: 1, exportedAt, eventMeta?: { eventId?, eventName?, teamNumber? }, robotDisplayName?, modelUnit: 'm'|'mm'|'cm'|'in', assetMeta, embeddedModelBase64?, joints, presets, cameraPresets? }`（导出复用 `triggerFileDownload`，导入严格校验 schema 后落盘 IndexedDB 与 `sp27_pitbox_local_v1_<eventId>`）。
   - `.playoff.json` (`PlayoffPackageFile`)：`{ format: 'SCOUTING_PRO_27_PLAYOFF', version: 1, exportedAt, eventMeta?: { eventId?, eventName?, ftcYear?, ftcEventCode? }, bracketSize: 4 | 6 | 8, allianceSize: 2 | 3, alliances: PlayoffAlliance[], overrides: Record<string, 'red' | 'blue'>, scenarios: PlayoffScenario[], lastOfficialSnapshot?: OfficialMatch[], lastOfficialAlliances?: OfficialAlliance[], lastOfficialTeamCount?: number | null, lastOfficialSyncAt?: string | null }`。
     - **严格 Schema 校验**：导入时校验 JSON 可解析性与顶层对象、`format === 'SCOUTING_PRO_27_PLAYOFF'`、`version === 1`、`bracketSize ∈ {4, 6, 8}`、`allianceSize ∈ {2, 3}`、`alliances` 数组元素合法性（联盟号与 2/3 机队号）、`overrides` 枚举 `'red' | 'blue'`、可选 `lastOfficialSnapshot`/`lastOfficialAlliances`/`lastOfficialTeamCount` 与 `scenarios` 结构；非法或损坏 JSON 拒绝导入并明确报错。
     - **双模式导入**：`'replace'` 模式以导入内容覆盖当前赛事推演状态并持久化（若包含 `lastOfficialSnapshot`/`lastOfficialAlliances` 则同步恢复官网快照与后台缓存）；`'as_scenario'` 模式保留当前推演不变，将导入包保存为一个新的命名 `PlayoffScenario` 快照。
@@ -1986,3 +1995,10 @@ interface AiContextConfig {
   - `analytics/playoffBracketTemplates.ts`：FTC 官方 4 / 6 / 8 联盟双败拓扑模板、败者组交叉防过早重赛连线与条件 Grand Finals Bracket Reset。
   - `analytics/playoffEngine.ts`：纯 TypeScript 无 DOM/Vue 计算内核（`inferPlayoffFormatFromOfficialData`、`inferProvisionalAlliancesFromMatches`、`buildTeamStrengthMap`、`evaluateAllianceStrength`、`matchOfficialPlayoffResults`、`matchOfficialPlayoffSchedules`、`calculateMatchupWinProb`、`resolveProjectedBracket`、`simulatePlayoffMonteCarlo`、`computeSwingMatches`）。
   - `analytics/playoffWorker.ts` & `analytics/playoffAsyncRunner.ts`：Vite ESM Web Worker 入口与异步调度器（`60ms` 防抖、单调 `seq` 竞态丢弃、低核移动端 3,000 / 桌面端 5,000 自适应采样及无 `Worker` 异步 Promise 降级）。
+  - `cad/cadParseCore.ts`、`cad/cadThreeMfParser.ts`、`cad/cadParseWorker.ts`、`cad/cadWorkerRunner.ts`、`cad/cadModelLoader.ts`、`cad/cadKinematics.ts` & `cad/cadSceneOptimizer.ts`：生产级流式 Worker 3D 解析与加载流水线（`cadThreeMfParser.ts` 单次解压并过滤切片 G-code，以 4MB UTF-8 分块零 DOM 扫描 `.model` 与 Production `p:path` 多文件装配体，支持全部 6 种 3MF 单位、`<basematerials>`/`<m:colorgroup>`/`<m:pbmetallicdisplayproperties>` 智能分层索引复用与去冗余层级；`cadParseCore.ts` 支持流式分块 ASCII STL/OBJ、末尾填充与 RGB555 彩色二进制 STL、`o`/`g`/`usemtl` 多部件 OBJ 保留与顶点数颜色）；遵循依赖倒转原则由 `cadModelLoader.ts` 抽象注册表统一适配 `GLTFLoader`（`BASE_URL` Draco/Meshopt、外部 `.bin` 显式报错与法线补齐）、`FBXLoader`（`UnitScaleFactor` 识别、相机/灯光裁剪与 Phong/Lambert→PBR `MeshStandardMaterial` 升级）、Worker 3MF 分帧装配与共享材质/几何体池，支持 `CadLoadProgress` 阶段进度与 `AbortSignal` 取消加载；`cadAssetStorage.ts` 优先通过 IndexedDB `eventId` 索引按赛事查询与清理，真实 IDB 就绪时不再在内存常驻大体积二进制副本；`cadKinematics.ts` 保持纯场景图与运动学计算（确定性 `nodePath` 索引、Rest Pose 快照、Hinge/Slider 自由度变换、Cubic 预设插值与 Ghost/X-Ray Focus 材质隔离还原）。
+    - **渲染优化、阻尼惯性与装配体树设计取舍（`cadSceneOptimizer.ts` / `RobotCadStage.vue` / `CadKinematicsPanel.vue`）**：
+      - **单 RAF 防重入与静态场景冻结**：`renderTick` 使用 `isInRenderTick` 守卫拦截 `OrbitControls` `'change'` 事件的同步重入调度，彻底消除活跃帧内的 `requestAnimationFrame` 指数级倍增；`scene.matrixWorldAutoUpdate = false` 配合加载期一次性 `updateMatrixWorld(true)`，仅在 DOF 关节/爆炸/显隐/选中变更时执行定向脏更新，避免每帧对数千静态节点遍历计算矩阵。
+      - **WebGL2 `BatchedMesh` 合批代理与 Ghost 回退**：`buildCadBatchProxy` 按 `(materialRef, attributeLayout)` 对同材质同属性布局的非透明静态网格合批为 `THREE.BatchedMesh`（关闭 `perObjectFrustumCulled` 与 `sortObjects`，跳过负行列式镜像节点与多材质/骨骼/透明网格），并通过 `batchId -> sourceMesh -> nodePath` 反向映射保留逐部件射线拾取、`setVisibleAt` 显隐与 `syncMatrices()` 运动学同步；开启 Ghost X-Ray Focus 时自动停用合批代理并回退原始场景树以保障半透明隔离渲染，避免修改原始材质与几何体拓扑（有意不做会破坏轮廓的运行时减面 Worker）。
+      - **恒定角速度与帧率无关阻尼**：移除拖拽起止 `syncRendererSize()` 重建缓冲，改由 `computeStaticPixelRatio` 在加载期按面数/网格数静态分档（`>800k` 面或 `>1500` 网格锁定 `1`，`>300k` 面或 `>600` 网格上限 `1.5`）；`renderTick` 向 `controls.update(dt)` 传入夹紧至 `[0.001, 0.1]s` 的真实帧间隔，配合 `autoRotateSpeed = 2.5`（对应 `15°/s`）与基于 `1 - (1 - 0.055)^(dt*60)` 折算的阻尼系数实现跨刷新率一致的惯性手感。
+      - **Assemblies 树形折叠与父级连选**：`CadKinematicsPanel.vue` 基于 `parentPath` 重建树索引，默认展开至顶层模块（单包裹根节点多展开一层），保留 `selectedNodePath` 单选模型并在选定大模块时通过子树前缀高亮（`.in-selected-subtree`）与 3D `Box3Helper` 包围盒联动呈现全部子部件，折叠按钮使用原生 `<button>` 与 `aria-expanded`（最小 24×24 CSS 像素）。
+  - `pitbox/batteryEngine.ts` & `pitbox/nextMatchEngine.ts`：纯 TS 电池状态机/健康预警/智能选电推荐、双 `IN_ROBOT` 冲突检测与下一场倒计时/延误偏移/`< 20m` 换电提醒引擎。
