@@ -708,4 +708,60 @@ class FtcApiClientTest {
                 new FtcApiClient.CacheEntry(fixedClock, 45_000L, null, null, new JsonObject()));
         assertThat(client.getCacheSize()).isEqualTo(1);
     }
+
+    @Test
+    void testFetchNormalizedMatchesPreservesBothStartTimeAndActualStartTime() throws Exception {
+        String qualHybrid = """
+            {
+              "schedule": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "QUALIFICATION",
+                  "series": 0,
+                  "startTime": "2026-12-02T09:00:00Z",
+                  "actualStartTime": "2026-12-02T09:08:00Z",
+                  "scoreRedFinal": 110,
+                  "scoreRedFoul": 0,
+                  "scoreBlueFinal": 90,
+                  "scoreBlueFoul": 0,
+                  "teams": [
+                    {"teamNumber": 27570, "station": "Red1", "onField": true},
+                    {"teamNumber": 1001, "station": "Blue1", "onField": true}
+                  ]
+                },
+                {
+                  "matchNumber": 2,
+                  "tournamentLevel": "QUALIFICATION",
+                  "series": 0,
+                  "startTime": "2026-12-02T09:06:00Z",
+                  "teams": [
+                    {"teamNumber": 27570, "station": "Red1", "onField": true},
+                    {"teamNumber": 1002, "station": "Blue1", "onField": true}
+                  ]
+                }
+              ]
+            }
+            """;
+
+        mockServer.createContext("/v2.0/2026/schedule/TIMING_EVT/qual/hybrid", exchange -> {
+            byte[] bytes = qualHybrid.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+
+        FtcApiClient client = new FtcApiClient("http://127.0.0.1:" + mockPort, "testuser", "testtoken");
+        JsonArray matches = client.fetchNormalizedMatches(2026, "TIMING_EVT", "qual");
+
+        assertThat(matches).hasSize(2);
+        JsonObject m1 = matches.get(0).getAsJsonObject();
+        assertThat(m1.get("startTime").getAsString()).isEqualTo("2026-12-02T09:00:00Z");
+        assertThat(m1.get("actualStartTime").getAsString()).isEqualTo("2026-12-02T09:08:00Z");
+
+        JsonObject m2 = matches.get(1).getAsJsonObject();
+        assertThat(m2.get("startTime").getAsString()).isEqualTo("2026-12-02T09:06:00Z");
+        assertThat(m2.has("actualStartTime")).isFalse();
+    }
 }

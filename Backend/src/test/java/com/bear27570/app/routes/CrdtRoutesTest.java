@@ -1484,13 +1484,15 @@ class CrdtRoutesTest {
             JsonObject opsCells = opsRows.getAsJsonArray("ops").get(0).getAsJsonObject();
             assertThat(opsCells.getAsJsonArray("delayOffsetMin").get(0).getAsInt()).isEqualTo(180);
             assertThat(opsCells.getAsJsonArray("avgMatchIntervalMin").get(0).getAsInt()).isEqualTo(1);
+            assertThat(opsCells.getAsJsonArray("autoPredictEnabled").get(0).getAsBoolean()).isTrue();
 
-            // Negative delayOffsetMin clamping (-500 -> -60)
+            // Negative delayOffsetMin clamping (-500 -> -60) and explicit autoPredictEnabled = false
             tables.put("pit_ops_state", Map.of(
                     "ops", new LinkedHashMap<>(Map.of(
                             "eventId", eventId,
                             "targetTeamNumber", 27570,
-                            "delayOffsetMin", -500
+                            "delayOffsetMin", -500,
+                            "autoPredictEnabled", false
                     ))
             ));
             JsonObject putNegReq = new JsonObject();
@@ -1506,9 +1508,10 @@ class CrdtRoutesTest {
             assertThat(getNegRes.code()).isEqualTo(200);
             JsonObject savedNegTables = JsonParser.parseString(getNegRes.body().string()).getAsJsonObject()
                     .get("snapshot").getAsJsonArray().get(0).getAsJsonArray().get(0).getAsJsonObject();
-            assertThat(savedNegTables.getAsJsonArray("pit_ops_state").get(0).getAsJsonObject()
-                    .getAsJsonArray("ops").get(0).getAsJsonObject()
-                    .getAsJsonArray("delayOffsetMin").get(0).getAsInt()).isEqualTo(-60);
+            JsonObject savedNegOps = savedNegTables.getAsJsonArray("pit_ops_state").get(0).getAsJsonObject()
+                    .getAsJsonArray("ops").get(0).getAsJsonObject();
+            assertThat(savedNegOps.getAsJsonArray("delayOffsetMin").get(0).getAsInt()).isEqualTo(-60);
+            assertThat(savedNegOps.getAsJsonArray("autoPredictEnabled").get(0).getAsBoolean()).isFalse();
         });
     }
 }

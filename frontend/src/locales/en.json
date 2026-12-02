@@ -1051,7 +1051,19 @@
     "btn_audit_top5": "Top 5 Discrepancies",
     "btn_audit_modal_title": "View summary of top 5 matches with highest score discrepancies",
     "discrepancy_warning_tooltip": "[Audit Warning] Significant difference from official score. Click for details.",
-    "ftc_bound_title": "FTC Event: {code} ({year})"
+    "ftc_bound_title": "FTC Event: {code} ({year})",
+    "pace_delay_late": "{min}m behind",
+    "pace_delay_early": "{min}m ahead",
+    "pace_on_time": "On Schedule",
+    "pace_efficiency": "Efficiency {pct}%",
+    "pace_interval_cmp": "{actual}m/match (sched {sched}m)",
+    "pace_interval_only": "{actual}m/match",
+    "pace_outliers_filtered": "{count} spike filtered",
+    "pace_naive_cmp": "raw avg {naive}m/match",
+    "pace_projected_finish": "Est. end {time}",
+    "pace_outlier_badge": "Incident +{min}m",
+    "pace_outlier_row_tip": "{from}→{to} took {actual}m (sched {sched}m) — excluded from pace model",
+    "pace_sched_pred_tip": "Scheduled {sched} → Predicted {pred}"
   },
   "audit": {
     "modal_title": "Official Score Reconciliation · Top 5 Discrepancies",
@@ -2097,6 +2109,19 @@
     "action_diagnose": "Load Test / Inspect",
     "action_retire": "Retire",
     "active_robot_battery": "In Robot",
-    "no_battery_mounted": "None Mounted"
+    "no_battery_mounted": "None Mounted",
+    "auto_predict_on": "Auto Forecast ON",
+    "auto_predict_off": "Auto Forecast OFF",
+    "auto_predict_hint": "Auto-calibrates live delay & pace (outlier incidents excluded)",
+    "manual_fine_tune_label": "Manual Fine-Tune",
+    "pace_summary_line": "Eff. {pct}% · {actual}m/match (sched {sched}m)",
+    "pace_summary_actual_only": "Clean pace {actual}m/match",
+    "outliers_filtered_pill": "{count} incident(s) excluded",
+    "outlier_item_desc": "{from} → {to}: {actual}m (sched {sched}m, +{excess}m spike)",
+    "outlier_naive_note": "Without outlier filter: {naive}m/match",
+    "upcoming_forecast_toggle": "Schedule Forecast ({count})",
+    "forecast_sched_time": "Sched {time}",
+    "forecast_pred_time": "Est {time}",
+    "forecast_level_end": "Est. {level} finish: {time}"
   }
 }

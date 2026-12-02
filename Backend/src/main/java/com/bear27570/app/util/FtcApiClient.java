@@ -232,6 +232,7 @@ public class FtcApiClient {
         String rawDesc = getStrCI(m, "", "description", "Description");
         String description = rawDesc.isBlank() ? null : (rawDesc.length() <= 120 ? rawDesc : rawDesc.substring(0, 120));
         String startTime = getStrCI(m, "", "startTime", "StartTime", "actualStartTime", "ActualStartTime");
+        String actualStartTime = getStrCI(m, "", "actualStartTime", "ActualStartTime");
 
         JsonObject normMatch = new JsonObject();
         normMatch.addProperty("matchNum", matchNum);
@@ -243,6 +244,9 @@ public class FtcApiClient {
         }
         if (!startTime.isBlank()) {
             normMatch.addProperty("startTime", startTime);
+        }
+        if (!actualStartTime.isBlank()) {
+            normMatch.addProperty("actualStartTime", actualStartTime);
         }
 
         Integer scoreRedFinal = getNullableIntCI(m, "scoreRedFinal", "ScoreRedFinal");

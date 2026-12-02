@@ -1195,6 +1195,10 @@ public class CrdtProjectionService {
             long manualEpoch = (Double.isFinite(rawManualEpoch) && rawManualEpoch >= 0.0) ? (long) Math.floor(rawManualEpoch) : 0L;
             rowMutated |= clampNumberCell(cellsObj, "manualTargetEpochMs", manualEpoch);
 
+            boolean autoPredictEnabled = !row.has("autoPredictEnabled") || row.get("autoPredictEnabled").isJsonNull()
+                    || getBool(row, "autoPredictEnabled", true);
+            rowMutated |= clampBooleanCell(cellsObj, "autoPredictEnabled", autoPredictEnabled);
+
             rowMutated |= clampStringCell(cellsObj, "updatedBy", truncate(getStr(row, "updatedBy", "").trim(), 64));
 
             double rawUpdatedAt = getDouble(row, "updatedAt", 0.0);

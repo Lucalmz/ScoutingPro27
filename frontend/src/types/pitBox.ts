@@ -151,6 +151,7 @@ export interface PitOpsState {
   manualCurrentMatchNum: number
   avgMatchIntervalMin: number
   manualTargetEpochMs: number
+  autoPredictEnabled?: boolean
   updatedBy: string
   updatedAt: number
 }

@@ -936,6 +936,8 @@ export function clampPitOpsState(raw: Partial<PitOpsState> & { eventId: string }
   const updatedAtNum = Number(raw.updatedAt)
   const updatedAt = Number.isFinite(updatedAtNum) && updatedAtNum >= 0 ? Math.floor(updatedAtNum) : 0
 
+  const autoPredictEnabled = raw.autoPredictEnabled !== false
+
   return {
     eventId: (raw.eventId || '').trim(),
     targetTeamNumber,
@@ -943,6 +945,7 @@ export function clampPitOpsState(raw: Partial<PitOpsState> & { eventId: string }
     manualCurrentMatchNum,
     avgMatchIntervalMin,
     manualTargetEpochMs,
+    autoPredictEnabled,
     updatedBy: (raw.updatedBy ?? '').trim().slice(0, 64),
     updatedAt
   }
@@ -957,6 +960,7 @@ export function writePitOpsStateToCrdt(store: MergeableStore, ops: PitOpsState):
     manualCurrentMatchNum: clean.manualCurrentMatchNum,
     avgMatchIntervalMin: clean.avgMatchIntervalMin,
     manualTargetEpochMs: clean.manualTargetEpochMs,
+    autoPredictEnabled: clean.autoPredictEnabled !== false,
     updatedBy: clean.updatedBy,
     updatedAt: clean.updatedAt
   })
@@ -975,6 +979,7 @@ export function readPitOpsStateFromCrdt(store: MergeableStore, eventId?: string)
     manualCurrentMatchNum: typeof row.manualCurrentMatchNum === 'number' ? row.manualCurrentMatchNum : 0,
     avgMatchIntervalMin: typeof row.avgMatchIntervalMin === 'number' ? row.avgMatchIntervalMin : 7,
     manualTargetEpochMs: typeof row.manualTargetEpochMs === 'number' ? row.manualTargetEpochMs : 0,
+    autoPredictEnabled: row.autoPredictEnabled !== false,
     updatedBy: typeof row.updatedBy === 'string' ? row.updatedBy : '',
     updatedAt: typeof row.updatedAt === 'number' ? row.updatedAt : 0
   })

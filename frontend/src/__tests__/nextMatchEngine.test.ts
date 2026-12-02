@@ -177,4 +177,55 @@ describe('nextMatchEngine', () => {
     expect(status.remainingMs).toBe(12 * 60_000)
     expect(resolveTargetTeamNumber(makeOps({ targetTeamNumber: 0 }), 'evt-1', { 'evt-1': 12345 })).toBe(12345)
   })
+
+  it('automatically applies outlier-filtered pace prediction when autoPredictEnabled is true and respects manual mode toggle', () => {
+    const t0 = Date.parse('2026-12-02T09:00:00.000Z')
+    // Q1..Q5 played (Q3->Q4 has 25m spike incident; clean pace = 8m vs 6m sched; Q5 actual = 49m vs 24m sched => +25m)
+    // Team 27570 plays next in Q7 (sched 36m). Predicted Q6 = 57m, Q7 = 65m.
+    const actualOffsets = [0, 8, 16, 41, 49]
+    const officialMatches: OfficialMatch[] = []
+    for (let m = 1; m <= 7; m++) {
+      const played = m <= 5
+      officialMatches.push({
+        matchNum: m,
+        tournamentLevel: 'QUALIFICATION',
+        series: 0,
+        startTime: new Date(t0 + (m - 1) * 6 * 60_000).toISOString(),
+        actualStartTime: played ? new Date(t0 + actualOffsets[m - 1]! * 60_000).toISOString() : null,
+        scores: played
+          ? {
+              red: { penaltyPointsCommitted: 0, totalPointsNp: 50, finalScore: 50 },
+              blue: { penaltyPointsCommitted: 0, totalPointsNp: 40, finalScore: 40 }
+            }
+          : null,
+        teams: m === 7 ? [{ teamNumber: 27570, alliance: 'Red', onField: true }] : [{ teamNumber: 1111, alliance: 'Red', onField: true }]
+      })
+    }
+
+    const timeline = buildTeamMatchTimeline(27570, officialMatches, [])
+    const nowMs = t0 + 50 * 60_000
+
+    const autoStatus = computeNextMatchStatus({
+      nowMs,
+      timeline,
+      opsState: makeOps({ autoPredictEnabled: true, delayOffsetMin: 2 }),
+      activeInRobotBattery: null,
+      allEventOfficialMatches: officialMatches
+    })
+    expect(autoStatus.source).toBe('auto_predicted')
+    // 65m - 50m = 15m + 2m manual fine-tune = 17m
+    expect(autoStatus.remainingMs).toBe(17 * 60_000)
+    expect(autoStatus.prediction.activeStats?.outlierCount).toBe(1)
+
+    const manualStatus = computeNextMatchStatus({
+      nowMs,
+      timeline,
+      opsState: makeOps({ autoPredictEnabled: false, delayOffsetMin: 5 }),
+      activeInRobotBattery: null,
+      allEventOfficialMatches: officialMatches
+    })
+    expect(manualStatus.source).toBe('official_time')
+    // Q7 sched (36m) + 5m manual offset - 50m now = -9m
+    expect(manualStatus.remainingMs).toBe(-9 * 60_000)
+  })
 })

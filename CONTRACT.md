@@ -1008,7 +1008,7 @@ interface FormulaValidationErrorResponse {
 | `assignments` | `series > 0 ? ${LEVEL}_S${series}_${matchNumber}_${station} : ${LEVEL}_${matchNumber}_${station}` | `id`, `eventId`, `matchNumber: number`, `tournamentLevel` (`'QUALIFICATION' \| 'PLAYOFF'`), `series: number`, `station`, `teamNumber: number`, `scoutId`, `scoutName`, `isDeleted: boolean` | `isDeleted=true` 硬删 `scout_assignments`；否则 `MERGE KEY(event_id, match_number, tournament_level, series, station)` |
 | `member_identities` | `${userId}::${deviceId}` | `eventId`, `userId`, `deviceId`, `signingPubKeyHex`, `trustedAt: number`, `hostPubKey`, `hostSig` | **仅存快照，不投影至关系表**；供 `EcdsaRecordVerifier` 与前端 P2P 验签读取 |
 | `pit_batteries` | `batteryId` | `id`, `eventId`, `label`, `tagColor`, `status`, `chemistry` (`'NIMH_12V'\|'SLA_12V'`), `voltageV: number`, `internalResistanceMOhm: number`, `loadedVoltageV: number`, `loadTestCurrentA: number`, `postChargeVoltageV: number`, `chargedAt: number`, `lastChargeDurationMin: number`, `lastChargedMah: number`, `lastMeasuredAt: number`, `skippedCooldown: boolean`, `baselineIrMOhm: number`, `postMatchVoltageV: number`, `cycleCount: number`, `lastMatchKey`, `statusChangedAt: number`, `cooldownMinutes: number`, `chargeTargetMinutes: number`, `healthGrade`, `notes`, `updatedBy`, `isDeleted: boolean` | **仅存快照（零 Flyway 迁移）**；全队协同可写，`CrdtProjectionService.sanitizePitBoxTables` 执行跨赛事隔离、字段长度与数值范围钳位及 64 行上限 |
-| `pit_ops_state` | `'ops'` | `eventId`, `targetTeamNumber: number`, `delayOffsetMin: number`, `manualCurrentMatchNum: number`, `avgMatchIntervalMin: number`, `manualTargetEpochMs: number`, `updatedBy`, `updatedAt: number` | **仅存快照（零 Flyway 迁移）**；全队协同可写，仅保留 `rowId='ops'`，后端钳位 `delayOffsetMin ∈ [-60,180]` 等边界 |
+| `pit_ops_state` | `'ops'` | `eventId`, `targetTeamNumber: number`, `delayOffsetMin: number`, `manualCurrentMatchNum: number`, `avgMatchIntervalMin: number`, `manualTargetEpochMs: number`, `autoPredictEnabled: boolean`, `updatedBy`, `updatedAt: number` | **仅存快照（零 Flyway 迁移）**；全队协同可写，仅保留 `rowId='ops'`，后端钳位 `delayOffsetMin ∈ [-60,180]`、`autoPredictEnabled`（缺省 `true`）等边界 |
 
 ### 10.2 接口契约
 
@@ -1065,6 +1065,7 @@ interface FormulaValidationErrorResponse {
     series: number;          // >= 0，QUALIFICATION 为 0
     description?: string;    // 最长 120 字符
     startTime?: string;
+    actualStartTime?: string; // 来自官方 schedule/hybrid 或 matches 的实际开赛时间（若存在）
     scores: {
       red: { penaltyPointsCommitted: number; totalPointsNp: number; finalScore: number; totalTips?: number };
       blue: { penaltyPointsCommitted: number; totalPointsNp: number; finalScore: number; totalTips?: number };
@@ -2001,4 +2002,4 @@ interface AiContextConfig {
       - **WebGL2 `BatchedMesh` 合批代理与 Ghost 回退**：`buildCadBatchProxy` 按 `(materialRef, attributeLayout)` 对同材质同属性布局的非透明静态网格合批为 `THREE.BatchedMesh`（关闭 `perObjectFrustumCulled` 与 `sortObjects`，跳过负行列式镜像节点与多材质/骨骼/透明网格），并通过 `batchId -> sourceMesh -> nodePath` 反向映射保留逐部件射线拾取、`setVisibleAt` 显隐与 `syncMatrices()` 运动学同步；开启 Ghost X-Ray Focus 时自动停用合批代理并回退原始场景树以保障半透明隔离渲染，避免修改原始材质与几何体拓扑（有意不做会破坏轮廓的运行时减面 Worker）。
       - **恒定角速度与帧率无关阻尼**：移除拖拽起止 `syncRendererSize()` 重建缓冲，改由 `computeStaticPixelRatio` 在加载期按面数/网格数静态分档（`>800k` 面或 `>1500` 网格锁定 `1`，`>300k` 面或 `>600` 网格上限 `1.5`）；`renderTick` 向 `controls.update(dt)` 传入夹紧至 `[0.001, 0.1]s` 的真实帧间隔，配合 `autoRotateSpeed = 2.5`（对应 `15°/s`）与基于 `1 - (1 - 0.055)^(dt*60)` 折算的阻尼系数实现跨刷新率一致的惯性手感。
       - **Assemblies 树形折叠与父级连选**：`CadKinematicsPanel.vue` 基于 `parentPath` 重建树索引，默认展开至顶层模块（单包裹根节点多展开一层），保留 `selectedNodePath` 单选模型并在选定大模块时通过子树前缀高亮（`.in-selected-subtree`）与 3D `Box3Helper` 包围盒联动呈现全部子部件，折叠按钮使用原生 `<button>` 与 `aria-expanded`（最小 24×24 CSS 像素）。
-  - `pitbox/batteryEngine.ts` & `pitbox/nextMatchEngine.ts`：纯 TS 电池状态机/健康预警/智能选电推荐、双 `IN_ROBOT` 冲突检测与下一场倒计时/延误偏移/`< 20m` 换电提醒引擎。
+  - `pitbox/batteryEngine.ts`、`pitbox/schedulePredictor.ts` & `pitbox/nextMatchEngine.ts`：纯 TS 电池状态机/健康预警/智能选电推荐、双 `IN_ROBOT` 冲突检测、以及自动赛程延误探测与进度预测引擎（基于官方 `startTime` 与 `actualStartTime` 按赛段独立建模，采用 50% 崩溃点 **Median + MAD** 稳健离群检测自动剔除突发故障导致的两场异常大间隔个例与超过 25 分钟的计划中场休赛间隔，对正常内点施加 `0.85^age` 指数衰减近因加权估算运行效率 `efficiencyPct` 与 `paceRatio ∈ [0.65, 2.25]`，结合当前累计延后与 `CalibratedMonotonicClock` 实时底线逐场递推未来开赛时间；无 `actualStartTime` 时自动退化为实时超期延误检测，并在 `NextMatchCountdownCard.vue` 与 `ScheduleManager.vue` 双端展示）。

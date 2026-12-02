@@ -103,6 +103,7 @@ function createDefaultOpsState(eventId: string): PitOpsState {
     manualCurrentMatchNum: 0,
     avgMatchIntervalMin: 7,
     manualTargetEpochMs: 0,
+    autoPredictEnabled: true,
     updatedBy: '',
     updatedAt: 0
   }
@@ -808,7 +809,8 @@ export const usePitBoxStore = defineStore('pitBox', () => {
       opsState: opsState.value,
       activeInRobotBattery: activeInRobotBattery.value,
       brokenMatchKeys: brokenKeys,
-      allEventOfficialMatches: recordStore.officialMatches
+      allEventOfficialMatches: recordStore.officialMatches,
+      allEventSchedules: scheduleStore.schedules
     })
     const recommendation = recommendNextBattery(batteries.value, nowMs, brokenKeys)
     return {

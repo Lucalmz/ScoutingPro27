@@ -22,6 +22,8 @@ import {
 } from '@/utils/tournament'
 import { useConfirm } from '@/composables/useConfirm'
 import { getKnownScouts } from '@/services/scoutStorage'
+import { getCalibratedClockForEvent } from '@/services/clock'
+import { predictEventSchedule, type PredictedMatchTiming } from '@/utils/pitbox/schedulePredictor'
 
 const props = defineProps<{
   event: ScoutingEvent | null
@@ -171,16 +173,67 @@ function onRowClick(matchNumber: number, e: MouseEvent, tournamentLevel?: string
   scheduleStore.toggleMatchSelection(matchNumber, tournamentLevel, series)
 }
 
+const nowTickMs = ref(Date.now())
+const showPaceOutliers = ref(false)
+let paceClockTimer: ReturnType<typeof setInterval> | null = null
+
+function refreshPaceClock() {
+  try {
+    nowTickMs.value = props.event?.id ? getCalibratedClockForEvent(props.event.id).now() : Date.now()
+  } catch {
+    nowTickMs.value = Date.now()
+  }
+}
+
 onMounted(() => {
   window.addEventListener('mouseup', onWindowMouseUp)
   if (props.event?.id) {
     scheduleStore.loadSchedule(props.event.id)
   }
+  refreshPaceClock()
+  paceClockTimer = setInterval(refreshPaceClock, 15_000)
 })
 
 onUnmounted(() => {
   window.removeEventListener('mouseup', onWindowMouseUp)
+  if (paceClockTimer) {
+    clearInterval(paceClockTimer)
+    paceClockTimer = null
+  }
 })
+
+const schedulePrediction = computed(() =>
+  predictEventSchedule({
+    officialMatches: recordStore.officialMatches,
+    schedules: scheduleStore.schedules,
+    nowMs: nowTickMs.value
+  })
+)
+
+const activePaceStats = computed(() => schedulePrediction.value.activeStats)
+
+const showPaceBanner = computed(() => {
+  const st = activePaceStats.value
+  if (!st) return false
+  return (
+    st.hasActualTiming ||
+    st.currentDelayMin !== null ||
+    schedulePrediction.value.upcomingForecast.some((m) => m.scheduledStartMs !== null)
+  )
+})
+
+function getMatchTiming(matchNumber: number, tournamentLevel?: string, series = 0): PredictedMatchTiming | null {
+  const normLevel = normalizeTournamentLevel(tournamentLevel)
+  const normSeries = normalizeMatchSeries(series, normLevel)
+  const key = getMatchCompositeKey(matchNumber, normLevel, normSeries)
+  return schedulePrediction.value.matchTimingsByKey[key] ?? null
+}
+
+function formatShortClock(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '--:--'
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
 
 export interface AvailableScoutItem {
   id: string
@@ -596,6 +649,82 @@ function enter(el: Element, done: () => void) {
       </div>
     </Transition>
 
+    <!-- 自动赛程延误探测与效率预估条 -->
+    <div v-if="showPaceBanner && activePaceStats" class="schedule-pace-banner" data-testid="schedule-pace-banner">
+      <div class="pace-banner-main">
+        <span class="material-icons pace-banner-icon">schedule</span>
+        <span
+          v-if="activePaceStats.currentDelayMin !== null"
+          class="pace-status-badge"
+          :class="{
+            late: activePaceStats.currentDelayMin > 0,
+            early: activePaceStats.currentDelayMin < 0,
+            ontime: activePaceStats.currentDelayMin === 0
+          }"
+        >
+          {{
+            activePaceStats.currentDelayMin > 0
+              ? t('schedule.pace_delay_late', { min: activePaceStats.currentDelayMin })
+              : activePaceStats.currentDelayMin < 0
+                ? t('schedule.pace_delay_early', { min: activePaceStats.currentDelayMin })
+                : t('schedule.pace_on_time')
+          }}
+        </span>
+        <span v-else class="pace-status-badge ontime">
+          {{ t('schedule.pace_on_time') }}
+        </span>
+
+        <span v-if="activePaceStats.efficiencyPct !== null" class="pace-metric-item">
+          <strong>{{ t('schedule.pace_efficiency', { pct: activePaceStats.efficiencyPct }) }}</strong>
+          <template v-if="activePaceStats.robustActualIntervalMin !== null && activePaceStats.scheduledIntervalMin !== null">
+            · {{
+              t('schedule.pace_interval_cmp', {
+                actual: activePaceStats.robustActualIntervalMin.toFixed(1),
+                sched: activePaceStats.scheduledIntervalMin.toFixed(1)
+              })
+            }}
+          </template>
+          <template v-else-if="activePaceStats.robustActualIntervalMin !== null">
+            · {{ t('schedule.pace_interval_only', { actual: activePaceStats.robustActualIntervalMin.toFixed(1) }) }}
+          </template>
+        </span>
+
+        <button
+          v-if="activePaceStats.rejectedOutliers.length > 0"
+          type="button"
+          class="pace-outlier-btn"
+          @click="showPaceOutliers = !showPaceOutliers"
+        >
+          <span class="material-icons">filter_alt</span>
+          <span>{{ t('schedule.pace_outliers_filtered', { count: activePaceStats.rejectedOutliers.length }) }}</span>
+          <template v-if="activePaceStats.naiveActualIntervalMin !== null">
+            ({{ t('schedule.pace_naive_cmp', { naive: activePaceStats.naiveActualIntervalMin.toFixed(1) }) }})
+          </template>
+        </button>
+
+        <span v-if="activePaceStats.projectedFinishMs" class="pace-finish-tag">
+          {{ t('schedule.pace_projected_finish', { time: formatShortClock(activePaceStats.projectedFinishMs) }) }}
+        </span>
+      </div>
+
+      <div v-if="showPaceOutliers && activePaceStats.rejectedOutliers.length > 0" class="pace-outliers-drawer">
+        <div
+          v-for="out in activePaceStats.rejectedOutliers"
+          :key="`${out.fromKey}-${out.toKey}`"
+          class="pace-outlier-item"
+        >
+          {{
+            t('schedule.pace_outlier_row_tip', {
+              from: out.fromBadge,
+              to: out.toBadge,
+              actual: out.actualIntervalMin.toFixed(1),
+              sched: out.scheduledIntervalMin !== null ? out.scheduledIntervalMin.toFixed(1) : '--'
+            })
+          }}
+        </div>
+      </div>
+    </div>
+
     <!-- 赛程列表为空时的占位 -->
     <div v-if="scheduleStore.schedules.length === 0" class="empty-schedule-card">
       <span class="material-icons empty-icon">calendar_month</span>
@@ -651,6 +780,53 @@ function enter(el: Element, done: () => void) {
             <td class="td-match">
               <div class="match-cell-stack">
                 <div class="match-badge">{{ formatMatchBadge(sched) }}</div>
+                <div
+                  v-if="getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.predictedStartMs"
+                  class="match-time-pill"
+                  :class="{
+                    played: getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.isPlayed,
+                    late: (getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.delayMin ?? 0) > 0,
+                    early: (getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.delayMin ?? 0) < 0
+                  }"
+                  :title="
+                    getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.scheduledStartMs
+                      ? t('schedule.pace_sched_pred_tip', {
+                          sched: formatShortClock(getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.scheduledStartMs),
+                          pred: formatShortClock(getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.predictedStartMs)
+                        })
+                      : ''
+                  "
+                >
+                  <span>{{ formatShortClock(getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.predictedStartMs) }}</span>
+                  <span
+                    v-if="(getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.delayMin ?? 0) !== 0"
+                    class="match-time-delta"
+                  >
+                    {{
+                      (getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.delayMin ?? 0) > 0
+                        ? `+${getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.delayMin}m`
+                        : `${getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.delayMin}m`
+                    }}
+                  </span>
+                </div>
+                <div
+                  v-if="getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)?.incomingOutlier"
+                  class="match-outlier-tag"
+                  :title="
+                    t('schedule.pace_outlier_row_tip', {
+                      from: getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.incomingOutlier!.fromBadge,
+                      to: getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.incomingOutlier!.toBadge,
+                      actual: getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.incomingOutlier!.actualIntervalMin.toFixed(1),
+                      sched: getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.incomingOutlier!.scheduledIntervalMin?.toFixed(1) ?? '--'
+                    })
+                  "
+                >
+                  {{
+                    t('schedule.pace_outlier_badge', {
+                      min: Math.round(getMatchTiming(sched.matchNumber, sched.tournamentLevel, sched.series || 0)!.incomingOutlier!.excessMin)
+                    })
+                  }}
+                </div>
                 <div v-if="sched.description" class="match-desc-sub" :title="sched.description">{{ sched.description }}</div>
                 <div class="match-action-pills">
                   <button

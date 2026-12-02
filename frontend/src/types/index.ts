@@ -149,6 +149,7 @@ export interface OfficialMatch {
   series?: number
   description?: string | null
   startTime?: string | null
+  actualStartTime?: string | null
   scores: {
     red: { penaltyPointsCommitted: number; totalPointsNp: number; finalScore?: number; totalTips?: number }
     blue: { penaltyPointsCommitted: number; totalPointsNp: number; finalScore?: number; totalTips?: number }

@@ -239,6 +239,9 @@ onBeforeUnmount(() => {
           <div style="text-align: end;">
             <div style="font-size: 12px; color: var(--muted-foreground);">
               {{ fsSnapshot.timeline.nextMatch ? fsSnapshot.timeline.nextMatch.badge : t('pitbox.next_match_title') }}
+              <template v-if="fsSnapshot.countdown.prediction.activeStats?.efficiencyPct">
+                · {{ t('schedule.pace_efficiency', { pct: fsSnapshot.countdown.prediction.activeStats.efficiencyPct }) }}
+              </template>
             </div>
             <div class="fs-countdown-time">{{ fsSnapshot.countdown.formattedCountdown }}</div>
           </div>

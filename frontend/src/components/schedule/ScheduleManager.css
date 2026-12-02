@@ -832,3 +832,132 @@
   white-space: nowrap;
 }
 
+.schedule-pace-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.pace-banner-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: var(--muted-foreground);
+}
+
+.pace-banner-icon {
+  font-size: 16px;
+  color: var(--primary);
+}
+
+.pace-status-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pace-status-badge.late {
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+  color: var(--status-warning);
+}
+
+.pace-status-badge.early,
+.pace-status-badge.ontime {
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success);
+}
+
+.pace-metric-item {
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.pace-outlier-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.pace-outlier-btn .material-icons {
+  font-size: 14px;
+  color: var(--primary);
+}
+
+.pace-finish-tag {
+  margin-left: auto;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.pace-outliers-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 0.76rem;
+  color: var(--muted-foreground);
+}
+
+.match-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-recessed);
+  color: var(--foreground);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.match-time-pill.late {
+  border-color: var(--status-warning-border);
+  color: var(--status-warning);
+}
+
+.match-time-pill.early {
+  border-color: var(--status-success-border);
+  color: var(--status-success);
+}
+
+.match-time-pill.played {
+  opacity: 0.85;
+}
+
+.match-time-delta {
+  font-weight: 700;
+}
+
+.match-outlier-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--status-error-bg);
+  border: 1px solid var(--status-error-border);
+  color: var(--status-error);
+  font-size: 0.65rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+

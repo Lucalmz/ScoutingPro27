@@ -8,12 +8,13 @@ import {
   normalizeTournamentLevel
 } from '@/utils/tournament'
 import { diagnoseBattery } from './batteryEngine'
+import { predictEventSchedule, type EventSchedulePrediction } from './schedulePredictor'
 
 export const QUEUEING_THRESHOLD_MS = 8 * 60_000
 export const SWAP_WARNING_THRESHOLD_MS = 20 * 60_000
 
 export type MatchPrepPhase = 'idle' | 'charging_window' | 'prep_warn' | 'queueing'
-export type CountdownTimeSource = 'manual_timer' | 'official_time' | 'manual_pace' | 'none'
+export type CountdownTimeSource = 'manual_timer' | 'auto_predicted' | 'official_time' | 'manual_pace' | 'none'
 
 export interface TimelineMatchEntry {
   key: string
@@ -24,6 +25,8 @@ export interface TimelineMatchEntry {
   description: string | null
   startTime: string | null
   startTimeMs: number | null
+  actualStartTime: string | null
+  actualStartTimeMs: number | null
   isPlayed: boolean
   ourAlliance: 'red' | 'blue'
   redTeams: number[]
@@ -50,6 +53,7 @@ export interface NextMatchCountdownStatus {
   needsBatterySwapWarning: boolean
   swapWarningReasonKey: string | null
   formattedCountdown: string
+  prediction: EventSchedulePrediction
 }
 
 export function resolveTargetTeamNumber(
@@ -148,6 +152,8 @@ export function buildTeamMatchTimeline(
       description: s.description ?? null,
       startTime: null,
       startTimeMs: null,
+      actualStartTime: null,
+      actualStartTimeMs: null,
       isPlayed,
       ourAlliance,
       redTeams,
@@ -174,6 +180,8 @@ export function buildTeamMatchTimeline(
     const ourAlliance: 'red' | 'blue' = target && blueTeams.includes(target) ? 'blue' : 'red'
     const startTime = om.startTime ?? null
     const startTimeMs = parseStartTimeMs(startTime)
+    const actualStartTime = om.actualStartTime ?? null
+    const actualStartTimeMs = parseStartTimeMs(actualStartTime)
 
     const existing = merged.get(key)
     merged.set(key, {
@@ -185,6 +193,8 @@ export function buildTeamMatchTimeline(
       description: om.description ?? existing?.description ?? null,
       startTime,
       startTimeMs,
+      actualStartTime,
+      actualStartTimeMs,
       isPlayed,
       ourAlliance,
       redTeams: redTeams.length > 0 ? redTeams : existing?.redTeams ?? [],
@@ -241,18 +251,53 @@ export function computeNextMatchStatus(params: {
   activeInRobotBattery: BatteryAsset | null
   brokenMatchKeys?: Set<string>
   allEventOfficialMatches?: OfficialMatch[]
+  allEventSchedules?: MatchScheduleItem[]
 }): NextMatchCountdownStatus {
-  const { nowMs, timeline, opsState, activeInRobotBattery, brokenMatchKeys, allEventOfficialMatches } = params
+  const {
+    nowMs,
+    timeline,
+    opsState,
+    activeInRobotBattery,
+    brokenMatchKeys,
+    allEventOfficialMatches,
+    allEventSchedules
+  } = params
   const nextMatch = timeline.nextMatch
 
-  // Compute suggested delay hint from the latest played official match with a startTime
-  let suggestedDelayMin: number | null = null
+  const officialSource: OfficialMatch[] =
+    allEventOfficialMatches && allEventOfficialMatches.length > 0
+      ? allEventOfficialMatches
+      : timeline.allMatches.map((m) => ({
+          matchNum: m.matchNumber,
+          tournamentLevel: m.tournamentLevel,
+          series: m.series,
+          description: m.description,
+          startTime: m.startTime,
+          actualStartTime: m.actualStartTime,
+          scores: m.isPlayed
+            ? {
+                red: { penaltyPointsCommitted: 0, totalPointsNp: m.redScore ?? 0, finalScore: m.redScore ?? 0 },
+                blue: { penaltyPointsCommitted: 0, totalPointsNp: m.blueScore ?? 0, finalScore: m.blueScore ?? 0 }
+              }
+            : null,
+          teams: []
+        }))
+
+  const prediction = predictEventSchedule({
+    officialMatches: officialSource,
+    schedules: allEventSchedules,
+    nowMs,
+    fallbackIntervalMin: opsState.avgMatchIntervalMin || 7
+  })
+
+  // Compute suggested delay hint from actualStartTime or latest played official match
+  let suggestedDelayMin: number | null = prediction.activeStats?.currentDelayMin ?? null
   const officialPool = allEventOfficialMatches && allEventOfficialMatches.length > 0 ? allEventOfficialMatches : []
   let latestPlayedMs: number | null = null
   for (let i = 0; i < officialPool.length; i++) {
     const om = officialPool[i]
     if (!om || om.scores === null) continue
-    const ms = parseStartTimeMs(om.startTime)
+    const ms = parseStartTimeMs(om.actualStartTime ?? om.startTime)
     if (ms !== null && (latestPlayedMs === null || ms > latestPlayedMs)) {
       latestPlayedMs = ms
     }
@@ -260,13 +305,14 @@ export function computeNextMatchStatus(params: {
   if (latestPlayedMs === null && timeline.playedMatches.length > 0) {
     for (let i = timeline.playedMatches.length - 1; i >= 0; i--) {
       const pm = timeline.playedMatches[i]!
-      if (pm.startTimeMs !== null) {
-        latestPlayedMs = pm.startTimeMs
+      const pmMs = pm.actualStartTimeMs ?? pm.startTimeMs
+      if (pmMs !== null) {
+        latestPlayedMs = pmMs
         break
       }
     }
   }
-  if (latestPlayedMs !== null && nowMs > latestPlayedMs) {
+  if (suggestedDelayMin === null && latestPlayedMs !== null && nowMs > latestPlayedMs) {
     const diffMin = Math.round((nowMs - latestPlayedMs) / 60_000)
     if (diffMin >= 1 && diffMin <= 180) {
       suggestedDelayMin = diffMin
@@ -275,10 +321,20 @@ export function computeNextMatchStatus(params: {
 
   let source: CountdownTimeSource = 'none'
   let effectiveStartMs: number | null = null
+  const autoPredict = opsState.autoPredictEnabled !== false
+  const nextPred = nextMatch ? prediction.matchTimingsByKey[nextMatch.key] : undefined
 
   if (opsState.manualTargetEpochMs > 0) {
     source = 'manual_timer'
     effectiveStartMs = opsState.manualTargetEpochMs
+  } else if (
+    autoPredict &&
+    nextPred &&
+    nextPred.predictedStartMs !== null &&
+    (nextPred.source === 'predicted_pace' || nextPred.source === 'predicted_overdue')
+  ) {
+    source = 'auto_predicted'
+    effectiveStartMs = nextPred.predictedStartMs + opsState.delayOffsetMin * 60_000
   } else if (nextMatch && nextMatch.startTimeMs !== null) {
     source = 'official_time'
     effectiveStartMs = nextMatch.startTimeMs + opsState.delayOffsetMin * 60_000
@@ -347,6 +403,9 @@ export function computeNextMatchStatus(params: {
     suggestedDelayMin,
     needsBatterySwapWarning,
     swapWarningReasonKey,
-    formattedCountdown: formatCountdownDuration(remainingMs)
+    formattedCountdown: formatCountdownDuration(remainingMs),
+    prediction
   }
 }
+
+export { predictEventSchedule, type EventSchedulePrediction, type LevelPaceStats, type MatchIntervalSample, type PredictedMatchTiming } from './schedulePredictor'

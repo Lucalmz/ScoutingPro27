@@ -19,6 +19,8 @@ const pitBoxStore = usePitBoxStore()
 
 const nowMs = ref(Date.now())
 const showManualFallback = ref(false)
+const showOutlierDetails = ref(false)
+const showForecastList = ref(false)
 const manualMinutesInput = ref(15)
 const manualCurrMatchInput = ref(1)
 const manualIntervalInput = ref(7)
@@ -51,6 +53,31 @@ const nextMatch = computed(() => snapshot.value.timeline.nextMatch)
 const onDeckMatch = computed(() => snapshot.value.timeline.onDeckMatch)
 const countdown = computed(() => snapshot.value.countdown)
 const recommended = computed(() => snapshot.value.recommendation)
+const activeStats = computed(() => countdown.value.prediction.activeStats)
+const isAutoPredict = computed(() => pitBoxStore.opsState.autoPredictEnabled !== false)
+
+const teamUpcomingForecasts = computed(() => {
+  const map = countdown.value.prediction.matchTimingsByKey
+  return snapshot.value.timeline.upcomingMatches.slice(0, 5).map((m) => {
+    const pred = map[m.key]
+    return {
+      match: m,
+      scheduledStartMs: pred?.scheduledStartMs ?? m.startTimeMs,
+      predictedStartMs: pred?.predictedStartMs ?? m.startTimeMs,
+      delayMin: pred?.delayMin ?? null
+    }
+  })
+})
+
+function formatClockTime(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '--:--'
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function toggleAutoPredict() {
+  pitBoxStore.updateOpsState({ autoPredictEnabled: !isAutoPredict.value })
+}
 
 function jumpToWhiteboard(match: TimelineMatchEntry | null) {
   if (!match) return
@@ -159,26 +186,150 @@ function applyManualPace() {
       </button>
     </div>
 
+    <!-- Auto Schedule Delay & Efficiency Telemetry -->
+    <div
+      v-if="activeStats && (activeStats.currentDelayMin !== null || activeStats.efficiencyPct !== null || activeStats.rejectedOutliers.length > 0)"
+      class="pace-telemetry-box"
+      data-testid="pace-telemetry-box"
+    >
+      <div class="pace-telemetry-top">
+        <div class="pace-badges">
+          <span
+            v-if="activeStats.currentDelayMin !== null"
+            class="pace-delay-pill"
+            :class="{
+              late: activeStats.currentDelayMin > 0,
+              early: activeStats.currentDelayMin < 0,
+              ontime: activeStats.currentDelayMin === 0
+            }"
+          >
+            {{
+              activeStats.currentDelayMin > 0
+                ? t('schedule.pace_delay_late', { min: activeStats.currentDelayMin })
+                : activeStats.currentDelayMin < 0
+                  ? t('schedule.pace_delay_early', { min: activeStats.currentDelayMin })
+                  : t('schedule.pace_on_time')
+            }}
+          </span>
+
+          <span v-if="activeStats.efficiencyPct !== null && activeStats.robustActualIntervalMin !== null && activeStats.scheduledIntervalMin !== null" class="pace-eff-pill">
+            {{
+              t('pitbox.pace_summary_line', {
+                pct: activeStats.efficiencyPct,
+                actual: activeStats.robustActualIntervalMin.toFixed(1),
+                sched: activeStats.scheduledIntervalMin.toFixed(1)
+              })
+            }}
+          </span>
+          <span v-else-if="activeStats.robustActualIntervalMin !== null && activeStats.hasActualTiming" class="pace-eff-pill">
+            {{ t('pitbox.pace_summary_actual_only', { actual: activeStats.robustActualIntervalMin.toFixed(1) }) }}
+          </span>
+        </div>
+
+        <button
+          v-if="activeStats.rejectedOutliers.length > 0"
+          type="button"
+          class="btn-outlier-pill"
+          data-testid="outlier-toggle-btn"
+          @click="showOutlierDetails = !showOutlierDetails"
+        >
+          <span class="material-icons">filter_alt</span>
+          <span>{{ t('pitbox.outliers_filtered_pill', { count: activeStats.rejectedOutliers.length }) }}</span>
+        </button>
+      </div>
+
+      <div v-if="showOutlierDetails && activeStats.rejectedOutliers.length > 0" class="outlier-detail-list">
+        <div
+          v-for="item in activeStats.rejectedOutliers"
+          :key="`${item.fromKey}-${item.toKey}`"
+          class="outlier-detail-row"
+        >
+          {{
+            t('pitbox.outlier_item_desc', {
+              from: item.fromBadge,
+              to: item.toBadge,
+              actual: item.actualIntervalMin.toFixed(1),
+              sched: item.scheduledIntervalMin !== null ? item.scheduledIntervalMin.toFixed(1) : '--',
+              excess: item.excessMin.toFixed(1)
+            })
+          }}
+        </div>
+        <div v-if="activeStats.naiveActualIntervalMin !== null" class="outlier-naive-note">
+          {{ t('pitbox.outlier_naive_note', { naive: activeStats.naiveActualIntervalMin.toFixed(1) }) }}
+        </div>
+      </div>
+    </div>
+
     <!-- Schedule Delay Calibration (CRDT Synced) -->
     <div class="delay-cal-bar">
       <div class="delay-label-row">
-        <span>
-          {{ t('pitbox.delay_offset_label') }}:
-          <strong class="delay-val">
-            {{ pitBoxStore.opsState.delayOffsetMin >= 0 ? `+${pitBoxStore.opsState.delayOffsetMin}` : pitBoxStore.opsState.delayOffsetMin }}m
-          </strong>
-        </span>
-        <span v-if="countdown.suggestedDelayMin !== null" class="suggested-lag">
-          {{ t('pitbox.suggested_lag', { min: countdown.suggestedDelayMin }) }}
+        <div class="delay-left-group">
           <button
             type="button"
-            class="btn-apply-lag"
-            @click="pitBoxStore.updateOpsState({ delayOffsetMin: countdown.suggestedDelayMin! })"
+            class="btn-auto-predict"
+            :class="{ active: isAutoPredict }"
+            data-testid="auto-predict-toggle-btn"
+            :title="t('pitbox.auto_predict_hint')"
+            @click="toggleAutoPredict"
           >
-            {{ t('pitbox.apply') }}
+            <span class="material-icons">{{ isAutoPredict ? 'auto_awesome' : 'tune' }}</span>
+            <span>{{ isAutoPredict ? t('pitbox.auto_predict_on') : t('pitbox.auto_predict_off') }}</span>
           </button>
-        </span>
+          <span>
+            {{ isAutoPredict ? t('pitbox.manual_fine_tune_label') : t('pitbox.delay_offset_label') }}:
+            <strong class="delay-val">
+              {{ pitBoxStore.opsState.delayOffsetMin >= 0 ? `+${pitBoxStore.opsState.delayOffsetMin}` : pitBoxStore.opsState.delayOffsetMin }}m
+            </strong>
+          </span>
+        </div>
+        <div class="delay-right-group">
+          <span v-if="!isAutoPredict && countdown.suggestedDelayMin !== null" class="suggested-lag">
+            {{ t('pitbox.suggested_lag', { min: countdown.suggestedDelayMin }) }}
+            <button
+              type="button"
+              class="btn-apply-lag"
+              @click="pitBoxStore.updateOpsState({ delayOffsetMin: countdown.suggestedDelayMin! })"
+            >
+              {{ t('pitbox.apply') }}
+            </button>
+          </span>
+          <button
+            v-if="teamUpcomingForecasts.length > 0"
+            type="button"
+            class="btn-forecast-toggle"
+            data-testid="forecast-toggle-btn"
+            @click="showForecastList = !showForecastList"
+          >
+            <span class="material-icons">schedule</span>
+            <span>{{ t('pitbox.upcoming_forecast_toggle', { count: teamUpcomingForecasts.length }) }}</span>
+          </button>
+        </div>
       </div>
+
+      <div v-if="showForecastList && teamUpcomingForecasts.length > 0" class="forecast-list-drawer" data-testid="upcoming-forecast-list">
+        <div v-for="entry in teamUpcomingForecasts" :key="entry.match.key" class="forecast-row">
+          <span class="forecast-badge" :class="entry.match.ourAlliance">{{ entry.match.badge }}</span>
+          <span class="forecast-sched">{{ t('pitbox.forecast_sched_time', { time: formatClockTime(entry.scheduledStartMs) }) }}</span>
+          <span class="forecast-arrow">→</span>
+          <span class="forecast-pred">{{ t('pitbox.forecast_pred_time', { time: formatClockTime(entry.predictedStartMs) }) }}</span>
+          <span
+            v-if="entry.delayMin !== null && entry.delayMin !== 0"
+            class="forecast-delta"
+            :class="{ late: entry.delayMin > 0, early: entry.delayMin < 0 }"
+          >
+            {{ entry.delayMin > 0 ? `+${entry.delayMin}m` : `${entry.delayMin}m` }}
+          </span>
+        </div>
+        <div v-if="activeStats?.projectedFinishMs" class="forecast-end-note">
+          {{
+            t('pitbox.forecast_level_end', {
+              level: activeStats.tournamentLevel,
+              time: formatClockTime(activeStats.projectedFinishMs)
+            })
+          }}
+        </div>
+      </div>
+
       <div class="delay-btn-row">
         <button type="button" class="btn-offset" @click="pitBoxStore.adjustDelayOffset(-5)">-5m</button>
         <button type="button" class="btn-offset" @click="pitBoxStore.adjustDelayOffset(-1)">-1m</button>
@@ -527,5 +678,188 @@ function applyManualPace() {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.pace-telemetry-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--g-900);
+  border: 1px solid var(--border);
+}
+
+.pace-telemetry-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pace-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pace-delay-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pace-delay-pill.late {
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+  color: var(--status-warning);
+}
+
+.pace-delay-pill.early,
+.pace-delay-pill.ontime {
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success);
+}
+
+.pace-eff-pill {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-outlier-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--g-800);
+  color: var(--foreground);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.btn-outlier-pill .material-icons {
+  font-size: 13px;
+  color: var(--primary);
+}
+
+.outlier-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.outlier-naive-note {
+  color: var(--status-warning);
+}
+
+.delay-left-group,
+.delay-right-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-auto-predict,
+.btn-forecast-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--g-800);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-auto-predict.active {
+  border-color: var(--s-600);
+  background: var(--s-900);
+  color: var(--primary);
+}
+
+.btn-auto-predict .material-icons,
+.btn-forecast-toggle .material-icons {
+  font-size: 13px;
+}
+
+.forecast-list-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--g-900);
+  border: 1px solid var(--border);
+}
+
+.forecast-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.forecast-badge.red {
+  background: var(--alliance-red-bg);
+  color: var(--alliance-red);
+}
+
+.forecast-badge.blue {
+  background: var(--alliance-blue-bg);
+  color: var(--alliance-blue);
+}
+
+.forecast-sched {
+  color: var(--muted-foreground);
+}
+
+.forecast-arrow {
+  color: var(--g-500);
+}
+
+.forecast-pred {
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+.forecast-delta.late {
+  color: var(--status-warning);
+  font-weight: 700;
+}
+
+.forecast-delta.early {
+  color: var(--status-success);
+  font-weight: 700;
+}
+
+.forecast-end-note {
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  color: var(--muted-foreground);
 }
 </style>

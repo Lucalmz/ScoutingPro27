@@ -1051,7 +1051,19 @@
     "btn_audit_top5": "差额对账前 5 场",
     "btn_audit_modal_title": "查看与 FTC 官方比分差额最大的前 5 场对账总结",
     "discrepancy_warning_tooltip": "【对账告警】与官方比分存在显著差额，点击查看详情",
-    "ftc_bound_title": "FTC 赛事: {code} ({year})"
+    "ftc_bound_title": "FTC 赛事: {code} ({year})",
+    "pace_delay_late": "延后 +{min}m",
+    "pace_delay_early": "提前 {min}m",
+    "pace_on_time": "准点运行",
+    "pace_efficiency": "运行效率 {pct}%",
+    "pace_interval_cmp": "实测 {actual}m/场 (计划 {sched}m)",
+    "pace_interval_only": "实测 {actual}m/场",
+    "pace_outliers_filtered": "已剔除 {count} 处突发异常",
+    "pace_naive_cmp": "剔除前均耗 {naive}m/场",
+    "pace_projected_finish": "预计本阶段收官 {time}",
+    "pace_outlier_badge": "突发 +{min}m",
+    "pace_outlier_row_tip": "{from}→{to} 实耗时 {actual}m（计划 {sched}m），已自动剔除出效率模型",
+    "pace_sched_pred_tip": "原定 {sched} → 预估 {pred}"
   },
   "audit": {
     "modal_title": "官方比分对账 · 差额前 5 场对账总结",
@@ -2097,6 +2109,19 @@
     "action_diagnose": "测虚电 / 详情",
     "action_retire": "退役",
     "active_robot_battery": "当前车上电池",
-    "no_battery_mounted": "未装电"
+    "no_battery_mounted": "未装电",
+    "auto_predict_on": "智能预估已开启",
+    "auto_predict_off": "智能预估已关闭",
+    "auto_predict_hint": "自动检测延误与运行效率，并剔除突发异常间隔",
+    "manual_fine_tune_label": "手动微调偏移",
+    "pace_summary_line": "效率 {pct}% · 实测 {actual}m/场（计划 {sched}m）",
+    "pace_summary_actual_only": "净节奏 {actual}m/场",
+    "outliers_filtered_pill": "已剔除 {count} 处突发异常",
+    "outlier_item_desc": "{from} → {to}: 实耗 {actual}m（计划 {sched}m，突发 +{excess}m）",
+    "outlier_naive_note": "未剔除异常均耗：{naive}m/场",
+    "upcoming_forecast_toggle": "后续赛程预估 ({count})",
+    "forecast_sched_time": "计划 {time}",
+    "forecast_pred_time": "预估 {time}",
+    "forecast_level_end": "预计 {level} 收官：{time}"
   }
 }
