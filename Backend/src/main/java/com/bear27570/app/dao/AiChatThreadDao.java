@@ -12,7 +12,7 @@ import java.util.List;
 @RegisterBeanMapper(AiChatThread.class)
 public interface AiChatThreadDao {
 
-    @SqlQuery("SELECT * FROM ai_chat_threads WHERE user_id = :userId AND event_id = :eventId ORDER BY pinned DESC, updated_at DESC")
+    @SqlQuery("SELECT id, user_id, event_id, title, persona_id, pinned, messages_json, created_at, updated_at FROM ai_chat_threads WHERE user_id = :userId AND event_id = :eventId ORDER BY pinned DESC, updated_at DESC")
     List<AiChatThread> findByUserAndEvent(@Bind("userId") String userId, @Bind("eventId") String eventId);
 
     @SqlQuery("SELECT * FROM ai_chat_threads WHERE id = :id")

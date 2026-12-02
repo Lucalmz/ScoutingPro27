@@ -343,6 +343,15 @@ class EcdsaRecordVerifierTest {
                     handle, "evt-1", "host-1", "eve-1", forgedForAlice, null);
             assertThat(forgedResult.allowed()).isFalse();
             assertThat(forgedResult.rejectReason()).contains("not bound to scoutId");
+
+            // Preloaded KeyBindings overload matches 6-arg overload identically
+            EcdsaRecordVerifier.KeyBindings preloaded = EcdsaRecordVerifier.loadTrustedKeyBindings(handle, "evt-1", "host-1");
+            assertThat(EcdsaRecordVerifier.verifyNonHostPeerRecordAuthorization(
+                    handle, "evt-1", "host-1", "eve-1", aliceNewRecord, null, preloaded).allowed()).isTrue();
+            EcdsaRecordVerifier.AuthResult preloadedForged = EcdsaRecordVerifier.verifyNonHostPeerRecordAuthorization(
+                    handle, "evt-1", "host-1", "eve-1", forgedForAlice, null, preloaded);
+            assertThat(preloadedForged.allowed()).isFalse();
+            assertThat(preloadedForged.rejectReason()).contains("not bound to scoutId");
         });
     }
 }

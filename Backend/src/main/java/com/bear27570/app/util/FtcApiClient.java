@@ -27,6 +27,8 @@ public class FtcApiClient {
     private static final String DEFAULT_USER = "bear27570";
     private static final String DEFAULT_TOKEN = "BC8EEC78-7003-4890-871E-D1736F0F3F95";
     private static final long CACHE_TTL_MS = 45_000L; // 45 秒内存缓存，避免赛场高频轮询触发速率限制
+    private static final int MAX_CACHE_ENTRIES = 128;
+    private static final long STALE_EVICT_MULTIPLIER = 10L;
 
     private final String baseUrl;
     private final String basicAuthHeader;
@@ -35,7 +37,7 @@ public class FtcApiClient {
     private final Clock clock;
     private final Gson gson = new Gson();
 
-    private static class CacheEntry {
+    static class CacheEntry {
         final long expiresAt;
         final String lastModified;
         final String etag;
@@ -779,7 +781,7 @@ public class FtcApiClient {
 
         if (response.statusCode() == 304 && cached != null) {
             // 304 Not Modified: 刷新缓存有效期并返回
-            cache.put(path, new CacheEntry(clock, cacheTtlMs, cached.lastModified, cached.etag, cached.data));
+            putCacheEntry(path, new CacheEntry(clock, cacheTtlMs, cached.lastModified, cached.etag, cached.data));
             return (cached.data != null && cached.data.isJsonObject()) ? cached.data.getAsJsonObject() : new JsonObject();
         }
 
@@ -789,7 +791,7 @@ public class FtcApiClient {
             String lastModified = response.headers().firstValue("Last-Modified").orElse(null);
             String etag = response.headers().firstValue("ETag").orElse(null);
 
-            cache.put(path, new CacheEntry(clock, cacheTtlMs, lastModified, etag, parsed));
+            putCacheEntry(path, new CacheEntry(clock, cacheTtlMs, lastModified, etag, parsed));
             return parsed.isJsonObject() ? parsed.getAsJsonObject() : new JsonObject();
         }
 
@@ -798,6 +800,29 @@ public class FtcApiClient {
         }
 
         throw new RuntimeException("FTC API request failed [" + response.statusCode() + "]: " + response.body());
+    }
+
+    void putCacheEntry(String path, CacheEntry entry) {
+        long now = clock.millis();
+        long staleCutoffMs = Math.max(cacheTtlMs * STALE_EVICT_MULTIPLIER, 300_000L);
+        cache.entrySet().removeIf(e -> (now - e.getValue().expiresAt) > staleCutoffMs);
+        while (cache.size() >= MAX_CACHE_ENTRIES && !cache.containsKey(path)) {
+            String oldestKey = null;
+            long earliestExpiry = Long.MAX_VALUE;
+            for (Map.Entry<String, CacheEntry> e : cache.entrySet()) {
+                if (e.getValue().expiresAt < earliestExpiry) {
+                    earliestExpiry = e.getValue().expiresAt;
+                    oldestKey = e.getKey();
+                }
+            }
+            if (oldestKey == null) break;
+            cache.remove(oldestKey);
+        }
+        cache.put(path, entry);
+    }
+
+    int getCacheSize() {
+        return cache.size();
     }
 
     public void clearCache() {

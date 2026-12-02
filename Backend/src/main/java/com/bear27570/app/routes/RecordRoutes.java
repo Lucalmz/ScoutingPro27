@@ -15,6 +15,7 @@ import org.jdbi.v3.core.Jdbi;
 
 import java.lang.reflect.Type;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -144,6 +145,8 @@ public class RecordRoutes {
                             EventDao eventDao = handle.attach(EventDao.class);
                             RecordDao recordDao = handle.attach(RecordDao.class);
                             UserDao userDao = handle.attach(UserDao.class);
+                            Map<String, String> eventHostCache = new HashMap<>();
+                            Map<String, EcdsaRecordVerifier.KeyBindings> keyBindingsCache = new HashMap<>();
                             
                             for (ScoutingRecord r : records) {
                                 if (r.getMatchNumber() <= 0 || r.getTeamNumber() <= 0 || r.getEventId() == null || r.getEventId().isBlank()) {
@@ -174,10 +177,15 @@ public class RecordRoutes {
                                 } else if (!isHost) {
                                     // Non-host ordinary scout relaying or updating a cryptographically signed record:
                                     // enforce author immutability and ECDSA public-key-to-scout binding
-                                    com.bear27570.app.model.ScoutingEvent evt = eventDao.findById(r.getEventId());
-                                    String eventHostId = evt != null ? evt.getHostId() : null;
+                                    String eventHostId = eventHostCache.computeIfAbsent(r.getEventId(), eid -> {
+                                        com.bear27570.app.model.ScoutingEvent evt = eventDao.findById(eid);
+                                        return evt != null ? evt.getHostId() : null;
+                                    });
+                                    EcdsaRecordVerifier.KeyBindings bindings = keyBindingsCache.computeIfAbsent(
+                                            r.getEventId(),
+                                            eid -> EcdsaRecordVerifier.loadTrustedKeyBindings(handle, eid, eventHostId));
                                     EcdsaRecordVerifier.AuthResult auth = EcdsaRecordVerifier.verifyNonHostPeerRecordAuthorization(
-                                            handle, r.getEventId(), eventHostId, userId, r, existing);
+                                            handle, r.getEventId(), eventHostId, userId, r, existing, bindings);
                                     if (!auth.allowed()) {
                                         throw new io.javalin.http.ForbiddenResponse(auth.rejectReason());
                                     }

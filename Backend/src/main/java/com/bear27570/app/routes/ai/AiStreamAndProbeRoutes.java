@@ -6,6 +6,7 @@ import com.bear27570.app.model.AiProviderProfile;
 import com.bear27570.app.model.AiSettings;
 import com.bear27570.app.util.AESUtil;
 import com.bear27570.app.util.AiClient;
+import com.bear27570.app.util.ai.AiProxyResolver;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -447,10 +448,7 @@ public final class AiStreamAndProbeRoutes {
 
         long start = System.currentTimeMillis();
         try {
-            HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(8))
-                    .proxy(AiClient.resolveEffectiveProxySelector(proxyHost, proxyPort, testUrl))
-                    .build();
+            HttpClient client = AiProxyResolver.buildHttpClient(proxyHost, proxyPort, testUrl);
 
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(testUrl))

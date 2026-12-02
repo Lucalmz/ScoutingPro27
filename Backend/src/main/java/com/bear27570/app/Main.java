@@ -32,6 +32,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -454,12 +455,20 @@ public class Main {
             portForwardingService.startAsync();
 
             final AtomicBoolean shuttingDown = new AtomicBoolean(false);
+            final AtomicReference<CefApp> cefAppRef = new AtomicReference<>();
+            final AtomicReference<File> cacheDirRef = new AtomicReference<>();
             final Runnable gracefulShutdown = () -> {
                 if (!shuttingDown.compareAndSet(false, true)) {
                     return;
                 }
                 try {
                     portForwardingService.shutdown();
+                } catch (Throwable ignored) {}
+                try {
+                    CefApp activeCef = cefAppRef.getAndSet(null);
+                    if (activeCef != null) {
+                        activeCef.dispose();
+                    }
                 } catch (Throwable ignored) {}
                 try {
                     apiRoutes.shutdown();
@@ -472,6 +481,12 @@ public class Main {
                 } catch (Throwable ignored) {}
                 try {
                     releaseProfileLock();
+                } catch (Throwable ignored) {}
+                try {
+                    File dir = cacheDirRef.getAndSet(null);
+                    if (dir != null && dir.getName().startsWith("scoutingpro-jcef-")) {
+                        deleteDir(dir);
+                    }
                 } catch (Throwable ignored) {}
                 try {
                     closeFileLogging();
@@ -507,11 +522,16 @@ public class Main {
             builder.setInstallDir(jcefBundleDir);
             builder.getCefSettings().windowless_rendering_enabled = false;
             builder.addJcefArgs("--use-fake-ui-for-media-stream");
-            builder.addJcefArgs("--disable-features=WebRtcHideLocalIpsWithMdns,WebUsb,MediaRouter,CalculateNativeWinOcclusion");
+            builder.addJcefArgs("--disable-features=WebRtcHideLocalIpsWithMdns,WebUsb,MediaRouter");
             // 开启 Chromium libwebrtc IPv6 默认探测、按物理网卡索引绑定 Socket（per-socket 设置，不修改系统路由）、快速 ICE 提名探测与 BBR 拥塞控制
             builder.addJcefArgs("--force-fieldtrials=WebRTC-IPv6Default/Enabled/WebRTC-BindUsingInterfaceIndex/Enabled/WebRTC-IceFieldTrials/send_ping_on_switch_ice_controlling:true,send_ping_on_selected_ice_controlling:true,send_ping_on_nomination_ice_controlled:true/WebRTC-Bwe-Bbr/Enabled/");
             builder.addJcefArgs("--disable-device-discovery-notifications");
             builder.addJcefArgs("--disable-usb-keyboard-detect");
+            builder.addJcefArgs("--disable-extensions");
+            builder.addJcefArgs("--disable-component-update");
+            builder.addJcefArgs("--disk-cache-size=33554432");
+            builder.addJcefArgs("--media-cache-size=16777216");
+            builder.addJcefArgs("--js-flags=--max-old-space-size=512");
 
             boolean isMac = System.getProperty("os.name", "").toLowerCase().contains("mac");
             if (isMac) {
@@ -521,6 +541,7 @@ public class Main {
 
             // 智能分配 JCEF 缓存目录（主实例持久化保证公私钥与信任稳定，多开实例自动隔离防止 CEF lockfile 崩溃）
             File cacheDir = resolveJcefProfileDir();
+            cacheDirRef.set(cacheDir);
             builder.getCefSettings().cache_path = cacheDir.getAbsolutePath();
 
             // 将 libwebrtc UDP 端口分配在 50000-50099（100 个端口，支持 15+ 并发采集端而不耗尽），前 10 个端口与 PortForwardingService 可选映射重叠
@@ -533,6 +554,7 @@ public class Main {
             });
 
             CefApp cefApp = builder.build();
+            cefAppRef.set(cefApp);
             CefClient cefClient = cefApp.createClient();
 
             // 拦截并转发前端控制台日志，统一追加落盘至 log/scoutingpro.log
@@ -638,24 +660,8 @@ public class Main {
                                 browser.executeJavaScript("if (window.__rtcDisconnect) { window.__rtcDisconnect(); }", browser.getURL(), 0);
                                 Thread.sleep(150);
                             } catch (Exception ignored) {}
-                            try {
-                                portForwardingService.shutdown();
-                            } catch (Exception ignored) {}
-                            try {
-                                cefApp.dispose();
-                            } catch (Exception ignored) {}
                             SwingUtilities.invokeLater(frame::dispose);
-                            try {
-                                app.stop();
-                            } catch (Exception ignored) {}
-                            // 1. 先释放 JCEF 实例文件锁与数据库连接池
-                            releaseProfileLock();
-                            com.bear27570.app.db.JdbiConfig.closeDataSources();
-                            // 2. 仅清理多开降级产生的临时目录，绝不删除持久化主目录 jcef_profile！
-                            if (cacheDir != null && cacheDir.getName().startsWith("scoutingpro-jcef-")) {
-                                deleteDir(cacheDir);
-                            }
-                            closeFileLogging();
+                            gracefulShutdown.run();
                             System.exit(0);
                         }, "app-graceful-shutdown").start();
                     }

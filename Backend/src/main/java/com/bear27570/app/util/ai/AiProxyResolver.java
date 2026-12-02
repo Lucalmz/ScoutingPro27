@@ -11,9 +11,11 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Map;
 
 /**
  * Resolves effective HTTP proxies with loopback bypass and 30s local VPN proxy auto-detection caching.
@@ -24,7 +26,9 @@ public final class AiProxyResolver {
     // Common local proxy ports used by desktop VPN/tunnel clients
     private static final int[] COMMON_LOCAL_PROXY_PORTS = {7890, 7897, 10809, 10808, 7891, 1080};
     private static final long PROXY_SCAN_CACHE_TTL_MS = 30_000L;
-    private static final ConcurrentHashMap<String, HttpClient> CLIENT_CACHE = new ConcurrentHashMap<>();
+    private static final int MAX_CACHED_CLIENTS = 8;
+    private static final Object CLIENT_CACHE_LOCK = new Object();
+    private static final Map<String, HttpClient> CLIENT_CACHE = new LinkedHashMap<>(16, 0.75f, true);
     private static volatile long cachedProxyScanAtMs = 0L;
     private static volatile int cachedAutoProxyPort = -1;
 
@@ -165,9 +169,50 @@ public final class AiProxyResolver {
                 cacheKey = "SYS_DEFAULT";
             }
         }
-        return CLIENT_CACHE.computeIfAbsent(cacheKey, k -> HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(15))
-                .proxy(selector)
-                .build());
+        HttpClient client;
+        HttpClient evicted = null;
+        synchronized (CLIENT_CACHE_LOCK) {
+            client = CLIENT_CACHE.get(cacheKey);
+            if (client == null) {
+                client = HttpClient.newBuilder()
+                        .connectTimeout(Duration.ofSeconds(15))
+                        .proxy(selector)
+                        .build();
+                if (CLIENT_CACHE.size() >= MAX_CACHED_CLIENTS) {
+                    var it = CLIENT_CACHE.entrySet().iterator();
+                    if (it.hasNext()) {
+                        evicted = it.next().getValue();
+                        it.remove();
+                    }
+                }
+                CLIENT_CACHE.put(cacheKey, client);
+            }
+        }
+        closeHttpClientQuietly(evicted);
+        return client;
+    }
+
+    public static void shutdownClients() {
+        List<HttpClient> toClose;
+        synchronized (CLIENT_CACHE_LOCK) {
+            toClose = new ArrayList<>(CLIENT_CACHE.values());
+            CLIENT_CACHE.clear();
+        }
+        for (HttpClient client : toClose) {
+            closeHttpClientQuietly(client);
+        }
+    }
+
+    static int getCachedClientCount() {
+        synchronized (CLIENT_CACHE_LOCK) {
+            return CLIENT_CACHE.size();
+        }
+    }
+
+    private static void closeHttpClientQuietly(HttpClient client) {
+        if (client == null) return;
+        try {
+            client.shutdownNow();
+        } catch (Throwable ignored) {}
     }
 }

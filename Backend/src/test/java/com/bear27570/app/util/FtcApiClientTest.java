@@ -11,7 +11,12 @@ import org.junit.jupiter.api.Test;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -678,5 +683,29 @@ class FtcApiClientTest {
         JsonObject m1 = matches.get(0).getAsJsonObject();
         assertThat(m1.getAsJsonObject("scores").getAsJsonObject("red").get("finalScore").getAsInt()).isEqualTo(162);
         assertThat(m1.getAsJsonObject("scores").getAsJsonObject("blue").get("finalScore").getAsInt()).isEqualTo(118);
+    }
+
+    @Test
+    void testCacheSizeCapAndStaleEviction() {
+        AtomicLong nowMillis = new AtomicLong(1_000_000L);
+        Clock fixedClock = new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return Instant.ofEpochMilli(nowMillis.get()); }
+        };
+        FtcApiClient client = new FtcApiClient("http://127.0.0.1:" + mockPort, "u", "t", 45_000L, fixedClock);
+
+        for (int i = 0; i < 150; i++) {
+            nowMillis.addAndGet(10L);
+            client.putCacheEntry("/v2.0/2026/matches/EVT_" + i,
+                    new FtcApiClient.CacheEntry(fixedClock, 45_000L, null, null, new JsonObject()));
+        }
+        assertThat(client.getCacheSize()).isLessThanOrEqualTo(128);
+
+        // Advance past stale cutoff (max(45_000 * 10, 300_000) = 450_000ms + 45_000ms) -> old entries pruned on next insert
+        nowMillis.addAndGet(600_000L);
+        client.putCacheEntry("/v2.0/2026/matches/FRESH",
+                new FtcApiClient.CacheEntry(fixedClock, 45_000L, null, null, new JsonObject()));
+        assertThat(client.getCacheSize()).isEqualTo(1);
     }
 }

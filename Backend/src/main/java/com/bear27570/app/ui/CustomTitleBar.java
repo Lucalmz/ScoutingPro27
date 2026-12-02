@@ -206,8 +206,11 @@ public class CustomTitleBar extends JPanel {
      * and performs smooth progressive multi-step downsampling directly to physical screen pixels,
      * prioritizing pixel-perfect pre-rendered Lanczos assets when available.
      */
-    private static class HighResLogoComponent extends JComponent {
+    static class HighResLogoComponent extends JComponent {
         private final BufferedImage masterImage;
+        private int cachedDevW = -1;
+        private int cachedDevH = -1;
+        private BufferedImage cachedScaledImage = null;
 
         public HighResLogoComponent(BufferedImage image, int targetSize) {
             this.masterImage = image;
@@ -241,7 +244,7 @@ public class CustomTitleBar extends JPanel {
             int targetDevH = Math.max(1, (int) Math.round(compH * scaleY));
 
             // Load matching pre-rendered Lanczos asset or scale progressively with premultiplied alpha
-            BufferedImage scaled = getBestScaledLogo(masterImage, targetDevW, targetDevH);
+            BufferedImage scaled = getCachedScaledLogo(targetDevW, targetDevH);
 
             int drawW = Math.max(1, (int) Math.round(scaled.getWidth() / scaleX));
             int drawH = Math.max(1, (int) Math.round(scaled.getHeight() / scaleY));
@@ -250,6 +253,16 @@ public class CustomTitleBar extends JPanel {
 
             g2.drawImage(scaled, x, y, drawW, drawH, null);
             g2.dispose();
+        }
+
+        BufferedImage getCachedScaledLogo(int targetDevW, int targetDevH) {
+            if (cachedScaledImage != null && cachedDevW == targetDevW && cachedDevH == targetDevH) {
+                return cachedScaledImage;
+            }
+            cachedScaledImage = getBestScaledLogo(masterImage, targetDevW, targetDevH);
+            cachedDevW = targetDevW;
+            cachedDevH = targetDevH;
+            return cachedScaledImage;
         }
 
         private static BufferedImage getBestScaledLogo(BufferedImage master, int targetW, int targetH) {

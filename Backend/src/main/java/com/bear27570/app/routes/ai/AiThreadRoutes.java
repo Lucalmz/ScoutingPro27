@@ -93,9 +93,10 @@ public final class AiThreadRoutes {
             String userId = requireEventMember(ctx, eventId);
 
             List<AiChatThread> threads = ensureThreadsMigrated(userId, eventId);
-            List<Map<String, Object>> summaries = new ArrayList<>();
+            List<Map<String, Object>> summaries = new ArrayList<>(threads.size());
             for (AiChatThread t : threads) {
                 summaries.add(toThreadSummary(t));
+                t.setMessagesJson(null);
             }
             ctx.result(gson.toJson(summaries)).contentType("application/json");
         });

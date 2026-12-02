@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -219,6 +220,19 @@ public class CustomTitleBarDragTest {
         if (failure.get() != null) {
             throw new AssertionError(failure.get());
         }
+    }
+
+    @Test
+    public void testHighResLogoComponentCachesScaledImageAcrossIdenticalDimensions() {
+        BufferedImage master = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        CustomTitleBar.HighResLogoComponent logo = new CustomTitleBar.HighResLogoComponent(master, 32);
+
+        BufferedImage first = logo.getCachedScaledLogo(32, 32);
+        BufferedImage second = logo.getCachedScaledLogo(32, 32);
+        assertThat(second).isSameAs(first);
+
+        BufferedImage resized = logo.getCachedScaledLogo(48, 48);
+        assertThat(resized).isNotSameAs(first);
     }
 
     private void collectBrandComponents(Container container, java.util.List<Component> list) {

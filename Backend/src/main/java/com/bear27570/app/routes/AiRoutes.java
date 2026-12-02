@@ -6,6 +6,7 @@ import com.bear27570.app.routes.ai.AiStreamAndProbeRoutes;
 import com.bear27570.app.routes.ai.AiThreadRoutes;
 import com.bear27570.app.routes.ai.AiUrlGuard;
 import com.bear27570.app.routes.ai.AiVoiceRoutes;
+import com.bear27570.app.util.ai.AiProxyResolver;
 import com.google.gson.Gson;
 import io.javalin.config.RoutesConfig;
 import org.jdbi.v3.core.Jdbi;
@@ -41,6 +42,7 @@ public class AiRoutes {
 
     public void shutdown() {
         voiceRoutes.shutdown();
+        AiProxyResolver.shutdownClients();
     }
 
     public static boolean isSafeUrl(String urlStr) {

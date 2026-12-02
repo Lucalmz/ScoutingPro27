@@ -43,7 +43,7 @@ public final class EcdsaRecordVerifier {
         }
     }
 
-    private record KeyBindings(
+    public record KeyBindings(
             Map<String, Set<String>> keysByUser,
             Map<String, Set<String>> usersByKey,
             Set<String> memberAnchoredKeysForUserPrefix
@@ -142,6 +142,19 @@ public final class EcdsaRecordVerifier {
             ScoutingRecord incoming,
             ScoutingRecord existing
     ) {
+        return verifyNonHostPeerRecordAuthorization(
+                handle, eventId, eventHostId, callerUserId, incoming, existing, null);
+    }
+
+    public static AuthResult verifyNonHostPeerRecordAuthorization(
+            Handle handle,
+            String eventId,
+            String eventHostId,
+            String callerUserId,
+            ScoutingRecord incoming,
+            ScoutingRecord existing,
+            KeyBindings preloadedBindings
+    ) {
         if (!verifyScoutingRecord(incoming)) {
             return AuthResult.reject("Invalid ECDSA signature");
         }
@@ -159,7 +172,9 @@ public final class EcdsaRecordVerifier {
         }
 
         String pub = incoming.getAuthorPubKey().trim();
-        KeyBindings bindings = loadTrustedKeyBindings(handle, eventId, eventHostId);
+        KeyBindings bindings = preloadedBindings != null
+                ? preloadedBindings
+                : loadTrustedKeyBindings(handle, eventId, eventHostId);
         Set<String> hostKeys = (eventHostId != null && !eventHostId.isBlank())
                 ? bindings.keysByUser().getOrDefault(eventHostId, Set.of())
                 : Set.of();
@@ -194,7 +209,7 @@ public final class EcdsaRecordVerifier {
         return AuthResult.ok();
     }
 
-    private static KeyBindings loadTrustedKeyBindings(Handle handle, String eventId, String eventHostId) {
+    public static KeyBindings loadTrustedKeyBindings(Handle handle, String eventId, String eventHostId) {
         Map<String, Set<String>> keysByUser = new HashMap<>();
         Map<String, Set<String>> usersByKey = new HashMap<>();
         Set<String> memberAnchoredPairs = new HashSet<>();

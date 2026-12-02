@@ -282,19 +282,27 @@ public class PitScoutRoutes {
                 return;
             }
 
+            File tempFile = null;
             try {
                 // 原子写入：先写入临时文件，再原子重命名替换，防止损坏残留
-                File tempFile = File.createTempFile("pit_", ".tmp", baseDir);
+                tempFile = File.createTempFile("pit_", ".tmp", baseDir);
                 Files.write(tempFile.toPath(), imageBytes);
                 try {
                     Files.move(tempFile.toPath(), targetPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 } catch (AtomicMoveNotSupportedException e) {
                     Files.move(tempFile.toPath(), targetPath, StandardCopyOption.REPLACE_EXISTING);
                 }
+                tempFile = null;
             } catch (IOException e) {
                 logger.error("Failed to write pit photo to disk: {}", e.getMessage(), e);
                 ctx.status(500).result("Failed to save photo to disk");
                 return;
+            } finally {
+                if (tempFile != null && tempFile.exists()) {
+                    try {
+                        Files.deleteIfExists(tempFile.toPath());
+                    } catch (IOException ignored) {}
+                }
             }
 
             ctx.result(gson.toJson(Map.of(
@@ -331,10 +339,11 @@ public class PitScoutRoutes {
             }
 
             try {
-                byte[] bytes = Files.readAllBytes(targetPath);
+                long size = Files.size(targetPath);
                 ctx.contentType("image/webp");
                 ctx.header("Cache-Control", "public, max-age=31536000, immutable");
-                ctx.result(bytes);
+                ctx.header("Content-Length", String.valueOf(size));
+                ctx.result(Files.newInputStream(targetPath));
             } catch (IOException e) {
                 logger.error("Failed to read photo {}: {}", key, e.getMessage());
                 ctx.status(500).result("Failed to read photo file");

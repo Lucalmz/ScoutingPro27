@@ -136,6 +136,13 @@ jobs:
           --dest dist
           --icon src/main/resources/icon.ico
           --java-options "--add-opens=java.desktop/sun.awt=ALL-UNNAMED"
+          --java-options "-Xms64m"
+          --java-options "-Xmx512m"
+          --java-options "-XX:MaxMetaspaceSize=192m"
+          --java-options "-XX:+UseG1GC"
+          --java-options "-XX:MinHeapFreeRatio=15"
+          --java-options "-XX:MaxHeapFreeRatio=35"
+          --java-options "-XX:G1PeriodicGCInterval=60000"
           --win-dir-chooser
           --win-shortcut
           --win-menu
@@ -173,6 +180,13 @@ jobs:
             --java-options "--add-opens=java.desktop/sun.awt=ALL-UNNAMED" \
             --java-options "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED" \
             --java-options "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED" \
+            --java-options "-Xms64m" \
+            --java-options "-Xmx512m" \
+            --java-options "-XX:MaxMetaspaceSize=192m" \
+            --java-options "-XX:+UseG1GC" \
+            --java-options "-XX:MinHeapFreeRatio=15" \
+            --java-options "-XX:MaxHeapFreeRatio=35" \
+            --java-options "-XX:G1PeriodicGCInterval=60000" \
             --mac-package-identifier com.bear27570.app \
             --mac-package-name ScoutingPro27
 

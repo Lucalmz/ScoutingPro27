@@ -78,4 +78,19 @@ class AiProxyResolverTest {
         HttpClient extClient = AiProxyResolver.buildHttpClient(null, null, "https://api.openai.com/v1");
         assertThat(extClient).isNotNull();
     }
+
+    @Test
+    void testClientCacheBoundedLruAndShutdownClients() {
+        AiProxyResolver.shutdownClients();
+        assertThat(AiProxyResolver.getCachedClientCount()).isZero();
+
+        for (int port = 18000; port < 18012; port++) {
+            HttpClient client = AiProxyResolver.buildHttpClient("127.0.0.1", port, "https://api.openai.com/v1");
+            assertThat(client).isNotNull();
+        }
+        assertThat(AiProxyResolver.getCachedClientCount()).isLessThanOrEqualTo(8);
+
+        AiProxyResolver.shutdownClients();
+        assertThat(AiProxyResolver.getCachedClientCount()).isZero();
+    }
 }
