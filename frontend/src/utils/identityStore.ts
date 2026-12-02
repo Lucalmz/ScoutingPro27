@@ -72,20 +72,58 @@ export type TrustEvaluationResult =
 const DB_NAME = 'scoutingpro_security_v1'
 const STORE_DEVICE = 'device_identity'
 const STORE_PEERS = 'trusted_peers'
+const MAX_MEM_TRUSTED_PEERS = 200
 
-// In-memory fallback cache if IndexedDB is unavailable
+// In-memory fallback cache if IndexedDB is unavailable (bounded LRU when IDB is active)
 let memDeviceIdentity: DeviceIdentity | null = null
 export const memTrustedPeers = new Map<string, PeerTrustRecord>()
+let dbPromise: Promise<IDBDatabase | null> | null = null
+let cachedIdbFactory: IDBFactory | undefined
+
+function setMemTrustedPeer(key: string, record: PeerTrustRecord): void {
+  if (memTrustedPeers.has(key)) {
+    memTrustedPeers.delete(key)
+  }
+  memTrustedPeers.set(key, record)
+  if (typeof indexedDB === 'undefined') return
+  while (memTrustedPeers.size > MAX_MEM_TRUSTED_PEERS) {
+    const oldestKey = memTrustedPeers.keys().next().value
+    if (!oldestKey) break
+    memTrustedPeers.delete(oldestKey)
+  }
+}
+
+export function evictTrustedPeersMemoryCache(eventId?: string): void {
+  if (typeof indexedDB === 'undefined') return
+  if (!eventId) {
+    memTrustedPeers.clear()
+    return
+  }
+  for (const [key, record] of memTrustedPeers.entries()) {
+    if (record.eventId === eventId) {
+      memTrustedPeers.delete(key)
+    }
+  }
+}
 
 /**
- * Open IndexedDB database with object stores
+ * Open IndexedDB database with object stores (reuses singleton connection per IDBFactory)
  */
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') {
+    dbPromise = null
+    cachedIdbFactory = undefined
     return Promise.resolve(null)
   }
+  if (cachedIdbFactory !== indexedDB) {
+    dbPromise = null
+    cachedIdbFactory = indexedDB
+  }
+  if (dbPromise) {
+    return dbPromise
+  }
 
-  return new Promise((resolve) => {
+  dbPromise = new Promise((resolve) => {
     try {
       const request = indexedDB.open(DB_NAME, 1)
 
@@ -100,16 +138,29 @@ function openDb(): Promise<IDBDatabase | null> {
         }
       }
 
-      request.onsuccess = () => resolve(request.result)
+      request.onsuccess = () => {
+        const db = request.result
+        db.onclose = () => {
+          dbPromise = null
+        }
+        db.onversionchange = () => {
+          try { db.close() } catch {}
+          dbPromise = null
+        }
+        resolve(db)
+      }
       request.onerror = () => {
+        dbPromise = null
         console.warn('[Security Store] Failed to open IndexedDB, falling back to memory.')
         resolve(null)
       }
     } catch (e) {
+      dbPromise = null
       console.warn('[Security Store] IndexedDB error, using memory fallback:', e)
       resolve(null)
     }
   })
+  return dbPromise
 }
 
 /**
@@ -326,7 +377,7 @@ export async function getPeerTrustRecord(
       req.onsuccess = () => {
         const res = req.result
         if (res) {
-          memTrustedPeers.set(recordId, res)
+          setMemTrustedPeer(recordId, res)
           resolve(res)
         } else {
           resolve(null)
@@ -418,7 +469,7 @@ export async function findPeerTrustRecordByDevice(
           cursor.continue()
         } else {
           if (latestRecord) {
-            memTrustedPeers.set(`${latestRecord.eventId}:${latestRecord.userId}:${latestRecord.deviceId}`, latestRecord)
+            setMemTrustedPeer(`${latestRecord.eventId}:${latestRecord.userId}:${latestRecord.deviceId}`, latestRecord)
           }
           resolve(latestRecord)
         }
@@ -471,7 +522,7 @@ export async function findPeerTrustRecordByPublicKey(
             return
           }
           if (val && val.eventId === eventId && val.publicKeyHex.toLowerCase() === targetHex) {
-            memTrustedPeers.set(`${val.eventId}:${val.userId}:${val.deviceId}`, val)
+            setMemTrustedPeer(`${val.eventId}:${val.userId}:${val.deviceId}`, val)
             resolve(val)
             return
           }
@@ -533,7 +584,7 @@ export async function listUserTrustedDevices(
  */
 export async function savePeerTrustRecord(record: PeerTrustRecord): Promise<void> {
   const recordId = `${record.eventId}:${record.userId}:${record.deviceId}`
-  memTrustedPeers.set(recordId, record)
+  setMemTrustedPeer(recordId, record)
 
   const db = await openDb()
   if (!db) return

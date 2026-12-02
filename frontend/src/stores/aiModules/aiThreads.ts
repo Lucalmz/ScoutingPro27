@@ -59,6 +59,8 @@ export function createAiThreadsModule(
   userStore: ReturnType<typeof useUserStore>,
   hooks: { onBeforeDeleteOrClearThread: (threadId: string) => void }
 ) {
+  const MAX_CACHED_THREAD_DETAILS = 6
+
   const threadsByEvent = ref<Record<string, AiThreadSummary[]>>({})
   const threadDetailsById = ref<Record<string, AiChatThread>>({})
   const activeThreadIdByEvent = ref<Record<string, string>>({})
@@ -70,6 +72,74 @@ export function createAiThreadsModule(
   const dirtyThreadEventMap = new Map<string, string>()
   const inFlightPutControllers = new Map<string, AbortController>()
   const deletedThreadIds = new Set<string>()
+  const threadDetailLru = new Map<string, number>()
+  let lruTick = 0
+
+  function touchThreadDetailLru(threadId: string) {
+    if (!threadId) return
+    threadDetailLru.delete(threadId)
+    threadDetailLru.set(threadId, ++lruTick)
+  }
+
+  function isThreadProtectedFromEviction(threadId: string, protectedIds?: Set<string>): boolean {
+    if (protectedIds?.has(threadId)) return true
+    if (pendingSaveTimers.has(threadId) || dirtyThreadEventMap.has(threadId) || inFlightPutControllers.has(threadId)) {
+      return true
+    }
+    const detail = threadDetailsById.value[threadId]
+    if (detail && activeThreadIdByEvent.value[detail.eventId] === threadId) {
+      return true
+    }
+    return false
+  }
+
+  function evictExcessThreadDetails(protectedIds?: Set<string>) {
+    const keys = Object.keys(threadDetailsById.value)
+    if (keys.length <= MAX_CACHED_THREAD_DETAILS) return
+
+    const nextDetails = { ...threadDetailsById.value }
+    let remainingCount = keys.length
+    const candidates = Array.from(threadDetailLru.keys())
+    for (const k of keys) {
+      if (!threadDetailLru.has(k)) {
+        candidates.unshift(k)
+      }
+    }
+
+    for (const candidateId of candidates) {
+      if (remainingCount <= MAX_CACHED_THREAD_DETAILS) break
+      if (!(candidateId in nextDetails)) {
+        threadDetailLru.delete(candidateId)
+        continue
+      }
+      if (isThreadProtectedFromEviction(candidateId, protectedIds)) continue
+      delete nextDetails[candidateId]
+      threadDetailLru.delete(candidateId)
+      remainingCount--
+    }
+    threadDetailsById.value = nextDetails
+  }
+
+  function clearEventThreadDetails(eventId: string) {
+    if (!eventId) return
+    const nextDetails = { ...threadDetailsById.value }
+    let changed = false
+    for (const [tid, detail] of Object.entries(nextDetails)) {
+      if (
+        detail.eventId === eventId &&
+        !pendingSaveTimers.has(tid) &&
+        !dirtyThreadEventMap.has(tid) &&
+        !inFlightPutControllers.has(tid)
+      ) {
+        delete nextDetails[tid]
+        threadDetailLru.delete(tid)
+        changed = true
+      }
+    }
+    if (changed) {
+      threadDetailsById.value = nextDetails
+    }
+  }
 
   const onRefreshedToken = (newToken: string) => {
     if (userStore.user) {
@@ -91,7 +161,11 @@ export function createAiThreadsModule(
   function getActiveThread(eventId: string): AiChatThread | null {
     const tid = activeThreadIdByEvent.value[eventId]
     if (!tid) return null
-    return threadDetailsById.value[tid] || null
+    const thread = threadDetailsById.value[tid] || null
+    if (thread) {
+      touchThreadDetailLru(tid)
+    }
+    return thread
   }
 
   function normalizeThread(raw: any): AiChatThread {
@@ -202,6 +276,7 @@ export function createAiThreadsModule(
 
   function scheduleSaveThread(thread: AiChatThread) {
     if (!thread?.id || !thread?.eventId) return
+    touchThreadDetailLru(thread.id)
     syncSummaryFromThread(thread)
     dirtyThreadEventMap.set(thread.id, thread.eventId)
     const oldTimer = pendingSaveTimers.get(thread.id)
@@ -252,6 +327,8 @@ export function createAiThreadsModule(
         if (userStore.userId !== reqUserId || !userStore.token || deletedThreadIds.has(threadId)) return null
         const thread = normalizeThread(raw)
         threadDetailsById.value = { ...threadDetailsById.value, [thread.id]: thread }
+        touchThreadDetailLru(thread.id)
+        evictExcessThreadDetails(new Set([thread.id]))
         return thread
       }
     } catch (e) {
@@ -332,6 +409,8 @@ export function createAiThreadsModule(
         const created = normalizeThread(raw)
         deletedThreadIds.delete(created.id)
         threadDetailsById.value = { ...threadDetailsById.value, [created.id]: created }
+        touchThreadDetailLru(created.id)
+        evictExcessThreadDetails(new Set([created.id]))
         syncSummaryFromThread(created)
         activeThreadIdByEvent.value = { ...activeThreadIdByEvent.value, [eventId]: created.id }
         return created
@@ -360,6 +439,8 @@ export function createAiThreadsModule(
     }
     activeThreadIdByEvent.value = { ...activeThreadIdByEvent.value, [eventId]: threadId }
     if (threadDetailsById.value[threadId]) {
+      touchThreadDetailLru(threadId)
+      evictExcessThreadDetails(new Set([threadId]))
       return threadDetailsById.value[threadId]!
     }
     return await fetchThreadDetail(eventId, threadId)
@@ -420,6 +501,7 @@ export function createAiThreadsModule(
         onRefreshedToken
       })
       if (res.ok || res.status === 404) {
+        threadDetailLru.delete(threadId)
         const nextDetails = { ...threadDetailsById.value }
         delete nextDetails[threadId]
         threadDetailsById.value = nextDetails
@@ -539,6 +621,7 @@ export function createAiThreadsModule(
     }
     inFlightPutControllers.clear()
     deletedThreadIds.clear()
+    threadDetailLru.clear()
     threadsByEvent.value = {}
     threadDetailsById.value = {}
     activeThreadIdByEvent.value = {}
@@ -606,6 +689,7 @@ export function createAiThreadsModule(
     scheduleSaveThread,
     flushPendingSaves,
     persistThreadNow,
+    clearEventThreadDetails,
     syncSummaryFromThread,
     fetchChatHistory,
     saveChatHistory,

@@ -395,6 +395,29 @@ export function getCalibratedClockForEvent(eventId: string, env?: ClockEnvironme
   return existing
 }
 
+export function releaseCalibratedClock(eventId: string): void {
+  const key = (eventId || '').trim()
+  if (!key) return
+  const existing = clockRegistry.get(key)
+  if (existing) {
+    existing.persistAnchor()
+    clockRegistry.delete(key)
+  }
+  if (clockRegistry.size === 0 && visibilityListenerAttached && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleGlobalVisibilityChange)
+    visibilityListenerAttached = false
+  }
+}
+
+export function clearAllCalibratedClocks(): void {
+  clockRegistry.forEach((clock) => clock.persistAnchor())
+  clockRegistry.clear()
+  if (visibilityListenerAttached && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleGlobalVisibilityChange)
+    visibilityListenerAttached = false
+  }
+}
+
 export function migrateClockAnchor(oldEventId: string, newEventId: string): void {
   if (!oldEventId || !newEventId || oldEventId === newEventId) return
   if (typeof localStorage !== 'undefined') {

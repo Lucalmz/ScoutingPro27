@@ -4,10 +4,34 @@ import type { SystemMessage, DirectMessageOutboxItem, MessageDeliveryStatus } fr
 import { useUserStore } from '@/stores/user'
 import { safeJsonParse } from '@/utils/json'
 
+const MAX_INBOX_MESSAGES = 200
+const MAX_OUTBOX_ITEMS = 100
+
 export const useInboxStore = defineStore('inbox', () => {
   const messages = ref<SystemMessage[]>([])
   const outbox = ref<DirectMessageOutboxItem[]>([])
   const isOpen = ref(false)
+
+  function trimMessages() {
+    if (messages.value.length > MAX_INBOX_MESSAGES) {
+      messages.value = messages.value.slice(0, MAX_INBOX_MESSAGES)
+    }
+  }
+
+  function trimOutbox() {
+    if (outbox.value.length <= MAX_OUTBOX_ITEMS) return
+    const active: DirectMessageOutboxItem[] = []
+    const completed: DirectMessageOutboxItem[] = []
+    for (const item of outbox.value) {
+      if (item.status === 'PENDING_DELIVERY' || item.status === 'DELIVERING') {
+        active.push(item)
+      } else {
+        completed.push(item)
+      }
+    }
+    const completedBudget = Math.max(0, MAX_OUTBOX_ITEMS - active.length)
+    outbox.value = [...active, ...completed.slice(0, completedBudget)]
+  }
 
   function toggleOpen() {
     isOpen.value = !isOpen.value
@@ -42,6 +66,7 @@ export const useInboxStore = defineStore('inbox', () => {
     } else {
       messages.value = []
     }
+    trimMessages()
 
     const outboxKey = getOutboxStorageKey()
     if (outboxKey) {
@@ -54,9 +79,11 @@ export const useInboxStore = defineStore('inbox', () => {
     } else {
       outbox.value = []
     }
+    trimOutbox()
   }
 
   function saveMessages() {
+    if (!userStore.userId) return
     const inboxKey = getInboxStorageKey()
     if (inboxKey) {
       localStorage.setItem(inboxKey, JSON.stringify(messages.value))
@@ -87,6 +114,7 @@ export const useInboxStore = defineStore('inbox', () => {
       read: false,
       timestamp: new Date().toISOString()
     })
+    trimMessages()
   }
 
   function markRead(id: string) {
@@ -163,6 +191,7 @@ export const useInboxStore = defineStore('inbox', () => {
         item.retryCount++
       }
     }
+    trimOutbox()
 
     return item
   }
@@ -176,6 +205,7 @@ export const useInboxStore = defineStore('inbox', () => {
       } else if (status === 'DELIVERED' && !item.deliveredAt) {
         item.deliveredAt = new Date().toISOString()
       }
+      trimOutbox()
     }
   }
 
@@ -211,6 +241,7 @@ export const useInboxStore = defineStore('inbox', () => {
         item.retryCount++
       }
     }
+    trimOutbox()
   }
 
   return {

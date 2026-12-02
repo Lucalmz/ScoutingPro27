@@ -23,6 +23,11 @@ export function useConfirm() {
       return Promise.resolve(Boolean(window.confirm(opts.message)))
     }
     return new Promise((resolve) => {
+      if (confirmState.value) {
+        const prevResolve = confirmState.value.resolve
+        confirmState.value = null
+        prevResolve(false)
+      }
       confirmState.value = {
         ...opts,
         isOpen: true,

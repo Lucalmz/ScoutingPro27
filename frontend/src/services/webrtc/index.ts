@@ -34,6 +34,7 @@ import {
 } from '@/services/clock'
 import { createLogger } from '@/utils/logger'
 import { isMobileDevice } from '@/composables/useIsMobile'
+import { clearPhotoChunkBuffers } from './channelPhotoHandler'
 
 const log = createLogger('WebRTC:Service')
 
@@ -560,6 +561,10 @@ export function createWebRtcService(callbacks: WebRtcCallbacks): WebRtcService {
           clients.delete(targetPeerId)
           stagedClients.delete(targetPeerId)
         }
+        cleanupPeerIdentityAndNotify(targetPeerId)
+        hostQueues.delete(targetPeerId)
+        preOfferCandidates.delete(targetPeerId)
+        offlineMessages.flush(targetPeerId)
       },
       () => {
         try {
@@ -1166,6 +1171,7 @@ export function createWebRtcService(callbacks: WebRtcCallbacks): WebRtcService {
     }
 
     sas.clear()
+    clearPhotoChunkBuffers()
     clientForceRelay = false
 
     for (const [, req] of pendingMergeRequests) {

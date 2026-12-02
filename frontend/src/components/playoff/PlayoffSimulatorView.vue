@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlayoffStore } from '@/stores/playoff'
@@ -7,6 +7,7 @@ import { useEventStore } from '@/stores/events'
 import { useAiStore } from '@/stores/ai'
 import { useToastStore } from '@/stores/toast'
 import { buildPlayoffBriefPrompt } from '@/components/ai/personas'
+import { terminatePlayoffWorker } from '@/utils/analytics/playoffAsyncRunner'
 import type { WhiteboardInitialMatch } from '@/components/whiteboard/useTacticalWhiteboard'
 import type {
   AllianceSize,
@@ -76,6 +77,14 @@ onMounted(() => {
       currentEvent.value?.ftcEventCode
     )
   }
+})
+
+onBeforeUnmount(() => {
+  if (importCloseTimer) {
+    clearTimeout(importCloseTimer)
+    importCloseTimer = null
+  }
+  terminatePlayoffWorker()
 })
 
 watch(

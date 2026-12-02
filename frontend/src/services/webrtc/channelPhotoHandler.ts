@@ -11,6 +11,26 @@ interface PhotoChunkBuffer {
 }
 
 const photoChunkBuffers = new Map<string, PhotoChunkBuffer>()
+const MAX_PHOTO_CHUNK_TRANSFERS = 16
+
+export function clearPhotoChunkBuffers(): void {
+  photoChunkBuffers.clear()
+}
+
+function evictOverflowPhotoChunkBuffers(): void {
+  while (photoChunkBuffers.size >= MAX_PHOTO_CHUNK_TRANSFERS) {
+    let oldestId: string | null = null
+    let oldestAt = Infinity
+    for (const [id, buf] of photoChunkBuffers.entries()) {
+      if (buf.updatedAt < oldestAt) {
+        oldestAt = buf.updatedAt
+        oldestId = id
+      }
+    }
+    if (!oldestId) break
+    photoChunkBuffers.delete(oldestId)
+  }
+}
 
 const PHOTO_MESSAGE_TYPES = new Set([
   'PIT_PHOTO_UPLOAD',
@@ -108,6 +128,7 @@ export async function handleChannelPhotoMessage(
 
       let buffer = photoChunkBuffers.get(transferId)
       if (!buffer) {
+        evictOverflowPhotoChunkBuffers()
         buffer = {
           transferId,
           eventId: effectiveEventId,

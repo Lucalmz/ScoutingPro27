@@ -20,23 +20,54 @@ const { t, te } = useI18n()
 const photoUrl = ref<string | null>(null)
 const allPhotoUrls = ref<string[]>([])
 const isPreviewOpen = ref(false)
+const photoCount = computed(() => props.team.pitRecord?.photoKeys?.length ?? 0)
+let coverLoadSeq = 0
+let previewLoadSeq = 0
 
 async function loadPhoto() {
+  const seq = ++coverLoadSeq
   const keys = props.team.pitRecord?.photoKeys
   const eventId = props.team.pitRecord?.eventId || ''
   if (keys && keys.length > 0) {
-    const urls: string[] = []
-    for (const key of keys) {
-      const u = await getPhotoUrl(key, eventId)
-      if (u) urls.push(u)
+    const coverUrl = await getPhotoUrl(keys[0]!, eventId)
+    if (seq !== coverLoadSeq) return
+    photoUrl.value = coverUrl || null
+    if (!isPreviewOpen.value) {
+      allPhotoUrls.value = []
     }
-    allPhotoUrls.value = urls
-    photoUrl.value = urls[0] || null
   } else {
     allPhotoUrls.value = []
     photoUrl.value = null
   }
 }
+
+async function openPreview() {
+  isPreviewOpen.value = true
+  const keys = props.team.pitRecord?.photoKeys
+  const eventId = props.team.pitRecord?.eventId || ''
+  if (!keys || keys.length === 0) {
+    allPhotoUrls.value = []
+    return
+  }
+  const seq = ++previewLoadSeq
+  if (photoUrl.value) {
+    allPhotoUrls.value = [photoUrl.value]
+  }
+  const urls: string[] = []
+  for (const key of keys) {
+    const u = await getPhotoUrl(key, eventId)
+    if (seq !== previewLoadSeq || !isPreviewOpen.value) return
+    if (u) urls.push(u)
+  }
+  allPhotoUrls.value = urls
+}
+
+watch(isPreviewOpen, (open) => {
+  if (!open) {
+    previewLoadSeq++
+    allPhotoUrls.value = []
+  }
+})
 
 onMounted(loadPhoto)
 watch(() => props.team.pitRecord?.photoKeys, loadPhoto, { deep: true })
@@ -237,13 +268,13 @@ const bragLabel = computed(() => {
     <div
       v-if="photoUrl"
       class="card-thumbnail"
-      @click.stop="isPreviewOpen = true"
+      @click.stop="openPreview"
       :title="t('pit_scout.view_robot_photo')"
     >
       <img :src="photoUrl" alt="Robot Photo" loading="lazy" />
       <div class="thumbnail-overlay">
         <span class="material-icons zoom-icon">zoom_in</span>
-        <span v-if="allPhotoUrls.length > 1" class="photo-count-badge">{{ t('pit_scout.photo_count_badge', { count: allPhotoUrls.length }) }}</span>
+        <span v-if="photoCount > 1" class="photo-count-badge">{{ t('pit_scout.photo_count_badge', { count: photoCount }) }}</span>
       </div>
     </div>
 

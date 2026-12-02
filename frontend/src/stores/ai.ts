@@ -118,6 +118,7 @@ export const useAiStore = defineStore('ai', () => {
     clearThreadMessages: threadsMod.clearThreadMessages,
     scheduleSaveThread: threadsMod.scheduleSaveThread,
     flushPendingSaves: threadsMod.flushPendingSaves,
+    clearEventThreadDetails: threadsMod.clearEventThreadDetails,
     fetchChatHistory: threadsMod.fetchChatHistory,
     saveChatHistory: threadsMod.saveChatHistory,
 

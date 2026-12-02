@@ -231,12 +231,15 @@ async function onFileSelected(e: Event) {
   try {
     const img = new Image()
     const url = URL.createObjectURL(file)
-    img.src = url
-    await new Promise((resolve, reject) => {
-      img.onload = resolve
-      img.onerror = reject
-    })
-    URL.revokeObjectURL(url)
+    try {
+      img.src = url
+      await new Promise((resolve, reject) => {
+        img.onload = resolve
+        img.onerror = reject
+      })
+    } finally {
+      URL.revokeObjectURL(url)
+    }
 
     const canvas = document.createElement('canvas')
     canvas.width = img.naturalWidth

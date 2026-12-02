@@ -185,12 +185,17 @@ export const useConnectionStore = defineStore('connection', () => {
   function setRtcService(svc: WebRtcService | null) {
     rtcService.value = svc
     if (typeof window !== 'undefined') {
-      ;(window as any).__rtcDisconnect = () => svc?.disconnect()
-      // Test helper: close only the data channel (simulates network drop)
-      // without closing signaling, so auto-reconnect can work.
-      ;(window as any).__rtcSimulateNetworkDrop = () => {
-        const dc = svc?.getDataChannel()
-        if (dc) dc.close()
+      if (svc) {
+        ;(window as any).__rtcDisconnect = () => svc.disconnect()
+        // Test helper: close only the data channel (simulates network drop)
+        // without closing signaling, so auto-reconnect can work.
+        ;(window as any).__rtcSimulateNetworkDrop = () => {
+          const dc = svc.getDataChannel()
+          if (dc) dc.close()
+        }
+      } else {
+        delete (window as any).__rtcDisconnect
+        delete (window as any).__rtcSimulateNetworkDrop
       }
     }
   }

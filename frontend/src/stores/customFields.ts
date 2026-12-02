@@ -384,6 +384,15 @@ export const useCustomFieldsStore = defineStore('customFields', () => {
     }
   }
 
+  function clearMemoryOnly(keepEventId?: string) {
+    if (keepEventId && fieldsByEvent.value[keepEventId]) {
+      fieldsByEvent.value = { [keepEventId]: fieldsByEvent.value[keepEventId] }
+    } else {
+      fieldsByEvent.value = {}
+    }
+    error.value = null
+  }
+
   return {
     fieldsByEvent,
     loading,
@@ -401,6 +410,7 @@ export const useCustomFieldsStore = defineStore('customFields', () => {
     applyFullSync,
     applyRemoteUpdate,
     migrateEventId,
-    syncFromCrdt
+    syncFromCrdt,
+    clearMemoryOnly
   }
 })

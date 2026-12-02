@@ -9,7 +9,7 @@ import { useToastStore } from '@/stores/toast'
 import { useScheduleStore } from '@/stores/schedule'
 import { syncRecords } from '@/services/api'
 import type { ScoutingEvent, ScoutingRecord } from '@/types'
-import { getExistingEventCrdt, getOrCreateEventCrdt } from '@/services/crdt'
+import { disposeEventCrdt, getExistingEventCrdt, getOrCreateEventCrdt } from '@/services/crdt'
 import {
   generateEventFileName,
   generateSyncFileName,
@@ -282,32 +282,49 @@ async function applyImport() {
       }
     }
 
-    const res = await executeBatchSyncImport({
-      scanResult: scanResult.value,
-      targetEventId: targetEid,
-      isHost: hostAuthoritative,
-      events: eventStore.events,
-      expectedHostUserId: currentEvent.value?.hostId,
-      existingRecordOwners,
-      bulkSync: recordStore.bulkSync,
-      persistRecordsToDb: async (recs) => {
-        await syncRecords(recs)
-      },
-      markSynced: recordStore.markSynced,
-      applyTagsFullSync: recordStore.applyTagsFullSync,
-      applyScheduleFullSync: scheduleStore.applyScheduleFullSync,
-      syncExternalEvent: eventStore.syncExternal,
-      applyCrdtSnapshot: (snap, snapshotEventId) => {
-        const eid = snapshotEventId || currentEvent.value?.id
-        if (!eid) return false
-        const handle = getOrCreateEventCrdt(eid)
-        const applied = handle.persistence.applyMergeableSnapshot(snap, true)
-        if (applied && hostAuthoritative) {
-          void handle.flushNow().catch(() => {})
+    const tempForeignCrdtIds = new Set<string>()
+    let res: Awaited<ReturnType<typeof executeBatchSyncImport>>
+    try {
+      res = await executeBatchSyncImport({
+        scanResult: scanResult.value,
+        targetEventId: targetEid,
+        isHost: hostAuthoritative,
+        events: eventStore.events,
+        expectedHostUserId: currentEvent.value?.hostId,
+        existingRecordOwners,
+        bulkSync: recordStore.bulkSync,
+        persistRecordsToDb: async (recs) => {
+          await syncRecords(recs)
+        },
+        markSynced: recordStore.markSynced,
+        applyTagsFullSync: recordStore.applyTagsFullSync,
+        applyScheduleFullSync: scheduleStore.applyScheduleFullSync,
+        syncExternalEvent: eventStore.syncExternal,
+        applyCrdtSnapshot: (snap, snapshotEventId) => {
+          const eid = snapshotEventId || currentEvent.value?.id
+          if (!eid) return false
+          const existed = Boolean(getExistingEventCrdt(eid))
+          const handle = getOrCreateEventCrdt(eid)
+          if (!existed && eid !== currentEvent.value?.id) {
+            tempForeignCrdtIds.add(eid)
+          }
+          const applied = handle.persistence.applyMergeableSnapshot(snap, true)
+          if (applied && hostAuthoritative) {
+            void handle.flushNow().catch(() => {})
+          }
+          return applied
         }
-        return applied
+      })
+    } finally {
+      for (const tempEid of tempForeignCrdtIds) {
+        try {
+          if (hostAuthoritative) {
+            await getExistingEventCrdt(tempEid)?.flushNow().catch(() => {})
+          }
+          await disposeEventCrdt(tempEid)
+        } catch {}
       }
-    })
+    }
 
     if (res.totalDropped > 0) {
       toastStore.showToast(

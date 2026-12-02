@@ -232,21 +232,38 @@ export function createCrdtPersistenceController(opts: CrdtPersistenceOptions): C
 
   async function initLocalPersistence(): Promise<void> {
     if (!isIndexedDbEnabled || idbPersister || destroyed) return
+    const persister = createIndexedDbPersister(store, `sp27_crdt_${eventId}`)
+    idbPersister = persister
     try {
-      idbPersister = createIndexedDbPersister(store, `sp27_crdt_${eventId}`)
       suppressDirtyTracking++
       try {
-        await idbPersister.load()
+        await persister.load()
       } finally {
         suppressDirtyTracking--
+      }
+      if (destroyed || idbPersister !== persister) {
+        await persister.destroy().catch(() => {})
+        if (idbPersister === persister) {
+          idbPersister = null
+        }
+        return
       }
       const maxPt = extractMaxHlcPtFromSnapshot(store.getMergeableContent())
       if (maxPt > 0 && maxPt <= clock.now() + 300_000) {
         clock.recordCommittedHlcPt(maxPt)
       }
-      await idbPersister.startAutoSave()
+      await persister.startAutoSave()
+      if (destroyed || idbPersister !== persister) {
+        await persister.destroy().catch(() => {})
+        if (idbPersister === persister) {
+          idbPersister = null
+        }
+      }
     } catch {
-      idbPersister = null
+      if (idbPersister === persister) {
+        idbPersister = null
+      }
+      await persister.destroy().catch(() => {})
     }
   }
 

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch } from 'vue'
 import {
   listRecords,
   saveRecord,
@@ -54,14 +54,15 @@ const bannedTeamsStorageKey = (eid: string) => `sp27_banned_teams_${eid}`
 
 export const useRecordStore = defineStore('records', () => {
   const records = ref<ScoutingRecord[]>(loadFromStorage('scoutingpro_records', []))
-  const officialMatches = ref<OfficialMatch[]>(loadFromStorage('scoutingpro_officialMatches', []))
+  const officialMatches = shallowRef<OfficialMatch[]>(loadFromStorage('scoutingpro_officialMatches', []))
   const bannedTeams = ref<number[]>(loadFromStorage('scoutingpro_bannedTeams', []))
   const teamTags = ref<TeamTagItem[]>(loadFromStorage('scoutingpro_tags', []))
-  const officialAdvancement = ref<AdvancementDetail[]>(loadFromStorage('scoutingpro_advancement', []))
+  const officialAdvancement = shallowRef<AdvancementDetail[]>(loadFromStorage('scoutingpro_advancement', []))
   const currentEventId = ref<string | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
   let fetchSeq = 0
+  let suppressStorageWatch = false
 
   const advancementMap = computed(() => buildAdvancementMap(officialAdvancement.value))
 
@@ -120,30 +121,59 @@ export const useRecordStore = defineStore('records', () => {
   }
 
   function flushStorage() {
-    saveToStorage('scoutingpro_records', records.value)
+    const eid = currentEventId.value
+    let recordsToSave = records.value
+    let tagsToSave = teamTags.value
+    if (eid) {
+      const storedRecords = loadFromStorage<ScoutingRecord[]>('scoutingpro_records', [])
+      const otherStoredRecords = Array.isArray(storedRecords) ? storedRecords.filter(r => r && r.eventId !== eid) : []
+      const currentMemMap = new Map<string, ScoutingRecord>()
+      for (const r of records.value) {
+        if (r.eventId === eid) currentMemMap.set(r.id, r)
+      }
+      const otherPendingMap = new Map<string, ScoutingRecord>()
+      for (const r of records.value) {
+        if (r.eventId !== eid) otherPendingMap.set(r.id, r)
+      }
+      const mergedOther = otherStoredRecords.map(r => otherPendingMap.get(r.id) || r)
+      for (const [id, r] of otherPendingMap.entries()) {
+        if (!otherStoredRecords.some(s => s.id === id)) mergedOther.push(r)
+      }
+      recordsToSave = [...mergedOther, ...Array.from(currentMemMap.values())]
+
+      const storedTags = loadFromStorage<TeamTagItem[]>('scoutingpro_tags', [])
+      const otherStoredTags = Array.isArray(storedTags) ? storedTags.filter(t => t && t.eventId !== eid) : []
+      const currentTags = teamTags.value.filter(t => t.eventId === eid)
+      tagsToSave = [...otherStoredTags, ...currentTags]
+    }
+    saveToStorage('scoutingpro_records', recordsToSave)
     saveToStorage('scoutingpro_officialMatches', officialMatches.value)
     saveToStorage('scoutingpro_advancement', officialAdvancement.value)
     saveToStorage('scoutingpro_bannedTeams', bannedTeams.value)
-    saveToStorage('scoutingpro_tags', teamTags.value)
-    if (currentEventId.value) {
-      saveToStorage(officialMatchesStorageKey(currentEventId.value), officialMatches.value)
-      saveToStorage(advancementStorageKey(currentEventId.value), officialAdvancement.value)
-      saveToStorage(bannedTeamsStorageKey(currentEventId.value), bannedTeams.value)
+    saveToStorage('scoutingpro_tags', tagsToSave)
+    if (eid) {
+      saveToStorage(officialMatchesStorageKey(eid), officialMatches.value)
+      saveToStorage(advancementStorageKey(eid), officialAdvancement.value)
+      saveToStorage(bannedTeamsStorageKey(eid), bannedTeams.value)
       try {
-        localStorage.setItem(ACTIVE_RECORDS_EVENT_KEY, currentEventId.value)
+        localStorage.setItem(ACTIVE_RECORDS_EVENT_KEY, eid)
       } catch {}
     }
   }
 
   // Debounced watch
   let saveTimeout: any = null
-  watch([records, officialMatches, officialAdvancement, bannedTeams, teamTags], () => {
+  function scheduleStorageFlush() {
+    if (suppressStorageWatch) return
     if (saveTimeout) clearTimeout(saveTimeout)
     saveTimeout = setTimeout(() => {
       flushStorage()
       saveTimeout = null
     }, 500)
-  }, { deep: true })
+  }
+
+  watch([records, bannedTeams, teamTags], scheduleStorageFlush, { deep: true })
+  watch([officialMatches, officialAdvancement], scheduleStorageFlush)
 
   window.addEventListener('beforeunload', () => {
     if (saveTimeout) {
@@ -242,7 +272,13 @@ export const useRecordStore = defineStore('records', () => {
       const fetchedNormalized = fetched.map(r => ({ ...r, version: r.version || 1 }))
 
       // 3-way Guarded Merge：合并 local 缓存/内存记录与后端拉取到的记录，防止刷新页面时对端记录或未推送变更被清空
-      const currentForEvent = records.value.filter(r => r.eventId === eventId)
+      let currentForEvent = records.value.filter(r => r.eventId === eventId)
+      if (currentForEvent.length === 0) {
+        const storedAll = loadFromStorage<ScoutingRecord[]>('scoutingpro_records', [])
+        if (Array.isArray(storedAll)) {
+          currentForEvent = storedAll.filter(r => r && r.eventId === eventId)
+        }
+      }
       const currentMap = new Map<string, ScoutingRecord>(currentForEvent.map(r => [r.id, r]))
       const mergedMap = new Map<string, ScoutingRecord>()
 
@@ -278,8 +314,8 @@ export const useRecordStore = defineStore('records', () => {
         }
       }
 
-      const otherEventsRecords = records.value.filter(r => r.eventId !== eventId)
-      records.value = [...otherEventsRecords, ...Array.from(mergedMap.values())]
+      const otherPendingRecords = records.value.filter(r => r.eventId !== eventId && r.syncStatus === 'PENDING')
+      records.value = [...otherPendingRecords, ...Array.from(mergedMap.values())]
 
       purgeExpiredTombstones()
 
@@ -705,6 +741,16 @@ export const useRecordStore = defineStore('records', () => {
         flushStorage()
       }
     } catch (e: any) {
+      if (teamTags.value.every((t) => t.eventId !== eventId)) {
+        const storedTags = loadFromStorage<TeamTagItem[]>('scoutingpro_tags', [])
+        const cachedForEvent = Array.isArray(storedTags)
+          ? storedTags.filter((t) => t && t.eventId === eventId)
+          : []
+        if (cachedForEvent.length > 0) {
+          const otherTags = teamTags.value.filter((t) => t.eventId !== eventId)
+          teamTags.value = [...otherTags, ...cachedForEvent]
+        }
+      }
       console.warn('Failed to fetch event tags from backend (using local cached tags):', e)
     }
   }
@@ -984,15 +1030,51 @@ export const useRecordStore = defineStore('records', () => {
     }
   }
 
+  function releaseEventMemory() {
+    if (saveTimeout) {
+      clearTimeout(saveTimeout)
+      saveTimeout = null
+      if (currentEventId.value) {
+        flushStorage()
+      }
+    }
+    suppressStorageWatch = true
+    try {
+      records.value = records.value.filter(r => r.syncStatus === 'PENDING')
+      officialMatches.value = []
+      officialAdvancement.value = []
+      bannedTeams.value = []
+      teamTags.value = []
+      notifiedConflictCoords.clear()
+      currentEventId.value = null
+      error.value = null
+    } finally {
+      queueMicrotask(() => {
+        suppressStorageWatch = false
+      })
+    }
+  }
+
   function clearMemoryOnly() {
-    records.value = []
-    officialMatches.value = []
-    officialAdvancement.value = []
-    bannedTeams.value = []
-    teamTags.value = []
-    notifiedConflictCoords.clear()
-    currentEventId.value = null
-    error.value = null
+    if (saveTimeout) {
+      clearTimeout(saveTimeout)
+      saveTimeout = null
+    }
+    suppressStorageWatch = true
+    try {
+      records.value = []
+      officialMatches.value = []
+      officialAdvancement.value = []
+      bannedTeams.value = []
+      teamTags.value = []
+      notifiedConflictCoords.clear()
+      currentEventId.value = null
+      error.value = null
+    } finally {
+      queueMicrotask(() => {
+        suppressStorageWatch = false
+      })
+    }
   }
 
   function clearRecords() {
@@ -1090,6 +1172,7 @@ export const useRecordStore = defineStore('records', () => {
     getTagsForEvent,
     getTagsForTeam,
     purgeExpiredTombstones,
+    releaseEventMemory,
     clearMemoryOnly,
     clearRecords
   }
