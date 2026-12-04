@@ -52,6 +52,7 @@ export default defineConfig({
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
+    dedupe: ['mqtt', 'tinybase'],
   },
   build: {
     // 将打包产物直接输出到 Java 后端的静态资源目录

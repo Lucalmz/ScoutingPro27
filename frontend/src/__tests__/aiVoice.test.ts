@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -7,9 +10,17 @@ import type { AiChatMessage, AiChatThread, AiProviderProfile } from '@/types'
 import { useUserStore } from '@/stores/user'
 import { useAiStore } from '@/stores/ai'
 import {
+  GEMINI_LIVE_MODELS,
+  GEMINI_VOICES,
+  GEMINI_LIVE_THINKING_LEVELS,
   resolveVoiceCapability,
   findBestSttHelperProfiles,
-  stripMarkdownForSpeech
+  stripMarkdownForSpeech,
+  isGemini4LiveModel,
+  supportsGeminiThinkingLevel,
+  normalizeGeminiThinkingLevel,
+  loadVoicePrefs,
+  saveVoicePrefs
 } from '@/components/ai/voice/voiceCatalog'
 import {
   downsampleFloat32ToInt16,
@@ -82,7 +93,39 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
     const gemCap = resolveVoiceCapability(geminiChat)
     expect(gemCap.tier).toBe('native-live')
     expect(gemCap.engine).toBe('gemini-live')
-    expect(gemCap.defaultModel).toBe('gemini-3.8-live')
+    expect(gemCap.defaultModel).toBe('gemini-4-live')
+
+    expect(GEMINI_LIVE_MODELS[0].id).toBe('gemini-4-live')
+    expect(GEMINI_VOICES.map(v => v.id)).toEqual(
+      expect.arrayContaining(['Orus', 'Umbriel', 'Erinome', 'Laomedeia'])
+    )
+    expect(GEMINI_LIVE_THINKING_LEVELS.map(l => l.id)).toEqual(['minimal', 'low', 'medium', 'high'])
+    expect(isGemini4LiveModel('gemini-4-live')).toBe(true)
+    expect(isGemini4LiveModel('gemini-3.8-live')).toBe(false)
+    expect(supportsGeminiThinkingLevel('gemini-4-live')).toBe(true)
+    expect(supportsGeminiThinkingLevel('gemini-3.8-live')).toBe(false)
+    expect(normalizeGeminiThinkingLevel('HIGH')).toBe('high')
+    expect(normalizeGeminiThinkingLevel(undefined)).toBe('minimal')
+
+    // Legacy v1 prefs defaulting to gemini-3.8-live auto-migrate once to gemini-4-live; explicit v2 choice is kept
+    saveVoicePrefs({ ...loadVoicePrefs(), geminiModel: 'gemini-3.8-live', geminiThinkingLevel: 'minimal' })
+    const prefsStorageKey = Object.keys(localStorage).find(k => localStorage.getItem(k)?.includes('geminiModel'))
+    expect(prefsStorageKey).toBeTruthy()
+    localStorage.setItem(
+      prefsStorageKey!,
+      JSON.stringify({ geminiModel: 'gemini-3.8-live', geminiVoice: 'Kore' })
+    )
+    const migrated = loadVoicePrefs()
+    expect(migrated.geminiModel).toBe('gemini-4-live')
+    expect(migrated.geminiThinkingLevel).toBe('minimal')
+
+    localStorage.setItem(
+      prefsStorageKey!,
+      JSON.stringify({ prefsVersion: 2, geminiModel: 'gemini-3.8-live', geminiVoice: 'Puck', geminiThinkingLevel: 'high' })
+    )
+    const explicitV2 = loadVoicePrefs()
+    expect(explicitV2.geminiModel).toBe('gemini-3.8-live')
+    expect(explicitV2.geminiThinkingLevel).toBe('high')
 
     const geminiThinking = makeProfile({
       id: 'p-gem-t',
@@ -296,6 +339,41 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
     expect(overlay.find('.voice-stage-overlay').exists()).toBe(false)
     expect(overlay.find('.voice-mini-bar').exists()).toBe(true)
     expect(overlay.find('.voice-mini-bar').text()).toContain('Team 27570 leads TeleOp cycles.')
+
+    // Gemini 4 Live thinking selector (present when supportsThinkingLevel=true, absent on 3.8) & GoAway resume action
+    await overlay.setProps({
+      isMinimized: false,
+      selectedModel: 'gemini-3.8-live',
+      supportsThinkingLevel: false,
+      thinkingLevel: 'minimal',
+      canResumeSession: false,
+      goAwayWarning: null
+    })
+    await overlay.find('.voice-hdr-actions button[aria-expanded]').trigger('click')
+    expect(overlay.find('#voice-model-select').exists()).toBe(true)
+    expect(overlay.find('select[name="geminiThinkingLevel"]').exists()).toBe(false)
+
+    await overlay.setProps({
+      selectedModel: 'gemini-4-live',
+      supportsThinkingLevel: true,
+      thinkingLevel: 'minimal',
+      canResumeSession: true,
+      goAwayWarning: 'Connection expiring in 30s'
+    })
+    const thinkingSelect = overlay.find('select[name="geminiThinkingLevel"]')
+    expect(thinkingSelect.exists()).toBe(true)
+    expect(thinkingSelect.attributes('aria-describedby')).toBe('voice-thinking-hint')
+    await thinkingSelect.setValue('high')
+    expect(overlay.emitted('update:thinkingLevel')?.[0]).toEqual(['high'])
+    expect(overlay.emitted('applyAndReconnect')).toHaveLength(1)
+
+    const goAwayBanner = overlay.find('.voice-banner-warn')
+    expect(goAwayBanner.exists()).toBe(true)
+    expect(goAwayBanner.text()).toContain('Connection expiring in 30s')
+    const resumeBtn = goAwayBanner.find('button.btn-resume-inline[type="button"]')
+    expect(resumeBtn.exists()).toBe(true)
+    await resumeBtn.trigger('click')
+    expect(overlay.emitted('resume')).toHaveLength(1)
   })
 
   it('displays voice badge and toggles Read Aloud on assistant messages in AiMessageItem', async () => {
@@ -492,8 +570,9 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
       type: 'start',
       token: 'jwt-voice-1',
       profileId: 'prof-gem-live',
-      model: 'gemini-3.8-live',
-      voice: 'Kore'
+      model: 'gemini-4-live',
+      voice: 'Kore',
+      thinkingLevel: 'minimal'
     })
     expect(sentFrames[0].systemPrompt).toContain('SYS_PROMPT')
 
@@ -501,7 +580,7 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
       data: JSON.stringify({
         type: 'ready',
         engine: 'gemini-live',
-        model: 'gemini-3.8-live',
+        model: 'gemini-4-live',
         inputSampleRate: 16000,
         outputSampleRate: 24000
       })
@@ -715,5 +794,220 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
     expect(session.status).toBe('error')
     expect(trackStopSpy).toHaveBeenCalled()
     expect(ctxCloseSpy).toHaveBeenCalled()
+  })
+
+  it('handles Gemini 4 Live thinkingLevel, reasoning, resumption handle, pre-ready error clearing, and debounced context_update', async () => {
+    vi.useFakeTimers()
+    try {
+      const userStore = useUserStore()
+      userStore.$patch({ user: { id: 'u-g4', username: 'strategist', token: 'jwt-g4' } })
+
+      const aiStore = useAiStore()
+      const geminiProfile = makeProfile({
+        id: 'prof-g4',
+        name: 'Gemini 4 Official',
+        protocol: 'GEMINI',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        modelName: 'gemini-flash-latest'
+      })
+      const thread: AiChatThread = {
+        id: 'th-g4',
+        eventId: 'evt-g4',
+        title: 'G4 Live Call',
+        personaId: 'strategist',
+        pinned: false,
+        messages: [],
+        contextConfig: {
+          enabled: true,
+          sections: { rankings: true, schedule: true, pit: true, matches: true, tags: true },
+          focusTeams: [],
+          focusMatch: null
+        }
+      }
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string) => {
+          if (url === '/api/users/u-g4/ai-profiles') {
+            return new Response(JSON.stringify([geminiProfile]), { status: 200 })
+          }
+          if (url.includes('/ai-threads')) {
+            return new Response(JSON.stringify(thread), { status: 200 })
+          }
+          return new Response('{}', { status: 200 })
+        })
+      )
+      await aiStore.fetchProfiles()
+      aiStore.threadsByEvent['evt-g4'] = [
+        { id: thread.id, eventId: thread.eventId, title: thread.title, personaId: thread.personaId, pinned: false, messageCount: 0, lastMessagePreview: '' }
+      ]
+      aiStore.threadDetailsById[thread.id] = thread
+      aiStore.activeThreadIdByEvent['evt-g4'] = thread.id
+
+      const sentFrames: any[] = []
+      const sockets: any[] = []
+      class FakeWebSocket {
+        static OPEN = 1
+        readyState = 1
+        onopen: (() => void) | null = null
+        onmessage: ((evt: { data: string }) => void) | null = null
+        onerror: (() => void) | null = null
+        onclose: ((evt: { code: number; reason: string }) => void) | null = null
+        constructor(_url: string) {
+          sockets.push(this)
+        }
+        send(raw: string) {
+          sentFrames.push(JSON.parse(raw))
+        }
+        close() {
+          this.readyState = 3
+        }
+      }
+      vi.stubGlobal('WebSocket', FakeWebSocket as any)
+      vi.stubGlobal('navigator', {
+        mediaDevices: {
+          getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] })
+        }
+      })
+      class FakeAudioContext {
+        sampleRate = 16000
+        state = 'running'
+        currentTime = 0
+        resume = vi.fn().mockResolvedValue(undefined)
+        close = vi.fn().mockResolvedValue(undefined)
+        createMediaStreamSource = () => ({ connect: vi.fn(), disconnect: vi.fn() })
+        createGain = () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() })
+        createScriptProcessor = () => ({ onaudioprocess: null, connect: vi.fn(), disconnect: vi.fn() })
+        createBuffer = () => ({ duration: 0.05, copyToChannel: vi.fn() })
+        createBufferSource = () => ({ buffer: null, connect: vi.fn(), start: vi.fn(), stop: vi.fn(), disconnect: vi.fn(), onended: null })
+      }
+      vi.stubGlobal('AudioContext', FakeAudioContext as any)
+
+      const dynamicFocusPrompt = ref('Base tactical context')
+      const HostComp = {
+        template: '<div></div>',
+        setup() {
+          return useAiVoiceSession({
+            eventId: ref('evt-g4'),
+            activeThread: ref(thread),
+            buildEffectiveSystemPrompt: () => dynamicFocusPrompt.value,
+            buildBriefContextLabel: () => '8T'
+          })
+        }
+      }
+      const host = track(mount(HostComp, { global: { plugins: [i18n] } }))
+      const session = host.vm as any
+
+      session.thinkingLevel = 'high'
+      expect(session.supportsThinkingLevel).toBe(true)
+
+      await session.startSession()
+      const ws1 = sockets[0]
+      ws1.onopen?.()
+      expect(sentFrames[0]).toMatchObject({
+        type: 'start',
+        model: 'gemini-4-live',
+        thinkingLevel: 'high'
+      })
+
+      await ws1.onmessage?.({
+        data: JSON.stringify({
+          type: 'ready',
+          engine: 'gemini-live',
+          model: 'gemini-4-live',
+          inputSampleRate: 16000,
+          outputSampleRate: 24000
+        })
+      })
+      await ws1.onmessage?.({
+        data: JSON.stringify({
+          type: 'session_resumption',
+          handle: 'gem4-resume-handle-1',
+          resumable: true
+        })
+      })
+      expect(session.canResumeSession).toBe(true)
+
+      // Live context mutation triggers debounced context_update after 450ms
+      dynamicFocusPrompt.value = 'Focus on Team 27570 endgame climb'
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      const ctxFrame = sentFrames.find(f => f.type === 'context_update')
+      expect(ctxFrame).toBeDefined()
+      expect(ctxFrame.systemPrompt).toContain('Focus on Team 27570 endgame climb')
+
+      // Reasoning trace is saved onto assistant message
+      await ws1.onmessage?.({ data: JSON.stringify({ type: 'reasoning', text: 'Inspecting climb rates...' }) })
+      await ws1.onmessage?.({ data: JSON.stringify({ type: 'transcript', role: 'user', text: 'Endgame pick?', interim: false }) })
+      await ws1.onmessage?.({ data: JSON.stringify({ type: 'transcript', role: 'assistant', text: 'Draft 27570.', interim: false }) })
+      await ws1.onmessage?.({ data: JSON.stringify({ type: 'turn_complete', turnComplete: true }) })
+      await nextTick()
+      expect(thread.messages[1].reasoning).toBe('Inspecting climb rates...')
+
+      // Resume uses stored handle; pre-ready error clears stale handle
+      await session.resumeSession()
+      const ws2 = sockets[1]
+      expect(ws2).toBeDefined()
+      ws2.onopen?.()
+      const start2 = sentFrames.filter(f => f.type === 'start')[1]
+      expect(start2.resumptionHandle).toBe('gem4-resume-handle-1')
+
+      await ws2.onmessage?.({
+        data: JSON.stringify({ type: 'error', code: 'UPSTREAM_ERROR', message: 'Expired handle' })
+      })
+      await nextTick()
+      expect(session.canResumeSession).toBe(false)
+
+      // Pre-ready abnormal onclose and onerror also clear stale resumptionHandle before retry
+      await session.startSession()
+      const ws3 = sockets[2]
+      ws3.onopen?.()
+      await ws3.onmessage?.({
+        data: JSON.stringify({ type: 'ready', engine: 'gemini-live', model: 'gemini-4-live', inputSampleRate: 16000, outputSampleRate: 24000 })
+      })
+      await ws3.onmessage?.({
+        data: JSON.stringify({ type: 'session_resumption', handle: 'gem4-handle-close-test', resumable: true })
+      })
+      expect(session.canResumeSession).toBe(true)
+
+      await session.resumeSession()
+      const ws4 = sockets[3]
+      ws4.onopen?.()
+      ws4.onclose?.({ code: 1008, reason: 'Invalid resumption handle' })
+      await nextTick()
+      expect(session.status).toBe('error')
+      expect(session.canResumeSession).toBe(false)
+
+      // Next retry via resumeSession must start fresh without stale resumptionHandle
+      await session.resumeSession()
+      const ws5 = sockets[4]
+      ws5.onopen?.()
+      const start5 = sentFrames.filter(f => f.type === 'start').at(-1)
+      expect(start5.resumptionHandle).toBeUndefined()
+
+      // Same guard on pre-ready socket.onerror
+      await ws5.onmessage?.({
+        data: JSON.stringify({ type: 'ready', engine: 'gemini-live', model: 'gemini-4-live', inputSampleRate: 16000, outputSampleRate: 24000 })
+      })
+      await ws5.onmessage?.({
+        data: JSON.stringify({ type: 'session_resumption', handle: 'gem4-handle-err-test', resumable: true })
+      })
+      await session.resumeSession()
+      const ws6 = sockets[5]
+      ws6.onopen?.()
+      ws6.onerror?.()
+      await nextTick()
+      expect(session.status).toBe('error')
+      expect(session.canResumeSession).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('preserves .voice-banner-error visual styling tokens in AiVoiceCallOverlay.css', () => {
+    const cssPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../components/ai/voice/AiVoiceCallOverlay.css')
+    const css = fs.readFileSync(cssPath, 'utf8')
+    expect(css).toMatch(/\.voice-banner-error\s*\{[\s\S]*?background:\s*var\(--status-error-bg\)/)
+    expect(css).toMatch(/\.voice-banner-error\s*\{[\s\S]*?color:\s*var\(--status-error-text\)/)
+    expect(css).toMatch(/\.voice-banner-error\s*\{[\s\S]*?border-bottom:\s*1px solid var\(--status-error-border\)/)
   })
 })

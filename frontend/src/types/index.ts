@@ -2,6 +2,63 @@
 // ScoutingPro27 — Type definitions
 // ============================================================
 
+import type {
+  ConnectionStatus,
+  ConnectionTransportInfo,
+  CustomTurnConfig,
+  SyncAckMessage,
+  SyncDataMessage,
+  SyncProtocolMessage,
+  SyncRequestSyncMessage,
+  SyncRoomMetadata,
+  WebRtcAckMigration,
+  WebRtcClockSyncReq,
+  WebRtcClockSyncRes,
+  WebRtcCrdtSyncChunk,
+  WebRtcCrdtSyncMsg,
+  WebRtcDirectMessage,
+  WebRtcEventMetadata as ProtocolWebRtcEventMetadata,
+  WebRtcForceClockResync,
+  WebRtcIdentityMigration,
+  WebRtcMergeAccountRequest,
+  WebRtcMergeAccountResponse,
+  WebRtcPing,
+  WebRtcPong,
+  WebRtcSessionConflict,
+  WebRtcSessionKicked,
+  WebRtcTakeoverDecision,
+  WebRtcTakeoverPrompt,
+  WebRtcTakeoverRequest,
+  WebRtcTakeoverSuccess,
+  TransportType
+} from 'prometheus-sync/sync/protocol'
+
+export type {
+  ConnectionStatus,
+  ConnectionTransportInfo,
+  CustomTurnConfig,
+  TransportType,
+  WebRtcAckMigration,
+  WebRtcClockSyncReq,
+  WebRtcClockSyncRes,
+  WebRtcCrdtSyncChunk,
+  WebRtcCrdtSyncMsg,
+  WebRtcDirectMessage,
+  WebRtcForceClockResync,
+  WebRtcIdentityMigration,
+  WebRtcMergeAccountRequest,
+  WebRtcMergeAccountResponse,
+  WebRtcPing,
+  WebRtcPong,
+  WebRtcSessionConflict,
+  WebRtcSessionKicked,
+  WebRtcTakeoverDecision,
+  WebRtcTakeoverPrompt,
+  WebRtcTakeoverRequest,
+  WebRtcTakeoverSuccess
+}
+export { ALLOWED_SIGNAL_TYPES, type EpochBeaconPayload, type SignalingMessageType, type SignedSignalEnvelope } from 'prometheus-sync/sync/protocol'
+
 // --- User ---
 export interface User {
   id: string
@@ -45,21 +102,9 @@ export interface SystemMessage {
 }
 
 // --- Event ---
-export interface CustomTurnConfig {
-  urls: string[]
-  username: string
-  credential?: string
-}
-
-export interface ScoutingEvent {
-  id: string
-  name: string
-  inviteCode: string
-  hostId: string
+export interface ScoutingEvent extends SyncRoomMetadata {
   ftcYear?: number
   ftcEventCode?: string
-  customTurnConfig?: CustomTurnConfig | null
-  hasCustomTurn?: boolean
 }
 
 // --- Scouting Record (后端存储的粗粒度版本) ---
@@ -221,26 +266,18 @@ export interface ScoutAssignment {
 }
 
 // --- WebRTC Data-Channel message protocol ---
-export type WebRtcMessage =
-  | WebRtcRequestSync
-  | WebRtcSyncData
-  | WebRtcAckSync
-  | WebRtcDirectMessage
+export type WebRtcRequestSync = SyncRequestSyncMessage
+export type WebRtcSyncData = SyncDataMessage<ScoutingRecord>
+export type WebRtcAckSync = SyncAckMessage<ScoutingRecord>
+export type WebRtcEventMetadata = ProtocolWebRtcEventMetadata<ScoutingEvent>
+
+export type ScoutingBusinessMessage =
   | WebRtcTeamTagUpdate
   | WebRtcRequestTagsSync
   | WebRtcTagsFullSync
   | WebRtcCustomFieldsFullSync
   | WebRtcCustomFieldUpdate
   | WebRtcRequestCustomFieldsSync
-  | WebRtcSessionConflict
-  | WebRtcTakeoverRequest
-  | WebRtcTakeoverPrompt
-  | WebRtcTakeoverDecision
-  | WebRtcSessionKicked
-  | WebRtcTakeoverSuccess
-  | WebRtcIdentityMigration
-  | WebRtcAckMigration
-  | WebRtcEventMetadata
   | WebRtcRequestScheduleSync
   | WebRtcScheduleFullSync
   | WebRtcScheduleBatchSync
@@ -254,72 +291,8 @@ export type WebRtcMessage =
   | WebRtcPitPhotoUpload
   | WebRtcPitPhotoChunk
   | WebRtcPitPhotoAck
-  | WebRtcMergeAccountRequest
-  | WebRtcMergeAccountResponse
-  | WebRtcClockSyncReq
-  | WebRtcClockSyncRes
-  | WebRtcForceClockResync
-  | WebRtcCrdtSyncMsg
-  | WebRtcCrdtSyncChunk
-  | WebRtcPing
-  | WebRtcPong
 
-export interface WebRtcCrdtSyncMsg {
-  type: 'CRDT_SYNC_MSG'
-  eventId: string
-  fromClientId: string
-  toClientId?: string
-  requestId?: string | null
-  message: number
-  body: unknown
-  authCode?: string
-}
-
-export interface WebRtcCrdtSyncChunk {
-  type: 'CRDT_SYNC_CHUNK'
-  eventId: string
-  transferId: string
-  chunkIndex: number
-  totalChunks: number
-  chunkData: string
-  authCode?: string
-}
-
-export interface WebRtcClockSyncReq {
-  type: 'CLOCK_SYNC_REQ'
-  reqId: string
-  clientMonoM1: number
-  authCode?: string
-}
-
-export interface WebRtcClockSyncRes {
-  type: 'CLOCK_SYNC_RES'
-  reqId: string
-  clientMonoM1: number
-  hostNow: number
-  hostEpoch: number
-  authCode?: string
-}
-
-export interface WebRtcForceClockResync {
-  type: 'FORCE_CLOCK_RESYNC'
-  reason?: string
-  hostNow?: number
-  hostEpoch?: number
-  authCode?: string
-}
-
-export interface WebRtcPing {
-  type: 'PING'
-  timestamp: number
-  authCode?: string
-}
-
-export interface WebRtcPong {
-  type: 'PONG'
-  timestamp: number
-  authCode?: string
-}
+export type WebRtcMessage = SyncProtocolMessage<ScoutingEvent, ScoutingRecord> | ScoutingBusinessMessage
 
 export interface WebRtcPitPhotoChunk {
   type: 'PIT_PHOTO_CHUNK'
@@ -417,93 +390,6 @@ export interface WebRtcOfficialRosterSync {
   authCode?: string
 }
 
-export interface WebRtcEventMetadata {
-  type: 'EVENT_METADATA'
-  event: ScoutingEvent
-  authCode?: string
-  hostSessionId?: string
-}
-
-export interface WebRtcIdentityMigration {
-  type: 'IDENTITY_MIGRATION'
-  eventId: string
-  oldScoutId: string
-  newScoutId: string
-  newScoutName: string
-  authCode?: string
-}
-
-export interface WebRtcAckMigration {
-  type: 'ACK_MIGRATION'
-  eventId: string
-  newScoutId: string
-  authCode?: string
-}
-
-export interface WebRtcSessionConflict {
-  type: 'SESSION_CONFLICT'
-  conflictingUsername: string
-  conflictingUserId: string
-  conflictType?: 'SAME_USER' | 'DUPLICATE_NAME'
-  suggestedName?: string
-  rejected?: boolean
-  authCode?: string
-}
-
-export interface WebRtcTakeoverRequest {
-  type: 'TAKEOVER_REQUEST'
-  username: string
-  userId?: string
-  authCode?: string
-}
-
-export interface WebRtcTakeoverPrompt {
-  type: 'TAKEOVER_PROMPT'
-  requesterUsername: string
-  timeoutSeconds: number
-  authCode?: string
-}
-
-export interface WebRtcTakeoverDecision {
-  type: 'TAKEOVER_DECISION'
-  username: string
-  permit: boolean
-  authCode?: string
-}
-
-export interface WebRtcSessionKicked {
-  type: 'SESSION_KICKED'
-  reason: string
-  authCode?: string
-}
-
-export interface WebRtcTakeoverSuccess {
-  type: 'TAKEOVER_SUCCESS'
-  authCode?: string
-  message?: string
-}
-
-export interface WebRtcMergeAccountRequest {
-  type: 'MERGE_ACCOUNT_REQUEST'
-  requestId: string
-  targetUsername: string
-  targetPassword: string
-  sourceUserId: string
-  sourceUsername: string
-  authCode?: string
-}
-
-export interface WebRtcMergeAccountResponse {
-  type: 'MERGE_ACCOUNT_RESPONSE'
-  requestId: string
-  success: boolean
-  newId?: string
-  newUsername?: string
-  token?: string
-  error?: string
-  authCode?: string
-}
-
 export interface TeamTagItem {
   id: string
   eventId: string
@@ -577,70 +463,7 @@ export interface WebRtcRequestCustomFieldsSync {
   hostSessionId?: string
 }
 
-export interface WebRtcDirectMessage {
-  type: 'DIRECT_MESSAGE'
-  id?: string
-  messageId?: string
-  targetId: string
-  targetName?: string
-  senderId?: string
-  senderName?: string
-  title: string
-  body: string
-  authCode?: string
-}
-
-export interface WebRtcRequestSync {
-  type: 'REQUEST_SYNC'
-  lastSyncTime: string
-  /** 会话注册与身份绑定握手兼容字段（保留 0） */
-  sinceVersion?: number
-  authCode?: string
-  senderUserId?: string
-  senderUserName?: string
-  token?: string
-  hostSessionId?: string
-}
-
-export interface WebRtcSyncData {
-  type: 'SYNC_DATA'
-  records: ScoutingRecord[]
-  authCode?: string
-  senderUserId?: string
-  senderUserName?: string
-  token?: string
-  hostSessionId?: string
-}
-
-export interface WebRtcAckSync {
-  type: 'ACK_SYNC'
-  recordIds: string[]
-  /** Host 回传给原始推送者的确认记录 */
-  stampedRecords?: ScoutingRecord[]
-  /** 被 Host 拒绝的记录 ID 列表 */
-  rejectedRecordIds?: string[]
-  authCode?: string
-  hostSessionId?: string
-}
-
 // --- Connection status ---
-export type ConnectionStatus = 'offline' | 'connecting' | 'waiting' | 'connected' | 'unstable' | 'degraded' | 'long_offline'
-
-export type TransportType = 'ipv6_p2p' | 'lan_p2p' | 'nat_p2p' | 'relay' | 'unknown'
-
-export interface ConnectionTransportInfo {
-  type: TransportType
-  label?: string
-  isVirtualTunnel?: boolean
-  localCandidateType: string
-  remoteCandidateType: string
-  localAddress: string
-  remoteAddress: string
-  protocol: string
-  rttMs: number | null
-  securityFingerprint?: string
-  selectedCandidatePair?: string
-}
 
 
 

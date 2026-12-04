@@ -21,7 +21,7 @@ public final class OpenAiRealtimeRelaySession extends AbstractVoiceWsRelay {
 
     private final String model;
     private final String voice;
-    private final String systemPrompt;
+    private volatile String systemPrompt;
     private final List<Map<String, String>> history;
     private final boolean isBetaPreview;
     private volatile String inputMode;
@@ -383,6 +383,18 @@ public final class OpenAiRealtimeRelaySession extends AbstractVoiceWsRelay {
         JsonObject respEvt = new JsonObject();
         respEvt.addProperty("type", "response.create");
         sendJson(respEvt);
+    }
+
+    /** Updates the session instructions mid-call by re-issuing `session.update`. */
+    @Override
+    public void updateContext(String newSystemPrompt) {
+        if (newSystemPrompt == null || newSystemPrompt.isBlank() || isClosed()) {
+            return;
+        }
+        this.systemPrompt = newSystemPrompt.trim();
+        if (initialized.get()) {
+            sendSessionUpdate();
+        }
     }
 
     @Override

@@ -1,4 +1,6 @@
-import type { ChannelMessageHandlerContext } from './channelMessageHandler'
+import * as api from '@/services/api'
+import * as mobilePhotoCache from '@/services/mobilePhotoCache'
+import type { WebRtcCustomHandlerContext, WebRtcCustomMessageHandler } from 'prometheus-sync/sync/adapters'
 
 interface PhotoChunkBuffer {
   transferId: string
@@ -47,7 +49,7 @@ export function isChannelPhotoMessageType(type: string | undefined): boolean {
  * @returns true 表示该消息属于照片传输协议并已处理完毕
  */
 export async function handleChannelPhotoMessage(
-  ctx: ChannelMessageHandlerContext,
+  ctx: WebRtcCustomHandlerContext,
   msg: any,
   senderId?: string
 ): Promise<boolean> {
@@ -58,8 +60,7 @@ export async function handleChannelPhotoMessage(
     case 'PIT_PHOTO_UPLOAD': {
       if (isHostMode && msg.eventId && msg.key && msg.dataUrl) {
         try {
-          const { uploadPitPhoto } = await import('@/services/api')
-          await uploadPitPhoto(msg.eventId, msg.key, msg.dataUrl)
+          await api.uploadPitPhoto(msg.eventId, msg.key, msg.dataUrl)
           console.log(`[WebRTC Host] Successfully saved pit photo ${msg.key} for event ${msg.eventId}`)
           await ctx.sendMessage(
             {
@@ -161,8 +162,7 @@ export async function handleChannelPhotoMessage(
         photoChunkBuffers.delete(transferId)
         const assembledDataUrl = buffer.chunks.join('')
         try {
-          const { uploadPitPhoto } = await import('@/services/api')
-          await uploadPitPhoto(buffer.eventId, buffer.key, assembledDataUrl)
+          await api.uploadPitPhoto(buffer.eventId, buffer.key, assembledDataUrl)
           console.log(`[WebRTC Host] Successfully assembled and saved pit photo ${buffer.key} (${buffer.totalChunks} chunks)`)
           await ctx.sendMessage(
             {
@@ -194,8 +194,7 @@ export async function handleChannelPhotoMessage(
     case 'PIT_PHOTO_ACK': {
       if (!isHostMode && msg.key && msg.success) {
         try {
-          const { markMobilePhotoSynced } = await import('@/services/mobilePhotoCache')
-          await markMobilePhotoSynced(msg.key)
+          await mobilePhotoCache.markMobilePhotoSynced(msg.key)
           console.log(`[WebRTC Client] Pit photo ${msg.key} acknowledged and marked synced`)
         } catch (err) {
           console.warn('[WebRTC Client] Failed to mark photo synced upon ACK:', err)
@@ -207,4 +206,11 @@ export async function handleChannelPhotoMessage(
     default:
       return false
   }
+}
+
+export const scoutingPhotoChannelPlugin: WebRtcCustomMessageHandler = {
+  id: 'scouting-pit-photo',
+  canHandle: isChannelPhotoMessageType,
+  handle: handleChannelPhotoMessage,
+  clearState: clearPhotoChunkBuffers
 }

@@ -10,9 +10,9 @@ import {
   clearSecurityStoreForTesting,
   getOrCreateDeviceIdentity
 } from '@/utils/identityStore'
-import { importEcdsaPublicKey, signDataEcdsa, verifyDataEcdsa, generateEcdhKeyPair, exportEcdhPublicKey } from '@/utils/crypto'
-import { saveEpochWitnessRecord, getEpochStorageKey, isPlaceholderEventId } from '@/services/webrtc/epochStore'
-import { getClockAnchorKey } from '@/services/clock'
+import { importEcdsaPublicKey, signDataEcdsa, verifyDataEcdsa, generateEcdhKeyPair, exportEcdhPublicKey } from 'prometheus-sync/utils/crypto'
+import { saveEpochWitnessRecord, getEpochStorageKey, isPlaceholderEventId } from 'prometheus-sync/webrtc/epochStore'
+import { getClockAnchorKey } from 'prometheus-sync/clock'
 
 const mockDiscoverRoomWitness = vi.fn()
 
@@ -30,8 +30,8 @@ vi.mock('@/services/api', async () => {
   }
 })
 
-vi.mock('@/services/webrtc', async () => {
-  const actual = await vi.importActual<any>('@/services/webrtc')
+vi.mock('prometheus-sync/webrtc', async () => {
+  const actual = await vi.importActual<any>('prometheus-sync/webrtc')
   return {
     ...actual,
     discoverRoomWitness: (...args: any[]) => mockDiscoverRoomWitness(...args)

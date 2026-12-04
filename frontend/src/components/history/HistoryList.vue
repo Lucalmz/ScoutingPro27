@@ -12,12 +12,12 @@ import { hapticLight, hapticSuccess, hapticWarning } from '@/utils/haptics'
 import { formatMatchBadge, getRecordTournamentLevel, sortRecordsChronologically } from '@/utils/tournament'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
 import { calcMatchPredictCycleTime } from '@/utils/analytics/predictCycleTime'
+import { getExistingEventCrdt } from 'prometheus-sync/crdt'
 import {
-  getExistingEventCrdt,
   signScoutingRecordWithDeviceKey,
   withLocalCrdtWrite,
   writeScoutingRecordToCrdt
-} from '@/services/crdt'
+} from '@/services/scoutingSync'
 
 const { t } = useI18n()
 const recordStore = useRecordStore()

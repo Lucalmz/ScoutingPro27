@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { createChannelMessageHandler } from '@/services/webrtc/channelMessageHandler'
-import { createMessageDispatcher } from '@/services/webrtc/messageDispatcher'
+import { createChannelMessageHandler } from 'prometheus-sync/webrtc/channelMessageHandler'
+import { createMessageDispatcher } from 'prometheus-sync/webrtc/messageDispatcher'
 import { useConnectionStore } from '@/stores/connection'
 import { useUserStore } from '@/stores/user'
 import {
@@ -13,11 +13,11 @@ import {
   isDomesticCarrierIpv6,
   getIpv6Prefix64,
   isTemporaryPrivacyIpv6
-} from '@/services/webrtc/ipAddressUtil'
-import { OfflineMessageManager } from '@/services/webrtc/offlineQueue'
-import { toSessionDescription, toIceCandidate } from '@/services/webrtc/sdpUtil'
-import { evaluateAndApplyClientTrust } from '@/services/webrtc/clientTrustHelper'
-import { PeerConnectionManager } from '@/services/webrtc/peerManager'
+} from 'prometheus-sync/webrtc/ipAddressUtil'
+import { OfflineMessageManager } from 'prometheus-sync/webrtc/offlineQueue'
+import { toSessionDescription, toIceCandidate } from 'prometheus-sync/webrtc/sdpUtil'
+import { evaluateAndApplyClientTrust } from 'prometheus-sync/webrtc/clientTrustHelper'
+import { PeerConnectionManager } from 'prometheus-sync/webrtc/peerManager'
 import type { WebRtcDirectMessage } from '@/types'
 
 describe('WebRTC Decoupled Submodules Unit Suite', () => {

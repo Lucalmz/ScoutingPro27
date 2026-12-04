@@ -259,4 +259,169 @@ class AiVoiceRelayUnitTest {
         assertThat(gemErrors).containsExactly("UPSTREAM_ERROR:Bad model");
         gem.close();
     }
+
+    @Test
+    void testGemini4LiveHelpersSetupResumptionReasoningAndContextUpdate() throws Exception {
+        assertThat(GeminiLiveRelaySession.DEFAULT_LIVE_MODEL).isEqualTo("gemini-4-live");
+
+        assertThat(GeminiLiveRelaySession.isGemini4OrNewerLiveModel("gemini-4-live")).isTrue();
+        assertThat(GeminiLiveRelaySession.isGemini4OrNewerLiveModel("models/gemini-4-live")).isTrue();
+        assertThat(GeminiLiveRelaySession.isGemini4OrNewerLiveModel("gemini-4.5-live")).isTrue();
+        assertThat(GeminiLiveRelaySession.isGemini4OrNewerLiveModel("gemini-5-live")).isTrue();
+        assertThat(GeminiLiveRelaySession.isGemini4OrNewerLiveModel("gemini-3.8-live")).isFalse();
+        assertThat(GeminiLiveRelaySession.isGemini4OrNewerLiveModel("gemini-2.5-flash-native-audio-preview-12-2025")).isFalse();
+        assertThat(GeminiLiveRelaySession.isGemini4OrNewerLiveModel(null)).isFalse();
+
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel("minimal")).isNull();
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel("OFF")).isNull();
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel("none")).isNull();
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel("low")).isEqualTo("LOW");
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel(" Medium ")).isEqualTo("MEDIUM");
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel("high")).isEqualTo("HIGH");
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel("xhigh")).isNull();
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel("")).isNull();
+        assertThat(GeminiLiveRelaySession.normalizeThinkingLevel(null)).isNull();
+
+        // Direct event handling for Gemini 4 sessionResumptionUpdate + thought=true reasoning separation
+        List<JsonObject> directEvents = new ArrayList<>();
+        GeminiLiveRelaySession directGem4 = new GeminiLiveRelaySession(
+                "https://generativelanguage.googleapis.com/v1beta", "AIza", "gemini-4-live", "Kore", "sys",
+                List.of(), "low", null, null, null,
+                new AiVoiceRelaySession.RelayEventListener() {
+                    @Override public void onEvent(JsonObject event) { directEvents.add(event); }
+                    @Override public void onError(String code, String message) {}
+                    @Override public void onClosed(int statusCode, String reason) {}
+                });
+
+        directGem4.onUpstreamJsonMessage(JsonParser.parseString(
+                "{\"sessionResumptionUpdate\":{\"newHandle\":\"gem4-handle-ok\",\"resumable\":true}}").getAsJsonObject());
+        directGem4.onUpstreamJsonMessage(JsonParser.parseString(
+                "{\"sessionResumptionUpdate\":{\"newHandle\":\"gem4-handle-ignore\",\"resumable\":false}}").getAsJsonObject());
+        directGem4.onUpstreamJsonMessage(JsonParser.parseString(
+                "{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"thought\":true,\"text\":\"Checking EPA trend\"},{\"text\":\"Silent internal note\"}]},\"outputTranscription\":{\"text\":\"Draft #27570.\"}}}")
+                .getAsJsonObject());
+
+        assertThat(directEvents).anyMatch(e -> "session_resumption".equals(e.get("type").getAsString())
+                && "gem4-handle-ok".equals(e.get("handle").getAsString()));
+        assertThat(directEvents).noneMatch(e -> "session_resumption".equals(e.get("type").getAsString())
+                && "gem4-handle-ignore".equals(e.get("handle").getAsString()));
+        assertThat(directEvents).anyMatch(e -> "reasoning".equals(e.get("type").getAsString())
+                && "Checking EPA trend".equals(e.get("text").getAsString()));
+        assertThat(directEvents).anyMatch(e -> "transcript".equals(e.get("type").getAsString())
+                && "assistant".equals(e.get("role").getAsString())
+                && "Draft #27570.".equals(e.get("text").getAsString()));
+        assertThat(directEvents).noneMatch(e -> "transcript".equals(e.get("type").getAsString())
+                && e.get("text").getAsString().contains("Checking EPA trend"));
+        directGem4.close();
+
+        // Mock upstream for Gemini 4 Live setup (thinkingLevel + resumptionHandle) and contextUpdate vs 3.8 legacy guard
+        List<JsonObject> gemUpstreamFrames = new CopyOnWriteArrayList<>();
+        CountDownLatch gem4ContextArrived = new CountDownLatch(1);
+        CountDownLatch gem38SetupArrived = new CountDownLatch(1);
+        List<JsonObject> oaUpstreamFrames = new CopyOnWriteArrayList<>();
+        CountDownLatch oaContextArrived = new CountDownLatch(1);
+
+        Javalin mockWs = Javalin.create(cfg -> {
+            cfg.routes.ws("/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent", ws -> {
+                ws.onMessage(ctx -> {
+                    JsonObject obj = JsonParser.parseString(ctx.message()).getAsJsonObject();
+                    gemUpstreamFrames.add(obj);
+                    if (obj.has("setup")) {
+                        ctx.send("{\"setupComplete\":{}}");
+                        if ("models/gemini-3.8-live".equals(obj.getAsJsonObject("setup").get("model").getAsString())) {
+                            gem38SetupArrived.countDown();
+                        }
+                    } else if (obj.has("contextUpdate")) {
+                        gem4ContextArrived.countDown();
+                    }
+                });
+            });
+            cfg.routes.ws("/v1/realtime", ws -> {
+                ws.onConnect(ctx -> ctx.send("{\"type\":\"session.created\"}"));
+                ws.onMessage(ctx -> {
+                    JsonObject obj = JsonParser.parseString(ctx.message()).getAsJsonObject();
+                    oaUpstreamFrames.add(obj);
+                    if ("session.update".equals(obj.get("type").getAsString())
+                            && obj.getAsJsonObject("session").has("instructions")
+                            && "OA updated sys".equals(obj.getAsJsonObject("session").get("instructions").getAsString())) {
+                        oaContextArrived.countDown();
+                    }
+                });
+            });
+        }).start(0);
+
+        try {
+            BlockingQueue<JsonObject> gem4Events = new LinkedBlockingQueue<>();
+            GeminiLiveRelaySession gem4 = new GeminiLiveRelaySession(
+                    "http://127.0.0.1:" + mockWs.port() + "/v1beta", "AIzaTest", "gemini-4-live", "Orus", "initial sys",
+                    List.of(Map.of("role", "user", "content", "history msg")), "medium", "resume-handle-42", null, null,
+                    new AiVoiceRelaySession.RelayEventListener() {
+                        @Override public void onEvent(JsonObject event) { gem4Events.offer(event); }
+                        @Override public void onError(String code, String message) {}
+                        @Override public void onClosed(int statusCode, String reason) {}
+                    });
+            gem4.connect();
+            JsonObject ready = gem4Events.poll(5, TimeUnit.SECONDS);
+            assertThat(ready).isNotNull();
+            assertThat(ready.get("type").getAsString()).isEqualTo("ready");
+
+            gem4.updateContext("Live match telemetry update");
+            assertThat(gem4ContextArrived.await(5, TimeUnit.SECONDS)).isTrue();
+            gem4.close();
+
+            JsonObject gem4Setup = gemUpstreamFrames.get(0).getAsJsonObject("setup");
+            assertThat(gem4Setup.get("model").getAsString()).isEqualTo("models/gemini-4-live");
+            assertThat(gem4Setup.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig").get("thinkingLevel").getAsString())
+                    .isEqualTo("MEDIUM");
+            assertThat(gem4Setup.getAsJsonObject("sessionResumption").get("handle").getAsString())
+                    .isEqualTo("resume-handle-42");
+            assertThat(gemUpstreamFrames).noneMatch(f -> f.has("clientContent"));
+            assertThat(gemUpstreamFrames).anyMatch(f -> f.has("contextUpdate")
+                    && "Live match telemetry update".equals(
+                    f.getAsJsonObject("contextUpdate")
+                            .getAsJsonObject("systemInstruction")
+                            .getAsJsonArray("parts").get(0).getAsJsonObject()
+                            .get("text").getAsString()));
+
+            // Legacy gemini-3.8-live must ignore high thinkingLevel and skip contextUpdate
+            gemUpstreamFrames.clear();
+            BlockingQueue<JsonObject> gem38Events = new LinkedBlockingQueue<>();
+            GeminiLiveRelaySession gem38 = new GeminiLiveRelaySession(
+                    "http://127.0.0.1:" + mockWs.port() + "/v1beta", "AIzaTest", "gemini-3.8-live", "Kore", "sys38",
+                    List.of(), "high", null, null, null,
+                    new AiVoiceRelaySession.RelayEventListener() {
+                        @Override public void onEvent(JsonObject event) { gem38Events.offer(event); }
+                        @Override public void onError(String code, String message) {}
+                        @Override public void onClosed(int statusCode, String reason) {}
+                    });
+            gem38.connect();
+            assertThat(gem38SetupArrived.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(gem38Events.poll(5, TimeUnit.SECONDS).get("type").getAsString()).isEqualTo("ready");
+            gem38.updateContext("Should not be sent on 3.8");
+            Thread.sleep(80);
+            gem38.close();
+
+            assertThat(gemUpstreamFrames.get(0).getAsJsonObject("setup").getAsJsonObject("generationConfig").has("thinkingConfig"))
+                    .isFalse();
+            assertThat(gemUpstreamFrames).noneMatch(f -> f.has("contextUpdate"));
+
+            // OpenAI Realtime updateContext emits updated session.update instructions
+            BlockingQueue<JsonObject> oaEvents = new LinkedBlockingQueue<>();
+            OpenAiRealtimeRelaySession oa = new OpenAiRealtimeRelaySession(
+                    "http://127.0.0.1:" + mockWs.port() + "/v1", "sk-oa", "gpt-realtime", "alloy", "initial",
+                    List.of(), "vad", null, null,
+                    new AiVoiceRelaySession.RelayEventListener() {
+                        @Override public void onEvent(JsonObject event) { oaEvents.offer(event); }
+                        @Override public void onError(String code, String message) {}
+                        @Override public void onClosed(int statusCode, String reason) {}
+                    });
+            oa.connect();
+            assertThat(oaEvents.poll(5, TimeUnit.SECONDS).get("type").getAsString()).isEqualTo("ready");
+            oa.updateContext("OA updated sys");
+            assertThat(oaContextArrived.await(5, TimeUnit.SECONDS)).isTrue();
+            oa.close();
+        } finally {
+            try { mockWs.stop(); } catch (Exception ignored) {}
+        }
+    }
 }

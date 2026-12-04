@@ -375,12 +375,20 @@ function analyzeAndPredictLevel(
   }
 
   const nonBreakSamples = samples.filter((s) => s.outlierReason !== 'scheduled_break')
+  const allNonBreakHaveRatio =
+    nonBreakSamples.length > 0 &&
+    scheduledIntervalMin !== null &&
+    scheduledIntervalMin > 0.5 &&
+    nonBreakSamples.every((s) => s.paceRatio !== null && s.paceRatio > 0)
   const naiveActualIntervalMin =
     nonBreakSamples.length > 0
       ? Number(
           (
-            nonBreakSamples.reduce((acc, s) => acc + s.actualIntervalMin, 0) /
-            nonBreakSamples.length
+            allNonBreakHaveRatio
+              ? scheduledIntervalMin! *
+                (nonBreakSamples.reduce((acc, s) => acc + s.paceRatio!, 0) / nonBreakSamples.length)
+              : nonBreakSamples.reduce((acc, s) => acc + s.actualIntervalMin, 0) /
+                nonBreakSamples.length
           ).toFixed(2)
         )
       : null
@@ -406,12 +414,19 @@ function analyzeAndPredictLevel(
     robustActualIntervalMin = wSum > 0 ? Number((actualSum / wSum).toFixed(2)) : null
     if (ratioWSum > 0) {
       paceRatio = clamp(ratioSum / ratioWSum, MIN_PACE_RATIO, MAX_PACE_RATIO)
+      // Normalize effective match pace to baseline scheduledIntervalMin when slots vary (e.g. 6m Playoff vs 18m Finals timeout)
+      if (scheduledIntervalMin !== null && scheduledIntervalMin > 0.5) {
+        robustActualIntervalMin = Number((scheduledIntervalMin * paceRatio).toFixed(2))
+      }
     } else if (robustActualIntervalMin !== null && scheduledIntervalMin && scheduledIntervalMin > 0.5) {
       paceRatio = clamp(robustActualIntervalMin / scheduledIntervalMin, MIN_PACE_RATIO, MAX_PACE_RATIO)
     }
     // Single interval with extreme spike (>2.2x) shrinks cautiously toward 1.0
     if (nonBreakSamples.length === 1 && cleanSamples.length === 1 && paceRatio > 2.0) {
       paceRatio = clamp(1.0 + (paceRatio - 1.0) * 0.4, MIN_PACE_RATIO, 1.8)
+      if (scheduledIntervalMin !== null && scheduledIntervalMin > 0.5) {
+        robustActualIntervalMin = Number((scheduledIntervalMin * paceRatio).toFixed(2))
+      }
     }
   } else if (scheduledIntervalMin !== null) {
     robustActualIntervalMin = Number(scheduledIntervalMin.toFixed(2))

@@ -1,8 +1,11 @@
 # ScoutingPro 27 Pit Hub Complete Guide
 
 > 🔧 **Standalone Pit Operations & 3D Display Manual (separate from the main [Scouting User Guide](./USER_GUIDE.en.md))**  
-> Covers the entire **Pit Hub** workspace in one place: **3D Robot CAD Stage (`.glb` Export / Ghost X-Ray Focus / DOF Kinematics / Fullscreen Carousel)**, **NiMH & SLA Battery False-Charge Lab**, and **Next-Match `<20m` Swap Countdown**.  
+> Covers the entire **Pit Hub** workspace in one place: **3D Robot CAD Stage (`.glb`/`.fbx`/`.3mf` Export / Explode View / Ghost X-Ray Focus / DOF Kinematics / Fullscreen Carousel)**, **NiMH & SLA Battery False-Charge Lab**, and **Next-Match `<20m` Swap Countdown with Auto-Forecast Delay Prediction**.  
 > 🌐 **需要中文版？** Switch to [**中文完全指南 (`PIT_HUB_GUIDE.zh.md`)**](./PIT_HUB_GUIDE.zh.md) or return to [**Bilingual Pit Hub (`PIT_HUB_GUIDE.md`)**](./PIT_HUB_GUIDE.md).
+
+![Pit Hub 3D CAD 3MF assembly and live schedule pace telemetry](promo/screenshots/12_pit_hub_cad_assembly.jpg)
+![Pit Hub 100% Exploded CAD view showing subassembly hierarchy](promo/screenshots/13_pit_hub_cad_explode.jpg)
 
 ---
 
@@ -201,7 +204,9 @@ The **`Smart Recommendation`** card excludes `RETIRED`, `IN ROBOT`, uncooled `CO
 
 - **3-Tier Time Source** (backed by 3-RTT `CalibratedMonotonicClock`):
   1. **Manual Timer** (`Manual Pace` countdown in minutes — highest priority);
-  2. **Official FTC Schedule + Offset** (`startTime + delayOffsetMin`, clamped `-60..+180 min`; estimates **`Est. Xm behind`** from the latest played official match so one click on **`Apply`** syncs the delay across the team);
+  2. **Official FTC Schedule + Auto-Forecast Delay Predictor** (`startTime + delayOffsetMin`, clamped `-60..+180 min`):
+     - Automatically detects live schedule drift (`Xm behind`) from official `actualStartTime` timestamps, computes exponentially recency-weighted field throughput **`Eff. %` & normalized `min/match vs sched`** (even across mixed Qual + Playoff slots), and strips sudden field reset/delay anomalies via **Tukey + MAD outlier rejection** (displaying **`N incident(s) excluded`**).
+     - Enable **`Auto Forecast ON`** to automatically apply the predicted delay offset across both Pit Hub and the Schedule timeline in real time (or click **`Apply`** once on **`Est. Xm behind`** while keeping manual fine-tuning `-5m / -1m / 0m / +1m / +5m`).
   3. **Manual Match Pace** (fallback using **`Field Match #`** and **`Min/Match`** when official timestamps are unavailable).
 - **Prep Phases**: **`Pit Window` (`≥ 20m`)** → **`Prep & Swap` (`8–20m`)** → **`Queueing` (`< 8m`)** (with **`On Deck`** preview and 1-click **`Whiteboard`** launch).
 - **Red `< 20m Battery Swap Check` Alert**: Whenever remaining time drops below **20 minutes**, the countdown card and Fullscreen Pit Display flash a warning with a 1-click **`Swap {label}`** button if **any** of these 5 conditions hold:

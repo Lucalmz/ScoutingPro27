@@ -180,6 +180,19 @@
   min-height: 24px;
 }
 
+.voice-setting-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.voice-setting-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+
 /* Notices & Errors */
 .voice-banner-warn,
 .voice-banner-error {
@@ -203,12 +216,14 @@
   border-bottom: 1px solid var(--status-error-border);
 }
 
+.voice-banner-warn .warn-msg-text,
 .voice-banner-error .err-msg-text {
   flex: 1;
   min-width: 0;
   overflow-wrap: break-word;
 }
 
+.btn-resume-inline,
 .btn-retry-inline {
   padding: 4px 9px;
   border-radius: 6px;
@@ -219,6 +234,10 @@
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+.btn-resume-inline {
+  border-color: var(--status-warning-border);
 }
 
 /* Centerpiece Orb & Captions */

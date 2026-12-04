@@ -16,16 +16,18 @@ import {
 import { useConnectionStore } from './connection'
 import { useEventStore } from './events'
 import {
+  getExistingEventCrdt,
+  isCrdtTransportActive
+} from 'prometheus-sync/crdt'
+import {
   CRDT_TABLES,
   customFieldRowId,
   generateOrderKeyBetween,
-  getExistingEventCrdt,
-  isCrdtTransportActive,
   orderKeyFromSeq,
   readCustomFieldsFromCrdt,
   withLocalCrdtWrite,
   writeCustomFieldToCrdt
-} from '@/services/crdt'
+} from '@/services/scoutingSync'
 
 const STORAGE_PREFIX = 'sp27_custom_fields_'
 

@@ -22,7 +22,7 @@ import {
 } from '@/utils/tournament'
 import { useConfirm } from '@/composables/useConfirm'
 import { getKnownScouts } from '@/services/scoutStorage'
-import { getCalibratedClockForEvent } from '@/services/clock'
+import { getCalibratedClockForEvent } from 'prometheus-sync/clock'
 import { predictEventSchedule, type PredictedMatchTiming } from '@/utils/pitbox/schedulePredictor'
 
 const props = defineProps<{

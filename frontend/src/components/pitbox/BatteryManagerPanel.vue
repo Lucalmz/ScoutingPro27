@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePitBoxStore } from '@/stores/pitBox'
 import { useRecordStore } from '@/stores/records'
-import { getCalibratedClockForEvent } from '@/services/clock'
+import { getCalibratedClockForEvent } from 'prometheus-sync/clock'
 import {
   BATTERY_CHEMISTRY_PROFILES,
   calculateLoadTestMetrics,

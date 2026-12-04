@@ -19,9 +19,13 @@ import {
   OPENAI_REALTIME_MODELS,
   OPENAI_VOICES,
   findBestSttHelperProfiles,
+  isGemini4LiveModel,
   loadVoicePrefs,
+  normalizeGeminiThinkingLevel,
   resolveVoiceCapability,
   saveVoicePrefs,
+  supportsGeminiThinkingLevel,
+  type GeminiLiveThinkingLevel,
   type VoiceInputMode,
   type VoicePreferences
 } from './voiceCatalog'
@@ -74,6 +78,14 @@ function buildVoiceWsUrl(): string {
   return `${proto}//${window.location.host}/ws/ai/voice`
 }
 
+/**
+ * Composable orchestrating the AI Copilot voice experience across both native WebSocket
+ * full-duplex engines (`gemini-4-live` / OpenAI Realtime) and turn-based STT/TTS fallback.
+ * <p>
+ * Manages microphone capture, gapless PCM16 playback, live caption accumulation,
+ * Gemini 4 Live `thinkingLevel` & mid-session `context_update` synchronization,
+ * `session_resumption` handles across ~10-minute connection refreshes, and atomic turn persistence.
+ */
 export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   const { t, locale } = useI18n()
   const aiStore = useAiStore()
@@ -97,6 +109,8 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   const userFinalText = ref('')
   const userInterimText = ref('')
   const assistantText = ref('')
+  const assistantReasoning = ref('')
+  const latestResumptionHandle = ref<string | null>(null)
   const lastCompletedTurn = ref<{ user: string; assistant: string } | null>(null)
   const liveUserTranscript = computed(() => `${userFinalText.value}${userInterimText.value}`.trim())
   const liveAssistantTranscript = computed(() =>
@@ -111,6 +125,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   const capability = computed(() => resolveVoiceCapability(activeProfile.value, forceOpenAiRealtime.value))
   const engine = computed(() => capability.value.engine)
   const isNativeLive = computed(() => capability.value.tier === 'native-live')
+  const canResumeSession = computed(() => Boolean(latestResumptionHandle.value))
 
   const inputMode = computed<VoiceInputMode>({
     get: () => prefs.value.inputMode,
@@ -150,6 +165,27 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
       } else if (engine.value === 'openai-realtime') {
         prefs.value = { ...prefs.value, openaiModel: clean }
       }
+      saveVoicePrefs(prefs.value)
+    }
+  })
+
+  /** Whether the currently selected Gemini Live model supports `thinkingLevel` tuning. */
+  const supportsThinkingLevel = computed(
+    () => engine.value === 'gemini-live' && supportsGeminiThinkingLevel(selectedModel.value)
+  )
+
+  /** Whether the active realtime engine accepts mid-call `context_update` frames without reconnecting. */
+  const supportsContextUpdate = computed(() =>
+    engine.value === 'gemini-live'
+      ? isGemini4LiveModel(selectedModel.value)
+      : engine.value === 'openai-realtime'
+  )
+
+  /** Configurable Gemini Live reasoning tier (`minimal` defaults to fast dialogue; `low`/`medium`/`high` enable background reasoning). */
+  const thinkingLevel = computed<GeminiLiveThinkingLevel>({
+    get: () => prefs.value.geminiThinkingLevel || 'minimal',
+    set: val => {
+      prefs.value = { ...prefs.value, geminiThinkingLevel: normalizeGeminiThinkingLevel(val) }
       saveVoicePrefs(prefs.value)
     }
   })
@@ -209,7 +245,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
 
   const canUseBrowserSpeechRec = Boolean(getSpeechRecognitionCtor())
 
-  // Internal runtime resources
+  // Internal runtime resources & concurrency guards
   let ws: WebSocket | null = null
   let capture: PcmAudioCapture | null = null
   let player: PcmAudioPlayer | null = null
@@ -227,9 +263,14 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   let speechRec: BrowserSpeechRecognition | null = null
   let turnPcmChunks: Int16Array[] = []
   let callTimer: ReturnType<typeof setInterval> | null = null
+  let contextUpdateTimer: ReturnType<typeof setTimeout> | null = null
   let activeTurnCommitted = false
   let pendingTurnUsage: AiTokenUsage | undefined = undefined
   let lastCommittedAssistantMsgId: string | null = null
+  let isReady = false
+  let isInteractionInProgress = false
+  let lastSentSystemPrompt = ''
+  // Monotonically incremented on start/stop so stale async callbacks from an earlier socket/mic cannot mutate state.
   let sessionToken = 0
   let stopWatchTurnStream: (() => void) | null = null
 
@@ -274,10 +315,15 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     }
   }
 
+  /**
+   * Commits the current voice exchange (user transcript + assistant transcript/reasoning/usage)
+   * into the active tactical thread once per turn, leaving a handle so late `usage` frames still attach.
+   */
   function commitActiveTurnToThread(force = false) {
     if (activeTurnCommitted && !force) return
     const uText = `${userFinalText.value}${userInterimText.value}`.trim()
     const aText = stripTurboActionBlocks(assistantText.value).displayContent
+    const aReasoning = assistantReasoning.value.trim()
     if (!uText && !aText) return
 
     const thread = options.activeThread.value
@@ -299,6 +345,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
           id: `asst_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           role: 'assistant',
           content: aText,
+          ...(aReasoning ? { reasoning: aReasoning } : {}),
           createdAt: nowIso,
           modelName: selectedModel.value || activeProfile.value?.modelName,
           profileName: activeProfile.value?.name,
@@ -319,6 +366,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     userFinalText.value = ''
     userInterimText.value = ''
     assistantText.value = ''
+    assistantReasoning.value = ''
     pendingTurnUsage = undefined
     activeTurnCommitted = true
   }
@@ -327,12 +375,19 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     userFinalText.value = ''
     userInterimText.value = ''
     assistantText.value = ''
+    assistantReasoning.value = ''
     pendingTurnUsage = undefined
     lastCommittedAssistantMsgId = null
     activeTurnCommitted = false
   }
 
   function cleanupTransportResources() {
+    isReady = false
+    isInteractionInProgress = false
+    if (contextUpdateTimer) {
+      clearTimeout(contextUpdateTimer)
+      contextUpdateTimer = null
+    }
     if (stopWatchTurnStream) {
       stopWatchTurnStream()
       stopWatchTurnStream = null
@@ -370,7 +425,11 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     outputLevel.value = 0
   }
 
-  async function startSession(): Promise<void> {
+  /**
+   * Starts a voice session (or resumes an existing Gemini Live session when `opts.resume` is true
+   * and a `latestResumptionHandle` is available).
+   */
+  async function startSession(opts?: { resume?: boolean }): Promise<void> {
     if (aiStore.profiles.length === 0) {
       await aiStore.fetchProfiles()
     }
@@ -388,8 +447,18 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     const thread = await aiStore.ensureActiveThread(evtId)
     if (!thread) return
 
+    const resumeHandle = opts?.resume ? latestResumptionHandle.value : null
     if (isActive.value) {
-      stopSession()
+      if (isNativeLive.value) {
+        commitActiveTurnToThread()
+      } else {
+        aiStore.stopStreaming(options.activeThread.value?.id)
+      }
+      cleanupTransportResources()
+      isActive.value = false
+    }
+    if (!opts?.resume) {
+      latestResumptionHandle.value = null
     }
 
     const mySession = ++sessionToken
@@ -413,16 +482,18 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     }, 1000)
 
     if (capability.value.tier === 'native-live') {
-      await startNativeLiveSession(profile, thread, mySession)
+      await startNativeLiveSession(profile, thread, mySession, resumeHandle)
     } else {
       startTurnVoiceSession()
     }
   }
 
+  /** Opens `/ws/ai/voice`, negotiates `start`, and wires bidirectional PCM16 audio, captions, and status events. */
   async function startNativeLiveSession(
     profile: AiProviderProfile,
     thread: AiChatThread,
-    mySession: number
+    mySession: number,
+    resumeHandle?: string | null
   ): Promise<void> {
     status.value = 'connecting'
 
@@ -435,7 +506,8 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
         if (playing) {
           status.value = 'speaking'
         } else if (status.value === 'speaking') {
-          status.value = 'listening'
+          // If Gemini 4 Live is still reasoning in the background after filler speech finishes, return to thinking.
+          status.value = isInteractionInProgress ? 'thinking' : 'listening'
         }
       }
     })
@@ -462,6 +534,9 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
         .slice(-12)
         .map(m => ({ role: m.role, content: m.content }))
 
+      const initialPrompt = buildVoiceSystemPrompt()
+      lastSentSystemPrompt = initialPrompt
+
       socket.send(
         JSON.stringify({
           type: 'start',
@@ -471,7 +546,9 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
           model: selectedModel.value,
           voice: selectedVoice.value,
           inputMode: inputMode.value,
-          systemPrompt: buildVoiceSystemPrompt(),
+          ...(supportsThinkingLevel.value ? { thinkingLevel: thinkingLevel.value } : {}),
+          ...(resumeHandle ? { resumptionHandle: resumeHandle } : {}),
+          systemPrompt: initialPrompt,
           history: recentHistory
         })
       )
@@ -488,6 +565,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
 
       switch (msg.type) {
         case 'ready': {
+          isReady = true
           const targetRate = Number(msg.inputSampleRate) || (engine.value === 'openai-realtime' ? 24000 : 16000)
           const localCapture = new PcmAudioCapture({
             targetSampleRate: targetRate,
@@ -533,6 +611,15 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
           break
         }
 
+        case 'reasoning': {
+          const text = typeof msg.text === 'string' ? msg.text : ''
+          if (text) {
+            activeTurnCommitted = false
+            assistantReasoning.value += text
+          }
+          break
+        }
+
         case 'transcript': {
           const text = typeof msg.text === 'string' ? msg.text : ''
           if (!text) break
@@ -558,6 +645,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
         }
 
         case 'interrupted': {
+          isInteractionInProgress = false
           localPlayer.interrupt()
           if (userFinalText.value.trim() || assistantText.value.trim()) {
             commitActiveTurnToThread()
@@ -570,8 +658,12 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
 
         case 'status': {
           if (msg.interactionStatus === 'IN_PROGRESS') {
-            status.value = 'thinking'
+            isInteractionInProgress = true
+            if (status.value !== 'speaking') {
+              status.value = 'thinking'
+            }
           } else if (msg.interactionStatus === 'IDLE') {
+            isInteractionInProgress = false
             commitActiveTurnToThread()
             if (status.value !== 'speaking') {
               status.value = 'listening'
@@ -583,10 +675,18 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
         case 'turn_complete': {
           const interactionStatus = msg.interactionStatus
           if (!interactionStatus || interactionStatus === 'IDLE') {
+            isInteractionInProgress = false
             commitActiveTurnToThread()
             if (status.value === 'thinking') {
               status.value = 'listening'
             }
+          }
+          break
+        }
+
+        case 'session_resumption': {
+          if (msg.resumable && typeof msg.handle === 'string' && msg.handle.trim()) {
+            latestResumptionHandle.value = msg.handle.trim()
           }
           break
         }
@@ -620,6 +720,11 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
         }
 
         case 'error': {
+          // If resuming failed before handshake completed, drop the stale resumption token so the next retry starts clean.
+          if (!isReady) {
+            latestResumptionHandle.value = null
+          }
+          isInteractionInProgress = false
           const errText = String(msg.message || msg.code || t('ai.err_connect_failed'))
           errorMessage.value = errText
           status.value = 'error'
@@ -632,6 +737,10 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
 
     socket.onerror = () => {
       if (mySession !== sessionToken || !isActive.value) return
+      if (!isReady) {
+        latestResumptionHandle.value = null
+      }
+      isInteractionInProgress = false
       if (status.value !== 'error') {
         errorMessage.value = t('ai.voice.err_ws_failed')
         status.value = 'error'
@@ -643,6 +752,10 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
       if (mySession !== sessionToken) return
       if (isActive.value && status.value !== 'error') {
         if (evt.code !== 1000 && evt.code !== 1001) {
+          if (!isReady) {
+            latestResumptionHandle.value = null
+          }
+          isInteractionInProgress = false
           errorMessage.value = evt.reason || t('ai.voice.err_ws_closed', { code: evt.code })
           status.value = 'error'
           cleanupTransportResources()
@@ -984,12 +1097,49 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     saveVoicePrefs(prefs.value)
   }
 
+  /**
+   * Watches dynamic system prompt dependencies (focus teams, context toggles, persona) while on
+   * a Gemini 4 Live or OpenAI Realtime call and pushes debounced `context_update` frames in-band.
+   */
+  watch(
+    () => (isActive.value && isNativeLive.value && supportsContextUpdate.value ? buildVoiceSystemPrompt() : ''),
+    nextPrompt => {
+      if (contextUpdateTimer) {
+        clearTimeout(contextUpdateTimer)
+        contextUpdateTimer = null
+      }
+      if (!nextPrompt || !isReady || nextPrompt === lastSentSystemPrompt) return
+      const scheduledSession = sessionToken
+      contextUpdateTimer = setTimeout(() => {
+        contextUpdateTimer = null
+        if (
+          scheduledSession !== sessionToken ||
+          !isActive.value ||
+          !isReady ||
+          !ws ||
+          ws.readyState !== WebSocket.OPEN ||
+          nextPrompt === lastSentSystemPrompt
+        ) {
+          return
+        }
+        lastSentSystemPrompt = nextPrompt
+        ws.send(JSON.stringify({ type: 'context_update', systemPrompt: nextPrompt }))
+      }, 450)
+    }
+  )
+
+  /** Reconnects using the last resumable session handle if available (or falls back to fresh session). */
+  async function resumeSession(): Promise<void> {
+    await startSession({ resume: Boolean(latestResumptionHandle.value) })
+  }
+
   async function applySettingsAndReconnect(): Promise<void> {
     if (!isActive.value) return
     commitActiveTurnToThread()
     cleanupTransportResources()
+    latestResumptionHandle.value = null
     isActive.value = false
-    await startSession()
+    await startSession({ resume: false })
   }
 
   function stopSession(): void {
@@ -1004,6 +1154,8 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     if (thread) {
       void aiStore.flushPendingSaves(thread.id)
     }
+    latestResumptionHandle.value = null
+    lastSentSystemPrompt = ''
     isActive.value = false
     isMinimized.value = false
     isMuted.value = false
@@ -1024,6 +1176,9 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     engine,
     capability,
     isNativeLive,
+    supportsThinkingLevel,
+    canResumeSession,
+    thinkingLevel,
     inputMode,
     isMuted,
     isPttHolding,
@@ -1044,6 +1199,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     errorMessage,
     goAwayWarning,
     startSession,
+    resumeSession,
     stopSession,
     toggleMute,
     beginPtt,

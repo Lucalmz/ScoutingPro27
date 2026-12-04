@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { computed, effectScope, isProxy } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from '@/i18n'
 import { useUserStore } from '@/stores/user'
@@ -678,5 +679,121 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
     )
     await pThreadsOk
     expect(aiStore.threadDetailsById['th-race-1']).toBeUndefined()
+  })
+
+  it('returns reactive thread proxies from createThread & loadEventThreads so computed assistant prose and Turbo receipts update live', async () => {
+    const aiStore = useAiStore()
+    aiStore.setAiMode('turbo')
+
+    const sseBody = [
+      `data: ${JSON.stringify({ text: 'Added fast-cycle tag for #12345.\n\n```sp27-action\n{"actions":[{"type":"add_tag","teamNumber":12345,"tag":"ai-fast-cycle","color":"green"}]}\n```' })}\n\n`,
+      `data: ${JSON.stringify({ usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 } })}\n\n`,
+      'data: [DONE]\n\n'
+    ]
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/events/evt-reactive/ai-threads' && (!init?.method || init.method === 'GET')) {
+          return new Response(JSON.stringify([]), { status: 200 })
+        }
+        if (url === '/api/events/evt-reactive/ai-threads' && init?.method === 'POST') {
+          return new Response(
+            JSON.stringify({
+              id: 'th-reactive-1',
+              eventId: 'evt-reactive',
+              title: 'New Chat',
+              personaId: 'strategist',
+              pinned: false,
+              messages: []
+            }),
+            { status: 200 }
+          )
+        }
+        if (url === '/api/ai/chat/stream' && init?.method === 'POST') {
+          return makeSseResponse(sseBody)
+        }
+        if (url === '/api/events/evt-reactive/teams/12345/tags' && init?.method === 'POST') {
+          return new Response(
+            JSON.stringify({
+              id: 'tag-1',
+              eventId: 'evt-reactive',
+              teamNumber: 12345,
+              tag: 'ai-fast-cycle',
+              color: 'green',
+              isPreset: false
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
+        if (url === '/api/events/evt-reactive/ai-threads/th-reactive-1' && init?.method === 'PUT') {
+          return new Response(JSON.stringify({ id: 'th-reactive-1', eventId: 'evt-reactive' }), { status: 200 })
+        }
+        return new Response(JSON.stringify({}), { status: 200 })
+      })
+    )
+
+    aiStore.profiles = [
+      {
+        id: 'p-local',
+        name: 'Local OpenAI',
+        presetId: 'custom',
+        protocol: 'OPENAI',
+        baseUrl: 'http://127.0.0.1:18080/v1',
+        modelName: 'mock-gpt',
+        customModels: ['mock-gpt'],
+        systemPrompt: '',
+        temperature: 0.2,
+        maxTokens: 1024,
+        enableThinking: false,
+        thinkingBudget: 0,
+        anthropicVersion: '2023-06-01',
+        maxContextMsgs: 16,
+        hasApiKey: false,
+        apiKeyEncrypted: '',
+        proxyHost: '',
+        proxyPort: null,
+        isActive: true
+      }
+    ]
+    aiStore.activeProfileId = 'p-local'
+
+    const scope = effectScope()
+    const viewSnapshot = scope.run(() =>
+      computed(() => {
+        const th = aiStore.getActiveThread('evt-reactive')
+        const asst = th?.messages.find(m => m.role === 'assistant')
+        return {
+          hasThread: Boolean(th),
+          threadProxy: th ? isProxy(th) : false,
+          asstProxy: asst ? isProxy(asst) : false,
+          content: asst?.content || '',
+          statuses: (asst?.turboActions || []).map(a => a.status)
+        }
+      })
+    )!
+
+    // Positive sanity check before sending: empty initially
+    expect(viewSnapshot.value.hasThread).toBe(false)
+
+    const ok = await aiStore.sendChatMessage({
+      eventId: 'evt-reactive',
+      prompt: 'Tag team 12345 as ai-fast-cycle',
+      effectiveSystemPrompt: 'sys'
+    })
+
+    expect(ok).toBe(true)
+    expect(viewSnapshot.value.threadProxy).toBe(true)
+    expect(viewSnapshot.value.asstProxy).toBe(true)
+    expect(viewSnapshot.value.content).toBe('Added fast-cycle tag for #12345.')
+    expect(viewSnapshot.value.statuses).toEqual(['success'])
+
+    // Also verify fetchThreadDetail returns a reactive proxy via selectThread
+    aiStore.threadDetailsById = {}
+    const refetched = await aiStore.selectThread('evt-reactive', 'th-reactive-1')
+    expect(refetched).not.toBeNull()
+    expect(isProxy(refetched)).toBe(true)
+
+    scope.stop()
   })
 })

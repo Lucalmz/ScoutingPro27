@@ -13,10 +13,11 @@ Check what role you are helping with today and jump straight to your chapters:
 
 | Your Arena Role | Top Tab You Use | What You Actually Do at the Venue | Go To Chapters |
 | :--- | :--- | :--- | :--- |
-| 🚩 **Event Host / Lead (1 laptop)** | Create Event → **Mobile QR** / **Schedule** / **Scouts & Settings** | Create the competition lobby, show the QR code & approve **4-digit SAS verification**, bind your **FTC Event Code**, drag-select & auto-assign schedules, run **Top 5 Discrepancies** audits, manage **Custom Fields** / **Custom TURN**, export CSV / **USB `.event` & `.info` packets**, and message scouts | [Ch 1](#chapter-1-open-the-app--create-your-callsign) · [Ch 2](#chapter-2-scan-qr-to-join-sas-verification-host-failover--inbox) · [Ch 9](#chapter-9-match-schedule-batch-assignments--discrepancy-audit) · [Ch 14](#chapter-14-how-to-add--manage-custom-fields--formulas) · [Ch 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn) |
+| 🚩 **Event Host / Lead (1 laptop)** | Create Event → **Mobile QR** / **Schedule** / **Scouts & Settings** | Create the competition lobby, show the QR code & approve **4-digit SAS verification**, bind your **FTC Event Code**, drag-select & auto-assign schedules, enable **Auto-Forecast Schedule Delay**, run **Top 5 Discrepancies** audits, manage **Custom Fields** / **Custom TURN**, export CSV / **USB `.event` & `.info` packets**, and message scouts | [Ch 1](#chapter-1-open-the-app--create-your-callsign) · [Ch 2](#chapter-2-scan-qr-to-join-sas-verification-host-failover--inbox) · [Ch 9](#chapter-9-match-schedule-batch-assignments-auto-forecast-and-discrepancy-audit) · [Ch 14](#chapter-14-how-to-add--manage-custom-fields--formulas) · [Ch 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn) |
 | 📱 **Stand / Bleacher Scout (phone or laptop)** | **Scout** · **History** · **Inbox** | Tap your 1-tap Schedule Banner to pre-load your match, log points & cycles, check **`Inbox`** messages, and use **`History` → `Edit`** anytime if you need to fix a submitted match | [Ch 3](#chapter-3-10-second-pre-match-setup-mode-alliance--pit-cross-check) – [Ch 7](#chapter-7-mobile-single-handed-wizard-scout-standing-up-with-one-thumb) · [Ch 12](#chapter-12-how-to-edit--fix-saved-match-records) |
 | 🔧 **Pit Scout (roaming the team pits)** | **Pit Scout** | Walk pit-to-pit and open the **Pit Form Drawer**: record **weight**, **Compact Small / Wide Large** chassis, flower mechanism, **take robot photos**, and claimed scores | [Ch 8](#chapter-8-pit-scouting-robot-size-weight-photos--actual-pit-form-drawer) |
-| 🎯 **Drive Coach / Alliance Selection Lead** | **Rankings** · **Whiteboard** · **AI Copilot** | Check sticky **Advancement Points (w/ Roll-Down)**, **Predict Cycle Time**, **Swarm RP**, and **Brag Index**; apply **Tactical Tags** & **`Ban Team`**, bind an **API Key** for **AI Copilot**, and animate Whiteboard routes | [Ch 10](#chapter-10-rankings-brag-index-tags--ban-team-picking-honest-alliance-partners) · [Ch 11](#chapter-11-tactical-whiteboard-plan--play-animated-routes-before-queuing) · [Ch 13](#chapter-13-how-to-bind-an-api-key--use-ai-copilot) · [Ch 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn) |
+| 🛠️ **Pit Hub / Battery & CAD Lead (pit table)** | **Pit Hub** | Load `.3mf` / `.glb` / `.fbx` **3D CAD assemblies** (Explode, Ghost X-Ray, DOF joints, Fullscreen Pit Display), verify **NiMH/SLA false-charge diagnostics**, and follow `<20m` battery swap countdown + **`Auto Forecast`** | [Ch 16](#chapter-16-pit-hub-3d-cad-stage-battery-lab-and-schedule-delay-auto-forecast) |
+| 🎯 **Drive Coach / Alliance Selection Lead** | **Rankings** · **Playoff** · **Whiteboard** · **AI Copilot** | Check sticky **Advancement Points (w/ Roll-Down)**, **Predict Cycle Time**, **Swarm RP**, and **Brag Index**; apply **Tactical Tags** & **`Ban Team`**, simulate **Playoff Brackets**, bind an **API Key** for **AI Copilot**, and animate Whiteboard chains | [Ch 10](#chapter-10-rankings-brag-index-tags--ban-team-picking-honest-alliance-partners) · [Ch 11](#chapter-11-tactical-whiteboard-chained-routes-field-grid-and-animated-play-sim) · [Ch 13](#chapter-13-how-to-bind-an-api-key--use-ai-copilot) · [Ch 15](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn) · [Ch 16](#chapter-16-pit-hub-3d-cad-stage-battery-lab-and-schedule-delay-auto-forecast) |
 
 ---
 
@@ -31,14 +32,15 @@ Check what role you are helping with today and jump straight to your chapters:
 6. [BIOBUZZ Endgame (Last 60 Seconds) & Offline-Safe Submit](#chapter-6-biobuzz-endgame-last-60-seconds--offline-safe-submit)
 7. [Mobile Single-Handed Wizard: Scout Standing Up With One Thumb](#chapter-7-mobile-single-handed-wizard-scout-standing-up-with-one-thumb)
 8. [Pit Scouting: Robot Size, Weight, Photos & Actual Pit Form Drawer](#chapter-8-pit-scouting-robot-size-weight-photos--actual-pit-form-drawer)
-9. [Match Schedule, Batch Assignments & Discrepancy Audit](#chapter-9-match-schedule-batch-assignments--discrepancy-audit)
+9. [Match Schedule, Batch Assignments, Auto-Forecast and Discrepancy Audit](#chapter-9-match-schedule-batch-assignments-auto-forecast-and-discrepancy-audit)
 10. [Rankings, Brag Index, Tags & Ban Team: Picking Honest Alliance Partners](#chapter-10-rankings-brag-index-tags--ban-team-picking-honest-alliance-partners)
-11. [Tactical Whiteboard: Plan & Play Animated Routes Before Queuing](#chapter-11-tactical-whiteboard-plan--play-animated-routes-before-queuing)
+11. [Tactical Whiteboard: Chained Routes, Field Grid and Animated Play Sim](#chapter-11-tactical-whiteboard-chained-routes-field-grid-and-animated-play-sim)
 12. [How to Edit & Fix Saved Match Records](#chapter-12-how-to-edit--fix-saved-match-records)
 13. [How to Bind an API Key & Use AI Copilot](#chapter-13-how-to-bind-an-api-key--use-ai-copilot)
 14. [How to Add & Manage Custom Fields & Formulas](#chapter-14-how-to-add--manage-custom-fields--formulas)
 15. [Official FTC Data Sync, Roll-Down Advancement, Exports & Custom TURN](#chapter-15-official-ftc-data-sync-roll-down-advancement-exports--custom-turn)
-16. [Emergency Troubleshooting FAQ](#chapter-16-emergency-troubleshooting-faq)
+16. [Pit Hub: 3D CAD Stage, Battery Lab and Schedule Delay Auto-Forecast](#chapter-16-pit-hub-3d-cad-stage-battery-lab-and-schedule-delay-auto-forecast)
+17. [Emergency Troubleshooting FAQ](#chapter-17-emergency-troubleshooting-faq)
 
 ---
 
@@ -258,16 +260,20 @@ Tap green **`View / Edit Pit Data`** at the bottom of any card to slide open the
 
 ---
 
-## Chapter 9: Match Schedule, Batch Assignments & Discrepancy Audit
+## Chapter 9: Match Schedule, Batch Assignments, Auto-Forecast and Discrepancy Audit
 
-Click the **`Schedule`** tab to organize who watches which robot across every match—eliminating duplicate scouting on one robot while leaving another unscouted:
+Click the **`Schedule`** tab to organize who watches which robot across both **Qualification** and **Playoff** series (`V11`)—eliminating duplicate scouting on one robot while leaving another unscouted:
 
 ![Match schedule table with station assignments and whiteboard shortcut](images/userguide/en/09_match_schedule_assignments.png)
 
-### Step 1: Import Official Matches, Filter & Run Score Discrepancy Audits
-1. **`(1)` `Import Schedule`**: If you bound an official FTC Event Code in `Scouts & Settings`, click **`Import Schedule`** → **`FTC Official Sync`** → **`Fetch Schedule from FTC Official API`** to pull the full Qualification match list (`R1, R2, B1, B2`) automatically.
-2. Use the filter pills (`All`, `My Assignments`, `Pending`, `Discrepancies`) anytime to spot unassigned stations or flag matches with significant differences (`>= 20 pts` or `> 25%`) between scouted totals and official net scores.
-3. Click **`Top 5 Discrepancies`** to open **Official Score Reconciliation · Top 5 Discrepancies**, inspect Red/Blue **Scouts Total** vs **Official Net**, and click **`Highlight Match in Table`** to jump straight to any flagged match.
+### Step 1: Import Official Matches, Monitor Live Delay Auto-Forecast & Run Score Audits
+1. **`(1)` `Import Schedule`**: If you bound an official FTC Event Code in `Scouts & Settings`, click **`Import Schedule`** → **`FTC Official Sync`** → **`Fetch Schedule from FTC Official API`** to pull both **Qualification** (`Q1..Qn`) and **Playoff** series (`P1-1..`) match cards (`R1, R2, B1, B2`) automatically.
+2. **Schedule Delay Telemetry & `Auto Forecast` (New!)**:
+   - Once official matches start recording real `actualStartTime` timestamps, the Schedule Banner and **Pit Hub Countdown** automatically track tournament drift (**`Xm behind`**) and field pace efficiency (**`Eff. %`**, normalized per match even across mixed Qualification/Playoff slot durations).
+   - Sudden anomalies (field reset, FMS reboot, or ref timeout that inflates a single inter-match gap) are automatically quarantined by **Tukey + MAD outlier exclusion** (badged **`N incident(s) excluded`**) so an isolated delay spike does not distort the rest of the day's ETA!
+   - Toggle **`Auto Forecast ON`** to project realistic estimated start times (`Est. HH:MM`) across upcoming matches automatically, or tap **`Apply`** once on **`Est. Xm behind`**.
+3. Use the filter pills (`All`, `My Assignments`, `Pending`, `Discrepancies`) anytime to spot unassigned stations or flag matches with significant differences (`>= 20 pts` or `> 25%`) between scouted totals and official net scores.
+4. Click **`Top 5 Discrepancies`** to open **Official Score Reconciliation · Top 5 Discrepancies**, inspect Red/Blue **Scouts Total** vs **Official Net**, and click **`Highlight Match in Table`** to jump straight to any flagged match.
 
 ### Step 2: Two Ways to Assign Scouts
 1. **Method A — Single-Station Dropdown (Quick Tweaks)**:
@@ -314,17 +320,22 @@ Once qualification matches accumulate, open **`Rankings`** (scroll the table hor
 
 ---
 
-## Chapter 11: Tactical Whiteboard: Plan & Play Animated Routes Before Queuing
+## Chapter 11: Tactical Whiteboard: Chained Routes, Field Grid and Animated Play Sim
 
 One minute before stepping onto the field, pull your alliance partner over to the **`Whiteboard`** tab:
 
 ![Tactical Whiteboard with phase switch, trajectory animation Play Sim, and Swarm RP strip](images/userguide/en/11_tactical_whiteboard.png)
 
 ### Where to Tap
-1. **`(1)` Match & Phase Layer Selector (`Autonomous (Auto)` / `TeleOp` / `Endgame`)**: Pick your upcoming match (`Q1 - R(27570, 11115) vs B(28410, 9999)`) and draw separate clean route plans for each match phase.
-2. **`(2)` Interactive BIOBUZZ Field Canvas**: Drag `R1`, `R2`, `B1`, `B2` robots to starting positions, draw **Path Arrows** (solid routes), **Dashed Pass/Alt Arrows**, and **Zone Rectangles**.
-3. **`(3)` `Play Sim` Animation Button**: Click the round play icon `(3)` to watch all robots smoothly animate along your drawn paths simultaneously—catching mid-field lane collisions *before* the buzzer sounds!
-4. **`(4)` Alliance Forecast, Swarm RP & Speed Strip**: Instantly projects **`RED 165.5 vs BLUE 74`**, verifies **`R Swarm RP Forecast: Projected 26/16 pts (Swarm RP Likely)`**, tracks the **`8-Nectar` alliance cap**, and surfaces each partner's **`Wide Large` / `Compact Small` footprint**, **`Predict Cycle: 8.7s`**, and tactical role right underneath.
+1. **`(1)` Match & Phase Layer Selector (`Autonomous (Auto)` / `TeleOp` / `Endgame`)**: Pick your upcoming match (`Q1 - R(27570, 11115) vs B(28410, 9999)` or filter by team `#`) and draw separate clean route plans for each match phase—or tap the quick **R1 / R2 / B1 / B2** strip pills to inspect any robot on the right sidebar immediately.
+2. **`(2)` Interactive BIOBUZZ 6×6 Field Canvas (`A1–F6` Grid & Chain Drawing)**:
+   - Drag `R1`, `R2`, `B1`, `B2` robot tokens directly onto starting spots (and click rotate to align robot heading).
+   - Pick **Freehand Pen**, **Arrow**, **Dashed Arrow**, **Circle**, **Rectangle**, or **Text Callout (`T`)** from the left vertical tool rail. Keep **`Chain`** and **Step Numbers** enabled so consecutive strokes magnet-snap at endpoints and auto-number (`1`, `2`, `3`) as a continuous robot motion chain!
+   - Toggle the **`A1–F6` Grid Coordinates** button and click directly on the field with the **`T`** tool (or double-click anywhere) to place inline labels like `"A3 Flower Burst"` or `"Dual Hive Sync"`.
+3. **`(3)` `Play Sim` Animation Button**: Click the round play icon `(3)` (or press `Space`) to watch all 4 robots smoothly animate along their multi-step chains at adjustable `0.5× / 1× / 2×` speeds with a scrubbable HUD—catching mid-field lane collisions *before* the buzzer sounds!
+4. **`(4)` Alliance Forecast, Swarm RP & Tactical Sidebar**: Instantly projects alliance split scores, checks **`Swarm RP Forecast` (`>= 16 pts`)** and the **`8-Nectar` alliance cap**, shows each robot's **`Wide Large` / `Compact Small` footprint**, **`Predict Cycle Time`**, **Roles**, and autosaved **Match Tactical Notes** (plus **Rotate 90° / Flip Field** for driver-box perspective and 1-click **PNG Export**).
+
+![Tactical Whiteboard studio showing multi-step chained routes, A1-F6 coordinates, callouts and live 4-team sidebar](promo/screenshots/14_tactical_whiteboard.jpg)
 
 ---
 
@@ -380,7 +391,7 @@ Before Alliance Selection, instead of manually scanning dozens of rows, bind an 
 
 1. **Click the `Voice` button next to Send in the composer** to start talking to AI Copilot without leaving your live event data. Click **`Minimize to bar`** anytime to keep chatting hands-free while browsing Rankings, Schedule, or the Whiteboard.
 2. **Google Gemini / OpenAI Profiles (Native Full-Duplex Realtime Voice)**:
-   - With **Google Gemini** (defaults to `gemini-3.8-live`, with `gemini-3.8-live-extended-thinking` and selectable **`Voice`** options like `Kore`, `Puck`, `Zephyr`, `Aoede`, `Charon`, and `Fenrir` in the call settings) or **OpenAI** (defaults to `gpt-realtime`), ScoutingPro 27 automatically opens a low-latency full-duplex live audio channel through the backend.
+   - With **Google Gemini** (defaults to `gemini-4-live` with configurable **Thinking Depth** — Minimal ~0.39s ultra-fast dialogue or Low/Medium/High background reasoning — plus legacy `gemini-3.8-live` / `gemini-3.8-live-extended-thinking` compatibility and HD **`Voice`** options including `Kore`, `Puck`, `Zephyr`, `Aoede`, `Charon`, `Fenrir`, `Orus`, `Umbriel`, `Erinome`, and `Laomedeia` in call settings) or **OpenAI** (defaults to `gpt-realtime`), ScoutingPro 27 automatically opens a low-latency full-duplex live audio channel through the backend.
    - Starts in **`Hands-Free VAD`** mode by default: just speak naturally and interrupt AI replies mid-sentence by talking or clicking **`Interrupt`**. In noisy bleachers, switch anytime to **`Push-to-Talk`** (hold the on-screen button or **Spacebar**, release to send).
    - Live speech captions are saved automatically into the active chat thread with a **`Voice`** badge.
 3. **DeepSeek / Claude / Ollama & Other Providers (Universal Turn-Based Voice + Read Aloud)**:
@@ -466,7 +477,31 @@ In **`Scouts & Settings` → `Data Export`** (or **`Offline Data Sync (USB)`** f
 
 ---
 
-## Chapter 16: Emergency Troubleshooting FAQ
+## Chapter 16: Pit Hub: 3D CAD Stage, Battery Lab and Schedule Delay Auto-Forecast
+
+Built for mechanics, drive coaches, and pit leads (see the full reference in [**`PIT_HUB_GUIDE.en.md`**](./PIT_HUB_GUIDE.en.md)): click the **`Pit Hub`** tab (or **`More → Pit Hub`** on mobile) to run **3D robot inspection**, **NiMH/SLA false-charge battery triage**, and **schedule-aware next-match countdowns** in one cockpit:
+
+![Pit Hub 3D 3MF assembly view with live schedule delay predictor](promo/screenshots/12_pit_hub_cad_assembly.jpg)
+![Pit Hub 100% Exploded CAD view and export unit calibration](promo/screenshots/13_pit_hub_cad_explode.jpg)
+
+### Step 1: Load 3D Robot CAD (`.3mf` / `.glb` / `.fbx` / `.stl` / `.obj`) Offline
+1. Enter your **`Team #`** (leave `0` to auto-track your saved `My Team #`) and click **`Import CAD`** (`3MF` / `GLB` / `FBX` preserve full subassembly hierarchies; all binaries stay inside browser **IndexedDB** so arena Wi-Fi never gets congested).
+2. Switch between **`Iso` / `Front` / `Side` / `Top` / `Auto-Rotate`**, open the **`Assemblies`** tree and click any subassembly to trigger **Ghost X-Ray Focus** (fading outer structure to inspect internal wiring/mechanisms), bind hinge/slider **`DOF Joints`** to record cubic-eased pose presets, or switch to **`Explode`** (`0–100%`) to inspect multi-layer assemblies cleanly!
+3. Click **`Import .pitbox.json`** / **`Export .pitbox.json`** to share models + joints across laptops/tablets offline, or click **`Pit Display`** for the fullscreen pit-table carousel (automatically showing the team's `<20m` battery warning banner).
+
+### Step 2: Next-Match Countdown & Schedule Delay Auto-Forecast
+- The **`Next Match Countdown`** card continuously tracks your team's next official or scheduled match (`StartTime + Schedule Offset`), computing live tournament delay (**`28m behind`**), normalized pace efficiency (**`Eff. 81% · 7.4m/match vs sched 6.0m`**), and automatically isolating abnormal match-gap spikes via Tukey + MAD filtering (**`1 incident(s) excluded`**).
+- Enable **`Auto Forecast`** to keep estimated match times automatically adjusted as the day runs behind, click **`Apply`** on **`Est. Xm behind`**, or tap **`-5m / -1m / 0m / +1m / +5m`** / **`Manual Pace`** anytime.
+
+### Step 3: False-Charge Battery Manager & `<20m` Swap Guardrail
+- Click **`+ Add Battery`**, log voltage, load test (`10Ω` or peak amp draw), rest duration (`>= 30m` post-charge to rule out NiMH surface false charge), and always use **`Mount` / `Swap`** (atomically retiring the previous `IN ROBOT` pack to `COOLDOWN`).
+- **Smart Recommendation** automatically filters out `FALSE CHARGE`, uncooled, and active packs; whenever `< 20 minutes` remain before your next match and your robot lacks a verified post-cooldown swap, a red `< 20m Battery Swap Check` alert appears with a 1-click **`Swap`** action!
+
+> 🏆 **Playoff Alliance Strategy Note (`Playoff` Tab)**: Once qualification ends, switch to **`Playoff`** to pull the live **`4 / 6 / 8`-alliance double-elimination bracket** from FTC Events API v2.0 and run off-thread **`3,000–5,000` Monte Carlo simulations** (`playoffWorker`) for championship odds and swing-match sensitivity.
+
+---
+
+## Chapter 17: Emergency Troubleshooting FAQ
 
 | Situation | Exact 5-Second Fix |
 | :--- | :--- |
@@ -478,3 +513,5 @@ In **`Scouts & Settings` → `Data Export`** (or **`Offline Data Sync (USB)`** f
 | **Q6: Binding fails with `"FTC official event not found"` or `"service unreachable"`!** | Double-check `ftc-events.firstinspires.org/<year>/<code>`—make sure you entered the season **start year** (`2025` for 2025–26, not `2026`). If the Host laptop is completely offline at the venue, use **`Import Schedule` → `CSV`** temporarily and click **`Update & Re-sync Official Data`** once internet returns. |
 | **Q7: A scout phone shows `ECDH Tunnel (TLS)` while running a VPN—is that normal?** | **Yes—and it uses zero TURN quota!** When mobile VPNs (such as Clash/TUN) or strict venue Wi-Fi block UDP, ScoutingPro 27 seamlessly uses the end-to-end encrypted WSS tunnel while probing for Direct P2P in the background. Disabling the phone VPN upgrades back to `IPv6 Direct` / `IPv4 Hole-punch`, or Hosts can add a **Custom TURN** server in `Scouts & Settings` (see [VPN P2P Test Guide](./testing/VPN_P2P_TEST_GUIDE.md)). |
 | **Q8: macOS blocks ScoutingPro27 ("cannot be verified" / "free of malware")!** | Double-click ScoutingPro27 once and click **Done**, then open **System Settings → Privacy & Security** → scroll to **Security** → click **"Open Anyway"** (required on macOS 15 Sequoia / 26 Tahoe+, since Apple removed Control-click → Open). Or run `xattr -cr /Applications/ScoutingPro27.app` once in Terminal. See [Chapter 0](#chapter-0-download--install-macos-users-read-this-first) for details. |
+| **Q9: Why does Pit Hub show `1 incident(s) excluded` in the countdown card?** | A single abnormal delay (such as an FMS reboot, field repair, or long finals transition) inflated the gap between two consecutive matches. ScoutingPro 27 automatically quarantined that spike from **Eff. %** & ETA forecasting so your countdown remains accurate. |
+| **Q10: Why can't I explode or Ghost X-Ray my imported 3D `.stl` robot file?** | `.stl` and `.obj` store a flat single mesh with no subassembly names. Re-export your robot from Fusion 360 / Onshape / Blender as **`.3mf`**, **`.fbx`**, or **`.glb`** keeping child components unmerged, and **`Assemblies`**, **Ghost X-Ray**, **DOF Joints**, and **`Explode`** work automatically! |

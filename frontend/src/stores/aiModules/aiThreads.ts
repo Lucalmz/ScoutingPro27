@@ -329,7 +329,7 @@ export function createAiThreadsModule(
         threadDetailsById.value = { ...threadDetailsById.value, [thread.id]: thread }
         touchThreadDetailLru(thread.id)
         evictExcessThreadDetails(new Set([thread.id]))
-        return thread
+        return threadDetailsById.value[thread.id] || thread
       }
     } catch (e) {
       console.error('Failed to fetch thread detail', e)
@@ -411,9 +411,10 @@ export function createAiThreadsModule(
         threadDetailsById.value = { ...threadDetailsById.value, [created.id]: created }
         touchThreadDetailLru(created.id)
         evictExcessThreadDetails(new Set([created.id]))
-        syncSummaryFromThread(created)
+        const reactiveCreated = threadDetailsById.value[created.id] || created
+        syncSummaryFromThread(reactiveCreated)
         activeThreadIdByEvent.value = { ...activeThreadIdByEvent.value, [eventId]: created.id }
-        return created
+        return reactiveCreated
       }
     } catch (e) {
       console.error('Failed to create AI thread', e)

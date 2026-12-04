@@ -4,33 +4,35 @@ import { createMergeableStore, getHlcFunctions } from 'tinybase'
 import {
   CalibratedMonotonicClock,
   resetClockRegistryForTesting
-} from '@/services/clock'
+} from 'prometheus-sync/clock'
 import {
   CRDT_MAX_FRAME_BYTES,
-  CRDT_TABLES,
   createCrdtPersistenceController,
   createWebRtcCrdtSynchronizerHub,
   encodeCrdtSyncFrames,
-  getActivePhotoKeysForTeam,
   getExistingEventCrdt,
   getOrCreateEventCrdt,
   isCrdtTransportActive,
   measureUtf8Bytes,
   migrateEventCrdtId,
-  readCustomFieldsFromCrdt,
-  readPitRecordsFromCrdt,
-  readTeamTagsFromCrdt,
   resetCrdtRegistryForTesting,
   scanMergeableContent,
   scanSyncMessageBody,
   setCrdtTransportActive,
+  type CrdtHttpTransport
+} from 'prometheus-sync/crdt'
+import {
+  CRDT_TABLES,
+  getActivePhotoKeysForTeam,
+  readCustomFieldsFromCrdt,
+  readPitRecordsFromCrdt,
+  readTeamTagsFromCrdt,
   setPitPhotoKeyActive,
   setTeamTagActive,
   writeCustomFieldToCrdt,
   writePitRecordToCrdt,
-  writeTeamTagToCrdt,
-  type CrdtHttpTransport
-} from '@/services/crdt'
+  writeTeamTagToCrdt
+} from '@/services/scoutingSync'
 import { clearBeforeLogoutHooksForTesting, useUserStore } from '@/stores/user'
 import '@/stores/connection'
 import '@/stores/records'
@@ -680,7 +682,7 @@ describe('CRDT Field-Level Merge, Star Sync, Chunking, HLC Guard & Persistence',
     expect(merged.claimedTotalScore).toBe(67)
 
     // Verify crdtApi 401 handling clears scoutingpro-user and dispatches auth-unauthorized (unlike 500)
-    const { fetchCrdtState, saveCrdtState } = await import('@/services/crdt/crdtApi')
+    const { fetchCrdtState, saveCrdtState } = await import('prometheus-sync/crdt/crdtApi')
     localStorage.setItem('scoutingpro-user', JSON.stringify({ id: 'u1', username: 'Scout', token: 'expired-jwt' }))
     let authEvents = 0
     const onUnauth = () => {

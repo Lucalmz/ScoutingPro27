@@ -16,10 +16,12 @@ import {
 } from '@/utils/tournament'
 import { i18n } from '@/i18n'
 import {
+  getExistingEventCrdt,
+  isCrdtTransportActive
+} from 'prometheus-sync/crdt'
+import {
   CRDT_TABLES,
   assignmentRowId,
-  getExistingEventCrdt,
-  isCrdtTransportActive,
   readAssignmentsFromCrdt,
   readSchedulesFromCrdt,
   scheduleRowId,
@@ -27,7 +29,7 @@ import {
   withLocalCrdtWrite,
   writeAssignmentToCrdt,
   writeScheduleToCrdt
-} from '@/services/crdt'
+} from '@/services/scoutingSync'
 
 function stationRank(station?: string): number {
   const s = (station || '').trim().toLowerCase()

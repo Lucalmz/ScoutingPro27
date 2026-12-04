@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { uploadPhotoViaWebRtcChunks } from '../services/photoStorage'
-import { createChannelMessageHandler } from '../services/webrtc/channelMessageHandler'
+import { createChannelMessageHandler } from 'prometheus-sync/webrtc/channelMessageHandler'
 import * as api from '../services/api'
 
 vi.mock('../services/api', () => ({

@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import mqtt from 'mqtt'
 import * as api from '@/services/api'
-import { createWebRtcService } from '@/services/webrtc'
+import { createWebRtcService } from 'prometheus-sync/webrtc'
 import { useConnectionStore } from '@/stores/connection'
 import type { ScoutingRecord } from '@/types'
 
@@ -216,7 +216,8 @@ describe('Host Takeover Full-Sync & Handoff Protocol (主机接管全量对齐�
 
   it('CRDT concurrent takeover merges old-host, standby-host, and in-flight scout writes without blocking gate or hostSeq', async () => {
     const { createMergeableStore } = await import('tinybase')
-    const { createWebRtcCrdtSynchronizerHub, readScoutingRecordsFromCrdt, writeScoutingRecordToCrdt } = await import('@/services/crdt')
+    const { createWebRtcCrdtSynchronizerHub } = await import('prometheus-sync/crdt')
+    const { readScoutingRecordsFromCrdt, writeScoutingRecordToCrdt } = await import('@/services/scoutingSync')
 
     let now = 1_760_000_000_000
     const oldHostStore = createMergeableStore('dev-old-host', () => ++now, 300)
@@ -333,7 +334,7 @@ describe('Host Takeover Full-Sync & Handoff Protocol (主机接管全量对齐�
   })
 
   it('compareHostAuthority enforces strict total order across epoch, sessionId, and deviceId', async () => {
-    const { compareHostAuthority } = await import('@/services/webrtc')
+    const { compareHostAuthority } = await import('prometheus-sync/webrtc')
 
     // 1. Higher epoch always wins
     expect(compareHostAuthority(5, 'dev-a', 'host-1', 4, 'dev-z', 'host-9')).toBeGreaterThan(0)
@@ -423,7 +424,7 @@ describe('Host Takeover Full-Sync & Handoff Protocol (主机接管全量对齐�
     })
 
     // Now active host sends host_hello with ECDH public key
-    const { generateEcdhKeyPair, exportEcdhPublicKey } = await import('@/utils/crypto')
+    const { generateEcdhKeyPair, exportEcdhPublicKey } = await import('prometheus-sync/utils/crypto')
     const hostKeys = await generateEcdhKeyPair()
     const hostPubHex = await exportEcdhPublicKey(hostKeys.publicKey)
 

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import type { SystemMessage, DirectMessageOutboxItem, MessageDeliveryStatus } from '@/types'
 import { useUserStore } from '@/stores/user'
-import { safeJsonParse } from '@/utils/json'
+import { safeJsonParse } from 'prometheus-sync/utils/json'
 
 const MAX_INBOX_MESSAGES = 200
 const MAX_OUTBOX_ITEMS = 100

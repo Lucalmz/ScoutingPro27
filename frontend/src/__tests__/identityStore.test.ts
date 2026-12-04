@@ -10,7 +10,7 @@ import {
   isInvalidPseudoUser,
   memTrustedPeers
 } from '../utils/identityStore'
-import { generateEcdhKeyPair, exportEcdhPublicKey } from '../utils/crypto'
+import { generateEcdhKeyPair, exportEcdhPublicKey } from 'prometheus-sync/utils/crypto'
 
 describe('identityStore - Persistent Device Identity & TOFU Engine', () => {
   beforeEach(async () => {

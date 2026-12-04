@@ -35,8 +35,17 @@ vi.mock('@/services/api', async (importOriginal) => {
   }
 })
 
-vi.mock('@/services/crdt', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/services/crdt')>()
+vi.mock('prometheus-sync/crdt', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('prometheus-sync/crdt')>()
+  return {
+    ...actual,
+    disposeEventCrdt: vi.fn().mockResolvedValue(undefined),
+    getExistingEventCrdt: vi.fn().mockReturnValue(undefined)
+  }
+})
+
+vi.mock('@/services/scoutingSync/crdtStoreBridge', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/scoutingSync/crdtStoreBridge')>()
   return {
     ...actual,
     hydrateAndBindEventCrdt: vi.fn(async () => ({
@@ -51,14 +60,12 @@ vi.mock('@/services/crdt', async (importOriginal) => {
         flushNow: vi.fn().mockResolvedValue(undefined)
       },
       unbind: vi.fn()
-    })),
-    disposeEventCrdt: vi.fn().mockResolvedValue(undefined),
-    getExistingEventCrdt: vi.fn().mockReturnValue(undefined)
+    }))
   }
 })
 
-vi.mock('@/services/webrtc', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/services/webrtc')>()
+vi.mock('prometheus-sync/webrtc', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('prometheus-sync/webrtc')>()
   return {
     ...actual,
     createWebRtcService: vi.fn(() => ({

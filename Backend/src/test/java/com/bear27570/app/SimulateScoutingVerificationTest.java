@@ -1,16 +1,21 @@
 package com.bear27570.app;
 
 import com.bear27570.app.db.JdbiConfig;
+import com.bear27570.app.util.FtcApiClient;
 import com.bear27570.app.util.SimulateScouting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.sun.net.httpserver.HttpServer;
 import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -404,5 +409,152 @@ class SimulateScoutingVerificationTest {
         );
         // Valid intervals: [5.0, 7.0, 9.0, 10.0, 11.0] -> drop 5.0 -> avg(7, 9, 10, 11) = 9.25 -> 9.3
         assertThat(SimulateScouting.computePredictCycleTimeSec(tsWithArtifacts)).isEqualTo(9.3);
+    }
+
+    @Test
+    void testDefaultCnhaq1BindsFtcCodeAndDerivesDataFromOfficialApi() throws Exception {
+        String teamsJson = """
+            {
+              "pageTotal": 1,
+              "teams": [
+                {"teamNumber": 27570, "nameFull": "B.E.A.R. Robotics", "robotName": "Tangent", "city": "Hangzhou", "country": "China"},
+                {"teamNumber": 19600, "nameFull": "Cyber Hawkeyes", "robotName": "Hawk", "city": "Shanghai", "country": "China"},
+                {"teamNumber": 21234, "nameFull": "Alpha Tech", "robotName": "Alpha", "city": "Beijing", "country": "China"},
+                {"teamNumber": 22345, "nameFull": "Beta Bots", "robotName": "Beta", "city": "Suzhou", "country": "China"},
+                {"teamNumber": 23456, "nameFull": "Gamma Reserve", "robotName": "Gamma", "city": "Ningbo", "country": "China"},
+                {"teamNumber": 24567, "nameFull": "Delta Force", "robotName": "Delta", "city": "Nanjing", "country": "China"}
+              ]
+            }
+            """;
+        String qualHybrid = """
+            {
+              "schedule": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "QUALIFICATION",
+                  "series": 0,
+                  "startTime": "2026-11-28T10:00:00",
+                  "actualStartTime": "2026-11-28T10:08:00",
+                  "scoreRedFinal": 180,
+                  "scoreRedFoul": 0,
+                  "scoreBlueFinal": 120,
+                  "scoreBlueFoul": 0,
+                  "teams": [
+                    {"teamNumber": 27570, "station": "Red1", "onField": true},
+                    {"teamNumber": 19600, "station": "Red2", "onField": true},
+                    {"teamNumber": 21234, "station": "Blue1", "onField": true},
+                    {"teamNumber": 22345, "station": "Blue2", "onField": true}
+                  ]
+                },
+                {
+                  "matchNumber": 2,
+                  "tournamentLevel": "QUALIFICATION",
+                  "series": 0,
+                  "startTime": "2026-11-28T10:08:00",
+                  "teams": [
+                    {"teamNumber": 27570, "station": "Red1", "onField": true},
+                    {"teamNumber": 21234, "station": "Red2", "onField": true},
+                    {"teamNumber": 23456, "station": "Blue1", "onField": true},
+                    {"teamNumber": 24567, "station": "Blue2", "onField": true}
+                  ]
+                }
+              ]
+            }
+            """;
+        String playoffHybrid = """
+            {
+              "schedule": [
+                {
+                  "matchNumber": 1,
+                  "tournamentLevel": "PLAYOFF",
+                  "series": 1,
+                  "description": "Upper Bracket Round 1 Match 1",
+                  "startTime": "2026-11-28T16:15:00",
+                  "actualStartTime": "2026-11-28T16:17:00",
+                  "scoreRedFinal": 200,
+                  "scoreRedFoul": 0,
+                  "scoreBlueFinal": 140,
+                  "scoreBlueFoul": 0,
+                  "teams": [
+                    {"teamNumber": 27570, "station": "Red1", "onField": true},
+                    {"teamNumber": 19600, "station": "Red2", "onField": true},
+                    {"teamNumber": 23456, "station": "Red3", "onField": false},
+                    {"teamNumber": 21234, "station": "Blue1", "onField": true},
+                    {"teamNumber": 22345, "station": "Blue2", "onField": true},
+                    {"teamNumber": 24567, "station": "Blue3", "onField": false}
+                  ]
+                }
+              ]
+            }
+            """;
+
+        HttpServer mockServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        int port = mockServer.getAddress().getPort();
+        mockServer.createContext("/v2.0/2026/teams", exchange -> {
+            byte[] b = teamsJson.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, b.length);
+            try (OutputStream os = exchange.getResponseBody()) { os.write(b); }
+        });
+        mockServer.createContext("/v2.0/2026/schedule/CNHAQ1/qual/hybrid", exchange -> {
+            byte[] b = qualHybrid.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, b.length);
+            try (OutputStream os = exchange.getResponseBody()) { os.write(b); }
+        });
+        mockServer.createContext("/v2.0/2026/schedule/CNHAQ1/playoff/hybrid", exchange -> {
+            byte[] b = playoffHybrid.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, b.length);
+            try (OutputStream os = exchange.getResponseBody()) { os.write(b); }
+        });
+        mockServer.start();
+
+        try {
+            FtcApiClient mockApi = new FtcApiClient("http://127.0.0.1:" + port, "u", "t");
+            // Empty args -> defaults to CNHAQ1 (2026)
+            SimulateScouting.runSimulation(new String[]{}, mockApi);
+
+            String dbUrl = JdbiConfig.resolveAppDbUrl();
+            Jdbi jdbi = JdbiConfig.create(dbUrl, "sa", "");
+            jdbi.useHandle(handle -> {
+                var evt = handle.createQuery("SELECT * FROM events WHERE id = 'EVENT_CNHAQ1'").mapToMap().findOne();
+                assertThat(evt).isPresent();
+                assertThat(((Number) evt.get().get("ftc_year")).intValue()).isEqualTo(2026);
+                assertThat(evt.get().get("ftc_event_code")).isEqualTo("CNHAQ1");
+                assertThat(evt.get().get("invite_code")).isEqualTo("CNHAQ1");
+
+                var teams = handle.createQuery("SELECT * FROM event_official_teams WHERE event_id = 'EVENT_CNHAQ1'").mapToMap().list();
+                assertThat(teams).hasSize(6);
+
+                // 2 Qual schedules + 1 Playoff schedule (with series=1 & description, onField=false reserve excluded)
+                var schedules = handle.createQuery("SELECT * FROM match_schedules WHERE event_id = 'EVENT_CNHAQ1'").mapToMap().list();
+                assertThat(schedules).hasSize(3);
+                var playoffSched = schedules.stream()
+                        .filter(s -> "PLAYOFF".equals(s.get("tournament_level")))
+                        .findFirst()
+                        .orElseThrow();
+                assertThat(((Number) playoffSched.get("series")).intValue()).isEqualTo(1);
+                assertThat(playoffSched.get("description")).isEqualTo("Upper Bracket Round 1 Match 1");
+                assertThat(((Number) playoffSched.get("red1")).intValue()).isEqualTo(27570);
+                assertThat(((Number) playoffSched.get("red2")).intValue()).isEqualTo(19600);
+                assertThat(((Number) playoffSched.get("blue1")).intValue()).isEqualTo(21234);
+                assertThat(((Number) playoffSched.get("blue2")).intValue()).isEqualTo(22345);
+
+                // Only 2 played matches (Q1 + P1-1) produce scouting records (4 teams each = 8 records); Q2 unplayed skipped!
+                var records = handle.createQuery("SELECT * FROM scouting_records WHERE event_id = 'EVENT_CNHAQ1'").mapToMap().list();
+                assertThat(records).hasSize(8);
+                long playoffRecCount = records.stream().filter(r -> {
+                    String rawStr = (String) r.get("raw_data");
+                    if (rawStr == null) rawStr = (String) r.get("RAW_DATA");
+                    JsonObject raw = JsonParser.parseString(rawStr).getAsJsonObject();
+                    return "PLAYOFF".equals(raw.get("tournamentLevel").getAsString())
+                            && raw.has("matchSeries") && raw.get("matchSeries").getAsInt() == 1;
+                }).count();
+                assertThat(playoffRecCount).isEqualTo(4);
+            });
+        } finally {
+            mockServer.stop(0);
+        }
     }
 }

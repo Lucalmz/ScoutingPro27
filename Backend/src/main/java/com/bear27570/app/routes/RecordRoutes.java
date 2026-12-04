@@ -257,8 +257,12 @@ public class RecordRoutes {
                                 throw new io.javalin.http.ForbiddenResponse("Only event host or the migrating scout can migrate records");
                             }
 
-                            // Ensure new placeholder exists in Host DB
+                            // Ensure new placeholder exists in Host DB and keep passwordless placeholder display name synced
                             userDao.ensureScoutUserPlaceholder(newScoutId, newScoutName);
+                            handle.execute(
+                                "UPDATE users SET username = ? WHERE id = ? AND (password = '' OR password IS NULL)",
+                                newScoutName, newScoutId
+                            );
 
                             // Update all existing records for oldScoutId in this event
                             handle.execute("""

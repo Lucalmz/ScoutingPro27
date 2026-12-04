@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { ConnectionStatus, ScoutingRecord, ConnectionTransportInfo } from '@/types'
-import type { WebRtcService } from '@/services/webrtc'
-import { probePublicConnectivity } from '@/services/webrtc'
+import type { ConnectionStatus, ScoutingEvent, ScoutingRecord, ConnectionTransportInfo, WebRtcMessage } from '@/types'
+import type { WebRtcService } from 'prometheus-sync/webrtc'
+
+export type ScoutingWebRtcService = WebRtcService<ScoutingEvent, ScoutingRecord, WebRtcMessage>
+import { probePublicConnectivity } from 'prometheus-sync/webrtc'
 import { isDesktopHost } from '@/services/photoStorage'
 import { isMobileDevice } from '@/composables/useIsMobile'
 
@@ -16,7 +18,7 @@ export interface PendingSasItem {
 export const useConnectionStore = defineStore('connection', () => {
   const status = ref<ConnectionStatus>('offline')
   const transportInfo = ref<ConnectionTransportInfo | null>(null)
-  const rtcService = ref<WebRtcService | null>(null)
+  const rtcService = ref<ScoutingWebRtcService | null>(null)
   const connectedScouts = ref<{ id: string; name: string; transportInfo?: ConnectionTransportInfo | null }[]>([])
   const scoutTransports = ref<Record<string, ConnectionTransportInfo>>({})
   const isReconnecting = ref(false)
@@ -182,7 +184,7 @@ export const useConnectionStore = defineStore('connection', () => {
     takeoverPrompt.value = null
   }
 
-  function setRtcService(svc: WebRtcService | null) {
+  function setRtcService(svc: ScoutingWebRtcService | null) {
     rtcService.value = svc
     if (typeof window !== 'undefined') {
       if (svc) {

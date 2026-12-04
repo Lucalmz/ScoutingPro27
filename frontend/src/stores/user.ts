@@ -401,8 +401,8 @@ export const useUserStore = defineStore('user', () => {
         import('@/stores/navigation'),
         import('@/services/mobilePhotoCache'),
         import('@/utils/identityStore'),
-        import('@/services/webrtc/channelPhotoHandler'),
-        import('@/services/clock')
+        import('@/services/scoutingSync/photoChannelPlugin'),
+        import('prometheus-sync/clock')
       ])
 
       useRecordStore().clearMemoryOnly()

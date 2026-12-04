@@ -244,6 +244,18 @@ class RecordRoutesTest {
                         .list();
                 assertThat(oldRecords).isEmpty();
             });
+
+            // Same-ID rename (Static Client DUPLICATE_NAME conflict resolution) must also update passwordless placeholder username
+            String sameIdRenamePayload = "{\"eventId\":\"" + eventId + "\",\"oldScoutId\":\"" + newScoutId + "\",\"newScoutId\":\"" + newScoutId + "\",\"newScoutName\":\"Alice-Final\"}";
+            var sameIdRes = client.post("/api/records/migrate-scout", sameIdRenamePayload, b -> b.header("Authorization", "Bearer " + hostToken));
+            assertThat(sameIdRes.code()).isEqualTo(200);
+            support.jdbi.useHandle(handle -> {
+                String storedName = handle.createQuery("SELECT username FROM users WHERE id = :id")
+                        .bind("id", newScoutId)
+                        .mapTo(String.class)
+                        .one();
+                assertThat(storedName).isEqualTo("Alice-Final");
+            });
         });
     }
 

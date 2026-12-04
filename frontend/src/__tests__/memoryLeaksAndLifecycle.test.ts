@@ -88,12 +88,12 @@ import { useConnectionStore } from '@/stores/connection'
 import {
   clearPhotoChunkBuffers,
   handleChannelPhotoMessage
-} from '@/services/webrtc/channelPhotoHandler'
+} from '@/services/scoutingSync/photoChannelPlugin'
 import {
   clearAllCalibratedClocks,
   getCalibratedClockForEvent,
   releaseCalibratedClock
-} from '@/services/clock'
+} from 'prometheus-sync/clock'
 import { useConfirm } from '@/composables/useConfirm'
 import en from '@/locales/en.json'
 
@@ -482,9 +482,9 @@ describe('Memory leak & lifecycle regressions', () => {
       })
     }))
 
-    const { createCrdtPersistenceController } = await import('@/services/crdt/crdtPersistence')
+    const { createCrdtPersistenceController } = await import('prometheus-sync/crdt/crdtPersistence')
     const { createMergeableStore } = await import('tinybase')
-    const { CalibratedMonotonicClock } = await import('@/services/clock')
+    const { CalibratedMonotonicClock } = await import('prometheus-sync/clock')
 
     const ctrl = createCrdtPersistenceController({
       eventId: 'evt-race',

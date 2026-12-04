@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePitBoxStore } from '@/stores/pitBox'
-import { getCalibratedClockForEvent } from '@/services/clock'
+import { getCalibratedClockForEvent } from 'prometheus-sync/clock'
 import type { WhiteboardInitialMatch } from '@/components/whiteboard/useTacticalWhiteboard'
 import type { TimelineMatchEntry } from '@/utils/pitbox/nextMatchEngine'
 

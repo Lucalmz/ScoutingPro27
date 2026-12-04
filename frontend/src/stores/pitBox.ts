@@ -27,16 +27,16 @@ import {
   getCadAsset,
   saveCadAsset
 } from '@/services/cadAssetStorage'
-import { getCalibratedClockForEvent } from '@/services/clock'
+import { getCalibratedClockForEvent } from 'prometheus-sync/clock'
+import { getExistingEventCrdt } from 'prometheus-sync/crdt'
 import {
   clampPitOpsState,
-  getExistingEventCrdt,
   readPitBatteriesFromCrdt,
   readPitOpsStateFromCrdt,
   withLocalCrdtWrite,
   writePitBatteryToCrdt,
   writePitOpsStateToCrdt
-} from '@/services/crdt'
+} from '@/services/scoutingSync'
 import { useUserStore } from '@/stores/user'
 import { useRecordStore } from '@/stores/records'
 import { useScheduleStore } from '@/stores/schedule'
@@ -391,6 +391,70 @@ export const usePitBoxStore = defineStore('pitBox', () => {
     if (currentEventId.value === cleanId) {
       resetMemoryState()
     }
+  }
+
+  /** Migrates PitBox store event scope when a placeholder event ID upgrades to the authoritative UUID. */
+  function migrateEventId(oldId: string, newId: string): void {
+    const cleanOld = (oldId || '').trim()
+    const cleanNew = (newId || '').trim()
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return
+
+    if (currentEventId.value === cleanOld || !currentEventId.value) {
+      currentEventId.value = cleanNew
+    }
+
+    batteries.value = batteries.value.map((b) =>
+      b.eventId === cleanOld ? { ...b, eventId: cleanNew } : b
+    )
+
+    if (opsState.value.eventId === cleanOld || !opsState.value.eventId) {
+      opsState.value = { ...opsState.value, eventId: cleanNew }
+    }
+
+    if (localConfig.value.eventId === cleanOld || !localConfig.value.eventId) {
+      const nextMeta = localConfig.value.assetMeta && localConfig.value.assetMeta.eventId === cleanOld
+        ? { ...localConfig.value.assetMeta, eventId: cleanNew }
+        : localConfig.value.assetMeta
+      const existingNewRaw = typeof localStorage !== 'undefined'
+        ? localStorage.getItem(getPitBoxLocalStorageKey(cleanNew))
+        : null
+      if (existingNewRaw) {
+        localConfig.value = loadLocalConfigFromStorage(cleanNew)
+      } else {
+        localConfig.value = {
+          ...localConfig.value,
+          eventId: cleanNew,
+          assetMeta: nextMeta
+        }
+        persistLocalConfigToStorage(localConfig.value)
+      }
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.removeItem(getPitBoxLocalStorageKey(cleanOld))
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const oldLogsKey = getPitBoxBatteryLogsKey(cleanOld)
+        const newLogsKey = getPitBoxBatteryLogsKey(cleanNew)
+        const oldLogsRaw = localStorage.getItem(oldLogsKey)
+        if (oldLogsRaw && !localStorage.getItem(newLogsKey)) {
+          localStorage.setItem(newLogsKey, oldLogsRaw)
+        }
+        if (currentEventId.value === cleanNew) {
+          batteryLogs.value = loadBatteryLogsFromStorage(cleanNew)
+        }
+        localStorage.removeItem(oldLogsKey)
+      } catch {
+        // ignore
+      }
+    }
+
+    syncFromCrdt(cleanNew)
   }
 
   // ============================================================
@@ -1245,6 +1309,7 @@ export const usePitBoxStore = defineStore('pitBox', () => {
     releaseCadAssetData,
     resetMemoryState,
     syncFromCrdt,
+    migrateEventId,
     clearLocalCacheForEvent,
     getBatteryHistory,
     addBattery,

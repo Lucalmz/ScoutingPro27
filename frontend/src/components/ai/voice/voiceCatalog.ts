@@ -1,13 +1,25 @@
 import type { AiProviderProfile } from '@/types'
 
+/** Selectable Live/Realtime model entry rendered in the voice settings drawer. */
 export interface VoiceModelOption {
   id: string
   labelZh: string
   labelEn: string
 }
 
+/** Selectable preset voice/speaker entry for native audio synthesis. */
 export interface VoiceSpeakerOption {
   id: string
+  labelZh: string
+  labelEn: string
+}
+
+/** Supported Gemini 4 Live reasoning effort tiers (`minimal` maps to ultra-fast default mode). */
+export type GeminiLiveThinkingLevel = 'minimal' | 'low' | 'medium' | 'high'
+
+/** Metadata for a Gemini Live thinking level option in the voice settings panel. */
+export interface GeminiThinkingOption {
+  id: GeminiLiveThinkingLevel
   labelZh: string
   labelEn: string
 }
@@ -15,6 +27,7 @@ export interface VoiceSpeakerOption {
 export type VoiceEngineKind = 'gemini-live' | 'openai-realtime' | 'turn-voice'
 export type VoiceInputMode = 'vad' | 'ptt'
 
+/** Resolved voice engine capabilities derived from the active AI provider profile. */
 export interface VoiceCapability {
   tier: 'native-live' | 'turn-voice'
   engine: VoiceEngineKind
@@ -25,9 +38,13 @@ export interface VoiceCapability {
   canForceOpenAiRealtime: boolean
 }
 
+/** Persisted user preferences for live voice calls and turn-based STT/TTS fallback. */
 export interface VoicePreferences {
+  /** Schema version used to migrate legacy default models (e.g. 3.8 -> 4) once without clobbering manual choices. */
+  prefsVersion: number
   geminiModel: string
   geminiVoice: string
+  geminiThinkingLevel: GeminiLiveThinkingLevel
   openaiModel: string
   openaiVoice: string
   inputMode: VoiceInputMode
@@ -37,37 +54,77 @@ export interface VoicePreferences {
 }
 
 export const VOICE_PREFS_STORAGE_KEY = 'sp27_ai_voice_prefs'
+export const VOICE_PREFS_VERSION = 2
 
+/**
+ * Gemini Live catalog ordered with `gemini-4-live` first as the unified default:
+ * Gemini 4 Live combines ultra-low-latency audio (~0.39s TTFA), configurable thinking levels,
+ * and mid-session `contextUpdate` support on a single endpoint.
+ */
 export const GEMINI_LIVE_MODELS: VoiceModelOption[] = [
   {
+    id: 'gemini-4-live',
+    labelZh: 'Gemini 4 Live（超低延迟 · 统一推理主力）',
+    labelEn: 'Gemini 4 Live (Ultra-Low Latency · Unified)'
+  },
+  {
     id: 'gemini-3.8-live',
-    labelZh: 'Gemini 3.8 Live（低延迟实时主力）',
-    labelEn: 'Gemini 3.8 Live (Low-Latency Default)'
+    labelZh: 'Gemini 3.8 Live（兼容）',
+    labelEn: 'Gemini 3.8 Live (Legacy 3.8)'
   },
   {
     id: 'gemini-3.8-live-extended-thinking',
-    labelZh: 'Gemini 3.8 Live 深度思考',
-    labelEn: 'Gemini 3.8 Live Extended Thinking'
+    labelZh: 'Gemini 3.8 Live 深度思考（兼容）',
+    labelEn: 'Gemini 3.8 Live Extended Thinking (Legacy 3.8)'
   },
   {
     id: 'gemini-3.1-flash-live-preview',
-    labelZh: 'Gemini 3.1 Flash Live Preview',
-    labelEn: 'Gemini 3.1 Flash Live Preview'
+    labelZh: 'Gemini 3.1 Flash Live Preview（旧版）',
+    labelEn: 'Gemini 3.1 Flash Live Preview (Legacy)'
   },
   {
     id: 'gemini-2.5-flash-native-audio-preview-12-2025',
-    labelZh: 'Gemini 2.5 Flash Native Audio (兼容)',
+    labelZh: 'Gemini 2.5 Flash Native Audio（旧版）',
     labelEn: 'Gemini 2.5 Flash Native Audio (Legacy)'
   }
 ]
 
+/** Configurable reasoning depth choices for Gemini 4 Live (and non-minimal levels on 3.8 Extended Thinking). */
+export const GEMINI_LIVE_THINKING_LEVELS: GeminiThinkingOption[] = [
+  {
+    id: 'minimal',
+    labelZh: '极速默认 (~0.39s 首音响应)',
+    labelEn: 'Minimal (Fast Default · ~0.39s)'
+  },
+  {
+    id: 'low',
+    labelZh: 'Low · 轻量后台推演',
+    labelEn: 'Low · Light Reasoning'
+  },
+  {
+    id: 'medium',
+    labelZh: 'Medium · 均衡后台推演',
+    labelEn: 'Medium · Balanced Reasoning'
+  },
+  {
+    id: 'high',
+    labelZh: 'High · 深度多步推理',
+    labelEn: 'High · Deep Multi-Step Reasoning'
+  }
+]
+
+/** Curated HD preset voices supported across Gemini 4 Live and Gemini 3.8 Live. */
 export const GEMINI_VOICES: VoiceSpeakerOption[] = [
   { id: 'Kore', labelZh: 'Kore · 清晰稳重', labelEn: 'Kore · Firm' },
   { id: 'Puck', labelZh: 'Puck · 轻快活力', labelEn: 'Puck · Upbeat' },
   { id: 'Zephyr', labelZh: 'Zephyr · 明亮自然', labelEn: 'Zephyr · Bright' },
   { id: 'Aoede', labelZh: 'Aoede · 温和流畅', labelEn: 'Aoede · Breezy' },
   { id: 'Charon', labelZh: 'Charon · 沉稳低音', labelEn: 'Charon · Informative' },
-  { id: 'Fenrir', labelZh: 'Fenrir · 干练果断', labelEn: 'Fenrir · Excitable' }
+  { id: 'Fenrir', labelZh: 'Fenrir · 干练果断', labelEn: 'Fenrir · Excitable' },
+  { id: 'Orus', labelZh: 'Orus · 沉稳果断', labelEn: 'Orus · Firm Deep' },
+  { id: 'Umbriel', labelZh: 'Umbriel · 从容舒缓', labelEn: 'Umbriel · Easy-going' },
+  { id: 'Erinome', labelZh: 'Erinome · 清澈明晰', labelEn: 'Erinome · Clear' },
+  { id: 'Laomedeia', labelZh: 'Laomedeia · 明快积极', labelEn: 'Laomedeia · Upbeat Warm' }
 ]
 
 export const OPENAI_REALTIME_MODELS: VoiceModelOption[] = [
@@ -99,9 +156,39 @@ export const OPENAI_VOICES: VoiceSpeakerOption[] = [
   { id: 'verse', labelZh: 'Verse · 自然流畅', labelEn: 'Verse · Versatile' }
 ]
 
+/** Returns true if a model ID targets Gemini's WebSocket `BidiGenerateContent` Live API. */
 export function isGeminiLiveModel(modelName?: string | null): boolean {
   if (!modelName) return false
   return /(live|native-audio)/i.test(modelName.trim())
+}
+
+/**
+ * Identifies Gemini 4+ Live models (e.g. `gemini-4-live`), which support unified
+ * configurable `thinkingLevel` and mid-session `contextUpdate` refreshes.
+ */
+export function isGemini4LiveModel(modelName?: string | null): boolean {
+  if (!modelName) return false
+  const clean = modelName.trim().replace(/^models\//i, '')
+  return isGeminiLiveModel(clean) && /^gemini-([4-9]|[1-9]\d+)(?:[.-]|$)/i.test(clean)
+}
+
+/**
+ * Returns true if the selected Gemini Live model accepts `thinkingLevel` configuration
+ * (Gemini 4 Live supports minimal/low/medium/high; 3.8 Extended Thinking supports low/medium/high).
+ */
+export function supportsGeminiThinkingLevel(modelName?: string | null): boolean {
+  if (!modelName) return false
+  return isGemini4LiveModel(modelName) || /extended-thinking/i.test(modelName.trim())
+}
+
+/** Normalizes persisted or user-selected thinking level strings to a valid enum value. */
+export function normalizeGeminiThinkingLevel(raw?: unknown): GeminiLiveThinkingLevel {
+  if (typeof raw !== 'string') return 'minimal'
+  const lower = raw.trim().toLowerCase()
+  if (lower === 'low' || lower === 'medium' || lower === 'high' || lower === 'minimal') {
+    return lower
+  }
+  return 'minimal'
 }
 
 export function isOpenAiRealtimeModel(modelName?: string | null): boolean {
@@ -109,6 +196,7 @@ export function isOpenAiRealtimeModel(modelName?: string | null): boolean {
   return /realtime/i.test(modelName.trim())
 }
 
+/** Checks whether a profile can directly transcribe audio via `/api/ai/audio/transcribe`. */
 export function isDirectSttCapableProfile(profile?: AiProviderProfile | null): boolean {
   if (!profile) return false
   if (profile.protocol === 'GEMINI') return true
@@ -126,6 +214,10 @@ export function isDirectSttCapableProfile(profile?: AiProviderProfile | null): b
   )
 }
 
+/**
+ * Determines whether the active profile supports native full-duplex streaming (`gemini-live` / `openai-realtime`)
+ * or falls back to turn-based STT -> chat SSE -> browser TTS (`turn-voice`).
+ */
 export function resolveVoiceCapability(
   profile: AiProviderProfile | null,
   forceOpenAiRealtime = false
@@ -199,6 +291,10 @@ export function resolveVoiceCapability(
   }
 }
 
+/**
+ * Ranks available AI profiles by suitability for turn-based speech-to-text helper fallback
+ * (preferring Gemini native multimodal audio, OpenAI/Groq/SiliconFlow Whisper, and active profiles).
+ */
 export function findBestSttHelperProfiles(profiles: AiProviderProfile[]): AiProviderProfile[] {
   const scoreProfile = (p: AiProviderProfile): number => {
     if (p.protocol === 'ANTHROPIC') return -1
@@ -227,6 +323,7 @@ export function findBestSttHelperProfiles(profiles: AiProviderProfile[]): AiProv
     .map(item => item.profile)
 }
 
+/** Strips Markdown syntax and `#team` hashes so browser TTS reads tactical briefings naturally. */
 export function stripMarkdownForSpeech(raw: string): string {
   if (!raw) return ''
   let text = raw
@@ -255,10 +352,13 @@ export function stripMarkdownForSpeech(raw: string): string {
   return text
 }
 
+/** Returns factory-default voice preferences anchored on `gemini-4-live` and `minimal` fast mode. */
 export function defaultVoicePrefs(): VoicePreferences {
   return {
+    prefsVersion: VOICE_PREFS_VERSION,
     geminiModel: GEMINI_LIVE_MODELS[0]!.id,
     geminiVoice: GEMINI_VOICES[0]!.id,
+    geminiThinkingLevel: 'minimal',
     openaiModel: OPENAI_REALTIME_MODELS[0]!.id,
     openaiVoice: OPENAI_VOICES[0]!.id,
     inputMode: 'vad',
@@ -268,6 +368,10 @@ export function defaultVoicePrefs(): VoicePreferences {
   }
 }
 
+/**
+ * Loads voice preferences from `localStorage`, performing a one-time migration from
+ * unversioned v1 `gemini-3.8-live` defaults to `gemini-4-live` while respecting explicit v2+ choices.
+ */
 export function loadVoicePrefs(): VoicePreferences {
   const defaults = defaultVoicePrefs()
   if (typeof localStorage === 'undefined') return defaults
@@ -276,9 +380,23 @@ export function loadVoicePrefs(): VoicePreferences {
     if (!raw) return defaults
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return defaults
+
+    const savedVersion = typeof parsed.prefsVersion === 'number' ? parsed.prefsVersion : 1
+    let geminiModel =
+      typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
+        ? parsed.geminiModel.trim()
+        : defaults.geminiModel
+
+    // Upgrade legacy implicit 3.8 defaults once to Gemini 4 Live; explicit selections under v2+ stay untouched.
+    if (savedVersion < VOICE_PREFS_VERSION && geminiModel === 'gemini-3.8-live') {
+      geminiModel = defaults.geminiModel
+    }
+
     return {
-      geminiModel: typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim() ? parsed.geminiModel : defaults.geminiModel,
+      prefsVersion: VOICE_PREFS_VERSION,
+      geminiModel,
       geminiVoice: typeof parsed.geminiVoice === 'string' && parsed.geminiVoice.trim() ? parsed.geminiVoice : defaults.geminiVoice,
+      geminiThinkingLevel: normalizeGeminiThinkingLevel(parsed.geminiThinkingLevel),
       openaiModel: typeof parsed.openaiModel === 'string' && parsed.openaiModel.trim() ? parsed.openaiModel : defaults.openaiModel,
       openaiVoice: typeof parsed.openaiVoice === 'string' && parsed.openaiVoice.trim() ? parsed.openaiVoice : defaults.openaiVoice,
       inputMode: parsed.inputMode === 'ptt' ? 'ptt' : 'vad',
@@ -294,10 +412,14 @@ export function loadVoicePrefs(): VoicePreferences {
   }
 }
 
+/** Persists voice preferences with the current `VOICE_PREFS_VERSION` tag. */
 export function saveVoicePrefs(prefs: VoicePreferences): void {
   if (typeof localStorage === 'undefined') return
   try {
-    localStorage.setItem(VOICE_PREFS_STORAGE_KEY, JSON.stringify(prefs))
+    localStorage.setItem(
+      VOICE_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...prefs, prefsVersion: VOICE_PREFS_VERSION })
+    )
   } catch {
     // Ignore storage quota errors
   }

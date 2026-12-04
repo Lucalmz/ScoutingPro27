@@ -1,26 +1,28 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { resetClockRegistryForTesting, CalibratedMonotonicClock } from '@/services/clock'
+import { resetClockRegistryForTesting, CalibratedMonotonicClock } from 'prometheus-sync/clock'
+import {
+  createWebRtcCrdtSynchronizerHub,
+  resetCrdtRegistryForTesting,
+  type CrdtHttpTransport,
+  type WebRtcCrdtSynchronizerHub
+} from 'prometheus-sync/crdt'
 import {
   buildMemberIdentityCanonicalPayload,
   buildRecordCanonicalPayload,
   countersignPendingMemberIdentities,
-  createWebRtcCrdtSynchronizerHub,
   hydrateAndBindEventCrdt,
   readMemberIdentitiesFromCrdt,
   readScoutingRecordsFromCrdt,
   registerLocalMemberIdentity,
-  resetCrdtRegistryForTesting,
   sanitizeIncomingCrdtSyncBody,
   signScoutingRecordWithDeviceKey,
   verifyScoutingRecordSignature,
   writeMemberIdentityToCrdt,
-  writeScoutingRecordToCrdt,
-  type CrdtHttpTransport,
-  type WebRtcCrdtSynchronizerHub
-} from '@/services/crdt'
-import { createStandaloneCrdtStore } from '@/services/crdt/webrtcCrdtSynchronizer'
+  writeScoutingRecordToCrdt
+} from '@/services/scoutingSync'
+import { createStandaloneCrdtStore } from 'prometheus-sync/crdt/webrtcCrdtSynchronizer'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { useEventStore } from '@/stores/events'
 import { usePitScoutStore } from '@/stores/pitScout'
@@ -34,7 +36,7 @@ import {
   generateEcdsaKeyPair,
   signDataEcdsa,
   verifyDataEcdsa
-} from '@/utils/crypto'
+} from 'prometheus-sync/utils/crypto'
 import * as identityStore from '@/utils/identityStore'
 import type { DeviceIdentity } from '@/utils/identityStore'
 import type { ScoutingRecord, WebRtcCrdtSyncChunk, WebRtcCrdtSyncMsg } from '@/types'

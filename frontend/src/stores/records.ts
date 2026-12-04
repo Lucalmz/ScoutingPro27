@@ -23,7 +23,9 @@ import { calculateMatchDiscrepancies, type MatchDiscrepancy } from '@/utils/anal
 import { i18n } from '@/i18n'
 import {
   getExistingEventCrdt,
-  isCrdtTransportActive,
+  isCrdtTransportActive
+} from 'prometheus-sync/crdt'
+import {
   normalizeTagName,
   readScoutingRecordsFromCrdt,
   readTeamTagsFromCrdt,
@@ -33,7 +35,7 @@ import {
   withLocalCrdtWrite,
   writeScoutingRecordToCrdt,
   writeTeamTagToCrdt
-} from '@/services/crdt'
+} from '@/services/scoutingSync'
 
 function loadFromStorage<T>(key: string, defaultVal: T): T {
   try {

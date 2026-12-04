@@ -20,7 +20,7 @@ import {
   importEcdsaPublicKey,
   generateNonce,
   deriveFallbackPublicKeyHex
-} from './crypto'
+} from 'prometheus-sync/utils/crypto'
 
 export interface DeviceIdentity {
   deviceId: string

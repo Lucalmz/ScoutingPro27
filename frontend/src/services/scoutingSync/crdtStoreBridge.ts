@@ -22,13 +22,13 @@ import {
   writeScheduleToCrdt,
   writeScoutingRecordToCrdt,
   writeTeamTagToCrdt
-} from './schema'
+} from './crdtSchema'
 import {
   countersignPendingMemberIdentities,
   registerLocalMemberIdentity,
   signScoutingRecordWithDeviceKey
 } from './recordSignature'
-import { getOrCreateEventCrdt, setCrdtDeviceId, type CreateEventCrdtOptions, type EventCrdtHandle } from './crdtStore'
+import { getOrCreateEventCrdt, setCrdtDeviceId, type CreateEventCrdtOptions, type EventCrdtHandle } from 'prometheus-sync/crdt'
 import { getOrCreateDeviceIdentity } from '@/utils/identityStore'
 
 const localWriteDepth = new Map<string, number>()

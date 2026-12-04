@@ -1,19 +1,23 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createMergeableStore } from 'tinybase'
-import { resetClockRegistryForTesting } from '@/services/clock'
+import { resetClockRegistryForTesting } from 'prometheus-sync/clock'
+import {
+  getOrCreateEventCrdt,
+  migrateEventCrdtId,
+  resetCrdtRegistryForTesting
+} from 'prometheus-sync/crdt'
 import {
   CRDT_TABLES,
-  getOrCreateEventCrdt,
   hydrateAndBindEventCrdt,
   readPitBatteriesFromCrdt,
   readPitOpsStateFromCrdt,
-  resetCrdtRegistryForTesting,
-  writePitBatteryToCrdt
-} from '@/services/crdt'
+  writePitBatteryToCrdt,
+  writePitOpsStateToCrdt
+} from '@/services/scoutingSync'
 import { clearCadAssetStorageForTesting } from '@/services/cadAssetStorage'
 import { useCustomFieldsStore } from '@/stores/customFields'
-import { usePitBoxStore, detectCadFormatFromName } from '@/stores/pitBox'
+import { usePitBoxStore, detectCadFormatFromName, getPitBoxBatteryLogsKey } from '@/stores/pitBox'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useRecordStore } from '@/stores/records'
 import { useScheduleStore } from '@/stores/schedule'
@@ -198,9 +202,84 @@ describe('pitBox CRDT sync & .pitbox.json package', () => {
     await expect(pitBoxStore.importPitBoxPackage('{"format":"WRONG","version":1}')).rejects.toThrow()
     await expect(pitBoxStore.importPitBoxPackage('not-json')).rejects.toThrow()
 
-    // Reactive remote merge projection via crdtStoreBridge
-    const remotePeer = getOrCreateEventCrdt('evt-sync-1', { deviceId: 'remote-2' })
-    expect(remotePeer).toBeDefined()
+    session.unbind()
+  })
+
+  it('migrates pitBoxStore placeholder event ID and reactively projects remote pit_batteries & pit_ops_state updates', async () => {
+    const pitBoxStore = usePitBoxStore()
+    const pitStore = usePitScoutStore()
+    const scheduleStore = useScheduleStore()
+    const customFieldsStore = useCustomFieldsStore()
+    const recordStore = useRecordStore()
+
+    await pitBoxStore.loadEventState('EVT-ABC123')
+    await hydrateAndBindEventCrdt({
+      eventId: 'EVT-ABC123',
+      userId: 'scout-1',
+      stores: { pitStore, scheduleStore, customFieldsStore, recordStore, pitBoxStore }
+    })
+
+    // Simulate placeholder promotion + rebinding CRDT handle to authoritative UUID
+    pitBoxStore.migrateEventId('EVT-ABC123', 'uuid-real-event')
+    await migrateEventCrdtId('EVT-ABC123', 'uuid-real-event', { inviteCode: 'ABC123' })
+    const session = await hydrateAndBindEventCrdt({
+      eventId: 'uuid-real-event',
+      inviteCode: 'ABC123',
+      userId: 'scout-1',
+      stores: { pitStore, scheduleStore, customFieldsStore, recordStore, pitBoxStore }
+    })
+
+    expect(pitBoxStore.currentEventId).toBe('uuid-real-event')
+
+    // Remote Host peer creates a battery and updates ops state under uuid-real-event
+    const hostPeer = createMergeableStore('host-peer', () => 1_700_000_050_000, 300)
+    writePitBatteryToCrdt(hostPeer, {
+      id: 'bat_remote_1',
+      eventId: 'uuid-real-event',
+      label: 'BAT-HOST',
+      tagColor: 'green',
+      status: 'IN_ROBOT',
+      chemistry: 'NIMH_12V',
+      voltageV: 13.5,
+      internalResistanceMOhm: 82,
+      loadedVoltageV: -1,
+      loadTestCurrentA: -1,
+      postChargeVoltageV: -1,
+      chargedAt: 0,
+      lastChargeDurationMin: -1,
+      lastChargedMah: -1,
+      lastMeasuredAt: 0,
+      skippedCooldown: false,
+      baselineIrMOhm: 82,
+      postMatchVoltageV: -1,
+      cycleCount: 2,
+      lastMatchKey: '',
+      statusChangedAt: 1_700_000_050_000,
+      cooldownMinutes: 15,
+      chargeTargetMinutes: 45,
+      healthGrade: 'A',
+      notes: 'Mounted by Host',
+      updatedBy: 'HostUser',
+      isDeleted: false
+    })
+    writePitOpsStateToCrdt(hostPeer, {
+      eventId: 'uuid-real-event',
+      targetTeamNumber: 12345,
+      delayOffsetMin: 6,
+      manualCurrentMatchNum: 0,
+      avgMatchIntervalMin: 7,
+      manualTargetEpochMs: 0,
+      autoPredictEnabled: true,
+      updatedBy: 'HostUser',
+      updatedAt: 1_700_000_050_000
+    })
+
+    // Applying mergeable changes should trigger crdtStoreBridge -> pitBoxStore.syncFromCrdt('uuid-real-event')
+    session.handle.store.applyMergeableChanges(hostPeer.getMergeableContent())
+
+    expect(pitBoxStore.batteries.some((b) => b.label === 'BAT-HOST' && b.status === 'IN_ROBOT')).toBe(true)
+    expect(pitBoxStore.opsState.targetTeamNumber).toBe(12345)
+    expect(pitBoxStore.opsState.delayOffsetMin).toBe(6)
 
     session.unbind()
   })
@@ -260,5 +339,52 @@ describe('pitBox CRDT sync & .pitbox.json package', () => {
     pitBoxStore.applyDetectedModelUnitIfPending('m')
     expect(pitBoxStore.localConfig.modelUnit).toBe('m')
     expect(pitBoxStore.localConfig.assetMeta?.format).toBe('glb')
+  })
+
+  it('reloads authoritative batteryLogs in memory during migrateEventId when target key already exists', async () => {
+    const oldLogsKey = getPitBoxBatteryLogsKey('EVT-MIG1')
+    const newLogsKey = getPitBoxBatteryLogsKey('uuid-mig-real')
+    localStorage.setItem(
+      oldLogsKey,
+      JSON.stringify({
+        bat_1: [
+          {
+            ts: 1000,
+            kind: 'OCV',
+            voltageV: 12.6,
+            falseChargeScore: 15,
+            verdict: 'UNVERIFIED'
+          }
+        ]
+      })
+    )
+    localStorage.setItem(
+      newLogsKey,
+      JSON.stringify({
+        bat_1: [
+          {
+            ts: 2000,
+            kind: 'LOAD_TEST',
+            voltageV: 13.1,
+            loadedVoltageV: 11.9,
+            loadCurrentA: 15,
+            falseChargeScore: 5,
+            verdict: 'VERIFIED_REAL'
+          }
+        ]
+      })
+    )
+
+    const pitBoxStore = usePitBoxStore()
+    await pitBoxStore.loadEventState('EVT-MIG1')
+    expect(pitBoxStore.getBatteryHistory('bat_1').map((l) => ({ ts: l.ts, kind: l.kind }))).toEqual([
+      { ts: 1000, kind: 'OCV' }
+    ])
+
+    pitBoxStore.migrateEventId('EVT-MIG1', 'uuid-mig-real')
+    expect(pitBoxStore.getBatteryHistory('bat_1').map((l) => ({ ts: l.ts, kind: l.kind }))).toEqual([
+      { ts: 2000, kind: 'LOAD_TEST' }
+    ])
+    expect(localStorage.getItem(oldLogsKey)).toBeNull()
   })
 })

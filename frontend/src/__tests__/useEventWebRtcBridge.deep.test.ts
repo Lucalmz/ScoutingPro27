@@ -16,7 +16,8 @@ import * as api from '@/services/api'
 import * as photoStorage from '@/services/photoStorage'
 import * as mobilePhotoCache from '@/services/mobilePhotoCache'
 import * as isMobileComposable from '@/composables/useIsMobile'
-import * as crdtMod from '@/services/crdt'
+import * as crdtMod from 'prometheus-sync/crdt'
+import { getKnownScouts } from '@/services/scoutStorage'
 import type { ScoutingEvent, ScoutingRecord } from '@/types'
 
 const { webrtcFactoryHook, crdtHubHook } = vi.hoisted(() => ({
@@ -24,8 +25,8 @@ const { webrtcFactoryHook, crdtHubHook } = vi.hoisted(() => ({
   crdtHubHook: { fn: null as null | ((cfg: any) => any) }
 }))
 
-vi.mock('@/services/webrtc', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('@/services/webrtc')>()
+vi.mock('prometheus-sync/webrtc', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('prometheus-sync/webrtc')>()
   return {
     ...mod,
     createWebRtcService: vi.fn((cb: any) =>
@@ -34,8 +35,8 @@ vi.mock('@/services/webrtc', async (importOriginal) => {
   }
 })
 
-vi.mock('@/services/crdt', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/services/crdt')>()
+vi.mock('prometheus-sync/crdt', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('prometheus-sync/crdt')>()
   return {
     ...actual,
     createWebRtcCrdtSynchronizerHub: vi.fn((cfg: any) =>
@@ -670,6 +671,95 @@ describe('useEventWebRtcBridge deep lifecycle, CRDT callbacks & sync pipelines',
     } finally {
       nowSpy.mockRestore()
       cleanupWebRTC()
+    }
+  })
+
+  it('updates Host knownScouts, connectedScouts, and addEventMember persistence on same-ID and cross-ID IDENTITY_MIGRATION', async () => {
+    vi.spyOn(photoStorage, 'isDesktopHost').mockReturnValue(true)
+    vi.spyOn(isMobileComposable, 'isMobileDevice').mockReturnValue(false)
+    const addMemberSpy = vi.spyOn(api, 'addEventMember').mockResolvedValue(undefined as any)
+    const migrateScoutSpy = vi.spyOn(api, 'migrateScoutRecords').mockResolvedValue(undefined as any)
+
+    const userStore = useUserStore()
+    userStore.user = { id: 'host-id', username: 'HostCaptain', token: 'tok-host' }
+    const evt: ScoutingEvent = {
+      id: 'evt-mig-mem',
+      name: 'Migration Member Sync',
+      inviteCode: 'MIGM26',
+      hostId: 'host-id'
+    }
+    const eventStore = useEventStore()
+    eventStore.events = [evt]
+    eventStore.setCurrentEvent(evt)
+
+    const connStore = useConnectionStore()
+    let capturedCb: any = null
+    const mockRtc: any = {
+      host: vi.fn(async () => {}),
+      join: vi.fn(async () => {}),
+      disconnect: vi.fn(),
+      updateCallbacks: vi.fn(),
+      setEventMetadata: vi.fn(),
+      requestSync: vi.fn(),
+      sendMessage: vi.fn(async () => {}),
+      isHostMode: () => true,
+      isStandbyHost: () => false,
+      getHostEpoch: () => 1,
+      getScoutTransportInfo: () => null
+    }
+    webrtcFactoryHook.fn = (cb) => {
+      capturedCb = cb
+      return mockRtc
+    }
+    crdtHubHook.fn = () => ({
+      triggerFullSyncWithPeer: vi.fn().mockResolvedValue(true),
+      attachPeer: vi.fn().mockResolvedValue(undefined),
+      detachPeer: vi.fn().mockResolvedValue(undefined),
+      getAttachedPeers: vi.fn(() => []),
+      handleIncomingMessage: vi.fn(),
+      destroy: vi.fn().mockResolvedValue(undefined)
+    })
+
+    const { initEventCrdt, setupWebRTC, cleanupWebRTC } = useEventWebRtcBridge({
+      eventId: ref('evt-mig-mem'),
+      event: ref(evt),
+      router: { replace: vi.fn(async () => {}), currentRoute: ref({ params: { eventId: 'evt-mig-mem' }, query: {} }) } as any,
+      t: (k: string) => k
+    })
+
+    try {
+      await initEventCrdt('evt-mig-mem')
+      await setupWebRTC()
+
+      // 1. Peer initially connects with duplicate host username
+      capturedCb.onClientConnected('scout-dup-1', 'HostCaptain')
+      await flushPromises()
+      expect(addMemberSpy).toHaveBeenCalledWith('evt-mig-mem', 'scout-dup-1', 'HostCaptain')
+      expect(getKnownScouts('evt-mig-mem').find(s => s.id === 'scout-dup-1')?.name).toBe('HostCaptain')
+      expect(connStore.connectedScouts.find(s => s.id === 'scout-dup-1')?.name).toBe('HostCaptain')
+
+      // 2. Same-ID rename (Static Client conflict resolution): must re-sync addEventMember, knownScouts, and connectedScouts
+      await capturedCb.onIdentityMigration('evt-mig-mem', 'scout-dup-1', 'scout-dup-1', 'ScoutRenamed')
+      await flushPromises()
+      expect(addMemberSpy).toHaveBeenCalledWith('evt-mig-mem', 'scout-dup-1', 'ScoutRenamed')
+      expect(migrateScoutSpy).toHaveBeenCalledWith('evt-mig-mem', 'scout-dup-1', 'scout-dup-1', 'ScoutRenamed')
+      expect(getKnownScouts('evt-mig-mem').find(s => s.id === 'scout-dup-1')?.name).toBe('ScoutRenamed')
+      expect(connStore.connectedScouts.find(s => s.id === 'scout-dup-1')?.name).toBe('ScoutRenamed')
+
+      // 3. Cross-ID migration for offline scout: updates knownScouts & removes old entry without marking offline scout online
+      capturedCb.onClientDisconnected('scout-dup-1')
+      await flushPromises()
+      expect(connStore.connectedScouts.find(s => s.id === 'scout-dup-1')).toBeUndefined()
+
+      await capturedCb.onIdentityMigration('evt-mig-mem', 'scout-dup-1', 'scout-perm-2', 'PermScout')
+      await flushPromises()
+      expect(getKnownScouts('evt-mig-mem').find(s => s.id === 'scout-dup-1')).toBeUndefined()
+      expect(getKnownScouts('evt-mig-mem').find(s => s.id === 'scout-perm-2')?.name).toBe('PermScout')
+      expect(connStore.connectedScouts.find(s => s.id === 'scout-perm-2')).toBeUndefined()
+      expect(addMemberSpy).toHaveBeenCalledWith('evt-mig-mem', 'scout-perm-2', 'PermScout')
+    } finally {
+      cleanupWebRTC()
+      await crdtMod.disposeEventCrdt('evt-mig-mem').catch(() => {})
     }
   })
 })

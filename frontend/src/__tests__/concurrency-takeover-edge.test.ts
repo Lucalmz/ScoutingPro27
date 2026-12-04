@@ -3,8 +3,9 @@ import { setActivePinia, createPinia } from 'pinia'
 import mqtt from 'mqtt'
 import * as api from '@/services/api'
 import { createMergeableStore } from 'tinybase'
-import { createWebRtcCrdtSynchronizerHub, readScoutingRecordsFromCrdt, writeScoutingRecordToCrdt } from '@/services/crdt'
-import { createWebRtcService, compareHostAuthority } from '@/services/webrtc'
+import { createWebRtcCrdtSynchronizerHub } from 'prometheus-sync/crdt'
+import { readScoutingRecordsFromCrdt, writeScoutingRecordToCrdt } from '@/services/scoutingSync'
+import { createWebRtcService, compareHostAuthority } from 'prometheus-sync/webrtc'
 
 const origRTCPeerConnection = global.RTCPeerConnection
 

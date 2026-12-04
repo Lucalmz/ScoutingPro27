@@ -1,28 +1,30 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMergeableStore } from 'tinybase'
-import { resetClockRegistryForTesting } from '@/services/clock'
+import { resetClockRegistryForTesting } from 'prometheus-sync/clock'
 import {
-  CRDT_TABLES,
   createWebRtcCrdtSynchronizerHub,
   getExistingEventCrdt,
   getOrCreateEventCrdt,
-  hydrateAndBindEventCrdt,
   isCrdtTransportActive,
+  resetCrdtRegistryForTesting,
+  setCrdtTransportActive,
+  type CrdtHttpTransport
+} from 'prometheus-sync/crdt'
+import {
+  CRDT_TABLES,
+  hydrateAndBindEventCrdt,
   readCustomFieldsFromCrdt,
   readPitRecordsFromCrdt,
   readScoutingRecordsFromCrdt,
   readSchedulesFromCrdt,
   readTeamTagsFromCrdt,
-  resetCrdtRegistryForTesting,
-  setCrdtTransportActive,
   setTeamTagActive,
   writeCustomFieldToCrdt,
   writePitRecordToCrdt,
   writeScoutingRecordToCrdt,
-  writeTeamTagToCrdt,
-  type CrdtHttpTransport
-} from '@/services/crdt'
+  writeTeamTagToCrdt
+} from '@/services/scoutingSync'
 import * as api from '@/services/api'
 import { useConnectionStore } from '@/stores/connection'
 import { useCustomFieldsStore } from '@/stores/customFields'

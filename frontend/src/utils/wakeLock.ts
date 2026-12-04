@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted } from 'vue'
-import { createLogger } from './logger'
+import { createLogger } from 'prometheus-sync/utils/logger'
 
 const log = createLogger('WakeLock')
 

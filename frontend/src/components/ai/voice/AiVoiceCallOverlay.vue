@@ -4,51 +4,65 @@ import { useI18n } from 'vue-i18n'
 import type { AiProviderProfile } from '@/types'
 import { isZhLocale } from '@/components/ai/constants'
 import type { VoiceSessionStatus } from './useAiVoiceSession'
-import type {
-  VoiceCapability,
-  VoiceEngineKind,
-  VoiceInputMode,
-  VoiceModelOption,
-  VoiceSpeakerOption
+import {
+  GEMINI_LIVE_THINKING_LEVELS,
+  type GeminiLiveThinkingLevel,
+  type VoiceCapability,
+  type VoiceEngineKind,
+  type VoiceInputMode,
+  type VoiceModelOption,
+  type VoiceSpeakerOption
 } from './voiceCatalog'
 
-const props = defineProps<{
-  isActive: boolean
-  isMinimized: boolean
-  status: VoiceSessionStatus
-  engine: VoiceEngineKind
-  capability: VoiceCapability
-  isNativeLive: boolean
-  inputMode: VoiceInputMode
-  isMuted: boolean
-  isPttHolding: boolean
-  inputLevel: number
-  outputLevel: number
-  elapsedSeconds: number
-  selectedModel: string
-  selectedVoice: string
-  sttHelperProfileId: string
-  sttHelpers: AiProviderProfile[]
-  activeSttProfile: AiProviderProfile | null
-  autoSpeakTurnVoice: boolean
-  forceOpenAiRealtime: boolean
-  canUseBrowserSpeechRec: boolean
-  liveUserTranscript: string
-  liveAssistantTranscript: string
-  lastCompletedTurn: { user: string; assistant: string } | null
-  errorMessage: string | null
-  goAwayWarning: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    isActive: boolean
+    isMinimized: boolean
+    status: VoiceSessionStatus
+    engine: VoiceEngineKind
+    capability: VoiceCapability
+    isNativeLive: boolean
+    supportsThinkingLevel?: boolean
+    canResumeSession?: boolean
+    thinkingLevel?: GeminiLiveThinkingLevel
+    inputMode: VoiceInputMode
+    isMuted: boolean
+    isPttHolding: boolean
+    inputLevel: number
+    outputLevel: number
+    elapsedSeconds: number
+    selectedModel: string
+    selectedVoice: string
+    sttHelperProfileId: string
+    sttHelpers: AiProviderProfile[]
+    activeSttProfile: AiProviderProfile | null
+    autoSpeakTurnVoice: boolean
+    forceOpenAiRealtime: boolean
+    canUseBrowserSpeechRec: boolean
+    liveUserTranscript: string
+    liveAssistantTranscript: string
+    lastCompletedTurn: { user: string; assistant: string } | null
+    errorMessage: string | null
+    goAwayWarning: string | null
+  }>(),
+  {
+    supportsThinkingLevel: false,
+    canResumeSession: false,
+    thinkingLevel: 'minimal'
+  }
+)
 
 const emit = defineEmits<{
   'update:isMinimized': [val: boolean]
   'update:inputMode': [val: VoiceInputMode]
   'update:selectedModel': [val: string]
   'update:selectedVoice': [val: string]
+  'update:thinkingLevel': [val: GeminiLiveThinkingLevel]
   'update:sttHelperProfileId': [val: string]
   'update:autoSpeakTurnVoice': [val: boolean]
   toggleForceRealtime: [val: boolean]
   applyAndReconnect: []
+  resume: []
   retry: []
   stop: []
   toggleMute: []
@@ -112,6 +126,19 @@ const isPresetModel = computed(() =>
   modelOptions.value.some(m => m.id === props.selectedModel)
 )
 
+const isLegacyExtendedThinkingModel = computed(() =>
+  /extended-thinking/i.test(props.selectedModel || '')
+)
+
+const effectiveThinkingLevel = computed<GeminiLiveThinkingLevel>(() => {
+  // Gemini 3.8 Extended Thinking rejects `minimal`, so clamp display to `low` on that legacy model.
+  if (isLegacyExtendedThinkingModel.value && props.thinkingLevel === 'minimal') {
+    return 'low'
+  }
+  return props.thinkingLevel
+})
+
+/** Switches preset voice model and triggers an immediate session reconnect with the new setup frame. */
 function onModelSelectChange(evt: Event) {
   const val = (evt.target as HTMLSelectElement).value
   if (val === '__custom__') {
@@ -135,6 +162,12 @@ function applyCustomModel() {
 function onVoiceSelectChange(evt: Event) {
   const val = (evt.target as HTMLSelectElement).value
   emit('update:selectedVoice', val)
+  emit('applyAndReconnect')
+}
+
+function onThinkingLevelChange(evt: Event) {
+  const val = (evt.target as HTMLSelectElement).value as GeminiLiveThinkingLevel
+  emit('update:thinkingLevel', val)
   emit('applyAndReconnect')
 }
 
@@ -249,6 +282,7 @@ const miniSnippet = computed(() => {
             <label for="voice-model-select">{{ t('ai.voice.model_label') }}</label>
             <select
               id="voice-model-select"
+              name="voiceModel"
               :value="isPresetModel && !showCustomModelInput ? selectedModel : '__custom__'"
               @change="onModelSelectChange"
             >
@@ -263,6 +297,10 @@ const miniSnippet = computed(() => {
             <input
               v-model="customModelDraft"
               type="text"
+              name="customVoiceModel"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
               :placeholder="selectedModel"
               :aria-label="t('ai.voice.custom_model_option')"
               @keydown.enter.prevent="applyCustomModel"
@@ -276,6 +314,7 @@ const miniSnippet = computed(() => {
             <label for="voice-speaker-select">{{ t('ai.voice.voice_label') }}</label>
             <select
               id="voice-speaker-select"
+              name="voiceSpeaker"
               :value="selectedVoice"
               @change="onVoiceSelectChange"
             >
@@ -283,6 +322,31 @@ const miniSnippet = computed(() => {
                 {{ isZh ? v.labelZh : v.labelEn }}
               </option>
             </select>
+          </div>
+
+          <div v-if="supportsThinkingLevel" class="voice-setting-field">
+            <div class="voice-setting-row">
+              <label for="voice-thinking-select">{{ t('ai.voice.thinking_level_label') }}</label>
+              <select
+                id="voice-thinking-select"
+                name="geminiThinkingLevel"
+                :value="effectiveThinkingLevel"
+                aria-describedby="voice-thinking-hint"
+                @change="onThinkingLevelChange"
+              >
+                <option
+                  v-for="opt in GEMINI_LIVE_THINKING_LEVELS"
+                  :key="opt.id"
+                  :value="opt.id"
+                  :disabled="opt.id === 'minimal' && isLegacyExtendedThinkingModel"
+                >
+                  {{ isZh ? opt.labelZh : opt.labelEn }}
+                </option>
+              </select>
+            </div>
+            <p id="voice-thinking-hint" class="voice-setting-hint">
+              {{ t('ai.voice.thinking_level_hint') }}
+            </p>
           </div>
         </template>
 
@@ -335,7 +399,15 @@ const miniSnippet = computed(() => {
 
       <div v-if="goAwayWarning" class="voice-banner-warn" role="status">
         <span class="material-icons" aria-hidden="true">schedule</span>
-        <span>{{ goAwayWarning }}</span>
+        <span class="warn-msg-text">{{ goAwayWarning }}</span>
+        <button
+          v-if="canResumeSession"
+          type="button"
+          class="btn-resume-inline"
+          @click="emit('resume')"
+        >
+          {{ t('ai.voice.resume_now') }}
+        </button>
       </div>
 
       <div v-if="errorMessage" class="voice-banner-error" role="alert">
@@ -423,6 +495,8 @@ const miniSnippet = computed(() => {
         <input
           v-model="quickText"
           type="text"
+          name="quickText"
+          enterkeyhint="send"
           :placeholder="t('ai.voice.text_inject_placeholder')"
           :aria-label="t('ai.voice.text_inject_placeholder')"
         />

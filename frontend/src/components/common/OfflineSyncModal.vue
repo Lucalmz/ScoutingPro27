@@ -9,7 +9,7 @@ import { useToastStore } from '@/stores/toast'
 import { useScheduleStore } from '@/stores/schedule'
 import { syncRecords } from '@/services/api'
 import type { ScoutingEvent, ScoutingRecord } from '@/types'
-import { disposeEventCrdt, getExistingEventCrdt, getOrCreateEventCrdt } from '@/services/crdt'
+import { disposeEventCrdt, getExistingEventCrdt, getOrCreateEventCrdt } from 'prometheus-sync/crdt'
 import {
   generateEventFileName,
   generateSyncFileName,

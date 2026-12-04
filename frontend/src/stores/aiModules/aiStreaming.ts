@@ -168,7 +168,8 @@ export function createAiStreamingModule(deps: {
     }
     threads.syncSummaryFromThread(thread)
 
-    const findAsst = () => thread.messages.find(m => m.id === asstMsgId)
+    const resolveThread = () => threads.threadDetailsById.value[thread.id] || thread
+    const findAsst = () => resolveThread().messages.find(m => m.id === asstMsgId)
 
     const profileBudget = profile.thinkingBudget >= 1024 ? profile.thinkingBudget : 4096
     const effectiveThinkingBudget =
@@ -278,7 +279,8 @@ export function createAiStreamingModule(deps: {
                 isHost: isHostForEvent(params.eventId),
                 locale: i18n.global.locale.value
               })
-              finalTarget.turboActions = executed
+              const liveTarget = findAsst() || finalTarget
+              liveTarget.turboActions = executed
               const okCount = executed.filter(item => item.status === 'success').length
               const errCount = executed.filter(item => item.status === 'error').length
               const toastStore = useToastStore()
@@ -301,17 +303,19 @@ export function createAiStreamingModule(deps: {
             }
           }
 
-          const strippedProse = stripTurboActionBlocks(finalTarget.content).displayContent
-          const hasExecutedActions = Boolean(finalTarget.turboActions && finalTarget.turboActions.length > 0)
-          if (!strippedProse && !hasExecutedActions && !finalTarget.error && !finalTarget.reasoning?.trim()) {
-            finalTarget.content = i18n.global.t('ai.no_content_returned')
+          const latestTarget = findAsst() || finalTarget
+          const strippedProse = stripTurboActionBlocks(latestTarget.content).displayContent
+          const hasExecutedActions = Boolean(latestTarget.turboActions && latestTarget.turboActions.length > 0)
+          if (!strippedProse && !hasExecutedActions && !latestTarget.error && !latestTarget.reasoning?.trim()) {
+            latestTarget.content = i18n.global.t('ai.no_content_returned')
           } else {
-            finalTarget.content = strippedProse
+            latestTarget.content = strippedProse
           }
         }
       }
-      if (threads.threadDetailsById.value[thread.id]) {
-        await threads.persistThreadNow(thread)
+      const latestThread = resolveThread()
+      if (threads.threadDetailsById.value[latestThread.id]) {
+        await threads.persistThreadNow(latestThread)
       }
       return !res.error
     }

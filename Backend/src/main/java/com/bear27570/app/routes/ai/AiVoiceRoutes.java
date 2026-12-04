@@ -78,11 +78,13 @@ public final class AiVoiceRoutes {
         this.scheduler = scheduler;
     }
 
+    /** Registers the realtime voice WebSocket relay and HTTP audio transcription route. */
     public void register(RoutesConfig routes) {
         registerVoiceWebSocket(routes);
         routes.post("/api/ai/audio/transcribe", this::handleTranscribe);
     }
 
+    /** Gracefully shuts down active voice sessions and terminates the upstream connect executor. */
     public void shutdown() {
         for (VoiceWsState state : activeSessions.values()) {
             state.closeAll(WsCloseStatus.GOING_AWAY, "Server shutting down");
@@ -91,12 +93,17 @@ public final class AiVoiceRoutes {
         connectExecutor.shutdownNow();
     }
 
+    /**
+     * Registers `WS /ws/ai/voice` with a 10-second `start` frame authentication deadline,
+     * 20-second keepalive pings, and full-duplex message dispatch to the active provider relay.
+     */
     private void registerVoiceWebSocket(RoutesConfig routes) {
         routes.ws("/ws/ai/voice", ws -> {
             ws.onConnect(ctx -> {
                 ctx.enableAutomaticPings(20, TimeUnit.SECONDS);
                 VoiceWsState state = new VoiceWsState(ctx);
                 activeSessions.put(ctx.sessionId(), state);
+                // Enforce first-frame JWT authentication within AUTH_TIMEOUT_SECONDS so idle sockets do not leak resources.
                 state.authTimeoutFuture = scheduler.schedule(() -> {
                     if (!state.authenticated.get() && !state.closed.get()) {
                         state.sendErrorAndClose("AUTH_TIMEOUT", "Voice session start timeout", WsCloseStatus.POLICY_VIOLATION);
@@ -156,6 +163,13 @@ public final class AiVoiceRoutes {
                                 state.relay.sendText(text);
                             }
                         }
+                        case "context_update" -> {
+                            if (!requireStarted(state)) return;
+                            String prompt = AiUrlGuard.getOptionalString(msg, "systemPrompt");
+                            if (prompt != null && !prompt.isBlank()) {
+                                state.relay.updateContext(prompt);
+                            }
+                        }
                         case "interrupt" -> {
                             if (!requireStarted(state)) return;
                             state.relay.interrupt();
@@ -192,12 +206,17 @@ public final class AiVoiceRoutes {
         return true;
     }
 
+    /**
+     * Authenticates the initial `start` frame, validates SSRF guards on baseUrl/proxy/WS target,
+     * decrypts the user's API key server-side, and spins up the Gemini Live or OpenAI Realtime relay.
+     */
     private void handleWsStart(VoiceWsState state, JsonObject msg) {
         if (state.started.get()) {
             state.sendError("ALREADY_STARTED", "Voice session already started");
             return;
         }
         String token = AiUrlGuard.getOptionalString(msg, "token");
+        // Atomic CAS ensures concurrent start frames cannot spawn duplicate upstream relays.
         if (!state.started.compareAndSet(false, true)) {
             state.sendError("ALREADY_STARTED", "Voice session already started");
             return;
@@ -251,12 +270,16 @@ public final class AiVoiceRoutes {
         String requestedModel;
         String requestedVoice;
         String inputMode;
+        String thinkingLevel;
+        String resumptionHandle;
         String systemPrompt;
         List<Map<String, String>> history;
         try {
             requestedModel = AiUrlGuard.getOptionalString(msg, "model");
             requestedVoice = AiUrlGuard.getOptionalString(msg, "voice");
             inputMode = AiUrlGuard.getOptionalString(msg, "inputMode");
+            thinkingLevel = AiUrlGuard.getOptionalString(msg, "thinkingLevel");
+            resumptionHandle = AiUrlGuard.getOptionalString(msg, "resumptionHandle");
             systemPrompt = msg.has("systemPrompt") && !msg.get("systemPrompt").isJsonNull()
                     ? AiUrlGuard.getOptionalString(msg, "systemPrompt")
                     : profile.getSystemPrompt();
@@ -297,7 +320,7 @@ public final class AiVoiceRoutes {
             String effectiveVoice = (requestedVoice != null && !requestedVoice.isBlank()) ? requestedVoice.trim() : GeminiLiveRelaySession.DEFAULT_VOICE;
             relay = new GeminiLiveRelaySession(
                     baseUrl, rawKey, effectiveModel, effectiveVoice, systemPrompt, history,
-                    profile.getProxyHost(), profile.getProxyPort(), listener
+                    thinkingLevel, resumptionHandle, profile.getProxyHost(), profile.getProxyPort(), listener
             );
         } else if ("OPENAI".equals(protocol)) {
             String effectiveModel = resolveEffectiveLiveModel(requestedModel, profile.getModelName(), OpenAiRealtimeRelaySession.DEFAULT_REALTIME_MODEL, false);
@@ -353,6 +376,11 @@ public final class AiVoiceRoutes {
         return null;
     }
 
+    /**
+     * Resolves the effective realtime voice model in priority order:
+     * 1) Explicit `start.model` override, 2) `profile.modelName` if it is already a live/realtime model,
+     * 3) Protocol default (`gemini-4-live` or `gpt-realtime`).
+     */
     private static String resolveEffectiveLiveModel(String requestedModel, String profileModel, String defaultLiveModel, boolean isGemini) {
         if (requestedModel != null && !requestedModel.isBlank()) {
             return requestedModel.trim();
@@ -392,6 +420,10 @@ public final class AiVoiceRoutes {
         return list;
     }
 
+    /**
+     * Handles `POST /api/ai/audio/transcribe` for turn-based voice input by dispatching base64 audio
+     * to Gemini `generateContent` (inline_data) or OpenAI-compatible `/audio/transcriptions` multipart APIs.
+     */
     private void handleTranscribe(Context ctx) {
         String sessionUserId = ctx.attribute("userId");
         if (sessionUserId == null) {
@@ -650,6 +682,10 @@ public final class AiVoiceRoutes {
         return bUrl + "/v1/audio/transcriptions";
     }
 
+    /**
+     * Picks the Gemini model for REST audio transcription, automatically falling back away from
+     * WebSocket-only Live or TTS models (`*live*`, `*tts*`) to `gemini-flash-latest`.
+     */
     private static String resolveGeminiSttModel(String modelOverride, String profileModel) {
         if (modelOverride != null && !modelOverride.isBlank()) {
             return modelOverride.trim();

@@ -59,6 +59,25 @@
       <sub><b>Match Scouting Cycles</b> — High-speed Auto/Teleop cycle logger supporting Qualification &amp; Playoff series</sub>
     </td>
   </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/promo/screenshots/12_pit_hub_cad_assembly.jpg" alt="Pit Hub 3D CAD Assembly & Pace Telemetry" width="100%" />
+      <br />
+      <sub><b>Pit Hub 3D CAD Stage &amp; Countdown</b> — Native 3MF/GLB/FBX subassembly viewer with schedule pace &amp; battery telemetry</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/promo/screenshots/13_pit_hub_cad_explode.jpg" alt="Pit Hub 100% Exploded CAD View" width="100%" />
+      <br />
+      <sub><b>Pit Hub Exploded View &amp; Kinematics</b> — 0–100% subassembly explode slider, Ghost X-Ray isolation &amp; DOF joints</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/promo/screenshots/14_tactical_whiteboard.jpg" alt="Tactical Whiteboard Multi-Step Chains & Team Intel" width="90%" />
+      <br />
+      <sub><b>Tactical Whiteboard</b> — Chained trajectories with step badges, A1–F6 field grid, callout labels &amp; live 4-team alliance telemetry</sub>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -235,8 +254,8 @@ sequenceDiagram
 ### 3.4 Pit Hub — 3D Robot CAD Stage, DOF Kinematics & Battery Ops (`pitBox.ts` + `Three.js`)
 
 - **Local-First 3D CAD Stage (`RobotCadStage.vue`)**: Renders `.glb`/`.gltf`/`.fbx`/`.3mf` assembly hierarchies via a decoupled `CadModelLoaderFn` adapter registry (`cadModelLoader.ts` wrapping bundled Draco, Meshopt, `FBXLoader`, `ThreeMFLoader`, plus Web Worker-parsed `.stl`/`.obj` fallback) directly from IndexedDB (`sp27_cad_assets_v1`), keeping multi-MB binary models completely off the WebRTC DataChannel.
-- **Ghost / X-Ray Focus & DOF Kinematics (`cadKinematics.ts`)**: Click any 3D subassembly or tree node to isolate it while rendering outer armor semi-transparently; bind Hinge (`deg`) and Slider (`mm`) DOF joints using deterministic `nodePath` anchors, record cubic-eased pose presets, launch **Fullscreen Pit Display** auto-carousel mode, and share bundles via `.pitbox.json`.
-- **Team-Synced Battery Ledger & Next-Match Cockpit (`pit_batteries` + `pit_ops_state`)**: Synchronizes 12V NiMH/SLA battery states, voltage/IR/load diagnostics, false-peak & cooldown timers, and `IN_ROBOT` conflict detection across team devices via TinyBase CRDT, paired with a calibrated next-match countdown and `< 20m` battery-swap alerts.
+- **Ghost / X-Ray Focus, Explode & DOF Kinematics (`cadKinematics.ts`)**: Click any 3D subassembly or tree node to isolate it while rendering outer armor semi-transparently; drag the **0–100% Explode** slider to inspect nested subassemblies, bind Hinge (`deg`) and Slider (`mm`) DOF joints using deterministic `nodePath` anchors, record cubic-eased pose presets, launch **Fullscreen Pit Display** auto-carousel mode, and share bundles via `.pitbox.json`.
+- **Team-Synced Battery Ledger & Schedule Auto-Forecast (`pit_batteries` + `pit_ops_state` + `schedulePredictor.ts`)**: Synchronizes 12V NiMH/SLA battery states, voltage/IR/load diagnostics, false-peak & cooldown timers, and `IN_ROBOT` conflict detection across team devices via TinyBase CRDT, paired with a calibrated next-match countdown, `< 20m` swap alerts, and **Tukey + MAD outlier-resistant Schedule Delay Auto-Forecast** (`Eff. %` & `incident(s) excluded`).
 
 ### 3.5 Multi-Protocol AI Copilot, ⚡ Turbo Agent & Live Voice (`V9`)
 
@@ -254,7 +273,7 @@ sequenceDiagram
 | **CRDT & Cryptography (`frontend/src/services/`)** | **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **Desktop Host & Container (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146** (custom frameless rounded title bar on Windows; native frame on macOS/Linux) |
 | **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`135` files / `1,143` tests), **JUnit 5** (`51` classes / `274` tests), **Puppeteer** (`6` E2E suites) |
+| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`135` files / `1,143` tests), **JUnit 5** (`51` classes / `275` tests), **Puppeteer** (`6` E2E suites) |
 
 ---
 
@@ -311,7 +330,7 @@ npm run type-check
 # 2. Frontend Vitest unit & component suite (135 test files / 1,143 tests)
 npx vitest run
 
-# 3. Backend Maven JUnit 5 suite (51 test classes / 274 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
+# 3. Backend Maven JUnit 5 suite (51 test classes / 275 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
 cd ../Backend
 mvn test
 

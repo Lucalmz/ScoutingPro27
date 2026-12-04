@@ -1,5 +1,6 @@
 import { stripMarkdownForSpeech } from './voiceCatalog'
 
+/** Computes a normalized [0, 1] RMS audio envelope level for reactive voice orb animation. */
 export function computeRmsLevel(samples: Float32Array | Int16Array): number {
   if (!samples || samples.length === 0) return 0
   let sum = 0
@@ -12,6 +13,10 @@ export function computeRmsLevel(samples: Float32Array | Int16Array): number {
   return Math.min(1, rms * 3.2)
 }
 
+/**
+ * Linearly resamples browser microphone Float32 frames (typically 48kHz) into
+ * little-endian signed PCM16 chunks at the target upstream rate (16kHz Gemini Live, 24kHz OpenAI Realtime).
+ */
 export function downsampleFloat32ToInt16(
   input: Float32Array,
   inputRate: number,
@@ -44,6 +49,7 @@ export function downsampleFloat32ToInt16(
   return out
 }
 
+/** Encodes signed PCM16 samples into Base64 chunks (0x8000 slice size avoids call-stack limits). */
 export function int16ToBase64(pcm: Int16Array): string {
   const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)
   let binary = ''
@@ -55,6 +61,7 @@ export function int16ToBase64(pcm: Int16Array): string {
   return btoa(binary)
 }
 
+/** Decodes Base64 PCM16 audio frames from the voice WebSocket into Int16 samples (truncating odd trailing bytes). */
 export function base64ToInt16(base64: string): Int16Array {
   if (!base64) return new Int16Array(0)
   const binary = atob(base64)
@@ -66,6 +73,7 @@ export function base64ToInt16(base64: string): Int16Array {
   return new Int16Array(bytes.buffer)
 }
 
+/** Wraps captured mono PCM16 chunks in a standard 44-byte RIFF/WAVE header for `/api/ai/audio/transcribe`. */
 export function encodeWavBase64(chunks: Int16Array[], sampleRate = 16000): string {
   let totalSamples = 0
   for (const c of chunks) {
@@ -148,6 +156,10 @@ export interface PcmCaptureOptions {
   onLevel?: (level: number) => void
 }
 
+/**
+ * Captures microphone audio via AudioWorklet (with ScriptProcessorNode fallback for older WebViews),
+ * resamples to {@code targetSampleRate}, and enforces echo/noise suppression for hands-free VAD calls.
+ */
 export class PcmAudioCapture {
   private readonly targetSampleRate: number
   private readonly onChunk: (pcm16: Int16Array) => void
@@ -313,6 +325,10 @@ export class PcmAudioCapture {
   }
 }
 
+/**
+ * Gapless Web Audio API playback queue for streamed 24kHz PCM16 audio chunks,
+ * supporting instant barge-in cancellation via {@link #interrupt()}.
+ */
 export class PcmAudioPlayer {
   private audioCtx: AudioContext | null = null
   private nextPlayTime = 0
@@ -419,6 +435,10 @@ export class PcmAudioPlayer {
 
 let activeSpeechSynthesizer: StreamingSpeechSynthesizer | null = null
 
+/**
+ * Sentence-buffered browser `speechSynthesis` speaker for turn-based voice fallback and
+ * Read Aloud controls, enforcing single-active-speaker exclusivity across components.
+ */
 export class StreamingSpeechSynthesizer {
   private buffer = ''
   private queue: string[] = []

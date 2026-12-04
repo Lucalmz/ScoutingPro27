@@ -5,8 +5,8 @@ import { isDesktopHost } from '@/services/photoStorage'
 import { isMobileDevice } from '@/composables/useIsMobile'
 import { useUserStore } from '@/stores/user'
 import { useConnectionStore } from '@/stores/connection'
-import { setCustomTurnConfig } from '@/services/webrtc/connectivity'
-import { getEpochWitnessRecord, isPlaceholderEventId } from '@/services/webrtc/epochStore'
+import { setCustomTurnConfig } from 'prometheus-sync/webrtc/connectivity'
+import { getEpochWitnessRecord, isPlaceholderEventId } from 'prometheus-sync/webrtc/epochStore'
 import type { CustomTurnConfig, ScoutingEvent } from '@/types'
 
 export const useEventStore = defineStore('events', () => {
@@ -251,7 +251,7 @@ export const useEventStore = defineStore('events', () => {
 
         if ((!witness || isPlaceholderEventId(witness.authoritativeEventId)) && shouldDiscoverOnline) {
           try {
-            const { discoverRoomWitness } = await import('@/services/webrtc')
+            const { discoverRoomWitness } = await import('prometheus-sync/webrtc')
             const discovered = await discoverRoomWitness({
               inviteCode: cleanCode,
               userId: userStore.userId,
@@ -263,8 +263,7 @@ export const useEventStore = defineStore('events', () => {
                 authoritativeEventId: discovered.authoritativeEventId,
                 eventName: discovered.eventName,
                 hostUserId: discovered.hostUserId,
-                ftcYear: discovered.ftcYear,
-                ftcEventCode: discovered.ftcEventCode,
+                ...(discovered.extra ? { extra: discovered.extra } : {}),
                 highestSeenEpoch: discovered.highestSeenEpoch,
                 activeHostSessionId: discovered.activeHostSessionId,
                 activeHostDeviceId: discovered.activeHostDeviceId,
@@ -277,13 +276,17 @@ export const useEventStore = defineStore('events', () => {
         }
 
         if (witness && witness.authoritativeEventId && !isPlaceholderEventId(witness.authoritativeEventId)) {
+          const witnessFtcYear =
+            typeof witness.extra?.ftcYear === 'number' ? witness.extra.ftcYear : undefined
+          const witnessFtcEventCode =
+            typeof witness.extra?.ftcEventCode === 'string' ? witness.extra.ftcEventCode : undefined
           const authoritativeMeta: ScoutingEvent = {
             id: witness.authoritativeEventId,
             name: witness.eventName || eventName || `Event ${cleanCode}`,
             inviteCode: cleanCode,
             hostId: witness.hostUserId || 'external_host',
-            ftcYear: witness.ftcYear,
-            ftcEventCode: witness.ftcEventCode
+            ftcYear: witnessFtcYear,
+            ftcEventCode: witnessFtcEventCode
           }
           try {
             const synced = await syncExternalEvent(authoritativeMeta)

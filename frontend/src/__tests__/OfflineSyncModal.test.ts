@@ -10,7 +10,8 @@ import { useRecordStore } from '../stores/records'
 import { useScheduleStore } from '../stores/schedule'
 import { useToastStore } from '../stores/toast'
 import { useUserStore } from '../stores/user'
-import * as crdt from '../services/crdt'
+import * as crdt from 'prometheus-sync/crdt'
+import * as scoutingSync from '../services/scoutingSync'
 import * as offlineSync from '../utils/offlineSync'
 import * as photoStorage from '../services/photoStorage'
 import * as isMobileMod from '../composables/useIsMobile'
@@ -113,7 +114,7 @@ describe('OfflineSyncModal.vue (CRDT-native without hostSeq)', () => {
       enableHttp: false,
       enableIndexedDb: false
     })
-    crdt.writeScoutingRecordToCrdt(handle.store, recordStore.records[0]!)
+    scoutingSync.writeScoutingRecordToCrdt(handle.store, recordStore.records[0]!)
 
     const wrapper = track(mount(OfflineSyncModal, {
       props: { visible: true, eventId: 'evt-uuid-1' }
@@ -240,16 +241,16 @@ describe('OfflineSyncModal.vue (CRDT-native without hostSeq)', () => {
       enableHttp: false,
       enableIndexedDb: false
     })
-    crdt.writeScoutingRecordToCrdt(clientHandle.store, alicePending)
-    crdt.writeScoutingRecordToCrdt(clientHandle.store, bobSynced)
-    crdt.writeMemberIdentityToCrdt(clientHandle.store, {
+    scoutingSync.writeScoutingRecordToCrdt(clientHandle.store, alicePending)
+    scoutingSync.writeScoutingRecordToCrdt(clientHandle.store, bobSynced)
+    scoutingSync.writeMemberIdentityToCrdt(clientHandle.store, {
       eventId: 'evt-uuid-1',
       userId: 'host-1',
       deviceId: 'dev-host-1',
       signingPubKeyHex: 'pub-host-1',
       trustedAt: 100
     })
-    crdt.writeScheduleToCrdt(clientHandle.store, {
+    scoutingSync.writeScheduleToCrdt(clientHandle.store, {
       id: 'sched-client-stale',
       eventId: 'evt-uuid-1',
       matchNumber: 9,
@@ -259,7 +260,7 @@ describe('OfflineSyncModal.vue (CRDT-native without hostSeq)', () => {
       blue1: 333,
       blue2: 444
     })
-    crdt.writeCustomFieldToCrdt(clientHandle.store, {
+    scoutingSync.writeCustomFieldToCrdt(clientHandle.store, {
       id: 'cf-client-stale',
       eventId: 'evt-uuid-1',
       target: 'MATCH',
@@ -303,7 +304,7 @@ describe('OfflineSyncModal.vue (CRDT-native without hostSeq)', () => {
       isDeleted: false,
       syncStatus: 'PENDING'
     }
-    crdt.writePitRecordToCrdt(clientHandle.store, alicePit)
+    scoutingSync.writePitRecordToCrdt(clientHandle.store, alicePit)
 
     const clientWrapper = track(mount(OfflineSyncModal, {
       props: { visible: true, eventId: 'evt-uuid-1' }
@@ -333,7 +334,7 @@ describe('OfflineSyncModal.vue (CRDT-native without hostSeq)', () => {
     hostEventStore.events = [testEvent]
     hostEventStore.currentEvent = testEvent
 
-    const hostSession = await crdt.hydrateAndBindEventCrdt({
+    const hostSession = await scoutingSync.hydrateAndBindEventCrdt({
       eventId: 'evt-uuid-1',
       deviceId: 'dev-host-1',
       enableHttp: false,
@@ -345,7 +346,7 @@ describe('OfflineSyncModal.vue (CRDT-native without hostSeq)', () => {
         recordStore: hostRecordStore
       }
     })
-    crdt.writeScheduleToCrdt(hostSession.handle.store, {
+    scoutingSync.writeScheduleToCrdt(hostSession.handle.store, {
       id: 'sched-host-only',
       eventId: 'evt-uuid-1',
       matchNumber: 1,

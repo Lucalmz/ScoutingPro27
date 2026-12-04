@@ -316,6 +316,174 @@ public class AiVoiceRoutesTest {
     }
 
     @Test
+    void testGemini4LiveDefaultModelThinkingResumptionAndContextUpdate() throws Exception {
+        List<JsonObject> upstreamReceived = new CopyOnWriteArrayList<>();
+
+        mockUpstream = Javalin.create(cfg -> {
+            cfg.jetty.modifyWebSocketServletFactory(f -> f.setMaxTextMessageSize(2 * 1024 * 1024));
+            cfg.routes.ws("/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent", ws -> {
+                ws.onMessage(ctx -> {
+                    JsonObject obj = JsonParser.parseString(ctx.message()).getAsJsonObject();
+                    upstreamReceived.add(obj);
+                    if (obj.has("setup")) {
+                        ctx.send(ByteBuffer.wrap("{\"setupComplete\":{}}".getBytes(StandardCharsets.UTF_8)));
+                        ctx.send(ByteBuffer.wrap(
+                                "{\"sessionResumptionUpdate\":{\"newHandle\":\"gem4-handle-abc\",\"resumable\":true}}"
+                                        .getBytes(StandardCharsets.UTF_8)));
+                    } else if (obj.has("contextUpdate")) {
+                        String reply = "{"
+                                + "\"serverContent\":{"
+                                + "\"interactionStatus\":\"IN_PROGRESS\","
+                                + "\"modelTurn\":{\"parts\":[{\"thought\":true,\"text\":\"Analyzing alliance synergy for #27570\"}]},"
+                                + "\"outputTranscription\":{\"text\":\"Partner with #12345.\"},"
+                                + "\"turnComplete\":true"
+                                + "}"
+                                + "}";
+                        ctx.send(ByteBuffer.wrap(reply.getBytes(StandardCharsets.UTF_8)));
+                    }
+                });
+            });
+        }).start(0);
+
+        String[] auth = registerUser("gemini4_user", "secret123");
+        String userId = auth[0];
+        String token = auth[1];
+        String profileId = createProfile(userId, token, "Gemini 4 Live Profile", "GEMINI",
+                "AIzaSyTestGem4Key1234567890", "http://localhost:" + mockUpstream.port() + "/v1beta", "gemini-flash-latest");
+
+        HttpClient http = HttpClient.newHttpClient();
+
+        // Session 1: omit model -> defaults to gemini-4-live, thinkingLevel=high, verify context_update + reasoning + session_resumption
+        BlockingQueue<String> msgs1 = new LinkedBlockingQueue<>();
+        WebSocket ws1 = http.newWebSocketBuilder()
+                .buildAsync(URI.create("ws://localhost:" + app.port() + "/ws/ai/voice"), new QueueListener(msgs1))
+                .get(5, TimeUnit.SECONDS);
+
+        JsonObject start1 = new JsonObject();
+        start1.addProperty("type", "start");
+        start1.addProperty("token", token);
+        start1.addProperty("profileId", profileId);
+        start1.addProperty("voice", "Orus");
+        start1.addProperty("thinkingLevel", "high");
+        start1.addProperty("systemPrompt", "Initial tactical prompt");
+        JsonArray history = new JsonArray();
+        JsonObject h1 = new JsonObject();
+        h1.addProperty("role", "user");
+        h1.addProperty("content", "Prior scouting turn");
+        history.add(h1);
+        start1.add("history", history);
+        ws1.sendText(start1.toString(), true).join();
+
+        JsonObject ready1 = null;
+        boolean sawResumption = false;
+        for (int i = 0; i < 4 && ready1 == null; i++) {
+            String raw = msgs1.poll(5, TimeUnit.SECONDS);
+            assertThat(raw).isNotNull();
+            JsonObject evt = JsonParser.parseString(raw).getAsJsonObject();
+            String evtType = evt.get("type").getAsString();
+            if ("ready".equals(evtType)) {
+                ready1 = evt;
+            } else if ("session_resumption".equals(evtType)) {
+                sawResumption = "gem4-handle-abc".equals(evt.get("handle").getAsString());
+            }
+        }
+        assertThat(ready1).isNotNull();
+        assertThat(ready1.get("model").getAsString()).isEqualTo("gemini-4-live");
+
+        JsonObject setup1 = upstreamReceived.get(0).getAsJsonObject("setup");
+        assertThat(setup1.get("model").getAsString()).isEqualTo("models/gemini-4-live");
+        assertThat(setup1.getAsJsonObject("generationConfig")
+                .getAsJsonObject("thinkingConfig")
+                .get("thinkingLevel").getAsString()).isEqualTo("HIGH");
+
+        ws1.sendText("{\"type\":\"context_update\",\"systemPrompt\":\"Focus purely on Endgame hang\"}", true).join();
+
+        boolean sawReasoning = false;
+        boolean sawStatusInProgress = false;
+        boolean sawTranscript = false;
+        for (int i = 0; i < 6; i++) {
+            String raw = msgs1.poll(5, TimeUnit.SECONDS);
+            assertThat(raw).isNotNull();
+            JsonObject evt = JsonParser.parseString(raw).getAsJsonObject();
+            switch (evt.get("type").getAsString()) {
+                case "session_resumption" -> {
+                    sawResumption = "gem4-handle-abc".equals(evt.get("handle").getAsString());
+                }
+                case "reasoning" -> {
+                    sawReasoning = "Analyzing alliance synergy for #27570".equals(evt.get("text").getAsString());
+                }
+                case "status" -> {
+                    if (evt.has("interactionStatus") && "IN_PROGRESS".equals(evt.get("interactionStatus").getAsString())) {
+                        sawStatusInProgress = true;
+                    }
+                }
+                case "transcript" -> {
+                    if ("assistant".equals(evt.get("role").getAsString())) {
+                        sawTranscript = "Partner with #12345.".equals(evt.get("text").getAsString());
+                    }
+                }
+            }
+            if (sawResumption && sawReasoning && sawStatusInProgress && sawTranscript) {
+                break;
+            }
+        }
+        assertThat(sawResumption).isTrue();
+        assertThat(sawReasoning).isTrue();
+        assertThat(sawStatusInProgress).isTrue();
+        assertThat(sawTranscript).isTrue();
+        assertThat(upstreamReceived).anyMatch(f -> f.has("clientContent"));
+        assertThat(upstreamReceived).anyMatch(f -> f.has("contextUpdate")
+                && "Focus purely on Endgame hang".equals(
+                f.getAsJsonObject("contextUpdate")
+                        .getAsJsonObject("systemInstruction")
+                        .getAsJsonArray("parts").get(0).getAsJsonObject()
+                        .get("text").getAsString()));
+
+        ws1.sendText("{\"type\":\"stop\"}", true).join();
+        ws1.abort();
+
+        // Session 2: minimal fast mode + resumptionHandle skips thinkingConfig and skips duplicate clientContent seeding
+        upstreamReceived.clear();
+        BlockingQueue<String> msgs2 = new LinkedBlockingQueue<>();
+        WebSocket ws2 = http.newWebSocketBuilder()
+                .buildAsync(URI.create("ws://localhost:" + app.port() + "/ws/ai/voice"), new QueueListener(msgs2))
+                .get(5, TimeUnit.SECONDS);
+
+        JsonObject start2 = new JsonObject();
+        start2.addProperty("type", "start");
+        start2.addProperty("token", token);
+        start2.addProperty("profileId", profileId);
+        start2.addProperty("model", "gemini-4-live");
+        start2.addProperty("voice", "Orus");
+        start2.addProperty("thinkingLevel", "minimal");
+        start2.addProperty("resumptionHandle", "gem4-handle-abc");
+        start2.add("history", history);
+        ws2.sendText(start2.toString(), true).join();
+
+        JsonObject ready2 = null;
+        for (int i = 0; i < 4 && ready2 == null; i++) {
+            String raw = msgs2.poll(5, TimeUnit.SECONDS);
+            assertThat(raw).isNotNull();
+            JsonObject evt = JsonParser.parseString(raw).getAsJsonObject();
+            if ("ready".equals(evt.get("type").getAsString())) {
+                ready2 = evt;
+            }
+        }
+        assertThat(ready2).isNotNull();
+        assertThat(ready2.get("model").getAsString()).isEqualTo("gemini-4-live");
+        Thread.sleep(60);
+
+        JsonObject setup2 = upstreamReceived.get(0).getAsJsonObject("setup");
+        assertThat(setup2.getAsJsonObject("generationConfig").has("thinkingConfig")).isFalse();
+        assertThat(setup2.getAsJsonObject("sessionResumption").get("handle").getAsString())
+                .isEqualTo("gem4-handle-abc");
+        assertThat(upstreamReceived).noneMatch(f -> f.has("clientContent"));
+
+        ws2.sendText("{\"type\":\"stop\"}", true).join();
+        ws2.abort();
+    }
+
+    @Test
     void testOpenAiRealtimeGaRelayRoundtrip() throws Exception {
         AtomicReference<String> authHeader = new AtomicReference<>();
         AtomicReference<String> betaHeader = new AtomicReference<>();

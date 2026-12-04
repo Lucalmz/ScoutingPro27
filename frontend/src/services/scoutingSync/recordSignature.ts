@@ -1,15 +1,16 @@
 import type { MergeableStore } from 'tinybase'
-import type { ScoutingRecord, WebRtcCrdtSyncMsg } from '@/types'
-import { hasSubtleCrypto, signDataEcdsa, verifyDataEcdsa } from '@/utils/crypto'
+import type { CrdtPullContext, WebRtcCrdtSyncMsg } from 'prometheus-sync/sync/protocol'
+import type { ScoutingRecord } from '@/types'
+import { hasSubtleCrypto, signDataEcdsa, verifyDataEcdsa } from 'prometheus-sync/utils/crypto'
 import { getOrCreateDeviceIdentity } from '@/utils/identityStore'
-import { setCrdtDeviceId } from './crdtStore'
+import { setCrdtDeviceId } from 'prometheus-sync/crdt'
 import {
   CRDT_TABLES,
   memberIdentityRowId,
   readMemberIdentitiesFromCrdt,
   writeMemberIdentityToCrdt,
   type MemberIdentityEntry
-} from './schema'
+} from './crdtSchema'
 
 const MSG_RESPONSE = 0
 const MSG_CONTENT_DIFF = 3
@@ -220,10 +221,7 @@ export interface RejectedIdentityNotice {
   reason: string
 }
 
-export interface CrdtPullTrustContext {
-  bindings: Map<string, Set<string>>
-  knownHostKeys: Set<string>
-}
+export type CrdtPullTrustContext = CrdtPullContext
 
 export interface SanitizeCrdtSyncParams {
   store: MergeableStore

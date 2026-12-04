@@ -1,6 +1,7 @@
 import type { ScoutingEvent, ScoutingRecord, TeamTagItem } from '@/types'
-import { scanMergeableContent, verifyScoutingRecordSignature } from '@/services/crdt'
-import { hasSubtleCrypto } from '@/utils/crypto'
+import { scanMergeableContent } from 'prometheus-sync/crdt'
+import { verifyScoutingRecordSignature } from '@/services/scoutingSync'
+import { hasSubtleCrypto } from 'prometheus-sync/utils/crypto'
 
 export interface EventPackageFile {
   format: 'SCOUTING_PRO_27_EVENT'

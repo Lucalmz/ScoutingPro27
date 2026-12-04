@@ -293,7 +293,8 @@ describe('HistoryList.vue Component & Animations', () => {
     const { useConnectionStore } = await import('../stores/connection')
     const { useToastStore } = await import('../stores/toast')
     const { useRecordStore } = await import('../stores/records')
-    const crdtMod = await import('../services/crdt')
+    const crdtMod = await import('prometheus-sync/crdt')
+    const scoutingSyncMod = await import('../services/scoutingSync')
     await crdtMod.resetCrdtRegistryForTesting()
 
     const eventStore = useEventStore()
@@ -331,11 +332,11 @@ describe('HistoryList.vue Component & Animations', () => {
     await vi.waitFor(async () => {
       await nextTick()
       expect(crdtSyncSpy).toHaveBeenCalledWith('host')
-      const crdtRec = crdtMod.readScoutingRecordsFromCrdt(handle.store, 'evt-1').find((r) => r.id === 'r-unconfirmed')
+      const crdtRec = scoutingSyncMod.readScoutingRecordsFromCrdt(handle.store, 'evt-1').find((r) => r.id === 'r-unconfirmed')
       expect(crdtRec).toBeDefined()
       expect(crdtRec?.authorPubKey).toBeTruthy()
       expect(crdtRec?.authorSig).toBeTruthy()
-      expect(await crdtMod.verifyScoutingRecordSignature(crdtRec!)).toBe(true)
+      expect(await scoutingSyncMod.verifyScoutingRecordSignature(crdtRec!)).toBe(true)
       expect(unconfirmed.syncStatus).toBe('SYNCED')
       expect(toastSpy).toHaveBeenCalledWith('history.resync_triggered', 'info')
       expect(wrapper.find('.btn-resync').exists()).toBe(false)

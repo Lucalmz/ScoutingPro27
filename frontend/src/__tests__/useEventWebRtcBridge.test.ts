@@ -13,8 +13,8 @@ const { webrtcFactoryHook } = vi.hoisted(() => ({
   webrtcFactoryHook: { fn: null as null | ((cb: any) => any) }
 }))
 
-vi.mock('@/services/webrtc', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('@/services/webrtc')>()
+vi.mock('prometheus-sync/webrtc', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('prometheus-sync/webrtc')>()
   return {
     ...mod,
     createWebRtcService: vi.fn((cb: any) =>
@@ -37,8 +37,8 @@ describe('useEventWebRtcBridge', () => {
     localStorage.clear()
     sessionStorage.clear()
     webrtcFactoryHook.fn = null
-    const webrtcMod = await import('@/services/webrtc')
-    const actualWebrtc = await vi.importActual<typeof import('@/services/webrtc')>('@/services/webrtc')
+    const webrtcMod = await import('prometheus-sync/webrtc')
+    const actualWebrtc = await vi.importActual<typeof import('prometheus-sync/webrtc')>('prometheus-sync/webrtc')
     vi.mocked(webrtcMod.createWebRtcService).mockImplementation((cb: any) =>
       webrtcFactoryHook.fn ? webrtcFactoryHook.fn(cb) : actualWebrtc.createWebRtcService(cb)
     )
@@ -204,7 +204,7 @@ describe('useEventWebRtcBridge', () => {
   })
 
   it('does not tear down or restart WebRTC when a fenced Standby host receives epoch_witness updates', async () => {
-    const { createWebRtcService } = await import('@/services/webrtc')
+    const { createWebRtcService } = await import('prometheus-sync/webrtc')
     vi.mocked(createWebRtcService).mockClear()
 
     const eventStore = useEventStore()

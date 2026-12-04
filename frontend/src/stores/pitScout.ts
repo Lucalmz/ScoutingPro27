@@ -20,11 +20,13 @@ import { useConnectionStore } from './connection'
 import { useEventStore } from './events'
 import {
   getExistingEventCrdt,
-  isCrdtTransportActive,
+  isCrdtTransportActive
+} from 'prometheus-sync/crdt'
+import {
   readPitRecordsFromCrdt,
   withLocalCrdtWrite,
   writePitRecordToCrdt
-} from '@/services/crdt'
+} from '@/services/scoutingSync'
 
 const STORAGE_PREFIX = 'sp27_pit_'
 

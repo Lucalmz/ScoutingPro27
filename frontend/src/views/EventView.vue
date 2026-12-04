@@ -26,7 +26,7 @@ import { useAiStore } from '@/stores/ai'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { evictMobilePhotoMemoryCache } from '@/services/mobilePhotoCache'
 import { evictTrustedPeersMemoryCache } from '@/utils/identityStore'
-import { releaseCalibratedClock } from '@/services/clock'
+import { releaseCalibratedClock } from 'prometheus-sync/clock'
 const EventScoutsPanel = defineAsyncComponent(() => import('@/components/scouting/EventScoutsPanel.vue'))
 const ScheduleManager = defineAsyncComponent(() => import('@/components/schedule/ScheduleManager.vue'))
 const TacticalWhiteboardView = defineAsyncComponent(() => import('@/components/whiteboard/TacticalWhiteboardView.vue'))

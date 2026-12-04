@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMergeableStore } from 'tinybase'
+import { resetCrdtRegistryForTesting } from 'prometheus-sync/crdt'
 import {
   hydrateAndBindEventCrdt,
   readAssignmentsFromCrdt,
@@ -10,7 +11,6 @@ import {
   readSchedulesFromCrdt,
   readScoutingRecordsFromCrdt,
   readTeamTagsFromCrdt,
-  resetCrdtRegistryForTesting,
   setPitPhotoKeyActive,
   signScoutingRecordWithDeviceKey,
   writeAssignmentToCrdt,
@@ -20,7 +20,7 @@ import {
   writeScheduleToCrdt,
   writeScoutingRecordToCrdt,
   writeTeamTagToCrdt
-} from '@/services/crdt'
+} from '@/services/scoutingSync'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useRecordStore } from '@/stores/records'

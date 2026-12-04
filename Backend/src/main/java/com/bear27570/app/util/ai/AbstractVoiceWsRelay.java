@@ -68,14 +68,22 @@ abstract class AbstractVoiceWsRelay implements AiVoiceRelaySession {
         this.listener = listener;
     }
 
+    /** Configures provider authentication or beta headers before opening the WebSocket. */
     protected abstract void configureHeaders(WebSocket.Builder builder);
 
+    /** Invoked inside {@code pendingLock} right after the upstream WebSocket opens. */
     protected abstract void onUpstreamConnected();
 
+    /** Dispatches a complete reassembled JSON message received from the upstream provider. */
     protected abstract void onUpstreamJsonMessage(JsonObject json);
 
+    /** Returns the short relay identifier used in diagnostic warning logs. */
     protected abstract String getRelayName();
 
+    /**
+     * Initiates the asynchronous upstream WebSocket handshake via the profile's resolved proxy.
+     * Any frames queued before the handshake completes are flushed strictly after {@link #onUpstreamConnected()}.
+     */
     @Override
     public void connect() {
         if (closed.get()) return;
@@ -107,6 +115,7 @@ abstract class AbstractVoiceWsRelay implements AiVoiceRelaySession {
                         pendingOutbound.clear();
                         this.upstreamWs = ws;
                         ws.request(1);
+                        // Enqueue setup handshake BEFORE flushing buffered client messages to preserve strict FIFO ordering.
                         onUpstreamConnected();
                         for (String jsonStr : preConnect) {
                             submitSendToExecutor(ws, jsonStr);
@@ -115,6 +124,10 @@ abstract class AbstractVoiceWsRelay implements AiVoiceRelaySession {
                 });
     }
 
+    /**
+     * Serializes a JSON frame (preserving explicit nulls required by Realtime schemas)
+     * and dispatches it onto the single-threaded outbound WebSocket executor.
+     */
     protected void sendJson(JsonObject payload) {
         if (closed.get() || payload == null) return;
         final String jsonStr = GSON_SERIALIZE_NULLS.toJson(payload);
@@ -155,6 +168,7 @@ abstract class AbstractVoiceWsRelay implements AiVoiceRelaySession {
         } catch (Exception ignored) {}
     }
 
+    /** Runs a callback on the outbound executor strictly after earlier queued frames have been transmitted. */
     protected void runAfterPendingSends(Runnable action) {
         if (closed.get() || action == null || sendExecutor.isShutdown()) return;
         try {
@@ -170,6 +184,7 @@ abstract class AbstractVoiceWsRelay implements AiVoiceRelaySession {
         return closed.get();
     }
 
+    /** Idempotently closes the upstream WebSocket and shuts down the outbound send executor. */
     @Override
     public void close() {
         WebSocket ws;
@@ -198,6 +213,7 @@ abstract class AbstractVoiceWsRelay implements AiVoiceRelaySession {
         }
     }
 
+    /** Converts {@code ws://}/{@code wss://} URLs to HTTP(S) so {@link AiProxyResolver} can match system proxy rules. */
     protected static String toHttpProxyProbeUrl(String wsUrl) {
         if (wsUrl == null) return "";
         if (wsUrl.startsWith("wss://")) return "https://" + wsUrl.substring(6);
@@ -205,6 +221,10 @@ abstract class AbstractVoiceWsRelay implements AiVoiceRelaySession {
         return wsUrl;
     }
 
+    /**
+     * Bounds seeded conversation history to the most recent {@value #MAX_HISTORY_TURNS} turns
+     * and {@value #MAX_HISTORY_CHARS} characters so initial setup stays well under WebSocket frame limits.
+     */
     protected static List<Map<String, String>> trimRecentHistory(List<Map<String, String>> history) {
         if (history == null || history.isEmpty()) return List.of();
         List<Map<String, String>> filtered = new ArrayList<>();
@@ -246,6 +266,7 @@ abstract class AbstractVoiceWsRelay implements AiVoiceRelaySession {
         return ordered;
     }
 
+    /** Parses `rate=<hz>` from audio MIME types (clamped to 8–96 kHz), returning {@code fallbackRate} if absent. */
     protected static int parseSampleRate(String mimeType, int fallbackRate) {
         if (mimeType == null || mimeType.isBlank()) return fallbackRate;
         String lower = mimeType.toLowerCase(Locale.ROOT);

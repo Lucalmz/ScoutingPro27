@@ -9,7 +9,7 @@ import { useUserStore } from '@/stores/user'
 import { useEventStore } from '@/stores/events'
 import { useNavigationStore } from '@/stores/navigation'
 import { useAiStore } from '@/stores/ai'
-import { handleChannelIdentityAndTakeoverMessage } from '@/services/webrtc/channelIdentityHandler'
+import { handleChannelIdentityAndTakeoverMessage } from 'prometheus-sync/webrtc/channelIdentityHandler'
 import DynamicFieldsRenderer from '@/components/customFields/DynamicFieldsRenderer.vue'
 import CustomFieldBuilderForm from '@/components/customFields/CustomFieldBuilderForm.vue'
 import { useEventTransitions } from '@/views/useEventTransitions'
@@ -193,7 +193,7 @@ describe('Audit Fixes & Uncovered Module Tests (#4, #5, #15, #24)', () => {
 
   it('#24: discoverRoomWitness handles blank inviteCode and absorbs epoch_witness + host_heartbeat over mocked SignalingChannel', async () => {
     const handlersRef: { current?: any } = {}
-    vi.doMock('@/services/webrtc/signaling', () => ({
+    vi.doMock('prometheus-sync/webrtc/signaling', () => ({
       SignalingChannel: class MockSignalingChannel {
         async initTopic() {}
         connect(h: any) {
@@ -220,7 +220,7 @@ describe('Audit Fixes & Uncovered Module Tests (#4, #5, #15, #24)', () => {
       }
     }))
     vi.resetModules()
-    const { discoverRoomWitness } = await import('@/services/webrtc/roomDiscovery')
+    const { discoverRoomWitness } = await import('prometheus-sync/webrtc/roomDiscovery')
 
     const emptyRes = await discoverRoomWitness({ inviteCode: '   ' })
     expect(emptyRes.found).toBe(false)
@@ -232,7 +232,7 @@ describe('Audit Fixes & Uncovered Module Tests (#4, #5, #15, #24)', () => {
     expect(res.highestSeenEpoch).toBe(4)
     expect(res.activeHostSessionId).toBe('sess-h4')
     expect(res.witnessMaxHlcPts).toContain(12345)
-    vi.doUnmock('@/services/webrtc/signaling')
+    vi.doUnmock('prometheus-sync/webrtc/signaling')
   })
 
   it('#24: useEventTransitions manages desktop AI dock vs mobile tab, route query sync, and navigation scroll state', () => {

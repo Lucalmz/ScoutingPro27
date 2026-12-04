@@ -6,14 +6,14 @@ import {
   getCustomTurnConfig,
   getEffectiveTurnServers,
   TURN_SERVERS
-} from '@/services/webrtc/connectivity'
+} from 'prometheus-sync/webrtc/connectivity'
 import { useEventStore } from '@/stores/events'
 import { createEvent, joinEvent, listEvents } from '@/services/api'
-import { PeerConnectionManager } from '@/services/webrtc/peerManager'
-import { createHostSignalingHandler } from '@/services/webrtc/hostSession'
-import { createClientSession } from '@/services/webrtc/clientSession'
-import { SasSecurityManager } from '@/services/webrtc/sasManager'
-import { encryptSignalingData } from '@/utils/crypto'
+import { PeerConnectionManager } from 'prometheus-sync/webrtc/peerManager'
+import { createHostSignalingHandler } from 'prometheus-sync/webrtc/hostSession'
+import { createClientSession } from 'prometheus-sync/webrtc/clientSession'
+import { SasSecurityManager } from 'prometheus-sync/webrtc/sasManager'
+import { encryptSignalingData } from 'prometheus-sync/utils/crypto'
 import type { CustomTurnConfig, ScoutingEvent } from '@/types'
 
 const realSetTimeout = globalThis.setTimeout.bind(globalThis)

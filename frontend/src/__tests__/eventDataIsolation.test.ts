@@ -6,7 +6,8 @@ import en from '@/locales/en.json'
 import zh from '@/locales/zh.json'
 import * as api from '@/services/api'
 import * as ftcApi from '@/services/ftcApi'
-import * as crdt from '@/services/crdt'
+import * as crdt from 'prometheus-sync/crdt'
+import * as scoutingSync from '@/services/scoutingSync'
 import * as offlineSync from '@/utils/offlineSync'
 import * as photoStorage from '@/services/photoStorage'
 import * as isMobileMod from '@/composables/useIsMobile'
@@ -248,7 +249,7 @@ describe('Cross-event data isolation ("串数据" anti-regression suite)', () =>
       expect(pitStore.officialTeams.map((t) => t.teamNumber)).toEqual([38080])
 
       const hA = crdt.getOrCreateEventCrdt('evt-a', { enableHttp: false, enableIndexedDb: false })
-      crdt.writePitRecordToCrdt(hA.store, makePitRecord({ id: 'p-a-2', eventId: 'evt-a', teamNumber: 12808 }))
+      scoutingSync.writePitRecordToCrdt(hA.store, makePitRecord({ id: 'p-a-2', eventId: 'evt-a', teamNumber: 12808 }))
       pitStore.syncFromCrdt('evt-a')
       expect(pitStore.records.map((r) => r.teamNumber)).toEqual([38080])
     })

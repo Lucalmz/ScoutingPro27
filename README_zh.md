@@ -59,6 +59,25 @@
       <sub><b>正赛循环采集器</b> — 支持资格赛与淘汰赛系列赛的自动/手动高速循环计时录入</sub>
     </td>
   </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/promo/screenshots/12_pit_hub_cad_assembly.jpg" alt="Pit Hub 备战展台 3D 装配体与赛程遥测" width="100%" />
+      <br />
+      <sub><b>Pit Hub 3D 备战展台与倒计时</b> — 原生 3MF/GLB/FBX 子装配体透视、电池台账与赛程延误节奏遥测</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/promo/screenshots/13_pit_hub_cad_explode.jpg" alt="Pit Hub 100% 爆炸视图拆解" width="100%" />
+      <br />
+      <sub><b>Pit Hub 爆炸视图与机构运动学</b> — 0–100% 子装配体一键爆炸拆解、幽灵透视与 DOF 关节驱动</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/promo/screenshots/14_tactical_whiteboard.jpg" alt="战术白板多步连接路线与四队实时情报" width="90%" />
+      <br />
+      <sub><b>战术白板推演工作室</b> — 带序号的多步连续箭头链、A1–F6 场地坐标网格、文字标注与右侧四队实时战力预测</sub>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -239,8 +258,8 @@ sequenceDiagram
 ### 3.4 Pit Hub 备战展台 — 3D 机器人 CAD、运动学与电池运维（`pitBox.ts` + `Three.js`）
 
 - **本地优先 3D CAD 舞台（`RobotCadStage.vue`）**：通过依赖倒转加载器注册表（`cadModelLoader.ts` 统一适配 Draco / Meshopt / `FBXLoader` / `ThreeMFLoader` 与 Worker `.stl`/`.obj` 解析器）直接渲染 `.glb`/`.gltf`/`.fbx`/`.3mf` 装配体层级及 `.stl`/`.obj` 单体网格，大模型二进制存入本机 IndexedDB（`sp27_cad_assets_v1`），绝不占用 WebRTC P2P 信道。
-- **幽灵透明透视与 DOF 机构运动学（`cadKinematics.ts`）**：点选 3D 部件或装配树即可隔离目标子系统并半透明化外壳；支持基于确定性 `nodePath` 绑定旋转铰链（`deg`）/ 平移滑轨（`mm`）关节、录制三次缓动动作预设、开启 **全屏 Pit 展台** 自动轮播，并通过 `.pitbox.json` 在队内一键迁移模型与预设。
-- **队内实时同步电池台账与下一场倒计时（`pit_batteries` + `pit_ops_state`）**：通过 TinyBase CRDT 同步 12V NiMH/SLA 电池电压/内阻/带载压降诊断、虚高电峰检测、冷却与充电计时器、单车单电冲突防呆，并联动校准时钟与赛程延迟偏移，在开赛前 `< 20m` 自动触发换电提醒。
+- **幽灵透视、爆炸视图与 DOF 机构运动学（`cadKinematics.ts`）**：点选 3D 部件或装配树即可隔离目标子系统并半透明化外壳；支持 **0–100% 爆炸拆解视图**、基于确定性 `nodePath` 绑定旋转铰链（`deg`）/ 平移滑轨（`mm`）关节、录制三次缓动动作预设、开启 **全屏 Pit 展台** 自动轮播，并通过 `.pitbox.json` 在队内一键迁移模型与预设。
+- **队内实时同步电池台账与赛程智能延误预测（`pit_batteries` + `pit_ops_state` + `schedulePredictor.ts`）**：通过 TinyBase CRDT 同步 12V NiMH/SLA 电池电压/内阻/带载压降诊断、虚高电峰检测、冷却与充电计时器、单车单电冲突防呆，并联动校准时钟、**< 20m** 换电提醒与 **Tukey + MAD 抗异常赛程延误自动预测引擎**（`Eff. %` 归一化效率与突发中断自动剔除）。
 
 ### 3.5 多协议 AI Copilot、⚡ Turbo 执行引擎与实时语音（`V9`）
 
@@ -260,7 +279,7 @@ sequenceDiagram
 | **CRDT 与密码学层 (`frontend/src/services/`)** | **TinyBase 10.1** 10 表 `MergeableStore`、自研 `CalibratedMonotonicClock`、WebRTC 分片同步器、Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **主机后端与桌面壳 (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146**（Windows 自定义圆角无边框标题栏 / macOS & Linux 原生窗口） |
 | **存储与网络穿透 (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest**（`135` 文件 / `1,143` 单测）、**JUnit 5**（`51` 类 / `274` 单测）、**Puppeteer**（`6` 套多节点与交互 E2E） |
+| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest**（`135` 文件 / `1,143` 单测）、**JUnit 5**（`51` 类 / `275` 单测）、**Puppeteer**（`6` 套多节点与交互 E2E） |
 
 ---
 
@@ -317,7 +336,7 @@ npm run type-check
 # 2. 前端 Vitest 单元测试套件（135 个测试文件 / 1,143 项单测）
 npx vitest run
 
-# 3. 后端 Maven JUnit 5 测试套件（51 个测试类 / 274 项单测，覆盖 Flyway V1-V11、零信任验签与 CRDT 脏行投影）
+# 3. 后端 Maven JUnit 5 测试套件（51 个测试类 / 275 项单测，覆盖 Flyway V1-V11、零信任验签与 CRDT 脏行投影）
 cd ../Backend
 mvn test
 

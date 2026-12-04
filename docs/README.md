@@ -20,9 +20,9 @@
 | 文档 | 说明 |
 | --- | --- |
 | [**`USER_GUIDE.md`**](./USER_GUIDE.md) | 中英双语速查总入口（含安装指引与 BIOBUZZ 赛规 30 秒备忘） |
-| [**`USER_GUIDE.zh.md`**](./USER_GUIDE.zh.md) | 简体中文零基础分步图文手册（第 0–16 章，含 Windows `.msi`/macOS `.dmg` Gatekeeper 绕过与 `17` 张高清标注截图） |
-| [**`USER_GUIDE.en.md`**](./USER_GUIDE.en.md) | English Step-by-Step Illustrated User Guide (Ch 0–16 incl. Windows `.msi`/macOS `.dmg` Gatekeeper bypass & `17` annotated screenshots) |
-| [**`PIT_HUB_GUIDE.md`**](./PIT_HUB_GUIDE.md) · [**`PIT_HUB_GUIDE.zh.md`**](./PIT_HUB_GUIDE.zh.md) · [**`PIT_HUB_GUIDE.en.md`**](./PIT_HUB_GUIDE.en.md) | 独立 Pit Hub（备战展台）完全指南：`.glb`/`.fbx`/`.3mf` 3D 模型导出/幽灵透视/DOF 运动学/全屏轮播 + 智能电池防虚电诊断 + `<20m` 换电倒计时 |
+| [**`USER_GUIDE.zh.md`**](./USER_GUIDE.zh.md) | 简体中文零基础分步图文手册（第 0–17 章，含 Windows `.msi`/macOS `.dmg` Gatekeeper 绕过、Pit Hub 3D 展台、赛程智能预测与高清标注截图） |
+| [**`USER_GUIDE.en.md`**](./USER_GUIDE.en.md) | English Step-by-Step Illustrated User Guide (Ch 0–17 incl. Windows `.msi`/macOS `.dmg` Gatekeeper bypass, Pit Hub 3D stage, Auto-Forecast delay predictor & annotated screenshots) |
+| [**`PIT_HUB_GUIDE.md`**](./PIT_HUB_GUIDE.md) · [**`PIT_HUB_GUIDE.zh.md`**](./PIT_HUB_GUIDE.zh.md) · [**`PIT_HUB_GUIDE.en.md`**](./PIT_HUB_GUIDE.en.md) | 独立 Pit Hub（备战展台）完全指南：`.glb`/`.fbx`/`.3mf` 3D 模型导出/爆炸拆解/幽灵透视/DOF 运动学/全屏轮播 + 智能电池防虚电诊断 + 赛程拖延自动预测与 `<20m` 换电倒计时 |
 | **`ScoutingPro27_UserGuide_ZH.pdf`** / **`ScoutingPro27_UserGuide_EN.pdf`** | 由 `frontend/generators/export-userguide-pdf.js` 导出的离线 PDF 手册；`docs/*.pdf` 与 `docs/images/userguide/` 均为 Git 忽略的本地生成产物（`npm run capture:userguide` / `npm run export:userguide-pdf`） |
 
 ---
@@ -60,5 +60,5 @@
 | 路径 | 说明 |
 | --- | --- |
 | [**`promo/STORYBOARD_SCRIPT.md`**](./promo/STORYBOARD_SCRIPT.md) | 产品宣传视频分镜脚本、中英解说词与高分屏截图映射 |
-| `promo/screenshots/` | 8 张 4K/2K 宣传核心截图（可由 `frontend/generators/capture-promo-screens.js` 重新生成） |
+| `promo/screenshots/` | 14 张核心宣传实机截图（涵盖双端侦察、Pit Hub 3D 装配与爆炸视图、战术白板与 AI 副驾驶；基础 8 张可由 `frontend/generators/capture-promo-screens.js` 生成） |
 | `images/` | README 架构图与机制图（[`architecture.svg`](./images/architecture.svg)、[`security-flow.svg`](./images/security-flow.svg)、[`state-sync.svg`](./images/state-sync.svg)、[`brag-index.svg`](./images/brag-index.svg) 等） |
