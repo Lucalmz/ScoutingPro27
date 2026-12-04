@@ -6,11 +6,12 @@
   <img src="https://img.shields.io/badge/CRDT-TinyBase_10_%2B_HLC-8A2BE2?style=for-the-badge" alt="CRDT" />
   <img src="https://img.shields.io/badge/Architecture-P2P_Mesh_%2B_Local_Host-00B0FF?style=for-the-badge&logo=webrtc&logoColor=white" alt="P2P" />
   <img src="https://img.shields.io/badge/Security-Zero_Trust_%26_ECDSA-00C853?style=for-the-badge&logo=auth0&logoColor=white" alt="Security" />
-  <img src="https://img.shields.io/badge/Tests-1417_Unit_%2B_6_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-1208_Unit_%2B_8_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Vue_3_%2B_Vite_8-35495E?style=for-the-badge&logo=vue.js&logoColor=4FC08D" alt="Vue.js" />
   <img src="https://img.shields.io/badge/TypeScript_6-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
   <img src="https://img.shields.io/badge/H2_%2B_Flyway_V11-003545?style=for-the-badge&logo=databricks&logoColor=white" alt="H2 Database" />
+  <img src="https://img.shields.io/badge/JCEF_Desktop-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="JCEF" />
   <a href="https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk"><img src="https://img.shields.io/badge/DEV.to-Engineering_Post-0A0A0A?style=for-the-badge&logo=dev.to&logoColor=white" alt="DEV.to Article" /></a>
 </p>
 
@@ -129,7 +130,7 @@ flowchart TB
     end
 
     subgraph MobilePwa["Bleacher Phones & Tablets (Offline-First PWA)"]
-        PWA["Mobile Browser PWA (Service Worker 64 precached assets)"]
+        PWA["Mobile Browser PWA (Service Worker 126 precached assets)"]
         IDB["Browser Storage (IndexedDB CRDT snapshots / ECDSA keys / WebP photo queue)"]
         PWA <--> IDB
     end
@@ -186,7 +187,7 @@ Real-world WebRTC hole-punching on Windows laptops faces two classic obstacles: 
 
 ### 2.5 Five-Step Collaborative Data Pipeline
 
-1. **Dual-Stack Signaling & 4-Digit SAS Zero-Trust Gate**: Peers exchange PBKDF2-HMAC-signed signaling frames (`NonceLruCache` replay defense) over multi-broker MQTT over WSS + LAN `/ws/signal/{room}`, run ECDH P-256 key exchange, and gate all business traffic behind a **4-digit SAS verification prompt** persisted in an IndexedDB TOFU trust store.
+1. **Dual-Stack Signaling & 4-Digit SAS Zero-Trust Gate**: Powered by the standalone `prometheus-sync@0.1.1` synchronization kernel (wired via `services/scoutingSync/` adapters), peers exchange PBKDF2-HMAC-signed signaling frames (`NonceLruCache` replay defense) over multi-broker MQTT over WSS + LAN `/ws/signal/{room}`, run ECDH P-256 key exchange, and gate all business traffic behind a **4-digit SAS verification prompt** persisted in an IndexedDB TOFU trust store.
 2. **Crystal-Oscillator Monotonic Clock (`CalibratedMonotonicClock`)**: Post-SAS, 3 rounds of `CLOCK_SYNC_REQ/RES` anchor zero-point time using minimum RTT; runtime HLC generation **never calls `Date.now()`**, advancing strictly via `performance.now()` and rejecting inbound packets with `>300s` future HLC skew.
 3. **TinyBase 10-Table Cell-Level CRDT Merge & Write-Time ECDSA Signatures**:
    - State lives in 10 normalized `MergeableStore` tables (`scouting_records`, `pit_records`, `pit_photo_keys`, `team_tags`, `custom_fields`, `schedules`, `assignments`, `member_identities`, plus Pit Hub's `pit_batteries` and `pit_ops_state`).
@@ -241,7 +242,7 @@ sequenceDiagram
    - Synchronized Java + TypeScript implementation of A215 `invErf` qualification points (`2..16`), alliance selection, playoff, and judged award points with live roll-down status badges.
 3. **Custom Fields & Isomorphic AST Formula Engine (`V10`, `FormulaValidator.java` & `utils/formula/*`)**:
    - Supports dynamic `boolean`, `number`, `timer`, `level`, weighted `select`/`multi_select`, and **derived `formula` columns (`MATCH` / `PIT` / `TEAM` scopes)**.
-   - Hand-written lexer/recursive-descent AST parser (zero `eval`/`Function`), cross-layer reference guards, 3-color DFS cycle detection, 500-step runtime budget, and 25 statistical/math functions verified identically across Java and TypeScript via [`shared/formula-conformance-cases.json`](shared/formula-conformance-cases.json).
+   - Hand-written lexer/recursive-descent AST parser (zero `eval`/`Function`), cross-layer reference guards, 3-color DFS cycle detection, 500-step runtime budget, and 27 statistical/math functions verified identically across Java and TypeScript via [`shared/formula-conformance-cases.json`](shared/formula-conformance-cases.json).
 4. **Brag Index Reality Auditor**:
    - Evaluates $\text{OverallRatio} = \frac{\text{ClaimedTotalScore}}{\max(\text{MaxActualScore}, \text{AvgActualScore} \times 1.05, 1)}$ (excluding `isBroken` matches) into **🎯 Realistic (`≤1.25x`)**, **🟡 Optimistic (`1.25x~1.65x`)**, **⚠️ Overclaimed (`1.65x~2.20x`)**, and **🔥 Mythical (`>2.20x`)**, with verified **`Flower 🌸`** and **`Park ✅`** badges.
 
@@ -255,13 +256,19 @@ sequenceDiagram
 
 - **Local-First 3D CAD Stage (`RobotCadStage.vue`)**: Renders `.glb`/`.gltf`/`.fbx`/`.3mf` assembly hierarchies via a decoupled `CadModelLoaderFn` adapter registry (`cadModelLoader.ts` wrapping bundled Draco, Meshopt, `FBXLoader`, `ThreeMFLoader`, plus Web Worker-parsed `.stl`/`.obj` fallback) directly from IndexedDB (`sp27_cad_assets_v1`), keeping multi-MB binary models completely off the WebRTC DataChannel.
 - **Ghost / X-Ray Focus, Explode & DOF Kinematics (`cadKinematics.ts`)**: Click any 3D subassembly or tree node to isolate it while rendering outer armor semi-transparently; drag the **0–100% Explode** slider to inspect nested subassemblies, bind Hinge (`deg`) and Slider (`mm`) DOF joints using deterministic `nodePath` anchors, record cubic-eased pose presets, launch **Fullscreen Pit Display** auto-carousel mode, and share bundles via `.pitbox.json`.
-- **Team-Synced Battery Ledger & Schedule Auto-Forecast (`pit_batteries` + `pit_ops_state` + `schedulePredictor.ts`)**: Synchronizes 12V NiMH/SLA battery states, voltage/IR/load diagnostics, false-peak & cooldown timers, and `IN_ROBOT` conflict detection across team devices via TinyBase CRDT, paired with a calibrated next-match countdown, `< 20m` swap alerts, and **Tukey + MAD outlier-resistant Schedule Delay Auto-Forecast** (`Eff. %` & `incident(s) excluded`).
+- **Team-Synced Battery Ledger & Schedule Auto-Forecast (`pit_batteries` + `pit_ops_state` + `schedulePredictor.ts`)**: Synchronizes 12V NiMH/SLA battery states, voltage/IR/load diagnostics, false-peak & cooldown timers, and `IN_ROBOT` conflict detection across team devices via TinyBase CRDT, paired with a calibrated next-match countdown, `< 20m` swap alerts, and **Median + MAD outlier-resistant Schedule Delay Auto-Forecast** (`Eff. %` & `incident(s) excluded`).
 
 ### 3.5 Multi-Protocol AI Copilot, ⚡ Turbo Agent & Live Voice (`V9`)
 
 - **Native Multi-Protocol Profiles**: Supports **OpenAI-compatible** (GPT / DeepSeek / Kimi / SiliconFlow / local Ollama), **Google Gemini (`v1beta`)**, and **Anthropic Claude**, with `AES-256-GCM` encrypted keys at rest, `AiUrlGuard` SSRF protection, and per-turn Thinking Depth control.
-- **Ask & ⚡ Turbo Execution Modes (`turboAgent.ts`)**: Packs focus teams, banned teams, SP-NP OPR & advancement rankings, schedules, tags, Pit specs, custom formula metrics, Playoff sandbox state, and match logs within a `28,000`-char budget across 5 personas and 5 `/` commands; **Turbo Mode** executes up to 20 structured `sp27-action` commands per turn (match/pit CRUD, tags, bans, scout assignments, custom fields, Playoff simulation control) under strict Host/Scout RBAC checks.
+- **Ask & ⚡ Turbo Execution Modes (`turboAgent.ts`)**: Packs focus teams, banned teams, SP-NP OPR & advancement rankings, schedules, tags, Pit specs, custom formula metrics, Playoff sandbox state, and match logs within a `28,000`-char budget across 5 personas and 6 `/` commands (`/pick`, `/match`, `/compare`, `/audit`, `/brief`, `/playoff`); **Turbo Mode** executes up to 20 structured `sp27-action` commands per turn (match/pit CRUD, tags, bans, scout assignments, custom fields, Playoff simulation control) under strict Host/Scout RBAC checks.
 - **Two-Tier Direct Voice**: Full-duplex native **`Gemini Live` / `OpenAI Realtime`** via `/ws/ai/voice` (VAD, barge-in, PTT, live captions, and automatic `usage` token persistence) plus universal `/api/ai/audio/transcribe` turn-based voice for all other models.
+
+### 3.6 Tactical Whiteboard & Animated Play Sim (`TacticalWhiteboardView.vue`)
+
+- **3-Phase Field Strategy Canvas (`Auto` / `TeleOp` / `Endgame`)**: Interactive A1–F6 FTC field grid with draggable/rotatable 4-station robot tokens (`Red 1/2`, `Blue 1/2`), tactical role tags (`scorer`, `cycler`, `defense`, `support`), and multi-line canvas text callout annotations (`sp27_whiteboard_v1_<eventId>`).
+- **Dual-Endpoint Snap Chains & Animated Playback (`whiteboardChains.ts`)**: Drawing strokes snap at start/end endpoints into numbered multi-step trajectories (`chainId` / `order` / `linkedFromId`) with one-click animated play simulation showing sequential robot movement along chained paths.
+- **Live 4-Team Alliance Telemetry Sidebar (`WhiteboardSidebar.vue`)**: Displays side-by-side Rank, SP-NP OPR, Predict Cycle Time, Mobility/Swarm RP, Flower metrics, and Brag Index for all four match robots while sketching routes.
 
 ---
 
@@ -269,11 +276,11 @@ sequenceDiagram
 
 | Layer | Core Technologies & Responsibilities |
 | :--- | :--- |
-| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9** (`2,027` bilingual keys) + **Workbox PWA** |
-| **CRDT & Cryptography (`frontend/src/services/`)** | **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
+| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9** (`2,030` bilingual keys) + **Workbox PWA** (`126` precached assets) |
+| **CRDT, Sync Kernel & Cryptography (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.1.1** kernel + `scoutingSync` adapters + **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **Desktop Host & Container (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146** (custom frameless rounded title bar on Windows; native frame on macOS/Linux) |
 | **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`135` files / `1,143` tests), **JUnit 5** (`51` classes / `275` tests), **Puppeteer** (`6` E2E suites) |
+| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`116` files / `931` tests; sync kernel tests in `prometheus-sync`), **JUnit 5** (`51` classes / `277` tests; JaCoCo `>= 76%` line coverage), **Puppeteer** (`8` E2E suites) |
 
 ---
 
@@ -327,17 +334,17 @@ Download the latest release packages from **[GitHub Releases](https://github.com
 cd frontend
 npm run type-check
 
-# 2. Frontend Vitest unit & component suite (135 test files / 1,143 tests)
+# 2. Frontend Vitest unit & component suite (116 test files / 931 tests)
 npx vitest run
 
-# 3. Backend Maven JUnit 5 suite (51 test classes / 275 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
+# 3. Backend Maven JUnit 5 suite (51 test classes / 277 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
 cd ../Backend
 mvn test
 
-# 4. Full-stack multi-node disaster-recovery & interactive E2E suites (5 core suites + Playoff Simulator E2E)
+# 4. Full-stack multi-node disaster-recovery & interactive E2E suites (all 8 Puppeteer E2E suites)
 cd ../frontend
 npm run test:e2e
-npm run test:e2e:playoff
+# Or run targeted suites: test:e2e:multi | test:e2e:qr | test:e2e:inbox | test:e2e:interactive | test:e2e:resilience | test:e2e:playoff | test:e2e:pitbox | test:e2e:workflows
 ```
 
 ---

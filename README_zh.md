@@ -6,11 +6,12 @@
   <img src="https://img.shields.io/badge/CRDT-TinyBase_10_%2B_HLC-8A2BE2?style=for-the-badge" alt="CRDT" />
   <img src="https://img.shields.io/badge/Architecture-P2P_Mesh_%2B_Local_Host-00B0FF?style=for-the-badge&logo=webrtc&logoColor=white" alt="P2P" />
   <img src="https://img.shields.io/badge/Security-Zero_Trust_%26_ECDSA-00C853?style=for-the-badge&logo=auth0&logoColor=white" alt="Security" />
-  <img src="https://img.shields.io/badge/Tests-1417_Unit_%2B_6_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-1208_Unit_%2B_8_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Vue_3_%2B_Vite_8-35495E?style=for-the-badge&logo=vue.js&logoColor=4FC08D" alt="Vue.js" />
   <img src="https://img.shields.io/badge/TypeScript_6-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
   <img src="https://img.shields.io/badge/H2_%2B_Flyway_V11-003545?style=for-the-badge&logo=databricks&logoColor=white" alt="H2 Database" />
+  <img src="https://img.shields.io/badge/JCEF_Desktop-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="JCEF" />
   <a href="https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk"><img src="https://img.shields.io/badge/DEV.to-Engineering_Post-0A0A0A?style=for-the-badge&logo=dev.to&logoColor=white" alt="DEV.to Article" /></a>
 </p>
 
@@ -129,7 +130,7 @@ flowchart TB
     end
 
     subgraph MobilePwa["看台手机 / 平板客户端 (Offline-First PWA)"]
-        PWA["手机浏览器 PWA (Service Worker 64 项全量预缓存)"]
+        PWA["手机浏览器 PWA (Service Worker 126 项全量预缓存)"]
         IDB["浏览器本地存储 (IndexedDB CRDT 快照 / ECDSA 密钥 / WebP 照片队列)"]
         PWA <--> IDB
     end
@@ -188,7 +189,7 @@ flowchart TB
 
 ### 2.5 从看台指尖录入到全队落盘分析的五步数据流
 
-1. **双栈信令握手与 4 位 SAS 零信任门禁**：节点通过公网多 Broker MQTT over WSS（自动主备切换）与局域网 `/ws/signal/{room}` 双栈交换 HMAC 签名信令（含 `NonceLruCache` 防重放），完成 ECDH P-256 密钥交换；首次见面的设备强制挂起业务收发并弹出 **4 位 SAS 短认证码**，人工核对一致后写入 IndexedDB TOFU 信任库，杜绝赛场伪造基站或中间人窃听。
+1. **双栈信令握手与 4 位 SAS 零信任门禁**：底层由独立抽离的 `prometheus-sync@0.1.1` 同步内核驱动（经 `services/scoutingSync/` 适配层注入业务契约），节点通过公网多 Broker MQTT over WSS（自动主备切换）与局域网 `/ws/signal/{room}` 双栈交换 HMAC 签名信令（含 `NonceLruCache` 防重放），完成 ECDH P-256 密钥交换；首次见面的设备强制挂起业务收发并弹出 **4 位 SAS 短认证码**，人工核对一致后写入 IndexedDB TOFU 信任库，杜绝赛场伪造基站或中间人窃听。
 2. **抗毒化晶振单调时钟（`CalibratedMonotonicClock`）**：SAS 通过后执行 3 轮 `CLOCK_SYNC_REQ/RES` 取最小 RTT 标定时间零点；此后运行期**完全停用系统 `Date.now()`**，仅靠硬件 `performance.now()` 晶振单调推进生成 TinyBase 16 字符紧凑 **HLC（混合逻辑时钟）**。即便某台手机系统时间被误改到 2036 年，入站 `decodeHlc` 预检器也会拦截 `>300s` 未来偏移毒包并下发 `FORCE_CLOCK_RESYNC`。
 3. **TinyBase 10 表单元格级 CRDT 合并与写时 ECDSA 签名**：
    - 全部协同状态建模为 `MergeableStore` 内的 10 张规范化表：`scouting_records`、`pit_records`、`pit_photo_keys`、`team_tags`、`custom_fields`、`schedules`、`assignments`、`member_identities`，以及 Pit Hub 备战展台的 `pit_batteries` 与 `pit_ops_state`。
@@ -245,7 +246,7 @@ sequenceDiagram
    - Java 后端与 TS 前端双端同步实现 A215 逆误差函数 `invErf` 资格赛赋分（`2..16` 分）、蛇形选队顺位分、双败淘汰赛分与评委奖项分，实时解析官方保送/放弃顺延（Roll-down）状态并在排行榜首列高亮展示。
 3. **自定义字段与前后端同构安全公式引擎（`V10`，`FormulaValidator.java` & `utils/formula/*`）**：
    - 支持按赛事动态创建布尔、步进数值、毫秒计时器、星级/档位、单选/多选（带数值权重）及 **派生公式列（`MATCH` / `PIT` / `TEAM` 三层作用域）**。
-   - 手写词法/递归下降 AST 解析器与求值器（严禁 `eval` / `Function` / 原型链访问），强制单向跨层引用与 3 色 DFS 环路检测，内置 `SAFE_DIV`、`COALESCE`、`TRIMMED_AVG`、`RECENT_AVG`、`PERCENTILE`、`WEIGHTED_AVG`、`NORM` 等 25 个统计与数学函数，由 [`shared/formula-conformance-cases.json`](shared/formula-conformance-cases.json) 锁定前后端 100% 行为一致。
+   - 手写词法/递归下降 AST 解析器与求值器（严禁 `eval` / `Function` / 原型链访问），强制单向跨层引用与 3 色 DFS 环路检测，内置 `SAFE_DIV`、`COALESCE`、`TRIMMED_AVG`、`RECENT_AVG`、`PERCENTILE`、`WEIGHTED_AVG`、`NORM` 等 27 个统计与数学函数，由 [`shared/formula-conformance-cases.json`](shared/formula-conformance-cases.json) 锁定前后端 100% 行为一致。
 4. **“吹牛指数（Brag Index）”展位自述审计**：
    - 按 $\text{OverallRatio} = \frac{\text{ClaimedTotalScore}}{\max(\text{MaxActualScore}, \text{AvgActualScore} \times 1.05, 1)}$（自动排除 `isBroken` 故障场次）将展位自述划分为 **🎯 真实守信（`≤1.25x`）**、**🟡 略偏乐观（`1.25x~1.65x`）**、**⚠️ 夸大其词（`1.65x~2.20x`）** 与 **🔥 吹破牛皮（`>2.20x`）**，并自动交叉核验正赛实绩点亮 **`花朵已证实 🌸`** 与 **`停泊已证实 ✅`** 徽章。
 
@@ -259,15 +260,21 @@ sequenceDiagram
 
 - **本地优先 3D CAD 舞台（`RobotCadStage.vue`）**：通过依赖倒转加载器注册表（`cadModelLoader.ts` 统一适配 Draco / Meshopt / `FBXLoader` / `ThreeMFLoader` 与 Worker `.stl`/`.obj` 解析器）直接渲染 `.glb`/`.gltf`/`.fbx`/`.3mf` 装配体层级及 `.stl`/`.obj` 单体网格，大模型二进制存入本机 IndexedDB（`sp27_cad_assets_v1`），绝不占用 WebRTC P2P 信道。
 - **幽灵透视、爆炸视图与 DOF 机构运动学（`cadKinematics.ts`）**：点选 3D 部件或装配树即可隔离目标子系统并半透明化外壳；支持 **0–100% 爆炸拆解视图**、基于确定性 `nodePath` 绑定旋转铰链（`deg`）/ 平移滑轨（`mm`）关节、录制三次缓动动作预设、开启 **全屏 Pit 展台** 自动轮播，并通过 `.pitbox.json` 在队内一键迁移模型与预设。
-- **队内实时同步电池台账与赛程智能延误预测（`pit_batteries` + `pit_ops_state` + `schedulePredictor.ts`）**：通过 TinyBase CRDT 同步 12V NiMH/SLA 电池电压/内阻/带载压降诊断、虚高电峰检测、冷却与充电计时器、单车单电冲突防呆，并联动校准时钟、**< 20m** 换电提醒与 **Tukey + MAD 抗异常赛程延误自动预测引擎**（`Eff. %` 归一化效率与突发中断自动剔除）。
+- **队内实时同步电池台账与赛程智能延误预测（`pit_batteries` + `pit_ops_state` + `schedulePredictor.ts`）**：通过 TinyBase CRDT 同步 12V NiMH/SLA 电池电压/内阻/带载压降诊断、虚高电峰检测、冷却与充电计时器、单车单电冲突防呆，并联动校准时钟、**< 20m** 换电提醒与 **Median + MAD 抗异常赛程延误自动预测引擎**（`Eff. %` 归一化效率与突发中断自动剔除）。
 
 ### 3.5 多协议 AI Copilot、⚡ Turbo 执行引擎与实时语音（`V9`）
 
 - **三协议原生适配与安全密钥仓**：支持 **OpenAI 兼容流派**（GPT / DeepSeek / Kimi / SiliconFlow / 本地 Ollama）、**Google Gemini（`v1beta`）** 与 **Anthropic Claude**；API Key 经主机 `AES-256-GCM` 加密落盘，配合 `AiUrlGuard` 阻断私网 SSRF 探测，支持按次切换思考深度（Thinking Depth）。
-- **Ask 问答与 ⚡ Turbo 直接执行模式（`turboAgent.ts`）**：在 `28,000` 字符预算内自动组装我方队号、禁选名单、SP-NP OPR 与晋级分、排班、标签、Pit 硬件、自定义公式、Playoff 推演沙盘与近期场次明细，支持 5 种战术人设与 5 个 `/` 快捷指令；**Turbo 模式**单轮可执行最多 20 条结构化 `sp27-action` 动作（覆盖正赛/Pit 增删改、标签、禁选、排班、自定义字段及本机淘汰赛沙盘操作）并严格校验 Host/Scout 权限边界。
+- **Ask 问答与 ⚡ Turbo 直接执行模式（`turboAgent.ts`）**：在 `28,000` 字符预算内自动组装我方队号、禁选名单、SP-NP OPR 与晋级分、排班、标签、Pit 硬件、自定义公式、Playoff 推演沙盘与近期场次明细，支持 5 种战术人设与 6 个 `/` 快捷指令（`/pick`、`/match`、`/compare`、`/audit`、`/brief`、`/playoff`）；**Turbo 模式**单轮可执行最多 20 条结构化 `sp27-action` 动作（覆盖正赛/Pit 增删改、标签、禁选、排班、自定义字段及本机淘汰赛沙盘操作）并严格校验 Host/Scout 权限边界。
 - **双档语音直接对话**：
   - **全双工原生实时语音（`Gemini Live` / `OpenAI Realtime`）**：经后端 `/ws/ai/voice` 中继，前端基于音频流捕获与无缝 PCM 队列实现免提 VAD 自动收音、随时打断（Barge-in）、按住说话（PTT）、实时双语字幕与 Token 用量（`usage`）自动归档入当前会话线程。
   - **全模型通用轮次语音**：针对无原生实时语音接口的模型，支持按住录音经 `/api/ai/audio/transcribe` 转写提问并分句流式朗读回复。
+
+### 3.6 战术白板与多步连续推演动画（`TacticalWhiteboardView.vue`）
+
+- **三阶段场地战术画板（`Auto` / `TeleOp` / `Endgame`）**：内置 A1–F6 FTC 标准场地坐标网格、可自由拖拽与旋转朝向的四机位棋子（`Red 1/2`、`Blue 1/2`）、战术角色标识（`scorer`、`cycler`、`defense`、`support`）及画布内多行文字标注（按赛事持久化于 `sp27_whiteboard_v1_<eventId>`）。
+- **双端吸附连续路径链与动画回放（`whiteboardChains.ts`）**：支持起止端点自动吸附连接成带序号的多步路径链（`chainId` / `order` / `linkedFromId`），一键播放沿路径链连续行进的战术动画推演。
+- **四队实时战力侧边情报栏（`WhiteboardSidebar.vue`）**：画线推演时同步联动展示当场红蓝四队的排名、SP-NP OPR、Predict Cycle Time、机动/Swarm RP、花朵得分与吹牛指数。
 
 ---
 
@@ -275,11 +282,11 @@ sequenceDiagram
 
 | 层级 | 核心技术与模块职责 |
 | :--- | :--- |
-| **前端与离线 PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9**（`2,027` 项中英双语全量对齐）+ **Workbox PWA** |
-| **CRDT 与密码学层 (`frontend/src/services/`)** | **TinyBase 10.1** 10 表 `MergeableStore`、自研 `CalibratedMonotonicClock`、WebRTC 分片同步器、Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
+| **前端与离线 PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9**（`2,030` 项中英双语全量对齐）+ **Workbox PWA**（`126` 项预缓存） |
+| **CRDT、同步内核与密码学层 (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.1.1** 内核 + `scoutingSync` 适配层 + **TinyBase 10.1** 10 表 `MergeableStore`、`CalibratedMonotonicClock`、WebRTC 分片同步器、Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **主机后端与桌面壳 (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146**（Windows 自定义圆角无边框标题栏 / macOS & Linux 原生窗口） |
 | **存储与网络穿透 (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest**（`135` 文件 / `1,143` 单测）、**JUnit 5**（`51` 类 / `275` 单测）、**Puppeteer**（`6` 套多节点与交互 E2E） |
+| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest**（`116` 文件 / `931` 单测；纯同步内核单测迁入 `prometheus-sync`）、**JUnit 5**（`51` 类 / `277` 单测；JaCoCo `>= 76%` 行覆盖率门禁）、**Puppeteer**（`8` 套多节点与交互 E2E） |
 
 ---
 
@@ -333,17 +340,17 @@ sequenceDiagram
 cd frontend
 npm run type-check
 
-# 2. 前端 Vitest 单元测试套件（135 个测试文件 / 1,143 项单测）
+# 2. 前端 Vitest 单元测试套件（116 个测试文件 / 931 项单测）
 npx vitest run
 
-# 3. 后端 Maven JUnit 5 测试套件（51 个测试类 / 275 项单测，覆盖 Flyway V1-V11、零信任验签与 CRDT 脏行投影）
+# 3. 后端 Maven JUnit 5 测试套件（51 个测试类 / 277 项单测，覆盖 Flyway V1-V11、零信任验签与 CRDT 脏行投影）
 cd ../Backend
 mvn test
 
-# 4. 全栈多实例容灾与交互 E2E 套件（5 套核心 E2E + 淘汰赛推演 E2E；单独运行 12 步跨机灾难恢复可执行 npm run test:e2e:multi）
+# 4. 全栈多实例容灾与交互 E2E 套件（依次运行全部 8 套 Puppeteer E2E）
 cd ../frontend
 npm run test:e2e
-npm run test:e2e:playoff
+# 也可按需单独执行：test:e2e:multi | test:e2e:qr | test:e2e:inbox | test:e2e:interactive | test:e2e:resilience | test:e2e:playoff | test:e2e:pitbox | test:e2e:workflows
 ```
 
 ---
