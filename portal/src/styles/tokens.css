@@ -1,0 +1,400 @@
+@import "tailwindcss";
+
+@theme {
+  --default-transition-duration: 240ms;
+  --default-transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+:root {
+  /* Layer 2: Warm ultra-dark machined palette (90/10 monochrome conservation) */
+  --background: #000101;
+  --card: #020204;
+  --popover: #020204;
+  --secondary: #040608;
+  --muted: #040608;
+  --accent: #07090d;
+  --input: #07090c;
+  --border: #101215;
+
+  --foreground: #ecebe7;
+  --primary: #ecebe7;
+  --muted-foreground: #757168;
+
+  /* 10% reserved semantic live signal ONLY */
+  --signal-live: #00c758;
+
+  /* Motion curve and timing tokens (strict >= 200ms floor per AGENTS.md) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --duration-fast: 220ms;
+  --duration-base: 280ms;
+  --duration-slow: 420ms;
+
+  /* Typography */
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, monospace;
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
+  }
+
+  :where(a:any-link, button, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--signal-live);
+    outline-offset: 3px;
+  }
+
+  section[id] {
+    scroll-margin-top: 5rem;
+  }
+}
+
+@keyframes star-btn {
+  0% {
+    offset-distance: 0%;
+  }
+  100% {
+    offset-distance: 100%;
+  }
+}
+
+@keyframes marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes signal-core-breathe {
+  0%,
+  100% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes signal-ring-pulse {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.35);
+  }
+}
+
+@layer components {
+  /* Visually hidden helper keeping skip-links revealable on focus */
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  /* Layer 1: 40px 45deg diagonal hatch divider */
+  .section-hatch-divider {
+    height: 40px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    background-color: rgba(2, 2, 4, 0.65);
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0,
+      transparent 6px,
+      rgba(255, 255, 255, 0.06) 6px,
+      rgba(255, 255, 255, 0.06) 7px
+    );
+  }
+
+  /* 12x12px + crosshair marker at rail intersections (display: block + layered so .absolute wins) */
+  .crosshair-marker {
+    display: block;
+    position: relative;
+    width: 12px;
+    height: 12px;
+  }
+
+  .crosshair-marker::before,
+  .crosshair-marker::after {
+    content: "";
+    position: absolute;
+    background: rgba(226, 232, 240, 0.65);
+  }
+
+  .crosshair-marker::before {
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: 1px;
+    transform: translateY(-50%);
+  }
+
+  .crosshair-marker::after {
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    transform: translateX(-50%);
+  }
+
+  /* Layer 2: Machined card surface + top 1px metallic specular highlight */
+  .surface-machined-card {
+    background: linear-gradient(145deg, rgba(19, 19, 21, 0.98), rgba(7, 7, 8, 0.98));
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  /* Restrained dark plum radial spotlight at section top */
+  .ambient-plum-top-glow {
+    background-image: radial-gradient(
+      circle at 50% 0%,
+      rgba(94, 73, 86, 0.24),
+      transparent 68%
+    );
+  }
+
+  /* Double-Bezel CNC hardware housing */
+  .double-bezel {
+    border-radius: 14px;
+    padding: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(4, 6, 8, 0.85);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  .double-bezel-inner {
+    border-radius: 10px;
+  }
+
+  /* Bottom fade-out mask for coded UI slices */
+  .ui-bottom-fade {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 78%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 78%, transparent 100%);
+  }
+
+  /* 1px hairline fading smoothly at both horizontal ends */
+  .edge-fading-hairline {
+    height: 1px;
+    background: linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(255, 255, 255, 0.12) 6.5%,
+      rgba(255, 255, 255, 0.12) 93.5%,
+      transparent 100%
+    );
+  }
+
+  /* Subtle 0.03 fractalNoise overlay to eliminate gradient banding (no goo filter) */
+  .fractal-noise-overlay {
+    opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='sp27Noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23sp27Noise)'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+  }
+
+  /* Monospace 10px micro-label utility */
+  .mono-micro-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1.2;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+
+  /* StarBorder pill CTA using pure CSS offset-path (>= 200ms floor) */
+  .star-border-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(16, 18, 21, 0.72);
+    padding: 2px;
+    text-decoration: none;
+    cursor: pointer;
+    transition-property: transform, border-color, background-color;
+    transition-duration: 240ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .star-border-btn:hover {
+      border-color: rgba(255, 255, 255, 0.28);
+      transform: translateY(-1px);
+    }
+  }
+
+  .star-border-btn:active {
+    transform: translateY(0) scale(0.985);
+  }
+
+  .star-border-orb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 96px;
+    height: 36px;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(236, 235, 231, 0.92) 0%,
+      rgba(0, 199, 88, 0.45) 36%,
+      transparent 72%
+    );
+    offset-path: var(
+      --star-border-path,
+      path("M 22 1 H 174 A 21 21 0 0 1 195 22 A 21 21 0 0 1 174 43 H 22 A 21 21 0 0 1 1 22 A 21 21 0 0 1 22 1 Z")
+    );
+    offset-rotate: auto;
+    animation: star-btn 3.2s linear infinite;
+    will-change: offset-distance;
+  }
+
+  .star-border-inner-mask {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    background: linear-gradient(180deg, rgba(16, 17, 20, 0.96) 0%, rgba(2, 2, 4, 0.99) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    color: var(--foreground);
+    transition-property: background-color, color;
+    transition-duration: 240ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .star-border-btn:hover .star-border-inner-mask {
+      background: linear-gradient(180deg, rgba(26, 27, 32, 0.98) 0%, rgba(7, 8, 10, 0.99) 100%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .star-border-orb {
+      animation: none;
+      offset-distance: 14%;
+      opacity: 0.45;
+    }
+    .star-border-btn:hover {
+      transform: none;
+    }
+  }
+
+  /* Monochrome bleached ecosystem marquee */
+  .logo-marquee-viewport {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 8%, #000 92%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  }
+
+  .logo-marquee-track {
+    display: flex;
+    width: max-content;
+    animation: marquee 34s linear infinite;
+    will-change: transform;
+  }
+
+  .logo-marquee-viewport:hover .logo-marquee-track,
+  .logo-marquee-viewport:focus-within .logo-marquee-track,
+  .logo-marquee-track.is-paused {
+    animation-play-state: paused;
+  }
+
+  .logo-marquee-item {
+    filter: grayscale(1);
+    opacity: 0.78;
+    transition-property: opacity, border-color, transform;
+    transition-duration: 240ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  .logo-marquee-icon-bleach {
+    filter: grayscale(1) brightness(0) invert(1);
+    opacity: 0.85;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .logo-marquee-item:hover {
+      opacity: 1;
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .logo-marquee-viewport {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+    .logo-marquee-track {
+      animation: none;
+      transform: none;
+      width: 100%;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem;
+    }
+    .logo-marquee-clone {
+      display: none;
+    }
+  }
+
+  /* Ambient signal dot pulse (>= 200ms floor) */
+  .signal-dot-core {
+    background-color: var(--signal-live);
+    animation: signal-core-breathe 2.2s ease-in-out infinite;
+  }
+
+  .signal-dot-ring {
+    border: 1px solid var(--signal-live);
+    animation: signal-ring-pulse 1.8s var(--ease-out) infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .signal-dot-core,
+    .signal-dot-ring {
+      animation: none;
+    }
+    .signal-dot-ring {
+      opacity: 0.35;
+      transform: scale(1.35);
+    }
+  }
+}

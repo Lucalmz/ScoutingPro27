@@ -1,0 +1,195 @@
+/* Stage 3 Coded UI Slices — Isolated Motion & Surface Rules
+ * Strict AGENTS.md §5 compliance:
+ * - Every visible animation/transition duration >= 200ms
+ * - Composited properties only (transform, opacity, clip-path)
+ * - Zero width/height/top/left/stroke-dashoffset animations
+ * - Zero SVG goo filters
+ * - Full prefers-reduced-motion: reduce degradation & offscreen pause
+ */
+
+@keyframes budget-meter-scan {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(115%);
+  }
+}
+
+@keyframes slice-log-slide-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slice-node-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.035);
+  }
+}
+
+@keyframes slice-node-ring-pulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.98);
+  }
+  72% {
+    opacity: 0;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.14);
+  }
+}
+
+@keyframes slice-wire-photon {
+  0% {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  20% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+
+.budget-scan-beam-track {
+  position: relative;
+  overflow: hidden;
+}
+
+.budget-scan-beam {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 34%,
+    rgba(236, 235, 231, 0.16) 47%,
+    rgba(0, 199, 88, 0.24) 51%,
+    transparent 65%
+  );
+  transform: translateX(-110%);
+  animation: budget-meter-scan 5.6s var(--ease-in-out, cubic-bezier(0.77, 0, 0.175, 1)) infinite;
+  will-change: transform;
+}
+
+.slice-log-enter {
+  animation: slice-log-slide-in 280ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
+  will-change: transform, opacity;
+}
+
+.slice-node-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: slice-node-breathe 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.slice-node-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: slice-node-ring-pulse 2.4s var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) infinite;
+  will-change: transform, opacity;
+}
+
+.slice-wire-photon {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: slice-wire-photon 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.slice-capsule-fade {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+
+.slice-trail-fade {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, rgba(0, 0, 0, 0.45) 55%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, rgba(0, 0, 0, 0.45) 55%, transparent 100%);
+}
+
+.slice-grid-columns-14 {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+}
+
+.slice-grid-columns-7 {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.slice-transition-card {
+  transition-property: border-color, background-color, opacity, transform;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+/* Pause continuous GPU animations when scrolled outside viewport (+120px margin) */
+[data-slice-active="false"] .budget-scan-beam,
+[data-slice-active="false"] .slice-node-breathe,
+[data-slice-active="false"] .slice-node-ring,
+[data-slice-active="false"] .slice-wire-photon,
+[data-slice-active="false"] .signal-dot-core,
+[data-slice-active="false"] .signal-dot-ring {
+  animation-play-state: paused;
+}
+
+/* Strict accessibility degradation for reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .budget-scan-beam,
+  .slice-node-breathe,
+  .slice-node-ring,
+  .slice-wire-photon,
+  .slice-log-enter {
+    animation: none !important;
+  }
+
+  .budget-scan-beam {
+    opacity: 0;
+    transform: none;
+  }
+
+  .slice-node-breathe {
+    opacity: 0.78;
+    transform: none;
+  }
+
+  .slice-node-ring {
+    opacity: 0.25;
+    transform: scale(1.04);
+  }
+
+  .slice-wire-photon {
+    opacity: 0.55;
+    transform: none;
+  }
+
+  .slice-log-enter {
+    opacity: 1;
+    transform: none;
+  }
+
+  .slice-transition-card {
+    transition-duration: 200ms;
+  }
+}

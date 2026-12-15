@@ -1,0 +1,141 @@
+import { ArrowUpRight } from 'lucide-react';
+import brandIconUrl from '@/assets/brand/icon.svg';
+import '@/components/guide/guide.css';
+import { VERIFIED_PORTAL_LINKS } from '@/data/portalContent';
+import { PORTAL_NAV_ITEMS, pickLocalized, type PortalSectionProps } from '@/types/portal';
+
+/**
+ * Compact industrial footer designed to sit inside Layer 1 ArchitecturalFrame.
+ */
+export function PortalFooter({ locale }: PortalSectionProps) {
+  const isZh = locale === 'zh';
+
+  const docLinks = [
+    {
+      label: { zh: 'GitHub 开源仓库', en: 'GitHub Repository' },
+      href: VERIFIED_PORTAL_LINKS.githubRepo,
+    },
+    {
+      label: { zh: 'Releases 安装包', en: 'Release Installers' },
+      href: VERIFIED_PORTAL_LINKS.githubReleases,
+    },
+    {
+      label: { zh: '看台 Cloud PWA', en: 'Hosted Cloud PWA' },
+      href: VERIFIED_PORTAL_LINKS.cloudPwa,
+    },
+    {
+      label: { zh: '用户手册 (USER_GUIDE)', en: 'User Guide' },
+      href: isZh ? VERIFIED_PORTAL_LINKS.userGuideZh : VERIFIED_PORTAL_LINKS.userGuideEn,
+    },
+    {
+      label: { zh: 'Pit Hub 3D/电池指南', en: 'Pit Hub Guide' },
+      href: isZh ? VERIFIED_PORTAL_LINKS.pitHubGuideZh : VERIFIED_PORTAL_LINKS.pitHubGuideEn,
+    },
+    {
+      label: { zh: 'API 与协议契约 (CONTRACT.md)', en: 'Architecture Contract' },
+      href: VERIFIED_PORTAL_LINKS.contractMd,
+    },
+    {
+      label: { zh: 'DEV.to 工程架构长文', en: 'DEV.to Architecture Post' },
+      href: VERIFIED_PORTAL_LINKS.devToArticle,
+    },
+  ] as const;
+
+  return (
+    <footer
+      aria-label={isZh ? '页脚导航与许可信息' : 'Portal footer'}
+      className="relative px-5 sm:px-8 lg:px-12 pb-12 pt-6"
+    >
+      <div className="edge-fading-hairline w-full mb-10" aria-hidden="true" />
+
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10">
+        {/* Brand & FTC Team 27570 Attribution */}
+        <div className="md:col-span-5 min-w-0">
+          <a
+            href="#hero"
+            className="inline-flex items-center gap-2.5 text-[#ecebe7] no-underline min-h-10"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-[7px] border border-white/[0.14] bg-[#040608] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+              <img src={brandIconUrl} alt="" width={28} height={28} className="h-7 w-7 object-contain" />
+            </span>
+            <span className="flex flex-col">
+              <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#ecebe7] leading-none">
+                ScoutingPro27
+              </span>
+              <span className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-mono text-[#757168] leading-none">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#00c758]" aria-hidden="true" />
+                <span>FTC TEAM 27570 B.E.A.R.</span>
+              </span>
+            </span>
+          </a>
+
+          <p className="mt-3.5 max-w-[44ch] text-[13px] leading-relaxed text-[#757168] m-0">
+            {isZh
+              ? '由 FIRST Tech Challenge Team 27570 B.E.A.R. 学生团队独立设计与全栈研发的本地优先 WebRTC P2P + TinyBase CRDT 赛场协同平台。'
+              : 'Independently conceived, architected, and full-stack built by students of FIRST Tech Challenge Team 27570 B.E.A.R. for offline robotics arenas.'}
+          </p>
+        </div>
+
+        {/* Section Anchors */}
+        <div className="md:col-span-3 min-w-0">
+          <div className="mono-micro-label text-[#757168] mb-3">
+            {isZh ? '页面章节锚点' : 'PAGE SECTIONS'}
+          </div>
+          <ul className="list-none m-0 p-0 space-y-2">
+            <li>
+              <a
+                href="#hero"
+                className="guide-tab-btn inline-flex items-center min-h-8 text-[13px] text-[#9e998e] hover:text-[#ecebe7] no-underline"
+              >
+                {isZh ? '总览首屏' : 'Overview'}
+              </a>
+            </li>
+            {PORTAL_NAV_ITEMS.map((item) => (
+              <li key={item.id}>
+                <a
+                  href={item.href}
+                  className="guide-tab-btn inline-flex items-center min-h-8 text-[13px] text-[#9e998e] hover:text-[#ecebe7] no-underline"
+                >
+                  {pickLocalized(item.label, locale)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Verified Docs & Distributions */}
+        <div className="md:col-span-4 min-w-0">
+          <div className="mono-micro-label text-[#757168] mb-3">
+            {isZh ? '官方源码、手册与发行版' : 'RELEASES & DOCUMENTATION'}
+          </div>
+          <ul className="list-none m-0 p-0 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-2">
+            {docLinks.map((link) => (
+              <li key={link.href}>
+                <a
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="guide-tab-btn inline-flex items-center gap-1.5 min-h-8 text-[13px] text-[#9e998e] hover:text-[#ecebe7] no-underline"
+                >
+                  <span>{pickLocalized(link.label, locale)}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-[#757168]" aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <div className="edge-fading-hairline w-full mt-10 mb-5" aria-hidden="true" />
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11.5px] font-mono text-[#757168]">
+        <span>MIT License · Copyright (c) 2026 LucaLmz · FTC Team 27570 B.E.A.R.</span>
+        <span>
+          {isZh
+            ? 'BIOBUZZ 2026–2027 · $0/yr 云端托管 · 1,208 项自动化测试'
+            : 'BIOBUZZ 2026–2027 · $0/yr Cloud Hosting · 1,208 Automated Tests'}
+        </span>
+      </div>
+    </footer>
+  );
+}

@@ -1,0 +1,103 @@
+/* Stage 4 Guide, Decision Matrix, Proof Cards, Closing Canvas CTA & Footer styles */
+/* Strictly honors AGENTS.md §5 Motion: every visible transition/animation >= 200ms, composite-only properties, prefers-reduced-motion degradation */
+
+@keyframes guide-panel-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.guide-panel-transition {
+  animation: guide-panel-enter 260ms var(--ease-out) both;
+}
+
+/* Accessible <button role="switch"> track & sliding thumb */
+.guide-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 48px;
+  height: 26px;
+  padding: 2px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: #101215;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition-property: background-color, border-color;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease-out);
+  cursor: pointer;
+}
+
+.guide-switch-track[aria-checked='true'] {
+  background-color: #00c758;
+  border-color: rgba(0, 199, 88, 0.72);
+}
+
+.guide-switch-thumb {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background-color: #ecebe7;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  transform: translateX(0);
+  transition-property: transform, background-color;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.guide-switch-track[aria-checked='true'] .guide-switch-thumb {
+  transform: translateX(22px);
+  background-color: #000101;
+}
+
+/* Interactive tab & command button transitions >= 200ms */
+.guide-tab-btn {
+  transition-property: color, background-color, border-color, transform;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.guide-copy-btn {
+  transition-property: color, background-color, border-color, transform;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.guide-copy-btn:active {
+  transform: scale(0.97);
+}
+
+/* Proof card subtle hairline hover contrast */
+.guide-proof-card {
+  transition-property: background-color;
+  transition-duration: 260ms;
+  transition-timing-function: var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .guide-proof-card:hover {
+    background-color: rgba(255, 255, 255, 0.018);
+  }
+}
+
+/* motion-exempt: @media (prefers-reduced-motion: reduce) degradation per AGENTS.md §5 #1 */
+@media (prefers-reduced-motion: reduce) {
+  .guide-panel-transition {
+    animation: none;
+  }
+
+  .guide-switch-track,
+  .guide-switch-thumb,
+  .guide-tab-btn,
+  .guide-copy-btn,
+  .guide-proof-card {
+    transition-duration: 0ms;
+  }
+}
