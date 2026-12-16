@@ -132,6 +132,78 @@ export type SandboxDeviceRole = 'host' | 'scout' | 'pit';
 export type SasVerificationStatus = 'idle' | 'pending' | 'verified';
 export type QrNetworkMode = 'cloud' | 'lan';
 export type TransportLinkMode = 'offline_usb' | 'lan_direct' | 'ipv6_p2p' | 'ecdh_wss_3_8s';
+export type SimulatedPacketKind = 'valid' | 'conflict' | 'tampered';
+
+async function buildSignedBioBuzzRecord(
+  eventId: string,
+  persona: { readonly userId: string; readonly username: string },
+  recordId: string,
+  input: SubmitMatchInput,
+): Promise<ScoutingRecord> {
+  setActiveSandboxPersonaId(persona.userId);
+  const autoScore =
+    input.autoBalls * 3 + (input.autoLeave ? 3 : 0) + (input.autoPark ? 5 : 0);
+  const teleopBalls = input.teleopCycles.reduce((s, n) => s + n, 0);
+  const teleopScore = teleopBalls * 2;
+  const endgameScore = calcBiobuzzEndgameScore({
+    teleopPark: input.teleopPark,
+    flowerNectars: input.flowerNectars,
+    flowerBottomBonusCount: input.flowerBottomBonusCount,
+    flowerPollens: input.flowerPollens,
+    gardenBalls: input.gardenBalls,
+  });
+  const predictCycleTimeSec = calcMatchPredictCycleTime(
+    input.teleopCycles,
+    input.teleopCycleTimestamps,
+  );
+
+  const formPayload: ScoutingFormData = {
+    matchNumber: input.matchNumber,
+    tournamentLevel: input.tournamentLevel ?? 'QUALIFICATION',
+    matchSeries: 0,
+    teamNumber: input.teamNumber,
+    allianceColor: input.allianceColor,
+    isBroken: input.isBroken,
+    autoLeave: input.autoLeave,
+    autoBalls: input.autoBalls,
+    autoPark: input.autoPark,
+    teleopCycles: input.teleopCycles,
+    teleopMissedCycles: input.teleopMissedCycles,
+    teleopCycleTimestamps: input.teleopCycleTimestamps,
+    predictCycleTimeSec,
+    teleopPark: input.teleopPark,
+    flowerNectars: input.flowerNectars,
+    flowerBottomBonusCount: input.flowerBottomBonusCount,
+    flowerPollens: input.flowerPollens,
+    gardenBalls: input.gardenBalls,
+    flowerDescore: input.flowerDescore,
+    g410EarlyFlowerFoul: input.g410EarlyFlowerFoul,
+  };
+
+  const nowIso = new Date().toISOString();
+  const record: ScoutingRecord = {
+    id: recordId,
+    eventId,
+    scoutId: persona.userId,
+    scoutName: persona.username,
+    matchNumber: input.matchNumber,
+    teamNumber: input.teamNumber,
+    autoScore,
+    teleopScore,
+    endgameScore,
+    totalScore: autoScore + teleopScore + endgameScore,
+    notes: input.notes,
+    rawData: JSON.stringify(formPayload),
+    syncStatus: 'PENDING',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    isBroken: input.isBroken,
+    isDeleted: false,
+    version: 1,
+  };
+  await signScoutingRecordWithDeviceKey(record);
+  return record;
+}
 
 export interface VirtualUsbFile {
   readonly id: string;
@@ -230,6 +302,7 @@ export interface PortalSandboxValue {
   readonly injectTamperOnUsb: (fileId: string) => void;
   readonly importUsbInfoToHost: (fileId: string) => Promise<UsbImportReport>;
   readonly exportHostBroadcastToUsb: (download?: boolean) => Promise<VirtualUsbFile>;
+  readonly simulateTeammatePacket: (kind: SimulatedPacketKind) => Promise<VirtualUsbFile>;
   readonly downloadUsbFile: (fileId: string) => void;
 
   // Guide B: Hybrid Relay + SAS + FTC Sync State & Actions
@@ -251,6 +324,7 @@ export interface PortalSandboxValue {
     recordId: string,
     patch: Partial<Pick<ScoutingRecord, 'autoScore' | 'teleopScore' | 'endgameScore' | 'notes' | 'isBroken'>>,
   ) => Promise<void>;
+  readonly deleteMatchRecord: (recordId: string) => void;
   readonly upsertPitRecord: (teamNumber: number, patch: Partial<PitScoutingRecord>) => void;
   readonly toggleTeamTag: (teamNumber: number, tag: string, color?: TeamTagItem['color']) => void;
   readonly toggleBanTeam: (teamNumber: number) => void;
@@ -310,6 +384,7 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
   const baseNowMs = baseNowRef.current;
 
   const [guideTrack, setGuideTrack] = useState<GuideTrackId>('zero-cloud');
+  const [seedEpoch, setSeedEpoch] = useState(0);
   const [activeDeviceRole, setActiveDeviceRole] = useState<SandboxDeviceRole>('host');
   const [event] = useState<ScoutingEvent>(() => createSeedEvent());
   const [schedules, setSchedules] = useState<MatchScheduleItem[]>(() => createSeedSchedule(baseNowMs));
@@ -382,7 +457,7 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
     return () => {
       cancelled = true;
     };
-  }, [baseNowMs]);
+  }, [baseNowMs, seedEpoch]);
 
   // Guide B SAS 60-second timer when pending
   useEffect(() => {
@@ -836,6 +911,166 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
     [records, event.id, event.name, teamTags],
   );
 
+  const simulateTeammatePacket = useCallback(
+    async (kind: SimulatedPacketKind): Promise<VirtualUsbFile> => {
+      const stamp = Date.now();
+      const baseTs = baseNowRef.current;
+      const specByKind: Record<
+        SimulatedPacketKind,
+        { id: string; input: SubmitMatchInput; suffix: string }
+      > = {
+        valid: {
+          id: `rec-sim-bob-valid-${stamp}`,
+          suffix: 'Q6_Valid',
+          input: {
+            matchNumber: 6,
+            tournamentLevel: 'QUALIFICATION',
+            teamNumber: 9999,
+            allianceColor: 'blue',
+            isBroken: false,
+            autoBalls: 3,
+            autoLeave: true,
+            autoPark: true,
+            teleopCycles: [4, 3, 4, 3, 3, 2],
+            teleopMissedCycles: [0, 1, 0, 0, 1, 0],
+            teleopCycleTimestamps: [
+              baseTs + 12_000,
+              baseTs + 24_000,
+              baseTs + 36_000,
+              baseTs + 48_000,
+              baseTs + 60_000,
+              baseTs + 72_000,
+            ],
+            teleopPark: true,
+            flowerNectars: 2,
+            flowerBottomBonusCount: 1,
+            flowerPollens: 2,
+            gardenBalls: 2,
+            flowerDescore: false,
+            g410EarlyFlowerFoul: false,
+            notes: 'Simulated Bob Q6 Blue #9999 signed packet',
+          },
+        },
+        conflict: {
+          id: `rec-sim-bob-conflict-${stamp}`,
+          suffix: 'Q4_Conflict',
+          input: {
+            matchNumber: 4,
+            tournamentLevel: 'QUALIFICATION',
+            teamNumber: 8812,
+            allianceColor: 'blue',
+            isBroken: false,
+            autoBalls: 6,
+            autoLeave: true,
+            autoPark: true,
+            teleopCycles: [4, 4, 4, 4, 4, 4],
+            teleopMissedCycles: [0, 0, 0, 0, 0, 0],
+            teleopCycleTimestamps: [
+              baseTs + 10_000,
+              baseTs + 20_000,
+              baseTs + 30_000,
+              baseTs + 40_000,
+              baseTs + 50_000,
+              baseTs + 60_000,
+            ],
+            teleopPark: true,
+            flowerNectars: 4,
+            flowerBottomBonusCount: 2,
+            flowerPollens: 4,
+            gardenBalls: 4,
+            flowerDescore: false,
+            g410EarlyFlowerFoul: false,
+            notes: 'Simulated Bob Q4 Blue #8812 dual-scout conflict (+score gap)',
+          },
+        },
+        tampered: {
+          id: `rec-sim-bob-tampered-${stamp}`,
+          suffix: 'Q5_Tampered',
+          input: {
+            matchNumber: 5,
+            tournamentLevel: 'QUALIFICATION',
+            teamNumber: 28410,
+            allianceColor: 'red',
+            isBroken: false,
+            autoBalls: 2,
+            autoLeave: true,
+            autoPark: false,
+            teleopCycles: [3, 2, 3, 2, 2, 2],
+            teleopMissedCycles: [1, 1, 0, 1, 0, 1],
+            teleopCycleTimestamps: [
+              baseTs + 14_000,
+              baseTs + 28_000,
+              baseTs + 42_000,
+              baseTs + 56_000,
+              baseTs + 70_000,
+              baseTs + 84_000,
+            ],
+            teleopPark: false,
+            flowerNectars: 1,
+            flowerBottomBonusCount: 0,
+            flowerPollens: 2,
+            gardenBalls: 2,
+            flowerDescore: false,
+            g410EarlyFlowerFoul: false,
+            notes: 'Simulated Bob Q5 Red #28410 baseline before tamper',
+          },
+        },
+      };
+
+      const spec = specByKind[kind];
+      const signedRec = await buildSignedBioBuzzRecord(
+        event.id,
+        SANDBOX_SCOUT_BOB,
+        spec.id,
+        spec.input,
+      );
+      const crdtSnapshot = buildFilteredSnapshotForUser(SANDBOX_SCOUT_BOB.userId, [signedRec]);
+      let rawJson = createSyncPackage({
+        packetType: 'CLIENT_PUSH',
+        eventId: event.id,
+        eventName: event.name,
+        sender: { ...SANDBOX_SCOUT_BOB, role: 'SCOUT' },
+        target: { recipientType: 'HOST' },
+        records: [signedRec],
+        teamTags: [],
+        crdtSnapshot,
+      });
+
+      let isTampered = false;
+      if (kind === 'tampered') {
+        const parsed = parseSyncPackage(rawJson);
+        const rec = parsed.payload.records[0];
+        if (rec) {
+          rec.totalScore = (rec.totalScore || 0) + 50;
+          rec.notes = `${rec.notes} [TAMPERED +50]`;
+          rawJson = JSON.stringify(parsed, null, 2);
+          isTampered = true;
+        }
+      }
+
+      const fileName = generateSyncFileName({
+        eventName: `${event.name}_${spec.suffix}`,
+        senderName: SANDBOX_SCOUT_BOB.username,
+        isHost: false,
+        recordCount: 1,
+      });
+      const file: VirtualUsbFile = {
+        id: `usb-sim-${kind}-${stamp}`,
+        fileName,
+        kind: 'CLIENT_INFO',
+        createdAt: new Date().toISOString(),
+        senderName: SANDBOX_SCOUT_BOB.username,
+        recordCount: 1,
+        rawJson,
+        tampered: isTampered,
+        signedWithP256: true,
+      };
+      setUsbFiles((prev) => [file, ...prev]);
+      return file;
+    },
+    [event.id, event.name, buildFilteredSnapshotForUser],
+  );
+
   const downloadUsbFile = useCallback(
     (fileId: string) => {
       const target = usbFiles.find((f) => f.id === fileId);
@@ -879,70 +1114,16 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
   // Shared Domain Actions
   const submitMatchRecord = useCallback(
     async (input: SubmitMatchInput): Promise<ScoutingRecord> => {
-      setActiveSandboxPersonaId(SANDBOX_SCOUT_ALICE.userId);
-      const autoScore =
-        input.autoBalls * 3 + (input.autoLeave ? 3 : 0) + (input.autoPark ? 5 : 0);
-      const teleopBalls = input.teleopCycles.reduce((s, n) => s + n, 0);
-      const teleopScore = teleopBalls * 2;
-      const endgameScore = calcBiobuzzEndgameScore({
-        teleopPark: input.teleopPark,
-        flowerNectars: input.flowerNectars,
-        flowerBottomBonusCount: input.flowerBottomBonusCount,
-        flowerPollens: input.flowerPollens,
-        gardenBalls: input.gardenBalls,
-      });
-      const predictCycleTimeSec = calcMatchPredictCycleTime(
-        input.teleopCycles,
-        input.teleopCycleTimestamps,
+      const signed = await buildSignedBioBuzzRecord(
+        event.id,
+        SANDBOX_SCOUT_ALICE,
+        `rec-live-q${input.matchNumber}-${input.teamNumber}-${Date.now()}`,
+        input,
       );
-
-      const formPayload: ScoutingFormData = {
-        matchNumber: input.matchNumber,
-        tournamentLevel: input.tournamentLevel ?? 'QUALIFICATION',
-        matchSeries: 0,
-        teamNumber: input.teamNumber,
-        allianceColor: input.allianceColor,
-        isBroken: input.isBroken,
-        autoLeave: input.autoLeave,
-        autoBalls: input.autoBalls,
-        autoPark: input.autoPark,
-        teleopCycles: input.teleopCycles,
-        teleopMissedCycles: input.teleopMissedCycles,
-        teleopCycleTimestamps: input.teleopCycleTimestamps,
-        predictCycleTimeSec,
-        teleopPark: input.teleopPark,
-        flowerNectars: input.flowerNectars,
-        flowerBottomBonusCount: input.flowerBottomBonusCount,
-        flowerPollens: input.flowerPollens,
-        gardenBalls: input.gardenBalls,
-        flowerDescore: input.flowerDescore,
-        g410EarlyFlowerFoul: input.g410EarlyFlowerFoul,
-      };
-
-      const nowIso = new Date().toISOString();
       const newRec: ScoutingRecord = {
-        id: `rec-live-q${input.matchNumber}-${input.teamNumber}-${Date.now()}`,
-        eventId: event.id,
-        scoutId: SANDBOX_SCOUT_ALICE.userId,
-        scoutName: SANDBOX_SCOUT_ALICE.username,
-        matchNumber: input.matchNumber,
-        teamNumber: input.teamNumber,
-        autoScore,
-        teleopScore,
-        endgameScore,
-        totalScore: autoScore + teleopScore + endgameScore,
-        notes: input.notes,
-        rawData: JSON.stringify(formPayload),
+        ...signed,
         syncStatus: guideTrack === 'zero-cloud' ? 'PENDING' : 'SYNCED',
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        isBroken: input.isBroken,
-        isDeleted: false,
-        version: 1,
       };
-
-      setActiveSandboxPersonaId(SANDBOX_SCOUT_ALICE.userId);
-      await signScoutingRecordWithDeviceKey(newRec);
       setRecords((prev) => [newRec, ...prev]);
       return newRec;
     },
@@ -975,6 +1156,21 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
     },
     [records],
   );
+
+  const deleteMatchRecord = useCallback((recordId: string) => {
+    setRecords((prev) =>
+      prev.map((r) =>
+        r.id === recordId
+          ? {
+              ...r,
+              isDeleted: true,
+              version: r.version + 1,
+              updatedAt: new Date().toISOString(),
+            }
+          : r,
+      ),
+    );
+  }, []);
 
   const upsertPitRecord = useCallback((teamNumber: number, patch: Partial<PitScoutingRecord>) => {
     setPitRecords((prev) =>
@@ -1231,6 +1427,7 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
     setTransportMode(guideTrack === 'zero-cloud' ? 'offline_usb' : 'ipv6_p2p');
     setPlayoffOverrides({});
     setTurboReceipts([]);
+    setSeedEpoch((e) => e + 1);
   }, [guideTrack]);
 
   const value = useMemo<PortalSandboxValue>(
@@ -1274,6 +1471,7 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
       injectTamperOnUsb,
       importUsbInfoToHost,
       exportHostBroadcastToUsb,
+      simulateTeammatePacket,
       downloadUsbFile,
       ftcSynced,
       bindFtcOfficialFeed,
@@ -1288,6 +1486,7 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
       confirmSasMatch,
       submitMatchRecord,
       updateMatchRecord,
+      deleteMatchRecord,
       upsertPitRecord,
       toggleTeamTag,
       toggleBanTeam,
@@ -1348,6 +1547,7 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
       injectTamperOnUsb,
       importUsbInfoToHost,
       exportHostBroadcastToUsb,
+      simulateTeammatePacket,
       downloadUsbFile,
       ftcSynced,
       bindFtcOfficialFeed,
@@ -1361,6 +1561,7 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
       confirmSasMatch,
       submitMatchRecord,
       updateMatchRecord,
+      deleteMatchRecord,
       upsertPitRecord,
       toggleTeamTag,
       toggleBanTeam,

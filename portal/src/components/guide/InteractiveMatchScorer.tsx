@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  HardDrive,
   Plus,
   RotateCcw,
   ShieldAlert,
@@ -23,7 +24,9 @@ export interface InteractiveMatchScorerProps {
   readonly defaultTeamNumber?: number;
   readonly defaultAllianceColor?: 'red' | 'blue';
   readonly showScheduleBanner?: boolean;
+  readonly showPackInfoButton?: boolean;
   readonly onSubmitted?: (record: ScoutingRecord) => void;
+  readonly onPackInfoExported?: () => void;
 }
 
 function clampInt(val: number, min: number, max: number): number {
@@ -43,7 +46,7 @@ function findPresetLabel(
 }
 
 /**
- * Real BIOBUZZ 2026-2027 Interactive Match Scorer + PhaseCycleTracker.
+ * Theme-aware BIOBUZZ 2026-2027 Interactive Match Scorer + PhaseCycleTracker.
  * Reuses calcBiobuzzEndgameScore & calcMatchPredictCycleTime directly from @sp27/utils/analytics/*.
  */
 export function InteractiveMatchScorer({
@@ -53,7 +56,9 @@ export function InteractiveMatchScorer({
   defaultTeamNumber = 27570,
   defaultAllianceColor = 'red',
   showScheduleBanner = true,
+  showPackInfoButton = true,
   onSubmitted,
+  onPackInfoExported,
 }: InteractiveMatchScorerProps) {
   const isZh = locale === 'zh';
   const sandbox = usePortalSandbox();
@@ -92,6 +97,7 @@ export function InteractiveMatchScorer({
   // Submit State
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [lastSubmitted, setLastSubmitted] = useState<ScoutingRecord | null>(null);
+  const [packedInfoName, setPackedInfoName] = useState<string | null>(null);
 
   useEffect(() => {
     setMatchNumber(defaultMatchNumber);
@@ -107,21 +113,18 @@ export function InteractiveMatchScorer({
   const bragInfo = sandbox.bragByTeam[teamNumber];
   const isTeamBanned = sandbox.bannedTeams.includes(teamNumber);
 
-  // Monotonic timestamp stamper so even rapid automated clicks yield >0ms intervals for Predict Cycle Time
-  const stampCycleNow = useCallback(
-    (idx: number, currentTs: number[]): number[] => {
-      const next = [...currentTs];
-      while (next.length <= idx) {
-        next.push(0);
-      }
-      const prevMax = next.reduce((m, t) => Math.max(m, t), lastStampRef.current);
-      const stamp = Math.max(Date.now(), prevMax + 120);
-      lastStampRef.current = stamp;
-      next[idx] = stamp;
-      return next;
-    },
-    [],
-  );
+  // Monotonic timestamp stamper so rapid clicks yield >0ms intervals for Predict Cycle Time
+  const stampCycleNow = useCallback((idx: number, currentTs: number[]): number[] => {
+    const next = [...currentTs];
+    while (next.length <= idx) {
+      next.push(0);
+    }
+    const prevMax = next.reduce((m, t) => Math.max(m, t), lastStampRef.current);
+    const stamp = Math.max(Date.now(), prevMax + 120);
+    lastStampRef.current = stamp;
+    next[idx] = stamp;
+    return next;
+  }, []);
 
   // PhaseCycleTracker derived stats
   const totalTeleopCycles = teleopCycles.length;
@@ -162,7 +165,7 @@ export function InteractiveMatchScorer({
   );
   const totalScore = autoScore + teleopScore + endgameScore;
 
-  // Cycle Tracker Handlers (strictly mirroring usePhaseCycleTracker.ts)
+  // Cycle Tracker Handlers
   const handleRecordHit = () => {
     setZeroShotGuardMsg(null);
     if (teleopCycles.length === 0) {
@@ -277,7 +280,6 @@ export function InteractiveMatchScorer({
       });
       return;
     }
-    // Pop empty trailing cycle & timestamp
     setTeleopCycles((prev) => prev.slice(0, -1));
     setTeleopMissedCycles((prev) => prev.slice(0, -1));
     setTeleopCycleTimestamps((ts) => ts.slice(0, Math.max(0, teleopCycles.length - 1)));
@@ -308,10 +310,12 @@ export function InteractiveMatchScorer({
     setTeamNumber(tNum);
     setAllianceColor(color);
     setLastSubmitted(null);
+    setPackedInfoName(null);
   };
 
-  const handleSubmit = async () => {
+  const submitCore = async (packToTray: boolean) => {
     setSubmitting(true);
+    setPackedInfoName(null);
     try {
       const rec = await sandbox.submitMatchRecord({
         matchNumber,
@@ -340,6 +344,12 @@ export function InteractiveMatchScorer({
       });
       setLastSubmitted(rec);
       onSubmitted?.(rec);
+
+      if (packToTray) {
+        const usbFile = await sandbox.exportScoutInfoToUsb(false);
+        setPackedInfoName(usbFile.fileName);
+        onPackInfoExported?.();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -347,22 +357,45 @@ export function InteractiveMatchScorer({
 
   const nextAssignment = sandbox.assignments[0];
 
+  const bragBadgeColors = (() => {
+    if (!bragInfo) return null;
+    if (bragInfo.tier === 'realistic') {
+      return {
+        color: 'var(--signal-live-ink)',
+        backgroundColor: 'var(--signal-live-bg)',
+        borderColor: 'var(--signal-live-border)',
+      };
+    }
+    if (bragInfo.tier === 'mythical') {
+      return {
+        color: 'var(--status-danger-fg)',
+        backgroundColor: 'var(--status-danger-bg)',
+        borderColor: 'var(--status-danger-border)',
+      };
+    }
+    return {
+      color: 'var(--status-warn-fg)',
+      backgroundColor: 'var(--status-warn-bg)',
+      borderColor: 'var(--status-warn-border)',
+    };
+  })();
+
   return (
-    <div className="rounded-xl border border-white/[0.1] bg-[#020204] p-4 sm:p-5 space-y-5 min-w-0">
+    <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)] p-4 sm:p-5 space-y-5 min-w-0 shadow-[inset_0_1px_0_var(--specular-highlight)]">
       {/* Header & 1-Tap Assignment Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[var(--sp-border)]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 mono-micro-label text-[#00c758]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#00c758]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 mono-micro-label text-[var(--signal-live-ink)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-live)]" aria-hidden="true" />
               <span>{modeLabel}</span>
             </span>
-            <span className="text-[#757168]" aria-hidden="true">·</span>
-            <span className="mono-micro-label text-[#757168]">
+            <span className="text-[var(--muted-foreground)]" aria-hidden="true">·</span>
+            <span className="mono-micro-label text-[var(--muted-foreground)]">
               {isZh ? 'BIOBUZZ 2026–2027 真实计分表单' : 'BIOBUZZ 2026–2027 LIVE MATCH FORM'}
             </span>
           </div>
-          <h4 className="mt-1.5 text-base font-medium text-[#ecebe7] m-0">
+          <h4 className="mt-1.5 text-base font-medium text-[var(--foreground)] m-0">
             {isZh
               ? '十秒赛前准备 -> 自动 -> 手动打球轮次 -> 终局提交'
               : '10s Pre-Match -> Auto -> PhaseCycleTracker -> BIOBUZZ Endgame'}
@@ -380,9 +413,13 @@ export function InteractiveMatchScorer({
                   'red',
                 )
               }
-              className="guide-action-btn inline-flex items-center gap-2 min-h-9 px-3 py-1.5 rounded-lg border border-[#00c758]/40 bg-[#00c758]/10 text-xs font-mono text-[#ecebe7] hover:border-[#00c758]/70 cursor-pointer"
+              style={{
+                borderColor: 'var(--signal-live-border)',
+                backgroundColor: 'var(--signal-live-bg)',
+              }}
+              className="guide-action-btn inline-flex items-center gap-2 min-h-9 px-3 py-1.5 rounded-lg border text-xs font-mono text-[var(--foreground)] hover:opacity-90 cursor-pointer"
             >
-              <Zap className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+              <Zap className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
               <span>
                 {isZh
                   ? `一键预填排班: Q${nextAssignment?.matchNumber ?? 6} · 红方 #${nextAssignment?.teamNumber ?? 27570}`
@@ -396,17 +433,17 @@ export function InteractiveMatchScorer({
       {/* Step 1: Pre-Match Setup + Live Pit Cross-Check */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div
-          className={`lg:col-span-7 rounded-xl border p-4 space-y-3 min-w-0 transition-[border-color] duration-[240ms] ${
-            allianceColor === 'red'
-              ? 'border-rose-500/35 bg-[#040608]'
-              : 'border-sky-500/35 bg-[#040608]'
-          }`}
+          style={{
+            borderColor:
+              allianceColor === 'red' ? 'var(--status-danger-border)' : 'var(--status-blue-border)',
+          }}
+          className="lg:col-span-7 rounded-xl border bg-[var(--secondary)] p-4 space-y-3 min-w-0 transition-[border-color] duration-[240ms]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="mono-micro-label text-[#9e998e]">
+            <span className="mono-micro-label text-[var(--text-secondary)]">
               {isZh ? '1 · 赛前 10 秒核对' : '1 · 10-SECOND PRE-MATCH'}
             </span>
-            <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#020204] p-0.5">
+            <div className="inline-flex rounded-lg border border-[var(--sp-border)] bg-[var(--card)] p-0.5">
               {(['single', 'alliance'] as const).map((m) => (
                 <button
                   key={m}
@@ -415,8 +452,8 @@ export function InteractiveMatchScorer({
                   onClick={() => setScoutingMode(m)}
                   className={`guide-tab-btn px-2.5 py-1 rounded-md text-[11px] font-mono cursor-pointer ${
                     scoutingMode === m
-                      ? 'bg-[#ecebe7] text-[#000101]'
-                      : 'text-[#8e897f] hover:text-[#ecebe7]'
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   {m === 'single' ? (isZh ? '单队 Single' : 'Single') : isZh ? '联盟 Alliance' : 'Alliance'}
@@ -428,18 +465,27 @@ export function InteractiveMatchScorer({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {/* Alliance Color */}
             <div>
-              <div className="mono-micro-label text-[#757168] mb-1">
+              <div className="mono-micro-label text-[var(--muted-foreground)] mb-1">
                 {isZh ? '联盟颜色' : 'ALLIANCE'}
               </div>
-              <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/[0.1] bg-[#020204] p-0.5">
+              <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] p-0.5">
                 <button
                   type="button"
                   aria-pressed={allianceColor === 'red'}
                   onClick={() => setAllianceColor('red')}
-                  className={`guide-tab-btn min-h-8 rounded text-[11px] font-medium cursor-pointer ${
+                  style={
                     allianceColor === 'red'
-                      ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
-                      : 'text-[#757168] hover:text-[#ecebe7]'
+                      ? {
+                          backgroundColor: 'var(--status-danger-bg)',
+                          color: 'var(--status-danger-fg)',
+                          borderColor: 'var(--status-danger-border)',
+                        }
+                      : undefined
+                  }
+                  className={`guide-tab-btn min-h-8 rounded text-[11px] font-medium border cursor-pointer ${
+                    allianceColor === 'red'
+                      ? ''
+                      : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   {isZh ? '红方' : 'Red'}
@@ -448,10 +494,19 @@ export function InteractiveMatchScorer({
                   type="button"
                   aria-pressed={allianceColor === 'blue'}
                   onClick={() => setAllianceColor('blue')}
-                  className={`guide-tab-btn min-h-8 rounded text-[11px] font-medium cursor-pointer ${
+                  style={
                     allianceColor === 'blue'
-                      ? 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
-                      : 'text-[#757168] hover:text-[#ecebe7]'
+                      ? {
+                          backgroundColor: 'var(--status-blue-bg)',
+                          color: 'var(--status-blue-fg)',
+                          borderColor: 'var(--status-blue-border)',
+                        }
+                      : undefined
+                  }
+                  className={`guide-tab-btn min-h-8 rounded text-[11px] font-medium border cursor-pointer ${
+                    allianceColor === 'blue'
+                      ? ''
+                      : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   {isZh ? '蓝方' : 'Blue'}
@@ -463,7 +518,7 @@ export function InteractiveMatchScorer({
             <div>
               <label
                 htmlFor="scorer-level"
-                className="block mono-micro-label text-[#757168] mb-1"
+                className="block mono-micro-label text-[var(--muted-foreground)] mb-1"
               >
                 {isZh ? '赛段' : 'LEVEL'}
               </label>
@@ -473,7 +528,7 @@ export function InteractiveMatchScorer({
                 onChange={(e) =>
                   setTournamentLevel(e.target.value === 'PLAYOFF' ? 'PLAYOFF' : 'QUALIFICATION')
                 }
-                className="w-full min-h-9 rounded-lg border border-white/[0.12] bg-[#020204] px-2.5 text-xs font-mono text-[#ecebe7]"
+                className="w-full min-h-9 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-2.5 text-xs font-mono text-[var(--foreground)]"
               >
                 <option value="QUALIFICATION">Qual</option>
                 <option value="PLAYOFF">Playoff</option>
@@ -484,7 +539,7 @@ export function InteractiveMatchScorer({
             <div>
               <label
                 htmlFor="scorer-match-num"
-                className="block mono-micro-label text-[#757168] mb-1"
+                className="block mono-micro-label text-[var(--muted-foreground)] mb-1"
               >
                 {isZh ? '场次编号' : 'MATCH #'}
               </label>
@@ -495,7 +550,7 @@ export function InteractiveMatchScorer({
                 max={99}
                 value={matchNumber}
                 onChange={(e) => setMatchNumber(clampInt(Number(e.target.value), 1, 99))}
-                className="w-full min-h-9 rounded-lg border border-white/[0.12] bg-[#020204] px-2.5 text-xs font-mono text-[#ecebe7]"
+                className="w-full min-h-9 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-2.5 text-xs font-mono text-[var(--foreground)]"
               />
             </div>
 
@@ -503,7 +558,7 @@ export function InteractiveMatchScorer({
             <div>
               <label
                 htmlFor="scorer-team-num"
-                className="block mono-micro-label text-[#757168] mb-1"
+                className="block mono-micro-label text-[var(--muted-foreground)] mb-1"
               >
                 {isZh ? '队伍编号' : 'TEAM #'}
               </label>
@@ -515,7 +570,7 @@ export function InteractiveMatchScorer({
                   setTeamNumber(val);
                   sandbox.setSelectedTeamNumber(val);
                 }}
-                className="w-full min-h-9 rounded-lg border border-white/[0.12] bg-[#020204] px-2.5 text-xs font-mono text-[#ecebe7]"
+                className="w-full min-h-9 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-2.5 text-xs font-mono text-[var(--foreground)]"
               >
                 {sandbox.officialTeams.map((t) => (
                   <option key={t.teamNumber} value={t.teamNumber}>
@@ -528,20 +583,15 @@ export function InteractiveMatchScorer({
         </div>
 
         {/* Live Pit Intel & Brag Cross-Check Card */}
-        <div className="lg:col-span-5 rounded-xl border border-white/[0.09] bg-[#040608] p-4 flex flex-col justify-between gap-2 min-w-0">
+        <div className="lg:col-span-5 rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 flex flex-col justify-between gap-2 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <span className="mono-micro-label text-[#9e998e]">
+            <span className="mono-micro-label text-[var(--text-secondary)]">
               {isZh ? '实时 PIT 档案交叉核验' : 'LIVE PIT INTEL CROSS-CHECK'}
             </span>
-            {bragInfo ? (
+            {bragInfo && bragBadgeColors ? (
               <span
-                className={`px-2 py-0.5 rounded font-mono text-[10.5px] border ${
-                  bragInfo.tier === 'realistic'
-                    ? 'border-[#00c758]/40 bg-[#00c758]/10 text-[#00c758]'
-                    : bragInfo.tier === 'mythical'
-                      ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                      : 'border-amber-400/40 bg-amber-400/10 text-amber-200'
-                }`}
+                style={bragBadgeColors}
+                className="px-2 py-0.5 rounded font-mono text-[10.5px] border font-medium"
               >
                 {bragInfo.overallRatio.toFixed(2)}x {bragInfo.tier.toUpperCase()}
               </span>
@@ -550,39 +600,46 @@ export function InteractiveMatchScorer({
 
           {pitIntel ? (
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-              <div className="text-[#9e998e] truncate">
+              <div className="text-[var(--text-secondary)] truncate">
                 {isZh ? '尺寸: ' : 'Footprint: '}
-                <span className="text-[#ecebe7]">
+                <span className="text-[var(--foreground)]">
                   {findPresetLabel(CHASSIS_SIZE_PRESETS, pitIntel.chassisSize, locale)}
                 </span>
               </div>
-              <div className="text-[#9e998e] truncate">
+              <div className="text-[var(--text-secondary)] truncate">
                 {isZh ? '底盘/体重: ' : 'Drive/Wt: '}
-                <span className="text-[#ecebe7]">
+                <span className="text-[var(--foreground)]">
                   {pitIntel.drivetrainType} · {pitIntel.weightLbs} lbs
                 </span>
               </div>
-              <div className="text-[#9e998e] truncate">
+              <div className="text-[var(--text-secondary)] truncate">
                 {isZh ? '发射: ' : 'Launcher: '}
-                <span className="text-[#ecebe7]">
+                <span className="text-[var(--foreground)]">
                   {findPresetLabel(LAUNCHER_PRESETS, pitIntel.launcherType, locale)}
                 </span>
               </div>
-              <div className="text-[#9e998e] truncate">
+              <div className="text-[var(--text-secondary)] truncate">
                 {isZh ? '花机构: ' : 'Flower: '}
-                <span className="text-[#ecebe7]">
+                <span className="text-[var(--foreground)]">
                   {findPresetLabel(FLOWER_PRESETS, pitIntel.flowerMechanism, locale)}
                 </span>
               </div>
             </div>
           ) : (
-            <div className="text-xs text-[#757168]">
+            <div className="text-xs text-[var(--muted-foreground)]">
               {isZh ? '该队暂无 Pit 展位档案' : 'No Pit dossier cached yet for this team.'}
             </div>
           )}
 
           {isTeamBanned ? (
-            <div className="flex items-center gap-1.5 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
+            <div
+              style={{
+                borderColor: 'var(--status-danger-border)',
+                backgroundColor: 'var(--status-danger-bg)',
+                color: 'var(--status-danger-fg)',
+              }}
+              className="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px]"
+            >
               <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
                 {isZh
@@ -591,7 +648,7 @@ export function InteractiveMatchScorer({
               </span>
             </div>
           ) : (
-            <div className="text-[11px] font-mono text-[#757168]">
+            <div className="text-[11px] font-mono text-[var(--muted-foreground)]">
               {isZh
                 ? `校对场上车体与 ${pitIntel?.robotName ?? `#${teamNumber}`} 一致再开表`
                 : `Confirm on-field robot matches ${pitIntel?.robotName ?? `#${teamNumber}`} before Auto starts`}
@@ -603,26 +660,26 @@ export function InteractiveMatchScorer({
       {/* Step 2 & Step 3: Autonomous + TeleOp PhaseCycleTracker */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         {/* Autonomous (30s) */}
-        <div className="xl:col-span-4 rounded-xl border border-white/[0.08] bg-[#040608] p-4 space-y-4 min-w-0">
+        <div className="xl:col-span-4 rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 space-y-4 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <span className="mono-micro-label text-[#9e998e]">
+            <span className="mono-micro-label text-[var(--text-secondary)]">
               {isZh ? '2 · 自动阶段 (30s)' : '2 · AUTONOMOUS (30s)'}
             </span>
-            <span className="font-mono text-xs text-[#ecebe7]">+{autoScore} pts</span>
+            <span className="font-mono text-xs text-[var(--foreground)]">+{autoScore} pts</span>
           </div>
 
           <div>
             <div className="flex items-center justify-between text-xs mb-2">
-              <span className="text-[#b5b0a6]">
+              <span className="text-[var(--text-body)]">
                 {isZh ? '自动进球 (+3 分/球)' : 'Auto Balls (+3 pts/ball)'}
               </span>
-              <span className="font-mono text-sm font-medium text-[#ecebe7]">{autoBalls}</span>
+              <span className="font-mono text-sm font-medium text-[var(--foreground)]">{autoBalls}</span>
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => setAutoBalls((v) => Math.max(0, v - 1))}
-                className="guide-action-btn h-9 w-9 rounded-lg border border-white/[0.12] bg-[#020204] font-mono text-sm text-[#ecebe7] hover:border-white/25 cursor-pointer"
+                className="guide-action-btn h-9 w-9 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] font-mono text-sm text-[var(--foreground)] hover:border-[var(--sp-border-strong)] cursor-pointer"
                 aria-label={isZh ? '自动进球减 1' : 'Decrease Auto balls'}
               >
                 -
@@ -634,8 +691,8 @@ export function InteractiveMatchScorer({
                   onClick={() => setAutoBalls(chip)}
                   className={`guide-tab-btn h-9 min-w-9 px-2 rounded-lg border font-mono text-xs cursor-pointer ${
                     autoBalls === chip
-                      ? 'border-white/30 bg-[#ecebe7] text-[#000101]'
-                      : 'border-white/[0.1] bg-[#020204] text-[#9e998e] hover:text-[#ecebe7]'
+                      ? 'border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)]'
+                      : 'border-[var(--sp-border)] bg-[var(--card)] text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   {chip}
@@ -644,7 +701,7 @@ export function InteractiveMatchScorer({
               <button
                 type="button"
                 onClick={() => setAutoBalls((v) => Math.min(20, v + 1))}
-                className="guide-action-btn h-9 w-9 rounded-lg border border-white/[0.12] bg-[#020204] font-mono text-sm text-[#ecebe7] hover:border-white/25 cursor-pointer"
+                className="guide-action-btn h-9 w-9 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] font-mono text-sm text-[var(--foreground)] hover:border-[var(--sp-border-strong)] cursor-pointer"
                 aria-label={isZh ? '自动进球加 1' : 'Increase Auto balls'}
               >
                 +
@@ -653,7 +710,7 @@ export function InteractiveMatchScorer({
           </div>
 
           <div className="space-y-2 pt-1">
-            <label className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#020204] px-3 py-2 text-xs text-[#ecebe7] cursor-pointer">
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)] cursor-pointer">
               <span>{isZh ? '完全离墙 (LEAVE +3 分 · Swarm)' : 'Full Leave Wall (LEAVE +3 · Swarm)'}</span>
               <input
                 type="checkbox"
@@ -662,7 +719,7 @@ export function InteractiveMatchScorer({
                 className="h-4 w-4 accent-[#00c758]"
               />
             </label>
-            <label className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#020204] px-3 py-2 text-xs text-[#ecebe7] cursor-pointer">
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)] cursor-pointer">
               <span>{isZh ? '装载区停泊 (PARK +5 分 · Swarm)' : 'Loading Zone Park (PARK +5 · Swarm)'}</span>
               <input
                 type="checkbox"
@@ -675,41 +732,46 @@ export function InteractiveMatchScorer({
         </div>
 
         {/* TeleOp PhaseCycleTracker (2m) */}
-        <div className="xl:col-span-8 rounded-xl border border-white/[0.08] bg-[#040608] p-4 space-y-3.5 min-w-0">
+        <div className="xl:col-span-8 rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 space-y-3.5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="mono-micro-label text-[#9e998e]">
-                {isZh ? '3 · 手动 PHASE CYCLE TRACKER (2m · +2 分/球)' : '3 · TELEOP PHASE CYCLE TRACKER (2m · +2 PTS/BALL)'}
+              <span className="mono-micro-label text-[var(--text-secondary)]">
+                {isZh
+                  ? '3 · 手动 PHASE CYCLE TRACKER (2m · +2 分/球)'
+                  : '3 · TELEOP PHASE CYCLE TRACKER (2m · +2 PTS/BALL)'}
               </span>
-              <span className="font-mono text-xs text-[#ecebe7]">+{teleopScore} pts</span>
+              <span className="font-mono text-xs text-[var(--foreground)]">+{teleopScore} pts</span>
             </div>
 
             <button
               type="button"
               onClick={handleSimulateSixCycles}
-              className="guide-action-btn inline-flex items-center gap-1.5 min-h-8 px-2.5 py-1 rounded-md border border-white/[0.12] bg-[#020204] text-[11px] font-mono text-[#b5b0a6] hover:text-[#ecebe7] hover:border-white/25 cursor-pointer"
+              className="guide-action-btn inline-flex items-center gap-1.5 min-h-8 px-2.5 py-1 rounded-md border border-[var(--sp-border)] bg-[var(--card)] text-[11px] font-mono text-[var(--text-body)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)] cursor-pointer"
             >
-              <Sparkles className="h-3 w-3 text-[#00c758]" aria-hidden="true" />
+              <Sparkles className="h-3 w-3 text-[var(--signal-live-ink)]" aria-hidden="true" />
               <span>{isZh ? '一键模拟 6 轮节奏' : 'Simulate 6-Cycle Pace'}</span>
             </button>
           </div>
 
           {/* 4 KPI Strip + Live Predict Cycle Time */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="rounded-lg border border-white/[0.07] bg-[#020204] px-3 py-2">
-              <div className="mono-micro-label text-[#757168]">{isZh ? '总轮次' : 'CYCLES'}</div>
-              <div className="mt-0.5 font-mono text-sm font-medium text-[#ecebe7]">
+            <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2">
+              <div className="mono-micro-label text-[var(--muted-foreground)]">{isZh ? '总轮次' : 'CYCLES'}</div>
+              <div className="mt-0.5 font-mono text-sm font-medium text-[var(--foreground)]">
                 {totalTeleopCycles}
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.07] bg-[#020204] px-3 py-2">
-              <div className="mono-micro-label text-[#757168]">{isZh ? '命中 / 未进' : 'HIT / MISS'}</div>
-              <div className="mt-0.5 font-mono text-sm font-medium text-[#ecebe7]">
-                {totalTeleopBalls} <span className="text-[#757168]">/ {totalTeleopMissed}</span>
+            <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2">
+              <div className="mono-micro-label text-[var(--muted-foreground)]">{isZh ? '命中 / 未进' : 'HIT / MISS'}</div>
+              <div className="mt-0.5 font-mono text-sm font-medium text-[var(--foreground)]">
+                {totalTeleopBalls}{' '}
+                <span className="text-[var(--muted-foreground)]">/ {totalTeleopMissed}</span>
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.07] bg-[#020204] px-3 py-2">
-              <div className="mono-micro-label text-[#757168]">{isZh ? '当前轮次弹仓' : 'CHAMBER (MAX 4)'}</div>
+            <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2">
+              <div className="mono-micro-label text-[var(--muted-foreground)]">
+                {isZh ? '当前轮次弹仓' : 'CHAMBER (MAX 4)'}
+              </div>
               <div className="mt-1 flex items-center gap-1.5">
                 {[0, 1, 2, 3].map((slot) => {
                   const isHitSlot = slot < currentHits;
@@ -717,30 +779,38 @@ export function InteractiveMatchScorer({
                   return (
                     <span
                       key={slot}
-                      className={`guide-chamber-dot h-2.5 w-2.5 rounded-full border ${
-                        isHitSlot
-                          ? 'bg-[#00c758] border-[#00c758]'
+                      style={{
+                        backgroundColor: isHitSlot
+                          ? 'var(--signal-live)'
                           : isMissSlot
-                            ? 'bg-amber-400 border-amber-400'
-                            : 'bg-transparent border-white/25'
-                      }`}
+                            ? '#f59e0b'
+                            : 'transparent',
+                        borderColor: isHitSlot
+                          ? 'var(--signal-live)'
+                          : isMissSlot
+                            ? '#f59e0b'
+                            : 'var(--sp-border-strong)',
+                      }}
+                      className="guide-chamber-dot h-2.5 w-2.5 rounded-full border"
                       aria-hidden="true"
                     />
                   );
                 })}
-                <span className="ml-1 font-mono text-[11px] text-[#9e998e]">
+                <span className="ml-1 font-mono text-[11px] text-[var(--text-secondary)]">
                   {currentAttempts}/4
                 </span>
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.07] bg-[#020204] px-3 py-2">
-              <div className="mono-micro-label text-[#757168] flex items-center gap-1">
-                <Clock className="h-3 w-3 text-[#9e998e]" aria-hidden="true" />
+            <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2">
+              <div className="mono-micro-label text-[var(--muted-foreground)] flex items-center gap-1">
+                <Clock className="h-3 w-3 text-[var(--text-secondary)]" aria-hidden="true" />
                 <span>{isZh ? '预测单轮耗时' : 'PREDICT CYCLE'}</span>
               </div>
               <div
                 className={`mt-0.5 font-mono text-xs font-medium ${
-                  predictCycleTimeSec !== null ? 'text-[#00c758]' : 'text-[#9e998e]'
+                  predictCycleTimeSec !== null
+                    ? 'text-[var(--signal-live-ink)]'
+                    : 'text-[var(--text-secondary)]'
                 }`}
               >
                 {predictCycleTimeSec !== null
@@ -758,10 +828,18 @@ export function InteractiveMatchScorer({
               type="button"
               disabled={atChamberCap}
               onClick={handleRecordHit}
+              style={
+                atChamberCap
+                  ? undefined
+                  : {
+                      borderColor: 'var(--signal-live-border)',
+                      backgroundColor: 'var(--signal-live-bg)',
+                    }
+              }
               className={`guide-action-btn min-h-11 px-4 py-2 rounded-lg border font-medium text-xs cursor-pointer ${
                 atChamberCap
-                  ? 'border-white/[0.06] bg-[#020204] text-[#757168] opacity-60 cursor-not-allowed'
-                  : 'border-[#00c758]/60 bg-[#00c758]/15 text-[#ecebe7] hover:bg-[#00c758]/25'
+                  ? 'border-[var(--sp-border-subtle)] bg-[var(--card)] text-[var(--muted-foreground)] opacity-60 cursor-not-allowed'
+                  : 'text-[var(--foreground)] hover:opacity-90'
               }`}
             >
               {isZh ? '进球 (HIT) +1' : 'Hit (Scored) +1'}
@@ -771,16 +849,25 @@ export function InteractiveMatchScorer({
               type="button"
               disabled={atChamberCap}
               onClick={handleRecordMiss}
+              style={
+                atChamberCap
+                  ? undefined
+                  : {
+                      borderColor: 'var(--status-warn-border)',
+                      backgroundColor: 'var(--status-warn-bg)',
+                      color: 'var(--status-warn-fg)',
+                    }
+              }
               className={`guide-action-btn min-h-11 px-3.5 py-2 rounded-lg border font-medium text-xs cursor-pointer ${
                 atChamberCap
-                  ? 'border-white/[0.06] bg-[#020204] text-[#757168] opacity-60 cursor-not-allowed'
-                  : 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:border-amber-400/60'
+                  ? 'border-[var(--sp-border-subtle)] bg-[var(--card)] text-[var(--muted-foreground)] opacity-60 cursor-not-allowed'
+                  : 'hover:opacity-90'
               }`}
             >
               {isZh ? '未进 (MISS) +1' : 'Miss +1'}
             </button>
 
-            <div className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#020204] p-1">
+            <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] p-1">
               {[0, 1, 2, 3, 4].map((preset) => (
                 <button
                   key={preset}
@@ -788,8 +875,8 @@ export function InteractiveMatchScorer({
                   onClick={() => handlePresetBalls(preset)}
                   className={`guide-tab-btn h-8 min-w-8 px-2 rounded font-mono text-xs cursor-pointer ${
                     currentHits === preset
-                      ? 'bg-[#ecebe7] text-[#000101]'
-                      : 'text-[#9e998e] hover:text-[#ecebe7]'
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   {preset}
@@ -800,7 +887,7 @@ export function InteractiveMatchScorer({
             <button
               type="button"
               onClick={handleUndo}
-              className="guide-action-btn inline-flex items-center gap-1 min-h-11 px-3 py-2 rounded-lg border border-white/[0.12] bg-[#020204] text-xs font-mono text-[#b5b0a6] hover:text-[#ecebe7] cursor-pointer"
+              className="guide-action-btn inline-flex items-center gap-1 min-h-11 px-3 py-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] text-xs font-mono text-[var(--text-body)] hover:text-[var(--foreground)] cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{isZh ? '撤销' : 'Undo'}</span>
@@ -811,8 +898,8 @@ export function InteractiveMatchScorer({
               onClick={handleNewCycle}
               className={`guide-action-btn inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-lg border text-xs font-medium cursor-pointer ${
                 canStartNewCycle
-                  ? 'border-white/25 bg-[#ecebe7] text-[#000101] hover:bg-white'
-                  : 'border-white/[0.08] bg-[#020204] text-[#757168]'
+                  ? 'border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90'
+                  : 'border-[var(--sp-border)] bg-[var(--card)] text-[var(--muted-foreground)]'
               }`}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -821,7 +908,7 @@ export function InteractiveMatchScorer({
           </div>
 
           {atChamberCap ? (
-            <div className="text-[11px] font-mono text-[#00c758]">
+            <div className="text-[11px] font-mono text-[var(--signal-live-ink)]">
               {isZh
                 ? '已达 4 球上限 (Max 4 balls reached) — 请点击「记录新轮次」开始下一回合'
                 : 'Max 4 balls reached — tap Record New Cycle for the next trip.'}
@@ -831,7 +918,12 @@ export function InteractiveMatchScorer({
           {zeroShotGuardMsg ? (
             <div
               role="alert"
-              className="flex items-center gap-1.5 rounded-md border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 text-xs text-amber-200"
+              style={{
+                borderColor: 'var(--status-warn-border)',
+                backgroundColor: 'var(--status-warn-bg)',
+                color: 'var(--status-warn-fg)',
+              }}
+              className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs"
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{zeroShotGuardMsg}</span>
@@ -840,14 +932,22 @@ export function InteractiveMatchScorer({
 
           {/* Cycle History Strip */}
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-            <span className="text-[#757168] mr-1">{isZh ? '轮次序列:' : 'Log:'}</span>
+            <span className="text-[var(--muted-foreground)] mr-1">{isZh ? '轮次序列:' : 'Log:'}</span>
             {teleopCycles.map((hits, idx) => (
               <span
                 key={`cyc-${idx}`}
+                style={
+                  idx === activeIdx
+                    ? {
+                        borderColor: 'var(--signal-live-border)',
+                        backgroundColor: 'var(--signal-live-bg)',
+                      }
+                    : undefined
+                }
                 className={`px-2 py-0.5 rounded border ${
                   idx === activeIdx
-                    ? 'border-[#00c758]/45 bg-[#00c758]/10 text-[#ecebe7]'
-                    : 'border-white/[0.08] bg-[#020204] text-[#9e998e]'
+                    ? 'text-[var(--foreground)]'
+                    : 'border-[var(--sp-border)] bg-[var(--card)] text-[var(--text-secondary)]'
                 }`}
               >
                 C{idx + 1}: {hits}✓/{teleopMissedCycles[idx] ?? 0}✕
@@ -858,22 +958,22 @@ export function InteractiveMatchScorer({
       </div>
 
       {/* Step 4: BIOBUZZ Endgame (Last 60s) */}
-      <div className="rounded-xl border border-white/[0.08] bg-[#040608] p-4 space-y-4">
+      <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="mono-micro-label text-[#9e998e]">
+          <span className="mono-micro-label text-[var(--text-secondary)]">
             {isZh
               ? '4 · BIOBUZZ 终局 (最后 60s · 无爬升挂钩)'
               : '4 · BIOBUZZ ENDGAME (LAST 60s · NO CLIMBING)'}
           </span>
-          <span className="font-mono text-xs text-[#ecebe7]">+{endgameScore} pts</span>
+          <span className="font-mono text-xs text-[var(--foreground)]">+{endgameScore} pts</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Flower Nectars (+2, 0..8) */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#020204] p-3">
+          <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] p-3">
             <div className="flex items-center justify-between text-xs mb-2">
-              <span className="text-[#b5b0a6]">{isZh ? '花朵大球 Nectar (+2)' : 'Nectars (+2, 0–8)'}</span>
-              <span className="font-mono text-sm text-[#ecebe7]">{flowerNectars}</span>
+              <span className="text-[var(--text-body)]">{isZh ? '花朵大球 Nectar (+2)' : 'Nectars (+2, 0–8)'}</span>
+              <span className="font-mono text-sm text-[var(--foreground)]">{flowerNectars}</span>
             </div>
             <div className="flex items-center gap-1 flex-wrap">
               {[0, 1, 2, 4, 8].map((n) => (
@@ -883,8 +983,8 @@ export function InteractiveMatchScorer({
                   onClick={() => handleNectarChange(n)}
                   className={`guide-tab-btn h-8 min-w-8 px-1.5 rounded border font-mono text-xs cursor-pointer ${
                     flowerNectars === n
-                      ? 'border-white/30 bg-[#ecebe7] text-[#000101]'
-                      : 'border-white/[0.08] bg-[#040608] text-[#9e998e]'
+                      ? 'border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)]'
+                      : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)]'
                   }`}
                 >
                   {n}
@@ -894,23 +994,23 @@ export function InteractiveMatchScorer({
           </div>
 
           {/* Bottom Nectar Bonus (+5, <= Nectars, 0..4) */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#020204] p-3">
+          <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] p-3">
             <div className="flex items-center justify-between text-xs mb-2">
-              <span className="text-[#b5b0a6]">
+              <span className="text-[var(--text-body)]">
                 {isZh ? '占底奖励 (+5 · ≤Nectar)' : 'Bottom Bonus (+5, ≤Nectar)'}
               </span>
-              <span className="font-mono text-sm text-[#ecebe7]">{safeBottomBonus}</span>
+              <span className="font-mono text-sm text-[var(--foreground)]">{safeBottomBonus}</span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setFlowerBottomBonusCount((v) => Math.max(0, v - 1))}
-                className="guide-action-btn h-8 w-8 rounded border border-white/[0.1] bg-[#040608] font-mono text-xs text-[#ecebe7] cursor-pointer"
+                className="guide-action-btn h-8 w-8 rounded border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)] cursor-pointer"
                 aria-label={isZh ? '占底数减 1' : 'Decrease Bottom Bonus'}
               >
                 -
               </button>
-              <span className="flex-1 text-center font-mono text-xs text-[#9e998e]">
+              <span className="flex-1 text-center font-mono text-xs text-[var(--text-secondary)]">
                 0 .. {Math.min(4, flowerNectars)}
               </span>
               <button
@@ -918,7 +1018,7 @@ export function InteractiveMatchScorer({
                 onClick={() =>
                   setFlowerBottomBonusCount((v) => Math.min(4, flowerNectars, v + 1))
                 }
-                className="guide-action-btn h-8 w-8 rounded border border-white/[0.1] bg-[#040608] font-mono text-xs text-[#ecebe7] cursor-pointer"
+                className="guide-action-btn h-8 w-8 rounded border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)] cursor-pointer"
                 aria-label={isZh ? '占底数加 1' : 'Increase Bottom Bonus'}
               >
                 +
@@ -927,25 +1027,25 @@ export function InteractiveMatchScorer({
           </div>
 
           {/* Flower Pollens (+2, 0..12) */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#020204] p-3">
+          <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] p-3">
             <div className="flex items-center justify-between text-xs mb-2">
-              <span className="text-[#b5b0a6]">{isZh ? '花朵小球 Pollen (+2)' : 'Pollens (+2, 0–12)'}</span>
-              <span className="font-mono text-sm text-[#ecebe7]">{flowerPollens}</span>
+              <span className="text-[var(--text-body)]">{isZh ? '花朵小球 Pollen (+2)' : 'Pollens (+2, 0–12)'}</span>
+              <span className="font-mono text-sm text-[var(--foreground)]">{flowerPollens}</span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setFlowerPollens((v) => Math.max(0, v - 1))}
-                className="guide-action-btn h-8 w-8 rounded border border-white/[0.1] bg-[#040608] font-mono text-xs text-[#ecebe7] cursor-pointer"
+                className="guide-action-btn h-8 w-8 rounded border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)] cursor-pointer"
                 aria-label={isZh ? '小球减 1' : 'Decrease Pollens'}
               >
                 -
               </button>
-              <span className="flex-1 text-center font-mono text-xs text-[#9e998e]">0 .. 12</span>
+              <span className="flex-1 text-center font-mono text-xs text-[var(--text-secondary)]">0 .. 12</span>
               <button
                 type="button"
                 onClick={() => setFlowerPollens((v) => Math.min(12, v + 1))}
-                className="guide-action-btn h-8 w-8 rounded border border-white/[0.1] bg-[#040608] font-mono text-xs text-[#ecebe7] cursor-pointer"
+                className="guide-action-btn h-8 w-8 rounded border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)] cursor-pointer"
                 aria-label={isZh ? '小球加 1' : 'Increase Pollens'}
               >
                 +
@@ -954,25 +1054,25 @@ export function InteractiveMatchScorer({
           </div>
 
           {/* Garden Balls (+1, 0..12) */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#020204] p-3">
+          <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] p-3">
             <div className="flex items-center justify-between text-xs mb-2">
-              <span className="text-[#b5b0a6]">{isZh ? 'Garden 球 (+1)' : 'Garden Balls (+1, 0–12)'}</span>
-              <span className="font-mono text-sm text-[#ecebe7]">{gardenBalls}</span>
+              <span className="text-[var(--text-body)]">{isZh ? 'Garden 球 (+1)' : 'Garden Balls (+1, 0–12)'}</span>
+              <span className="font-mono text-sm text-[var(--foreground)]">{gardenBalls}</span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setGardenBalls((v) => Math.max(0, v - 1))}
-                className="guide-action-btn h-8 w-8 rounded border border-white/[0.1] bg-[#040608] font-mono text-xs text-[#ecebe7] cursor-pointer"
+                className="guide-action-btn h-8 w-8 rounded border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)] cursor-pointer"
                 aria-label={isZh ? 'Garden 球减 1' : 'Decrease Garden balls'}
               >
                 -
               </button>
-              <span className="flex-1 text-center font-mono text-xs text-[#9e998e]">0 .. 12</span>
+              <span className="flex-1 text-center font-mono text-xs text-[var(--text-secondary)]">0 .. 12</span>
               <button
                 type="button"
                 onClick={() => setGardenBalls((v) => Math.min(12, v + 1))}
-                className="guide-action-btn h-8 w-8 rounded border border-white/[0.1] bg-[#040608] font-mono text-xs text-[#ecebe7] cursor-pointer"
+                className="guide-action-btn h-8 w-8 rounded border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)] cursor-pointer"
                 aria-label={isZh ? 'Garden 球加 1' : 'Increase Garden balls'}
               >
                 +
@@ -983,7 +1083,14 @@ export function InteractiveMatchScorer({
 
         {/* flower_pollen_unowned_hint when Pollen > 0 and Nectar === 0 */}
         {flowerPollens > 0 && flowerNectars === 0 ? (
-          <div className="flex items-center gap-2 rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+          <div
+            style={{
+              borderColor: 'var(--status-warn-border)',
+              backgroundColor: 'var(--status-warn-bg)',
+              color: 'var(--status-warn-fg)',
+            }}
+            className="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs"
+          >
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
               {isZh
@@ -995,7 +1102,7 @@ export function InteractiveMatchScorer({
 
         {/* Endgame Boolean Toggles */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-          <label className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#020204] px-3 py-2 text-[#ecebe7] cursor-pointer">
+          <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 text-[var(--foreground)] cursor-pointer">
             <span>{isZh ? '终局停泊 (PARK +5)' : 'Endgame Park (+5)'}</span>
             <input
               type="checkbox"
@@ -1004,7 +1111,7 @@ export function InteractiveMatchScorer({
               className="h-4 w-4 accent-[#00c758]"
             />
           </label>
-          <label className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#020204] px-3 py-2 text-[#ecebe7] cursor-pointer">
+          <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 text-[var(--foreground)] cursor-pointer">
             <span>{isZh ? '花底掏球拆台 (G418)' : 'Bottom Descore (G418)'}</span>
             <input
               type="checkbox"
@@ -1013,7 +1120,7 @@ export function InteractiveMatchScorer({
               className="h-4 w-4 accent-[#00c758]"
             />
           </label>
-          <label className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#020204] px-3 py-2 text-[#ecebe7] cursor-pointer">
+          <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 text-[var(--foreground)] cursor-pointer">
             <span>{isZh ? '早投大球犯规 (G410)' : 'Early Nectar Foul (G410)'}</span>
             <input
               type="checkbox"
@@ -1022,7 +1129,7 @@ export function InteractiveMatchScorer({
               className="h-4 w-4 accent-[#00c758]"
             />
           </label>
-          <label className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#020204] px-3 py-2 text-[#ecebe7] cursor-pointer">
+          <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 text-[var(--foreground)] cursor-pointer">
             <span>{isZh ? '车坏了 (Is Broken)' : 'Robot is Broken'}</span>
             <input
               type="checkbox"
@@ -1033,8 +1140,8 @@ export function InteractiveMatchScorer({
           </label>
         </div>
 
-        {/* Notes + Live TOTAL SCORE + Submit */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-white/[0.08]">
+        {/* Notes + Live TOTAL SCORE + Submit (+ Optional Pack .info) */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-[var(--sp-border)]">
           <input
             type="text"
             value={notes}
@@ -1045,17 +1152,20 @@ export function InteractiveMatchScorer({
                 : 'Comments / evaluation (e.g. 6-cycle run, locked double bottom flower)'
             }
             aria-label={isZh ? '比赛评价/备注' : 'Comments / Evaluation'}
-            className="flex-1 min-w-0 min-h-10 rounded-lg border border-white/[0.12] bg-[#020204] px-3 text-xs text-[#ecebe7] placeholder:text-[#757168]"
+            className="flex-1 min-w-0 min-h-10 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
           />
 
-          <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
-            <div className="text-right">
-              <div className="mono-micro-label text-[#757168]">
+          <div
+            data-guide-target="demo-scorer-submit"
+            className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 shrink-0"
+          >
+            <div className="text-right mr-1">
+              <div className="mono-micro-label text-[var(--muted-foreground)]">
                 {isZh ? '总分预览' : 'TOTAL SCORE'}
               </div>
-              <div className="font-mono text-lg font-semibold text-[#ecebe7] leading-none mt-1">
+              <div className="font-mono text-lg font-semibold text-[var(--foreground)] leading-none mt-1">
                 {totalScore}{' '}
-                <span className="text-[11px] font-normal text-[#757168]">
+                <span className="text-[11px] font-normal text-[var(--muted-foreground)]">
                   ({autoScore}+{teleopScore}+{endgameScore})
                 </span>
               </div>
@@ -1064,8 +1174,8 @@ export function InteractiveMatchScorer({
             <button
               type="button"
               disabled={submitting}
-              onClick={handleSubmit}
-              className="guide-action-btn min-h-11 px-5 py-2.5 rounded-lg border border-[#00c758]/60 bg-[#00c758] text-[#000101] font-semibold text-xs sm:text-sm hover:brightness-105 cursor-pointer"
+              onClick={() => submitCore(false)}
+              className="guide-action-btn min-h-11 px-4 py-2.5 rounded-lg border border-[#00c758]/60 bg-[#00c758] text-[#000101] font-semibold text-xs sm:text-sm hover:brightness-105 cursor-pointer"
             >
               {submitting
                 ? isZh
@@ -1075,20 +1185,43 @@ export function InteractiveMatchScorer({
                   ? '提交并写入本地台账'
                   : 'Submit & Sign Record'}
             </button>
+
+            {showPackInfoButton ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => submitCore(true)}
+                className="guide-action-btn inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--card)] text-[var(--foreground)] font-medium text-xs hover:bg-[var(--sp-tint-hover)] cursor-pointer"
+              >
+                <HardDrive className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
+                <span>{isZh ? '提交并打包 .info' : 'Submit & Pack .info'}</span>
+              </button>
+            ) : null}
           </div>
         </div>
 
         {lastSubmitted ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-[#00c758]/40 bg-[#00c758]/10 px-3.5 py-2.5 text-xs">
-            <div className="flex items-center gap-2 text-[#ecebe7]">
-              <CheckCircle2 className="h-4 w-4 text-[#00c758] shrink-0" aria-hidden="true" />
+          <div
+            style={{
+              borderColor: 'var(--signal-live-border)',
+              backgroundColor: 'var(--signal-live-bg)',
+            }}
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs"
+          >
+            <div className="flex items-center gap-2 text-[var(--foreground)]">
+              <CheckCircle2 className="h-4 w-4 text-[var(--signal-live-ink)] shrink-0" aria-hidden="true" />
               <span>
                 {isZh
                   ? `已写入 Q${lastSubmitted.matchNumber} #${lastSubmitted.teamNumber} (${lastSubmitted.totalScore} 分) · 状态 ${lastSubmitted.syncStatus}`
                   : `Saved Q${lastSubmitted.matchNumber} #${lastSubmitted.teamNumber} (${lastSubmitted.totalScore} pts) · ${lastSubmitted.syncStatus}`}
+                {packedInfoName
+                  ? isZh
+                    ? ` · 已打包 ${packedInfoName}`
+                    : ` · Packed ${packedInfoName}`
+                  : ''}
               </span>
             </div>
-            <span className="font-mono text-[11px] text-[#b5b0a6] truncate">
+            <span className="font-mono text-[11px] text-[var(--text-body)] truncate">
               SP27_REC_V1: {lastSubmitted.authorSig ? `${lastSubmitted.authorSig.slice(0, 20)}...` : 'signed'}
             </span>
           </div>

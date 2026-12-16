@@ -1,19 +1,18 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import {
+  ArrowRight,
+  Compass,
   Cpu,
   HardDrive,
   Laptop,
   Network,
-  Radio,
-  RotateCcw,
+  Play,
   ShieldCheck,
   Smartphone,
   Terminal,
   Wrench,
 } from 'lucide-react';
 import { CopyCommandButton } from '@/components/guide/CopyCommandButton';
-import { HybridOnlineGuide } from '@/components/guide/HybridOnlineGuide';
-import { VirtualUsbGuide } from '@/components/guide/VirtualUsbGuide';
 import '@/components/guide/guide.css';
 import {
   DEPLOYMENT_MODES,
@@ -22,9 +21,11 @@ import {
   type DeploymentModeConfig,
   type RoleWorkflowConfig,
 } from '@/data/portalContent';
-import { usePortalSandbox } from '@/sandbox/PortalSandboxContext';
 import {
   pickLocalized,
+  usePortalNavigation,
+  usePortalTheme,
+  type DemoTabId,
   type DeploymentModeId,
   type GuideRoleId,
   type PortalLocale,
@@ -93,10 +94,10 @@ function renderRoleHeading(locale: PortalLocale) {
           <span className="signal-dot-ring absolute inset-0 rounded-full" />
           <span className="signal-dot-core relative h-2 w-2 rounded-full" />
         </span>
-        <span className="mono-micro-label text-[#9e998e]">
+        <span className="mono-micro-label text-[var(--text-secondary)]">
           {isZh
-            ? '两套交互式实战 GUIDE · 真实算法复用演练场'
-            : 'DUAL INTERACTIVE GUIDES · LIVE REUSED ENGINE SANDBOX'}
+            ? '在线单机 Demo 入口 · 四角色指南与部署拓扑'
+            : 'SINGLE-PLAYER DEMO ENTRY · WORKFLOWS & TOPOLOGIES'}
         </span>
       </div>
 
@@ -106,41 +107,41 @@ function renderRoleHeading(locale: PortalLocale) {
           isZh ? 'leading-[1.06]' : 'leading-[0.95]'
         }`}
       >
-        <span className="block text-[#ecebe7]">
+        <span className="block text-[var(--foreground)]">
           {isZh ? '分角色实战工作流。' : 'Role-based tournament workflows.'}
         </span>
-        <span className="block mt-1.5 bg-gradient-to-b from-white via-zinc-300 to-zinc-500 bg-clip-text text-transparent">
+        <span className="block mt-1.5 heading-metallic-line">
           {isZh
-            ? '零云端拓扑按场馆实时切换。'
-            : 'Switch topologies in real time.'}
+            ? '零云端拓扑与独立单机 Demo。'
+            : 'Switch topologies or enter live Demo.'}
         </span>
       </h2>
 
-      <p className="mt-4 max-w-[66ch] text-sm sm:text-[15px] leading-relaxed text-[#9e998e]">
+      <p className="mt-4 max-w-[66ch] text-sm sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
         {isZh
-          ? '直接在网页中完整走通两套实战 Guide（A：纯离线虚拟 U 盘 .event/.info 导入导出与 P-256 验签；B：混合中继扫码 + 4 位 SAS + 实时打分与对账），所有操作实时驱动下/上方真实代码分析引擎。'
-          : 'Walk through both complete tournament guides right in your browser — Guide A (Zero-Cloud Virtual USB .event/.info & WebCrypto P-256) and Guide B (Hybrid QR + 4-digit SAS + Live Scoring & Discrepancy Audit) — wired to real production TypeScript engines.'}
+          ? '完整交互式体验已迁入独立正式版单机视图（含虚拟自传 .event/.info 与 8 步高亮聚光灯引导），保持首页清爽简洁；同时可在此对照四类赛场岗位与部署拓扑参数。'
+          : 'Hands-on scoring, 3D Pit Hub, Playoff Monte Carlo, Self-Transfer packets, and the 8-step Spotlight coach live inside the dedicated Formal Demo View so this overview stays sharp and scannable.'}
       </p>
     </div>
   );
 }
 
 /**
- * Stage 4 Dual-Track Interactive UserGuide Walkthrough (`Guide A` + `Guide B`),
- * Deployment Topology Decision Switcher, Role Playbook Tabs, and Engineering Proof Cards.
+ * Lean Home `#guide` section:
+ * - Free Explore Demo vs Interactive Spotlight Guide Entry Cards
+ * - Deployment Topology Reference + Accessible Switch
+ * - 4-Role Reference Playbooks
+ * - 4 `.edge-fading-hairline` Engineering Proof Cards
  */
 export function UserGuideSection({ locale }: PortalSectionProps) {
   const isZh = locale === 'zh';
   const baseId = useId();
-  const sandbox = usePortalSandbox();
+  const { openDemo } = usePortalNavigation();
+  const { theme } = usePortalTheme();
 
   const [selectedMode, setSelectedMode] = useState<DeploymentModeId>('desktop-host');
+  const [isHybridRelay, setIsHybridRelay] = useState<boolean>(false);
   const [selectedRole, setSelectedRole] = useState<GuideRoleId>('head-scout');
-
-  const isHybridRelay = sandbox.guideTrack === 'hybrid-ai';
-  const toggleGuideTrack = () => {
-    sandbox.setGuideTrack(isHybridRelay ? 'zero-cloud' : 'hybrid-ai');
-  };
 
   const modeConfig: DeploymentModeConfig =
     DEPLOYMENT_MODES.find((m) => m.id === selectedMode) ?? DEPLOYMENT_MODES[0]!;
@@ -152,6 +153,14 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
   const modeIds = DEPLOYMENT_MODES.map((m) => m.id);
   const roleIds = ROLE_WORKFLOWS.map((r) => r.id);
 
+  const quickDemoModules: readonly { id: DemoTabId; labelZh: string; labelEn: string }[] = [
+    { id: 'scout', labelZh: '正赛计分', labelEn: 'Scout' },
+    { id: 'transfer', labelZh: '离线自传 .info', labelEn: 'Self-Transfer' },
+    { id: 'pitbox', labelZh: '3D Pit Hub', labelEn: 'Pit Hub' },
+    { id: 'rankings', labelZh: '排名与 AST', labelEn: 'Rankings AST' },
+    { id: 'playoff', labelZh: '淘汰赛推演', labelEn: 'Playoff MC' },
+  ];
+
   return (
     <section
       id="guide"
@@ -161,104 +170,117 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
     >
       {renderRoleHeading(locale)}
 
-      {/* Part 1: Master Dual-Guide Track Switcher + Topology Decision Matrix */}
-      <div className="double-bezel">
-        <div className="double-bezel-inner surface-machined-card p-5 sm:p-8 space-y-6">
-          {/* Two-Track Guide Selector Cards + Reset Sandbox */}
-          <div className="flex flex-col xl:flex-row xl:items-stretch justify-between gap-3.5 pb-5 border-b border-white/[0.08]">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
-              <button
-                type="button"
-                aria-pressed={!isHybridRelay}
-                onClick={() => sandbox.setGuideTrack('zero-cloud')}
-                className={`guide-tab-btn text-left rounded-xl border p-4 cursor-pointer ${
-                  !isHybridRelay
-                    ? 'border-[#00c758]/60 bg-[#040608] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                    : 'border-white/[0.08] bg-[#020204] hover:border-white/20'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 mono-micro-label text-[#ecebe7]">
-                    <HardDrive
-                      className={`h-3.5 w-3.5 ${!isHybridRelay ? 'text-[#00c758]' : 'text-[#757168]'}`}
-                      aria-hidden="true"
-                    />
-                    <span>GUIDE A · ZERO-CLOUD OFFLINE</span>
-                  </span>
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      !isHybridRelay ? 'bg-[#00c758]' : 'bg-[#757168]/40'
-                    }`}
-                    aria-hidden="true"
-                  />
-                </div>
-                <div className="mt-2 text-sm sm:text-[15px] font-medium text-[#ecebe7]">
-                  {isZh
-                    ? '纯离线虚拟 U 盘导入导出 (.event / .info)'
-                    : 'Zero-Cloud Offline — Virtual USB (.event / .info)'}
-                </div>
-                <div className="mt-1 text-xs text-[#9e998e]">
-                  {isZh
-                    ? '导出赛事包 -> 从机离线打分 -> ECDSA P-256 签名 -> 模拟篡改拦截合流'
-                    : 'Export .event -> Offline Scout -> P-256 Sign -> Tamper Defense Merge'}
-                </div>
-              </button>
+      {/* Part 1: Dual Single-Player Demo Experience Entry Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-10">
+        {/* Card A: Free Explore Single-Player Demo */}
+        <div className="double-bezel">
+          <div className="double-bezel-inner surface-machined-card p-6 sm:p-7 h-full flex flex-col justify-between gap-5">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="mono-micro-label text-[var(--text-secondary)]">
+                  MODE 01 · STANDALONE WORKBENCH
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--signal-live-ink)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-live)]" aria-hidden="true" />
+                  <span>{isZh ? '免联网单机运行' : 'ZERO NETWORK'}</span>
+                </span>
+              </div>
 
-              <button
-                type="button"
-                aria-pressed={isHybridRelay}
-                onClick={() => sandbox.setGuideTrack('hybrid-ai')}
-                className={`guide-tab-btn text-left rounded-xl border p-4 cursor-pointer ${
-                  isHybridRelay
-                    ? 'border-[#00c758]/60 bg-[#040608] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                    : 'border-white/[0.08] bg-[#020204] hover:border-white/20'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 mono-micro-label text-[#ecebe7]">
-                    <Radio
-                      className={`h-3.5 w-3.5 ${isHybridRelay ? 'text-[#00c758]' : 'text-[#757168]'}`}
-                      aria-hidden="true"
-                    />
-                    <span>GUIDE B · HYBRID RELAY + AI</span>
-                  </span>
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      isHybridRelay ? 'bg-[#00c758]' : 'bg-[#757168]/40'
-                    }`}
-                    aria-hidden="true"
-                  />
-                </div>
-                <div className="mt-2 text-sm sm:text-[15px] font-medium text-[#ecebe7]">
-                  {isZh
-                    ? '在线模拟实时计分 · 4 位 SAS · 差额对账'
-                    : 'Hybrid Relay + AI — Live Scoring, 4-Digit SAS & Audit'}
-                </div>
-                <div className="mt-1 text-xs text-[#9e998e]">
-                  {isZh
-                    ? 'FTC API 同步 -> 扫码/SAS 握手 -> 在线打分 -> Top 5 差额改单闭环'
-                    : 'FTC API Sync -> QR / 4-Digit SAS -> Live Match Scorer -> Top 5 Edit'}
-                </div>
-              </button>
+              <h3 className="mt-3 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[var(--foreground)] m-0">
+                {isZh ? '自由探索正式版单机 Demo' : 'Free Explore Single-Player Demo'}
+              </h3>
+
+              <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)] m-0">
+                {isZh
+                  ? '直接进入与正式版 EventView 同构的工作台：打分、Pit 3D CAD、防虚电、战术白板、蒙特卡洛、AI Copilot 侧边栏，以及单机自传虚拟队友 .event/.info 验签演练。'
+                  : 'Enter the full formal EventView workspace in your browser: live BIOBUZZ scoring, Three.js Pit Hub, False-Charge Battery Lab, Whiteboard, Playoff MC, persistent AI Dock, and local Self-Transfer.'}
+              </p>
+
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {quickDemoModules.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => openDemo(m.id, false)}
+                    className="guide-tab-btn min-h-8 px-2.5 py-1 rounded-md border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-[11px] text-[var(--text-body)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)] cursor-pointer"
+                  >
+                    {isZh ? m.labelZh : m.labelEn}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="flex sm:flex-row xl:flex-col items-center justify-between xl:justify-center gap-2.5 shrink-0">
+            <div className="pt-2">
               <button
                 type="button"
-                onClick={() => sandbox.resetSandbox()}
-                className="guide-action-btn inline-flex items-center justify-center gap-1.5 min-h-10 px-3.5 py-2 rounded-lg border border-white/[0.12] bg-[#020204] text-xs font-mono text-[#b5b0a6] hover:text-[#ecebe7] hover:border-white/25 cursor-pointer w-full xl:w-auto"
+                onClick={() => openDemo('scout', false)}
+                className="guide-action-btn inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-full border border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-medium hover:opacity-90 cursor-pointer"
               >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isZh ? '重置演练沙盒' : 'Reset Sandbox'}</span>
+                <Play className="h-4 w-4" aria-hidden="true" />
+                <span>{isZh ? '进入单机体验 Demo' : 'Launch Free Demo'}</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
-              <span className="mono-micro-label text-[#757168] text-center">
-                {sandbox.records.length} {isZh ? '条活跃记录' : 'live records'}
-              </span>
             </div>
           </div>
+        </div>
 
-          {/* 3 Deployment Mode Tabs + Accessible Emerald Switch */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-6 border-b border-white/[0.08]">
+        {/* Card B: Spotlight Guided Walkthrough Mode */}
+        <div className="double-bezel">
+          <div className="double-bezel-inner surface-machined-card p-6 sm:p-7 h-full flex flex-col justify-between gap-5">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="mono-micro-label text-[var(--signal-live-ink)]">
+                  MODE 02 · 8-STEP SPOTLIGHT COACH
+                </span>
+                <span className="font-mono text-[10.5px] text-[var(--muted-foreground)]">
+                  HIGHLIGHT OVERLAY
+                </span>
+              </div>
+
+              <h3 className="mt-3 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[var(--foreground)] m-0">
+                {isZh ? 'Guide 高亮聚光灯引导模式' : 'Interactive Spotlight Guide Mode'}
+              </h3>
+
+              <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)] m-0">
+                {isZh
+                  ? '首次上手不知点哪里？开启 8 步屏幕高亮聚光灯向导：手把手高亮每个核心按钮，带你走完打分 -> 自传打包 -> 模拟篡改包拦截 -> 改单 -> AST 公式 -> 3D 展台 -> 淘汰赛 -> AI Turbo。'
+                  : 'New to ScoutingPro27? Launch the 8-step Spotlight coach that dims the backdrop, frames each target control, and guides you from Match Scoring & Self-Transfer tamper defense through AI Turbo.'}
+              </p>
+
+              <div className="mt-4 grid grid-cols-2 gap-2 text-xs font-mono text-[var(--text-secondary)]">
+                <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2">
+                  01–04 · {isZh ? '计分 / 自传 / 篡改拦截 / 改单' : 'Score / Self-Transfer / Edit'}
+                </div>
+                <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2">
+                  05–08 · {isZh ? 'AST / 3D 电池 / 淘汰赛 / AI' : 'AST / Pit 3D / Playoff / AI'}
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => openDemo('scout', true)}
+                style={{
+                  borderColor: 'var(--signal-live-ink)',
+                  backgroundColor: 'var(--signal-live-ink)',
+                  color: theme === 'light' ? '#ffffff' : '#000101',
+                }}
+                className="guide-action-btn inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-full border text-sm font-semibold hover:brightness-105 cursor-pointer"
+              >
+                <Compass className="h-4 w-4" aria-hidden="true" />
+                <span>{isZh ? '开启 8 步 Spotlight 引导' : 'Start Spotlight Guide'}</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Part 2: Deployment Topology Reference & Decision Switch */}
+      <div className="double-bezel">
+        <div className="double-bezel-inner surface-machined-card p-5 sm:p-8">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-6 border-b border-[var(--sp-border)]">
             <div
               role="tablist"
               aria-label={isZh ? '部署形态选择' : 'Deployment topology selector'}
@@ -280,8 +302,8 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                     }
                     className={`guide-tab-btn inline-flex items-center gap-2 min-h-11 px-3.5 py-2 rounded-lg border text-[13px] font-medium cursor-pointer ${
                       isActive
-                        ? 'border-white/25 bg-[#ecebe7] text-[#000101]'
-                        : 'border-white/[0.1] bg-[#040608] text-[#b5b0a6] hover:text-[#ecebe7] hover:border-white/20'
+                        ? 'border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)]'
+                        : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-body)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)]'
                     }`}
                   >
                     <DeploymentIcon modeId={mode.id} />
@@ -291,13 +313,15 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               })}
             </div>
 
-            {/* Accessible Operational Profile Switch synced with sandbox.guideTrack */}
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.09] bg-[#040608]/95 px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+            {/* Accessible Operational Profile Switch */}
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] px-3.5 py-2.5 shadow-[inset_0_1px_0_var(--specular-highlight)]">
               <button
                 type="button"
-                onClick={() => sandbox.setGuideTrack('zero-cloud')}
+                onClick={() => setIsHybridRelay(false)}
                 className={`guide-tab-btn text-xs font-medium min-h-8 px-1.5 rounded cursor-pointer ${
-                  !isHybridRelay ? 'text-[#ecebe7]' : 'text-[#757168] hover:text-[#b5b0a6]'
+                  !isHybridRelay
+                    ? 'text-[var(--foreground)]'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--text-body)]'
                 }`}
               >
                 {isZh ? '零云端纯离线' : 'Zero-Cloud Offline'}
@@ -312,9 +336,9 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                     ? '切换零云端离线与混合中继 + AI 模式'
                     : 'Toggle between Zero-Cloud Offline and Hybrid Relay + AI mode'
                 }
-                onClick={toggleGuideTrack}
+                onClick={() => setIsHybridRelay((prev) => !prev)}
                 className={`guide-switch-track shrink-0 ${
-                  isHybridRelay ? 'bg-[#00c758]' : 'bg-[#101215]'
+                  isHybridRelay ? 'bg-[#00c758]' : ''
                 }`}
               >
                 <span className="guide-switch-thumb" aria-hidden="true" />
@@ -322,15 +346,17 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
 
               <button
                 type="button"
-                onClick={() => sandbox.setGuideTrack('hybrid-ai')}
+                onClick={() => setIsHybridRelay(true)}
                 className={`guide-tab-btn inline-flex items-center gap-1.5 text-xs font-medium min-h-8 px-1.5 rounded cursor-pointer ${
-                  isHybridRelay ? 'text-[#ecebe7]' : 'text-[#757168] hover:text-[#b5b0a6]'
+                  isHybridRelay
+                    ? 'text-[var(--foreground)]'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--text-body)]'
                 }`}
               >
                 <span>{isZh ? '混合中继 + AI' : 'Hybrid Relay + AI'}</span>
                 <span
                   className={`h-1.5 w-1.5 rounded-full transition-opacity duration-[240ms] ${
-                    isHybridRelay ? 'bg-[#00c758] opacity-100' : 'bg-[#757168] opacity-40'
+                    isHybridRelay ? 'bg-[var(--signal-live)] opacity-100' : 'bg-[var(--muted-foreground)] opacity-40'
                   }`}
                   aria-hidden="true"
                 />
@@ -344,111 +370,100 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
             role="tabpanel"
             aria-labelledby={`${baseId}-mode-tab-${modeConfig.id}`}
             key={`${modeConfig.id}-${isHybridRelay ? 'hybrid' : 'offline'}`}
-            className="guide-panel-transition"
+            className="guide-panel-transition pt-6"
           >
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-5">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5 mb-2">
-                  <span className="mono-micro-label text-[#757168]">{modeConfig.badge}</span>
-                  <span className="text-[#757168]" aria-hidden="true">
+                  <span className="mono-micro-label text-[var(--muted-foreground)]">{modeConfig.badge}</span>
+                  <span className="text-[var(--muted-foreground)]" aria-hidden="true">
                     ·
                   </span>
-                  <span className="inline-flex items-center gap-1.5 mono-micro-label text-[#ecebe7]">
+                  <span className="inline-flex items-center gap-1.5 mono-micro-label text-[var(--foreground)]">
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
-                        isHybridRelay ? 'bg-[#00c758]' : 'bg-[#ecebe7]/75'
+                        isHybridRelay ? 'bg-[var(--signal-live)]' : 'bg-[var(--muted-foreground)]'
                       }`}
                       aria-hidden="true"
                     />
                     <span>{activeProfile.statusTag}</span>
                   </span>
                 </div>
-                <p className="text-sm sm:text-[15px] text-[#b5b0a6] max-w-[68ch] leading-relaxed m-0">
+                <p className="text-sm sm:text-[15px] text-[var(--text-body)] max-w-[68ch] leading-relaxed m-0">
                   {pickLocalized(modeConfig.summary, locale)}
                 </p>
               </div>
 
-              <div className="shrink-0 rounded-xl border border-white/[0.09] bg-[#040608] px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-                <div className="mono-micro-label text-[#757168]">
+              <div className="shrink-0 rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] px-4 py-3 shadow-[inset_0_1px_0_var(--specular-highlight)]">
+                <div className="mono-micro-label text-[var(--muted-foreground)]">
                   {isZh ? '云端托管费用' : 'CLOUD HOSTING COST'}
                 </div>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#ecebe7]">
+                  <span className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[var(--foreground)]">
                     {activeProfile.cloudCost}
                   </span>
-                  <span className="text-xs font-mono text-[#00c758]">
+                  <span className="text-xs font-mono text-[var(--signal-live-ink)]">
                     {pickLocalized(activeProfile.modeLabel, locale)}
                   </span>
                 </div>
-                <div className="mt-1 text-[11px] text-[#8e897f]">
+                <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
                   {pickLocalized(activeProfile.cloudCostNote, locale)}
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div className="rounded-xl border border-white/[0.08] bg-[#040608]/85 p-4 min-w-0">
-                <div className="flex items-center gap-1.5 mono-micro-label text-[#757168]">
-                  <Network className="h-3.5 w-3.5 text-[#9e998e]" aria-hidden="true" />
+              <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 min-w-0">
+                <div className="flex items-center gap-1.5 mono-micro-label text-[var(--muted-foreground)]">
+                  <Network className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
                   <span>{isZh ? '绑定端点 / 来源' : 'BIND / ORIGIN'}</span>
                 </div>
-                <div className="mt-2 font-mono text-xs sm:text-[12.5px] text-[#ecebe7] break-words leading-relaxed">
+                <div className="mt-2 font-mono text-xs sm:text-[12.5px] text-[var(--foreground)] break-words leading-relaxed">
                   {activeProfile.bindEndpoint}
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/[0.08] bg-[#040608]/85 p-4 min-w-0">
-                <div className="flex items-center gap-1.5 mono-micro-label text-[#757168]">
-                  <Terminal className="h-3.5 w-3.5 text-[#9e998e]" aria-hidden="true" />
+              <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 min-w-0">
+                <div className="flex items-center gap-1.5 mono-micro-label text-[var(--muted-foreground)]">
+                  <Terminal className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
                   <span>{isZh ? '端口与传输通道' : 'PORTS & TRANSPORT'}</span>
                 </div>
-                <div className="mt-2 font-mono text-xs sm:text-[12.5px] text-[#ecebe7] break-words leading-relaxed">
+                <div className="mt-2 font-mono text-xs sm:text-[12.5px] text-[var(--foreground)] break-words leading-relaxed">
                   {activeProfile.portsAndTransport}
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/[0.08] bg-[#040608]/85 p-4 min-w-0">
-                <div className="flex items-center gap-1.5 mono-micro-label text-[#757168]">
-                  <Cpu className="h-3.5 w-3.5 text-[#9e998e]" aria-hidden="true" />
+              <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 min-w-0">
+                <div className="flex items-center gap-1.5 mono-micro-label text-[var(--muted-foreground)]">
+                  <Cpu className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
                   <span>{isZh ? '延迟与合并引擎' : 'LATENCY & MERGE'}</span>
                 </div>
-                <div className="mt-2 font-mono text-xs sm:text-[12.5px] text-[#ecebe7] break-words leading-relaxed">
+                <div className="mt-2 font-mono text-xs sm:text-[12.5px] text-[var(--foreground)] break-words leading-relaxed">
                   {activeProfile.syncAndLatency}
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/[0.08] bg-[#040608]/85 p-4 min-w-0">
-                <div className="flex items-center gap-1.5 mono-micro-label text-[#757168]">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+              <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 min-w-0">
+                <div className="flex items-center gap-1.5 mono-micro-label text-[var(--muted-foreground)]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
                   <span>{isZh ? '零信任安全门禁' : 'SECURITY GATE'}</span>
                 </div>
-                <div className="mt-2 text-xs sm:text-[12.5px] text-[#ecebe7] break-words leading-relaxed">
+                <div className="mt-2 text-xs sm:text-[12.5px] text-[var(--foreground)] break-words leading-relaxed">
                   {pickLocalized(activeProfile.securityGate, locale)}
                 </div>
               </div>
             </div>
 
-            <div className="mt-4 rounded-xl border border-white/[0.09] bg-[#020204] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="mt-4 rounded-xl border border-[var(--sp-border)] bg-[var(--card)] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <div className="mono-micro-label text-[#757168]">
+                <div className="mono-micro-label text-[var(--muted-foreground)]">
                   {pickLocalized(activeProfile.commandLabel, locale)}
                 </div>
-                <pre className="mt-1.5 m-0 overflow-x-auto font-mono text-xs text-[#ecebe7] whitespace-pre">
+                <pre className="mt-1.5 m-0 overflow-x-auto font-mono text-xs text-[var(--foreground)] whitespace-pre">
                   <code>{activeProfile.command}</code>
                 </pre>
               </div>
               <CopyCommandButton value={activeProfile.command} locale={locale} />
-            </div>
-          </div>
-
-          {/* Part 2: Active Interactive Guided Walkthrough (Guide A vs Guide B) */}
-          <div className="pt-4 border-t border-white/[0.08]">
-            <div key={`track-body-${sandbox.guideTrack}`} className="guide-panel-transition">
-              {isHybridRelay ? (
-                <HybridOnlineGuide locale={locale} />
-              ) : (
-                <VirtualUsbGuide locale={locale} />
-              )}
             </div>
           </div>
         </div>
@@ -458,14 +473,14 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
       <div className="mt-10 sm:mt-12">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
           <div>
-            <div className="mono-micro-label text-[#757168]">
+            <div className="mono-micro-label text-[var(--muted-foreground)]">
               {isZh ? '赛场四岗位速查手册' : 'ARENA ROLE PLAYBOOKS'}
             </div>
-            <h3 className="mt-1.5 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[#ecebe7]">
+            <h3 className="mt-1.5 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[var(--foreground)]">
               {isZh ? '按你的岗位选择，四步直接上手' : 'Pick your arena role — 4 concrete steps'}
             </h3>
           </div>
-          <span className="mono-micro-label text-[#757168]">
+          <span className="mono-micro-label text-[var(--muted-foreground)]">
             {isZh ? '依据 USER_GUIDE & PIT_HUB_GUIDE 实测校验' : 'VERIFIED AGAINST USER_GUIDE & PIT_HUB_GUIDE'}
           </span>
         </div>
@@ -491,14 +506,14 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                 }
                 className={`guide-tab-btn text-left rounded-xl border p-3.5 min-h-14 cursor-pointer ${
                   isActive
-                    ? 'border-white/25 bg-[#07090d] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
-                    : 'border-white/[0.08] bg-[#020204] hover:border-white/20 hover:bg-[#040608]'
+                    ? 'border-[var(--sp-border-strong)] bg-[var(--accent)] shadow-[inset_0_1px_0_var(--specular-highlight)]'
+                    : 'border-[var(--sp-border)] bg-[var(--card)] hover:border-[var(--sp-border-strong)] hover:bg-[var(--secondary)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={`inline-flex items-center gap-2 text-sm font-medium ${
-                      isActive ? 'text-[#ecebe7]' : 'text-[#9e998e]'
+                      isActive ? 'text-[var(--foreground)]' : 'text-[var(--text-secondary)]'
                     }`}
                   >
                     <RoleIcon roleId={role.id} />
@@ -506,12 +521,12 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                   </span>
                   <span
                     className={`h-2 w-2 rounded-full shrink-0 transition-opacity duration-[240ms] ${
-                      isActive ? 'bg-[#00c758] opacity-100' : 'bg-[#757168] opacity-30'
+                      isActive ? 'bg-[var(--signal-live)] opacity-100' : 'bg-[var(--muted-foreground)] opacity-30'
                     }`}
                     aria-hidden="true"
                   />
                 </div>
-                <div className="mt-1.5 mono-micro-label text-[#757168] truncate">
+                <div className="mt-1.5 mono-micro-label text-[var(--muted-foreground)] truncate">
                   {pickLocalized(role.deviceTag, locale)}
                 </div>
               </button>
@@ -527,22 +542,22 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
             key={roleConfig.id}
             className="double-bezel-inner surface-machined-card guide-panel-transition p-5 sm:p-7"
           >
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[var(--sp-border)]">
               <div className="min-w-0">
-                <div className="mono-micro-label text-[#757168]">
+                <div className="mono-micro-label text-[var(--muted-foreground)]">
                   {isZh ? '界面导航路径' : 'UI NAVIGATION PATH'} · {roleConfig.uiTabsPath}
                 </div>
-                <p className="mt-2 text-sm sm:text-[15px] text-[#ecebe7] leading-relaxed m-0">
+                <p className="mt-2 text-sm sm:text-[15px] text-[var(--foreground)] leading-relaxed m-0">
                   {pickLocalized(roleConfig.outcomeNote, locale)}
                 </p>
               </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-2.5 rounded-lg border border-white/[0.09] bg-[#020204] px-3 py-2 min-w-0 w-full lg:w-auto lg:max-w-[440px]">
+              <div className="flex items-center justify-between sm:justify-end gap-2.5 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 min-w-0 w-full lg:w-auto lg:max-w-[440px]">
                 <div className="min-w-0 flex-1">
-                  <div className="mono-micro-label text-[#757168] truncate">
+                  <div className="mono-micro-label text-[var(--muted-foreground)] truncate">
                     {pickLocalized(roleConfig.primaryCommandLabel, locale)}
                   </div>
-                  <div className="mt-0.5 font-mono text-xs text-[#b5b0a6] truncate">
+                  <div className="mt-0.5 font-mono text-xs text-[var(--text-body)] truncate">
                     {roleConfig.primaryCommand}
                   </div>
                 </div>
@@ -558,25 +573,25 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               {roleConfig.steps.map((step) => (
                 <article
                   key={step.step}
-                  className="rounded-xl border border-white/[0.08] bg-[#040608]/80 p-4 sm:p-5 flex flex-col justify-between gap-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] min-w-0"
+                  className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 sm:p-5 flex flex-col justify-between gap-3.5 shadow-[inset_0_1px_0_var(--specular-highlight)] min-w-0"
                 >
                   <div>
                     <div className="flex items-center gap-2.5">
-                      <span className="inline-flex items-center justify-center rounded-md border border-white/[0.12] bg-[#020204] px-2 py-0.5 font-mono text-[11px] font-medium text-[#ecebe7]">
+                      <span className="inline-flex items-center justify-center rounded-md border border-[var(--sp-border)] bg-[var(--card)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--foreground)]">
                         STEP {step.step}
                       </span>
-                      <h4 className="text-[15px] sm:text-base font-medium text-[#ecebe7] tracking-[-0.01em] m-0">
+                      <h4 className="text-[15px] sm:text-base font-medium text-[var(--foreground)] tracking-[-0.01em] m-0">
                         {pickLocalized(step.title, locale)}
                       </h4>
                     </div>
-                    <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#9e998e] m-0">
+                    <p className="mt-2.5 text-[13.5px] leading-relaxed text-[var(--text-secondary)] m-0">
                       {pickLocalized(step.body, locale)}
                     </p>
                   </div>
 
                   {step.commandOrAction ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#020204] px-3 py-2 min-w-0">
-                      <code className="min-w-0 flex-1 font-mono text-[11.5px] text-[#b5b0a6] overflow-x-auto whitespace-nowrap">
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 min-w-0">
+                      <code className="min-w-0 flex-1 font-mono text-[11.5px] text-[var(--text-body)] overflow-x-auto whitespace-nowrap">
                         {step.commandOrAction}
                       </code>
                       <CopyCommandButton
@@ -595,7 +610,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
 
       {/* Part 4: Engineering Proof Cards with .edge-fading-hairline top & bottom borders */}
       <div className="mt-12 sm:mt-14">
-        <div className="mono-micro-label text-[#757168] mb-5">
+        <div className="mono-micro-label text-[var(--muted-foreground)] mb-5">
           {isZh
             ? '工程实证指标 · 拒绝空口宣传'
             : 'VERIFIED ENGINEERING PROOF · MEASURED IN REPO'}
@@ -607,18 +622,18 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               <div className="edge-fading-hairline w-full" aria-hidden="true" />
               <div className="py-5 px-2 flex-1 flex flex-col justify-between gap-3">
                 <div>
-                  <div className="mono-micro-label text-[#757168]">{card.eyebrow}</div>
-                  <div className="mt-2.5 text-2xl sm:text-[28px] font-medium tracking-[-0.03em] text-[#ecebe7] leading-none">
+                  <div className="mono-micro-label text-[var(--muted-foreground)]">{card.eyebrow}</div>
+                  <div className="mt-2.5 text-2xl sm:text-[28px] font-medium tracking-[-0.03em] text-[var(--foreground)] leading-none">
                     {card.metric}
                   </div>
-                  <h3 className="mt-2 text-sm font-medium text-[#ecebe7] m-0">
+                  <h3 className="mt-2 text-sm font-medium text-[var(--foreground)] m-0">
                     {pickLocalized(card.title, locale)}
                   </h3>
-                  <p className="mt-2 text-[13px] leading-relaxed text-[#9e998e] m-0">
+                  <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)] m-0">
                     {pickLocalized(card.detail, locale)}
                   </p>
                 </div>
-                <div className="pt-1 font-mono text-[10.5px] text-[#757168] truncate">
+                <div className="pt-1 font-mono text-[10.5px] text-[var(--muted-foreground)] truncate">
                   {card.sourceRef}
                 </div>
               </div>

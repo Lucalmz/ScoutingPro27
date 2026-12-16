@@ -2,13 +2,20 @@ import { ArrowUpRight } from 'lucide-react';
 import brandIconUrl from '@/assets/brand/icon.svg';
 import '@/components/guide/guide.css';
 import { VERIFIED_PORTAL_LINKS } from '@/data/portalContent';
-import { PORTAL_NAV_ITEMS, pickLocalized, type PortalSectionProps } from '@/types/portal';
+import {
+  PORTAL_MOTTO,
+  PORTAL_NAV_ITEMS,
+  pickLocalized,
+  usePortalNavigation,
+  type PortalSectionProps,
+} from '@/types/portal';
 
 /**
- * Compact industrial footer designed to sit inside Layer 1 ArchitecturalFrame.
+ * Compact theme-aware industrial footer inside Layer 1 ArchitecturalFrame.
  */
 export function PortalFooter({ locale }: PortalSectionProps) {
   const isZh = locale === 'zh';
+  const { openHome, openDemo } = usePortalNavigation();
 
   const docLinks = [
     {
@@ -49,43 +56,55 @@ export function PortalFooter({ locale }: PortalSectionProps) {
       <div className="edge-fading-hairline w-full mb-10" aria-hidden="true" />
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10">
-        {/* Brand & FTC Team 27570 Attribution */}
+        {/* Brand, Motto & FTC Team 27570 Attribution */}
         <div className="md:col-span-5 min-w-0">
           <a
             href="#hero"
-            className="inline-flex items-center gap-2.5 text-[#ecebe7] no-underline min-h-10"
+            onClick={(e) => {
+              e.preventDefault();
+              openHome('hero');
+            }}
+            className="inline-flex items-center gap-2.5 text-[var(--foreground)] no-underline min-h-10"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-[7px] border border-white/[0.14] bg-[#040608] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--sp-border-strong)] bg-[var(--secondary)] overflow-hidden shadow-[inset_0_1px_0_var(--specular-highlight)]">
               <img src={brandIconUrl} alt="" width={28} height={28} className="h-7 w-7 object-contain" />
             </span>
             <span className="flex flex-col">
-              <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#ecebe7] leading-none">
+              <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--foreground)] leading-none">
                 ScoutingPro27
               </span>
-              <span className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-mono text-[#757168] leading-none">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#00c758]" aria-hidden="true" />
+              <span className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--muted-foreground)] leading-none">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-live)]" aria-hidden="true" />
                 <span>FTC TEAM 27570 B.E.A.R.</span>
               </span>
             </span>
           </a>
 
-          <p className="mt-3.5 max-w-[44ch] text-[13px] leading-relaxed text-[#757168] m-0">
+          <p className="mt-3.5 max-w-[44ch] text-[13px] leading-relaxed text-[var(--text-secondary)] m-0">
             {isZh
               ? '由 FIRST Tech Challenge Team 27570 B.E.A.R. 学生团队独立设计与全栈研发的本地优先 WebRTC P2P + TinyBase CRDT 赛场协同平台。'
               : 'Independently conceived, architected, and full-stack built by students of FIRST Tech Challenge Team 27570 B.E.A.R. for offline robotics arenas.'}
           </p>
+
+          <p className="mt-3 text-xs font-mono italic text-[var(--muted-foreground)] m-0">
+            &ldquo;{PORTAL_MOTTO}&rdquo;
+          </p>
         </div>
 
-        {/* Section Anchors */}
+        {/* Section & Demo Anchors */}
         <div className="md:col-span-3 min-w-0">
-          <div className="mono-micro-label text-[#757168] mb-3">
-            {isZh ? '页面章节锚点' : 'PAGE SECTIONS'}
+          <div className="mono-micro-label text-[var(--muted-foreground)] mb-3">
+            {isZh ? '页面章节与体验入口' : 'SECTIONS & LIVE DEMO'}
           </div>
           <ul className="list-none m-0 p-0 space-y-2">
             <li>
               <a
                 href="#hero"
-                className="guide-tab-btn inline-flex items-center min-h-8 text-[13px] text-[#9e998e] hover:text-[#ecebe7] no-underline"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openHome('hero');
+                }}
+                className="guide-tab-btn inline-flex items-center min-h-8 text-[13px] text-[var(--text-secondary)] hover:text-[var(--foreground)] no-underline"
               >
                 {isZh ? '总览首屏' : 'Overview'}
               </a>
@@ -94,18 +113,32 @@ export function PortalFooter({ locale }: PortalSectionProps) {
               <li key={item.id}>
                 <a
                   href={item.href}
-                  className="guide-tab-btn inline-flex items-center min-h-8 text-[13px] text-[#9e998e] hover:text-[#ecebe7] no-underline"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openHome(item.id);
+                  }}
+                  className="guide-tab-btn inline-flex items-center min-h-8 text-[13px] text-[var(--text-secondary)] hover:text-[var(--foreground)] no-underline"
                 >
                   {pickLocalized(item.label, locale)}
                 </a>
               </li>
             ))}
+            <li>
+              <button
+                type="button"
+                onClick={() => openDemo('scout', true)}
+                className="guide-tab-btn inline-flex items-center gap-1 min-h-8 text-[13px] font-medium text-[var(--signal-live-ink)] hover:opacity-85 cursor-pointer bg-transparent border-0 p-0"
+              >
+                <span>{isZh ? '进入单机引导 Demo' : 'Launch Guided Demo'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </li>
           </ul>
         </div>
 
         {/* Verified Docs & Distributions */}
         <div className="md:col-span-4 min-w-0">
-          <div className="mono-micro-label text-[#757168] mb-3">
+          <div className="mono-micro-label text-[var(--muted-foreground)] mb-3">
             {isZh ? '官方源码、手册与发行版' : 'RELEASES & DOCUMENTATION'}
           </div>
           <ul className="list-none m-0 p-0 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-2">
@@ -115,10 +148,10 @@ export function PortalFooter({ locale }: PortalSectionProps) {
                   href={link.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="guide-tab-btn inline-flex items-center gap-1.5 min-h-8 text-[13px] text-[#9e998e] hover:text-[#ecebe7] no-underline"
+                  className="guide-tab-btn inline-flex items-center gap-1.5 min-h-8 text-[13px] text-[var(--text-secondary)] hover:text-[var(--foreground)] no-underline"
                 >
                   <span>{pickLocalized(link.label, locale)}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5 text-[#757168]" aria-hidden="true" />
+                  <ArrowUpRight className="h-3.5 w-3.5 text-[var(--muted-foreground)]" aria-hidden="true" />
                 </a>
               </li>
             ))}
@@ -128,7 +161,7 @@ export function PortalFooter({ locale }: PortalSectionProps) {
 
       <div className="edge-fading-hairline w-full mt-10 mb-5" aria-hidden="true" />
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11.5px] font-mono text-[#757168]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11.5px] font-mono text-[var(--muted-foreground)]">
         <span>MIT License · Copyright (c) 2026 LucaLmz · FTC Team 27570 B.E.A.R.</span>
         <span>
           {isZh

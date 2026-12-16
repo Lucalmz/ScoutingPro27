@@ -23,7 +23,14 @@ interface ConformanceCaseShape {
 
 const VALID_CONFORMANCE_TEAM_CASES: readonly ConformanceCaseShape[] = (
   formulaConformanceJson.validCases as ConformanceCaseShape[]
-).filter((c) => c.target === 'TEAM' || !c.expr.includes('match.') && !c.expr.includes('pit.') && !c.expr.includes('cf.') && !c.expr.includes('formula.'));
+).filter(
+  (c) =>
+    c.target === 'TEAM' ||
+    (!c.expr.includes('match.') &&
+      !c.expr.includes('pit.') &&
+      !c.expr.includes('cf.') &&
+      !c.expr.includes('formula.')),
+);
 
 const INVALID_CONFORMANCE_CASES: readonly ConformanceCaseShape[] = (
   formulaConformanceJson.invalidCases as ConformanceCaseShape[]
@@ -39,30 +46,30 @@ function advancementBadgeStyle(status?: AdvancementStatus): string {
   switch (status) {
     case 'ADVANCING':
     case 'ALREADY_ADVANCING':
-      return 'border-[#00c758]/45 bg-[#00c758]/14 text-[#00c758]';
+      return 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--signal-live-ink)]';
     case 'BUBBLE':
     case 'COMPETING':
-      return 'border-amber-300/35 bg-amber-300/10 text-amber-200';
+      return 'border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-fg)]';
     case 'DECLINED':
     case 'INELIGIBLE':
-      return 'border-rose-400/35 bg-rose-500/10 text-rose-200';
+      return 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]';
     default:
-      return 'border-white/[0.10] bg-[#07090d] text-[#9e998e]';
+      return 'border-[var(--sp-border)] bg-[var(--accent)] text-[var(--text-secondary)]';
   }
 }
 
 function bragBadgeStyle(tier?: BragTier): string {
   switch (tier) {
     case 'realistic':
-      return 'border-[#00c758]/40 bg-[#00c758]/12 text-[#00c758]';
+      return 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--signal-live-ink)]';
     case 'optimistic':
-      return 'border-indigo-400/35 bg-indigo-400/12 text-indigo-200';
+      return 'border-[var(--status-ai-border)] bg-[var(--status-ai-bg)] text-[var(--status-ai-fg)]';
     case 'overclaimed':
-      return 'border-amber-300/40 bg-amber-300/12 text-amber-200';
+      return 'border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-fg)]';
     case 'mythical':
-      return 'border-rose-400/45 bg-rose-500/14 text-rose-200';
+      return 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]';
     default:
-      return 'border-white/[0.10] bg-[#07090d] text-[#9e998e]';
+      return 'border-[var(--sp-border)] bg-[var(--accent)] text-[var(--text-secondary)]';
   }
 }
 
@@ -112,7 +119,6 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
     return list;
   }, [sandbox.rankings, sortBy]);
 
-  // Real AST parse + 3-color DFS cycle check
   const astInspection = useMemo(() => {
     const parsed = parseFormula(formulaExpr, 'TEAM');
     const probeField: CustomFieldDefinition = {
@@ -168,7 +174,9 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
     if (!astInspection.parsed.valid || !astInspection.graphCheck.valid) return;
     const key = `portal_metric_${sandbox.customFields.length + 1}`;
     sandbox.addCustomField({
-      name: isZh ? `自定义公式 #${sandbox.customFields.length + 1}` : `Formula Metric #${sandbox.customFields.length + 1}`,
+      name: isZh
+        ? `自定义公式 #${sandbox.customFields.length + 1}`
+        : `Formula Metric #${sandbox.customFields.length + 1}`,
       fieldKey: key,
       target: 'TEAM',
       fieldType: 'formula',
@@ -181,19 +189,23 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
   return (
     <div className="slice-panel-enter space-y-6">
       {/* Sort Bar + Live Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] pb-4">
         <div>
-          <span className="mono-micro-label text-[#757168]">
+          <span className="mono-micro-label text-[var(--muted-foreground)]">
             SP-NP OPR · RULE A215 (ALPHA=1.07) · BRAG INDEX · {ALLOWED_FORMULA_FUNCTIONS.size} AST FUNCS
           </span>
-          <h3 className="mt-1 text-base sm:text-lg font-medium text-[#ecebe7]">
+          <h3 className="mt-1 text-base sm:text-lg font-medium text-[var(--foreground)]">
             {isZh
               ? '实时战力榜单、晋级积分、吹牛审计与同构公式实验室'
               : 'Live Rankings, Rule A215 Advancement, Brag Audit & Formula AST Lab'}
           </h3>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={isZh ? '排序维度' : 'Sort rankings by'}>
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label={isZh ? '排序维度' : 'Sort rankings by'}
+        >
           {(
             [
               { id: 'spNpOpr', label: 'SP-NP OPR' },
@@ -211,8 +223,8 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                 onClick={() => setSortBy(opt.id)}
                 className={`rounded-md border px-2.5 py-1.5 font-mono text-[11px] slice-transition-card cursor-pointer min-h-8 ${
                   active
-                    ? 'border-[#00c758]/45 bg-[#00c758]/12 text-[#ecebe7]'
-                    : 'border-white/[0.08] bg-[#040608] text-[#9e998e] hover:text-[#ecebe7]'
+                    ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                    : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {opt.label}
@@ -223,10 +235,10 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
       </div>
 
       {/* Desktop Table (>= 768px) */}
-      <div className="hidden md:block overflow-x-auto rounded-xl border border-white/[0.08] bg-[#020204]/90">
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-white/[0.08] bg-[#040608] font-mono text-[10px] uppercase tracking-[0.12em] text-[#757168]">
+            <tr className="border-b border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--muted-foreground)]">
               <th className="py-2.5 px-3">{isZh ? '队伍' : 'Team'}</th>
               <th className="py-2.5 px-3">SP-NP OPR</th>
               <th className="py-2.5 px-3">{isZh ? 'A215 晋级' : 'Rule A215'}</th>
@@ -236,7 +248,7 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
               <th className="py-2.5 px-3 text-right">{isZh ? '操作' : 'Controls'}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/[0.06] text-xs">
+          <tbody className="divide-y divide-[var(--sp-border-subtle)] text-xs">
             {sortedRankings.map((row) => {
               const adv = sandbox.advancementMap.get(row.teamNumber);
               const brag = sandbox.bragByTeam[row.teamNumber];
@@ -248,17 +260,19 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                   key={row.teamNumber}
                   onClick={() => sandbox.setSelectedTeamNumber(row.teamNumber)}
                   className={`cursor-pointer slice-transition-card ${
-                    isSelected ? 'bg-white/[0.05]' : 'hover:bg-white/[0.025]'
+                    isSelected ? 'bg-[var(--sp-tint-hover)]' : 'hover:bg-[var(--sp-tint)]'
                   } ${isBanned ? 'opacity-65' : ''}`}
                 >
                   <td className="py-2.5 px-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold text-[#ecebe7]">#{row.teamNumber}</span>
-                      <span className="text-[#9e998e] truncate max-w-[130px]">
+                      <span className="font-mono font-semibold text-[var(--foreground)]">
+                        #{row.teamNumber}
+                      </span>
+                      <span className="text-[var(--text-secondary)] truncate max-w-[130px]">
                         {teamNameMap.get(row.teamNumber) ?? ''}
                       </span>
                       {isBanned ? (
-                        <span className="rounded border border-rose-400/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[9.5px] text-rose-200">
+                        <span className="rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--status-danger-fg)]">
                           BANNED
                         </span>
                       ) : null}
@@ -268,7 +282,7 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                         {tags.map((tag) => (
                           <span
                             key={tag.id}
-                            className="rounded border border-white/[0.08] bg-[#07090d] px-1.5 py-0.5 font-mono text-[9.5px] text-[#b5b0a6]"
+                            className="rounded border border-[var(--sp-border)] bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--text-body)]"
                           >
                             {tag.tag}
                           </span>
@@ -277,11 +291,13 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                     ) : null}
                   </td>
                   <td className="py-2.5 px-3 font-mono">
-                    <div className="text-[#ecebe7]">{(row.spNpOpr ?? 0).toFixed(1)}</div>
-                    <div className="text-[10px] text-[#757168]">{row.spNpOprConfidence ?? 'scout_only'}</div>
+                    <div className="text-[var(--foreground)]">{(row.spNpOpr ?? 0).toFixed(1)}</div>
+                    <div className="text-[10px] text-[var(--muted-foreground)]">
+                      {row.spNpOprConfidence ?? 'scout_only'}
+                    </div>
                   </td>
                   <td className="py-2.5 px-3">
-                    <div className="font-mono text-[#ecebe7]">
+                    <div className="font-mono text-[var(--foreground)]">
                       {adv?.totalAdvancementPoints ?? row.advancementPoints ?? 0} pts
                     </div>
                     <span
@@ -289,16 +305,18 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                         adv?.advancementStatus ?? row.advancementStatus,
                       )}`}
                     >
-                      {adv?.rolledDown ? 'ROLLED DOWN' : adv?.advancementStatus ?? row.advancementStatus ?? 'COMPETING'}
+                      {adv?.rolledDown
+                        ? 'ROLLED DOWN'
+                        : adv?.advancementStatus ?? row.advancementStatus ?? 'COMPETING'}
                     </span>
                   </td>
                   <td className="py-2.5 px-3 font-mono">
-                    <div className="text-[#ecebe7]">
+                    <div className="text-[var(--foreground)]">
                       {row.predictCycleTime !== null && row.predictCycleTime !== undefined
                         ? `${row.predictCycleTime.toFixed(1)}s`
                         : '—'}
                     </div>
-                    <div className="text-[10px] text-[#757168]">
+                    <div className="text-[10px] text-[var(--muted-foreground)]">
                       {row.estimatedMaxCycles ? `~${row.estimatedMaxCycles.toFixed(1)} cyc` : 'need >=6'}
                     </div>
                   </td>
@@ -306,8 +324,8 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                     <span
                       className={
                         (row.avgMobilityRpPts ?? 0) >= 8
-                          ? 'text-[#00c758]'
-                          : 'text-[#b5b0a6]'
+                          ? 'text-[var(--signal-live-ink)] font-semibold'
+                          : 'text-[var(--text-body)]'
                       }
                     >
                       {(row.avgMobilityRpPts ?? 0).toFixed(1)} / 13
@@ -322,7 +340,7 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                       {brag ? `${brag.tier} (${brag.overallRatio.toFixed(2)}x)` : 'pending'}
                     </span>
                     {brag?.flowerVerified || brag?.parkVerified ? (
-                      <div className="mt-1 flex gap-1.5 font-mono text-[9.5px] text-[#9e998e]">
+                      <div className="mt-1 flex gap-1.5 font-mono text-[9.5px] text-[var(--text-secondary)]">
                         {brag.flowerVerified ? <span>🌸 Flower</span> : null}
                         {brag.parkVerified ? <span>✅ Park</span> : null}
                       </div>
@@ -337,8 +355,8 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                       }}
                       className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-mono text-[10px] slice-transition-card cursor-pointer min-h-7 ${
                         isBanned
-                          ? 'border-[#00c758]/40 bg-[#00c758]/10 text-[#00c758]'
-                          : 'border-white/[0.10] bg-[#07090d] text-[#9e998e] hover:text-rose-200 hover:border-rose-400/40'
+                          ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--signal-live-ink)]'
+                          : 'border-[var(--sp-border)] bg-[var(--accent)] text-[var(--text-secondary)] hover:text-[var(--status-danger-fg)] hover:border-[var(--status-danger-border)]'
                       }`}
                     >
                       <Ban className="h-3 w-3" aria-hidden="true" />
@@ -365,14 +383,18 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
               onClick={() => sandbox.setSelectedTeamNumber(row.teamNumber)}
               className={`rounded-xl border p-3.5 slice-transition-card ${
                 isSelected
-                  ? 'border-[#00c758]/40 bg-[#07090d]'
-                  : 'border-white/[0.08] bg-[#020204]/90'
+                  ? 'border-[var(--signal-live-border)] bg-[var(--accent)]'
+                  : 'border-[var(--sp-border)] bg-[var(--card)]/90'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono font-semibold text-sm text-[#ecebe7]">#{row.teamNumber}</span>
-                  <span className="text-xs text-[#9e998e] truncate">{teamNameMap.get(row.teamNumber) ?? ''}</span>
+                  <span className="font-mono font-semibold text-sm text-[var(--foreground)]">
+                    #{row.teamNumber}
+                  </span>
+                  <span className="text-xs text-[var(--text-secondary)] truncate">
+                    {teamNameMap.get(row.teamNumber) ?? ''}
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -380,17 +402,30 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                     e.stopPropagation();
                     sandbox.toggleBanTeam(row.teamNumber);
                   }}
-                  className="rounded border border-white/[0.10] bg-[#040608] px-2 py-1 font-mono text-[10px] text-[#9e998e]"
+                  className="rounded border border-[var(--sp-border)] bg-[var(--secondary)] px-2 py-1 font-mono text-[10px] text-[var(--text-secondary)]"
                 >
                   {isBanned ? (isZh ? '解封' : 'Unban') : isZh ? '拉黑' : 'Ban'}
                 </button>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px]">
-                <div className="text-[#a8a39a]">OPR: <span className="text-[#ecebe7]">{(row.spNpOpr ?? 0).toFixed(1)}</span></div>
-                <div className="text-[#a8a39a]">A215: <span className="text-[#ecebe7]">{adv?.totalAdvancementPoints ?? 0}</span></div>
-                <div className="text-[#a8a39a]">Cycle: <span className="text-[#ecebe7]">{row.predictCycleTime ? `${row.predictCycleTime.toFixed(1)}s` : '—'}</span></div>
+                <div className="text-[var(--text-body)]">
+                  OPR: <span className="text-[var(--foreground)]">{(row.spNpOpr ?? 0).toFixed(1)}</span>
+                </div>
+                <div className="text-[var(--text-body)]">
+                  A215: <span className="text-[var(--foreground)]">{adv?.totalAdvancementPoints ?? 0}</span>
+                </div>
+                <div className="text-[var(--text-body)]">
+                  Cycle:{' '}
+                  <span className="text-[var(--foreground)]">
+                    {row.predictCycleTime ? `${row.predictCycleTime.toFixed(1)}s` : '—'}
+                  </span>
+                </div>
                 <div>
-                  <span className={`inline-block rounded border px-1.5 py-0.5 text-[9.5px] uppercase ${bragBadgeStyle(brag?.tier)}`}>
+                  <span
+                    className={`inline-block rounded border px-1.5 py-0.5 text-[9.5px] uppercase ${bragBadgeStyle(
+                      brag?.tier,
+                    )}`}
+                  >
                     {brag ? `${brag.tier} ${brag.overallRatio.toFixed(2)}x` : 'pending'}
                   </span>
                 </div>
@@ -402,18 +437,17 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
 
       {/* Interactive Tagging + Selected Team Pit/Brag Inspector & Formula AST Sandbox */}
       <div className="grid grid-cols-1 lg:grid-cols-[0.95fr_1.25fr] gap-5">
-        {/* Selected Team Tactical Tag & Brag Card */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-4">
+        <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="mono-micro-label text-[#757168]">
+              <span className="mono-micro-label text-[var(--muted-foreground)]">
                 {isZh ? '队伍标签与展位核验' : 'TACTICAL TAGS & BRAG AUDIT'}
               </span>
               <div className="mt-1 flex items-center gap-2">
-                <span className="font-mono text-base font-semibold text-[#ecebe7]">
+                <span className="font-mono text-base font-semibold text-[var(--foreground)]">
                   #{sandbox.selectedTeamNumber}
                 </span>
-                <span className="text-xs text-[#9e998e]">
+                <span className="text-xs text-[var(--text-secondary)]">
                   {teamNameMap.get(sandbox.selectedTeamNumber)}
                 </span>
               </div>
@@ -424,28 +458,33 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
               onClick={() => sandbox.toggleBanTeam(sandbox.selectedTeamNumber)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] slice-transition-card cursor-pointer min-h-8 ${
                 isSelectedBanned
-                  ? 'border-rose-400/45 bg-rose-500/14 text-rose-200'
-                  : 'border-white/[0.10] bg-[#07090d] text-[#b5b0a6] hover:text-[#ecebe7]'
+                  ? 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]'
+                  : 'border-[var(--sp-border)] bg-[var(--accent)] text-[var(--text-body)] hover:text-[var(--foreground)]'
               }`}
             >
               <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isSelectedBanned ? (isZh ? '已列入禁选' : 'Banned') : isZh ? 'Host 禁选' : 'Host Ban'}</span>
+              <span>
+                {isSelectedBanned ? (isZh ? '已列入禁选' : 'Banned') : isZh ? 'Host 禁选' : 'Host Ban'}
+              </span>
             </button>
           </div>
 
-          {/* Pit & Brag Telemetry Summary */}
-          <div className="rounded-lg border border-white/[0.07] bg-[#040608] p-3 font-mono text-[11px] space-y-1.5">
-            <div className="flex items-center justify-between text-[#a8a39a]">
+          <div className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] p-3 font-mono text-[11px] space-y-1.5">
+            <div className="flex items-center justify-between text-[var(--text-body)]">
               <span>{isZh ? '展位自报总分 (Pit Claimed)' : 'Pit Claimed Total'}</span>
-              <span className="text-[#ecebe7]">{selectedPit?.claimedTotalScore ?? '—'} pts</span>
+              <span className="text-[var(--foreground)]">{selectedPit?.claimedTotalScore ?? '—'} pts</span>
             </div>
-            <div className="flex items-center justify-between text-[#a8a39a]">
+            <div className="flex items-center justify-between text-[var(--text-body)]">
               <span>{isZh ? 'Brag Index 审计等级' : 'Brag Index Tier'}</span>
-              <span className={`rounded border px-1.5 py-0.5 text-[10px] uppercase ${bragBadgeStyle(selectedBrag?.tier)}`}>
+              <span
+                className={`rounded border px-1.5 py-0.5 text-[10px] uppercase ${bragBadgeStyle(
+                  selectedBrag?.tier,
+                )}`}
+              >
                 {selectedBrag ? `${selectedBrag.tier} (${selectedBrag.overallRatio.toFixed(2)}x)` : 'pending'}
               </span>
             </div>
-            <div className="flex flex-wrap gap-2 pt-1 text-[10px] text-[#9e998e]">
+            <div className="flex flex-wrap gap-2 pt-1 text-[10px] text-[var(--text-secondary)]">
               <span>{selectedPit?.drivetrainType ?? 'mecanum'}</span>
               <span>· {selectedPit?.weightLbs ?? 28} lbs</span>
               <span>· {selectedBrag?.flowerVerified ? '🌸 Flower Verified' : 'Flower Unverified'}</span>
@@ -453,9 +492,8 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
             </div>
           </div>
 
-          {/* Active Tags + Quick Presets */}
           <div>
-            <div className="mono-micro-label text-[#757168] mb-2">
+            <div className="mono-micro-label text-[var(--muted-foreground)] mb-2">
               {isZh ? '点击切换标签' : 'TOGGLE TEAM TAGS'}
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -468,8 +506,8 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                     onClick={() => sandbox.toggleTeamTag(sandbox.selectedTeamNumber, preset, 'blue')}
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10.5px] slice-transition-card cursor-pointer ${
                       active
-                        ? 'border-[#00c758]/45 bg-[#00c758]/14 text-[#ecebe7]'
-                        : 'border-white/[0.08] bg-[#040608] text-[#9e998e] hover:text-[#ecebe7]'
+                        ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                        : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                     }`}
                   >
                     <Tag className="h-3 w-3" aria-hidden="true" />
@@ -484,7 +522,7 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                     key={tag.id}
                     type="button"
                     onClick={() => sandbox.toggleTeamTag(sandbox.selectedTeamNumber, tag.tag)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#00c758]/40 bg-[#00c758]/10 px-2 py-1 font-mono text-[10.5px] text-[#ecebe7] cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-2 py-1 font-mono text-[10.5px] text-[var(--foreground)] cursor-pointer"
                   >
                     <span>{tag.tag}</span>
                     <X className="h-3 w-3" aria-hidden="true" />
@@ -502,12 +540,12 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                 }}
                 placeholder={isZh ? '输入自定义战术标签...' : 'Add custom tactical tag...'}
                 aria-label={isZh ? '自定义战术标签' : 'Custom tactical tag'}
-                className="flex-1 min-w-0 rounded-lg border border-white/[0.10] bg-[#040608] px-3 py-1.5 text-xs text-[#ecebe7] placeholder:text-[#757168] focus:border-[#00c758]/60 focus:outline-none"
+                className="flex-1 min-w-0 rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-1.5 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--signal-live)] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddCustomTag}
-                className="rounded-lg border border-white/[0.14] bg-[#07090d] px-3 py-1.5 font-mono text-xs text-[#ecebe7] hover:border-[#00c758]/45 slice-transition-card cursor-pointer"
+                className="rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-xs text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
                 {isZh ? '添加' : 'Add'}
               </button>
@@ -516,20 +554,22 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
         </div>
 
         {/* Formula AST Sandbox */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3.5">
+        <div
+          data-guide-target="demo-rankings-ast"
+          className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3.5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Code2 className="h-4 w-4 text-[#00c758]" aria-hidden="true" />
-              <span className="mono-micro-label text-[#ecebe7]">
+              <Code2 className="h-4 w-4 text-[var(--signal-live-ink)]" aria-hidden="true" />
+              <span className="mono-micro-label text-[var(--foreground)]">
                 ISOMORPHIC AST FORMULA SANDBOX (NO EVAL · 3-COLOR DFS)
               </span>
             </div>
-            <span className="font-mono text-[10px] text-[#757168]">
+            <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
               max depth 20 · {ALLOWED_FORMULA_FUNCTIONS.size} funcs
             </span>
           </div>
 
-          {/* Preset Selector Chips */}
           <div className="flex flex-wrap gap-1.5">
             {TEAM_FORMULA_TEMPLATES.map((tpl) => (
               <button
@@ -538,8 +578,8 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                 onClick={() => setFormulaExpr(tpl.formulaExpr ?? '')}
                 className={`rounded-md border px-2 py-1 font-mono text-[10px] slice-transition-card cursor-pointer ${
                   formulaExpr === tpl.formulaExpr
-                    ? 'border-[#00c758]/45 bg-[#00c758]/14 text-[#ecebe7]'
-                    : 'border-white/[0.08] bg-[#040608] text-[#9e998e] hover:text-[#ecebe7]'
+                    ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                    : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {tpl.name}
@@ -550,7 +590,7 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                 key={c.name}
                 type="button"
                 onClick={() => setFormulaExpr(c.expr)}
-                className="rounded-md border border-white/[0.08] bg-[#040608] px-2 py-1 font-mono text-[10px] text-indigo-200 hover:border-indigo-400/40 slice-transition-card cursor-pointer"
+                className="rounded-md border border-[var(--status-ai-border)] bg-[var(--status-ai-bg)] px-2 py-1 font-mono text-[10px] text-[var(--status-ai-fg)] slice-transition-card cursor-pointer"
               >
                 spec: {c.name}
               </button>
@@ -560,7 +600,7 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                 key={c.name}
                 type="button"
                 onClick={() => setFormulaExpr(c.expr)}
-                className="rounded-md border border-rose-400/25 bg-rose-500/8 px-2 py-1 font-mono text-[10px] text-rose-200 hover:border-rose-400/45 slice-transition-card cursor-pointer"
+                className="rounded-md border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2 py-1 font-mono text-[10px] text-[var(--status-danger-fg)] slice-transition-card cursor-pointer"
               >
                 test reject: {c.expr}
               </button>
@@ -568,13 +608,12 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
             <button
               type="button"
               onClick={() => setFormulaExpr('formula.sandbox_probe + 1')}
-              className="rounded-md border border-amber-300/25 bg-amber-300/8 px-2 py-1 font-mono text-[10px] text-amber-200 hover:border-amber-300/50 slice-transition-card cursor-pointer"
+              className="rounded-md border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-2 py-1 font-mono text-[10px] text-[var(--status-warn-fg)] slice-transition-card cursor-pointer"
             >
               test DFS cycle
             </button>
           </div>
 
-          {/* Expression Editor */}
           <div>
             <label htmlFor="portal-formula-ast-input" className="sr-only">
               {isZh ? '公式表达式' : 'Formula AST expression'}
@@ -585,14 +624,13 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
               value={formulaExpr}
               onChange={(e) => setFormulaExpr(e.target.value)}
               spellCheck={false}
-              className="w-full rounded-lg border border-white/[0.12] bg-[#040608] px-3 py-2 font-mono text-xs text-[#ecebe7] focus:border-[#00c758]/60 focus:outline-none"
+              className="w-full rounded-lg border border-[var(--sp-border-strong)] bg-[var(--secondary)] px-3 py-2 font-mono text-xs text-[var(--foreground)] focus:border-[var(--signal-live)] focus:outline-none"
             />
           </div>
 
-          {/* AST Validation Status Banner */}
           {astInspection.parsed.valid && astInspection.graphCheck.valid ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#00c758]/35 bg-[#00c758]/10 px-3 py-2 font-mono text-[11px]">
-              <span className="inline-flex items-center gap-1.5 text-[#00c758]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-3 py-2 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-1.5 text-[var(--signal-live-ink)]">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   AST VALID · {astInspection.parsed.dependencies.length} dep(s)
@@ -604,7 +642,7 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
               <button
                 type="button"
                 onClick={handleSaveAsCustomColumn}
-                className="rounded border border-[#00c758]/45 bg-[#040608] px-2 py-0.5 text-[10px] text-[#ecebe7] hover:bg-[#00c758]/20 slice-transition-card cursor-pointer"
+                className="rounded border border-[var(--signal-live-border)] bg-[var(--card)] px-2 py-0.5 text-[10px] text-[var(--foreground)] hover:bg-[var(--signal-live-bg)] slice-transition-card cursor-pointer"
               >
                 {savedColNotice
                   ? isZh
@@ -616,7 +654,7 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
               </button>
             </div>
           ) : (
-            <div className="flex items-start gap-2 rounded-lg border border-rose-400/40 bg-rose-500/12 px-3 py-2 font-mono text-[11px] text-rose-200">
+            <div className="flex items-start gap-2 rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 font-mono text-[11px] text-[var(--status-danger-fg)]">
               <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0 break-words">
                 <span className="font-semibold">
@@ -627,7 +665,6 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
             </div>
           )}
 
-          {/* Live Evaluated Outputs Across Sandbox Teams */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {astInspection.perTeamResults.map(({ teamNumber, result }) => {
               const isSelected = teamNumber === sandbox.selectedTeamNumber;
@@ -636,12 +673,12 @@ export function RankingsFormulaPanel({ locale }: RankingsFormulaPanelProps) {
                   key={teamNumber}
                   className={`rounded-lg border px-2.5 py-2 font-mono text-[11px] ${
                     isSelected
-                      ? 'border-[#00c758]/45 bg-[#07090d]'
-                      : 'border-white/[0.07] bg-[#040608]'
+                      ? 'border-[var(--signal-live-border)] bg-[var(--accent)]'
+                      : 'border-[var(--sp-border-subtle)] bg-[var(--secondary)]'
                   }`}
                 >
-                  <div className="text-[10px] text-[#757168]">#{teamNumber}</div>
-                  <div className="mt-0.5 text-sm font-medium text-[#ecebe7]">
+                  <div className="text-[10px] text-[var(--muted-foreground)]">#{teamNumber}</div>
+                  <div className="mt-0.5 text-sm font-medium text-[var(--foreground)]">
                     {result.valid && result.value !== null ? result.value.toFixed(2) : 'ERR / NULL'}
                   </div>
                 </div>

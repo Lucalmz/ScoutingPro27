@@ -1,6 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePortalSandbox } from '@/sandbox/PortalSandboxContext';
-import { pickLocalized, type LocalizedText, type PortalSectionProps } from '@/types/portal';
+import {
+  pickLocalized,
+  usePortalTheme,
+  type LocalizedText,
+  type PortalSectionProps,
+} from '@/types/portal';
 import { useSliceVisibility } from './useSliceVisibility';
 import './slices.css';
 
@@ -177,28 +182,30 @@ const TELEMETRY_LOGS: readonly TelemetryLogItem[] = [
 function toneClasses(tone: GanttTaskSpec['tone']): string {
   switch (tone) {
     case 'cyan':
-      return 'border-cyan-400/35 bg-cyan-400/12 text-cyan-100';
+      return 'border-[var(--status-blue-border)] bg-[var(--status-blue-bg)] text-[var(--status-blue-fg)]';
     case 'slate':
-      return 'border-slate-200/30 bg-slate-100/10 text-[#ecebe7]';
+      return 'border-[var(--sp-border-strong)] bg-[var(--sp-tint)] text-[var(--foreground)]';
     case 'indigo':
-      return 'border-indigo-400/35 bg-indigo-400/14 text-indigo-100';
+      return 'border-[var(--status-ai-border)] bg-[var(--status-ai-bg)] text-[var(--status-ai-fg)]';
     case 'amber':
-      return 'border-amber-300/35 bg-amber-300/12 text-amber-100';
+      return 'border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-fg)]';
     case 'emerald':
-      return 'border-[#00c758]/45 bg-[#00c758]/14 text-[#ecebe7]';
+      return 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--signal-live-ink)]';
     case 'zinc':
-      return 'border-white/20 bg-white/[0.06] text-[#ecebe7]';
+      return 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--foreground)]';
   }
 }
 
 export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelineSectionProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const { isAnimationActive } = useSliceVisibility(sectionRef);
+  const { theme } = usePortalTheme();
   const sandbox = usePortalSandbox();
   const [logIndex, setLogIndex] = useState(0);
   const [rttStep, setRttStep] = useState(0);
   const svgBaseId = useId().replace(/:/g, '');
   const isZh = locale === 'zh';
+  const isDark = theme === 'dark';
 
   const liveTelemetryLogs = useMemo<readonly TelemetryLogItem[]>(() => {
     const activeRecordsCount = sandbox.records.filter((r) => !r.isDeleted).length;
@@ -211,18 +218,18 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
     const trackLine: LocalizedText =
       sandbox.guideTrack === 'zero-cloud'
         ? {
-            zh: `> 零云端 U 盘模式 · 已挂载 ${sandbox.usbFiles.length} 个数据包 (${sandbox.clientMountedEvent ? '客户端已就绪' : '待导出 .event'})`,
-            en: `> Zero-Cloud USB · ${sandbox.usbFiles.length} packet(s) (${sandbox.clientMountedEvent ? 'Client mounted' : 'Export .event'})`,
+            zh: `> 零云端自传模式 · 已封装 ${sandbox.usbFiles.length} 个数据包 (${sandbox.clientMountedEvent ? '客户端已挂载' : '可导出 .event'})`,
+            en: `> Zero-Cloud Offline · ${sandbox.usbFiles.length} packet(s) (${sandbox.clientMountedEvent ? 'Client mounted' : 'Export .event'})`,
           }
         : {
-            zh: `> 混合 P2P 中继 · 链路 ${sandbox.transportMode} · SAS ${sandbox.sasStatus.toUpperCase()} (${sandbox.sasCode})`,
-            en: `> Hybrid Relay · Link ${sandbox.transportMode} · SAS ${sandbox.sasStatus.toUpperCase()} (${sandbox.sasCode})`,
+            zh: `> 混合链路预览 · ${sandbox.transportMode} · SAS ${sandbox.sasStatus.toUpperCase()} (${sandbox.sasCode})`,
+            en: `> Hybrid Relay · ${sandbox.transportMode} · SAS ${sandbox.sasStatus.toUpperCase()} (${sandbox.sasCode})`,
           };
 
     const usbOrSigLine: LocalizedText = sandbox.lastUsbImportReport
       ? {
-          zh: `> USB 验签审计: 通过 ${sandbox.lastUsbImportReport.acceptedCount} 条 / 拦截 ${sandbox.lastUsbImportReport.droppedRecordIds.length} 条篡改`,
-          en: `> USB Gate: ${sandbox.lastUsbImportReport.acceptedCount} accepted / ${sandbox.lastUsbImportReport.droppedRecordIds.length} tampered dropped`,
+          zh: `> P-256 自传审计: 通过 ${sandbox.lastUsbImportReport.acceptedCount} 条 / 拦截 ${sandbox.lastUsbImportReport.droppedRecordIds.length} 条篡改`,
+          en: `> Transfer Gate: ${sandbox.lastUsbImportReport.acceptedCount} accepted / ${sandbox.lastUsbImportReport.droppedRecordIds.length} tampered dropped`,
         }
       : {
           zh: `> ECDSA P-256 SP27_REC_V1 验签 (${signedCount}/${activeRecordsCount} 条实时记录)`,
@@ -288,6 +295,53 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
     return liveTelemetryLogs[idx] ?? TELEMETRY_LOGS[offset]!;
   });
 
+  // Theme-adapted SVG diagram tokens
+  const svgTokens = isDark
+    ? {
+        metalFrom: '#16181d',
+        metalTo: '#07080b',
+        coreFrom: '#1a1d22',
+        coreTo: '#090b0f',
+        subFrom: '#121418',
+        subTo: '#050608',
+        pillBg: '#040608',
+        pillBorder: 'rgba(255,255,255,0.08)',
+        nodeBorder: 'rgba(255,255,255,0.10)',
+        coreBorder: 'rgba(255,255,255,0.16)',
+        specular: 'rgba(255,255,255,0.16)',
+        gridStroke: 'rgba(255,255,255,0.04)',
+        wire1: 'rgba(0, 82, 255, 0.44)',
+        wire2: 'rgba(0, 82, 255, 0.40)',
+        wire3: 'rgba(0, 82, 255, 0.33)',
+        textPrimary: '#ecebe7',
+        textBody: '#b5b0a6',
+        textMuted: '#757168',
+        signal: '#00c758',
+        portFill: '#07090d',
+      }
+    : {
+        metalFrom: '#ffffff',
+        metalTo: '#f1efe9',
+        coreFrom: '#ffffff',
+        coreTo: '#eae7de',
+        subFrom: '#ffffff',
+        subTo: '#f4f2ec',
+        pillBg: '#f1efe9',
+        pillBorder: 'rgba(17,18,20,0.10)',
+        nodeBorder: 'rgba(17,18,20,0.13)',
+        coreBorder: 'rgba(4,138,62,0.34)',
+        specular: 'rgba(255,255,255,0.9)',
+        gridStroke: 'rgba(17,18,20,0.06)',
+        wire1: 'rgba(0, 82, 255, 0.68)',
+        wire2: 'rgba(0, 82, 255, 0.58)',
+        wire3: 'rgba(0, 82, 255, 0.48)',
+        textPrimary: '#111214',
+        textBody: '#322f29',
+        textMuted: '#5c5850',
+        signal: '#047837',
+        portFill: '#ffffff',
+      };
+
   return (
     <section
       id={id}
@@ -298,12 +352,14 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
     >
       {/* Section Header */}
       <div className="max-w-5xl">
-        <div className="inline-flex items-center gap-2 text-[#9e998e]">
+        <div className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
           <span className="relative inline-flex h-2 w-2" aria-hidden="true">
             <span className="signal-dot-ring absolute inset-0 rounded-full" />
             <span className="signal-dot-core relative h-2 w-2 rounded-full" />
           </span>
-          <span className="mono-micro-label text-[#9e998e]">CRDT · WEBRTC · QR MESH</span>
+          <span className="mono-micro-label text-[var(--text-secondary)]">
+            CRDT · WEBRTC · QR MESH
+          </span>
         </div>
 
         <h2
@@ -312,15 +368,15 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
             isZh ? 'leading-[1.06]' : 'leading-[0.95]'
           }`}
         >
-          <span className="block text-[#ecebe7]">
+          <span className="block text-[var(--foreground)]">
             {isZh ? '双栈抗断网同步管线。' : 'Dual-stack mesh sync pipeline.'}
           </span>
-          <span className="block mt-1.5 bg-gradient-to-b from-white via-zinc-300 to-zinc-500 bg-clip-text text-transparent">
+          <span className="block mt-1.5 heading-metallic-line">
             {isZh ? '断联切机下仍无损合并。' : 'Lossless CRDT recovery across blackouts.'}
           </span>
         </h2>
 
-        <p className="mt-4 max-w-[64ch] text-sm sm:text-base leading-relaxed text-[#9e998e]">
+        <p className="mt-4 max-w-[64ch] text-sm sm:text-base leading-relaxed text-[var(--text-secondary)]">
           {isZh
             ? '所有终端本地零延迟写入 TinyBase 10 表 CRDT 并附加 ECDSA P-256 签名；自动沿 WebRTC、MQTT WSS 或现场二维码热切换传输，在主机掉线时借 hostEpoch 围栏防止脑裂。'
             : 'Every terminal writes locally into a 10-table TinyBase CRDT with ECDSA P-256 signatures, routes across WebRTC, MQTT WSS, or Arena QR fallback, and prevents split-brain via hostEpoch fencing.'}
@@ -330,33 +386,33 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
       {/* Coded UI Slice A — SVG Multi-Node Sync Pipeline */}
       <div className="mt-10 double-bezel">
         <div className="double-bezel-inner surface-machined-card overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#040608]/90 px-4 sm:px-6 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] bg-[var(--secondary)]/90 px-4 sm:px-6 py-3">
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1.5" aria-hidden="true">
-                <span className="h-2 w-2 rounded-full bg-white/25" />
-                <span className="h-2 w-2 rounded-full bg-white/15" />
-                <span className="h-2 w-2 rounded-full bg-white/10" />
+                <span className="h-2 w-2 rounded-full bg-[var(--muted-foreground)]/50" />
+                <span className="h-2 w-2 rounded-full bg-[var(--muted-foreground)]/35" />
+                <span className="h-2 w-2 rounded-full bg-[var(--muted-foreground)]/20" />
               </span>
-              <span className="mono-micro-label text-[#9e998e]">
+              <span className="mono-micro-label text-[var(--text-secondary)]">
                 {isZh ? 'SLICE A · 多节点同步拓扑' : 'SLICE A · MULTI-NODE SYNC PIPELINE'}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono text-[#a8a39a]">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00c758]/35 bg-[#00c758]/10 px-2.5 py-1">
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono text-[var(--text-body)]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-2.5 py-1">
                 <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
                   <span className="signal-dot-ring absolute inset-0 rounded-full" />
                   <span className="signal-dot-core relative h-1.5 w-1.5 rounded-full" />
                 </span>
-                <span className="text-[#00c758]">LIVE</span>
-                <span className="text-[#ecebe7]">{liveTrackLabel}</span>
-                <span className="text-[#9e998e]">· {activeRecordCount} rec</span>
+                <span className="text-[var(--signal-live-ink)] font-semibold">LIVE</span>
+                <span className="text-[var(--foreground)]">{liveTrackLabel}</span>
+                <span className="text-[var(--text-secondary)]">· {activeRecordCount} rec</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-1">
-                <span className="text-[#ecebe7]">prometheus-sync</span>
-                <span className="text-[#757168]">minRTT {activeRtt}</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sp-border)] bg-[var(--accent)] px-2.5 py-1">
+                <span className="text-[var(--foreground)]">prometheus-sync</span>
+                <span className="text-[var(--muted-foreground)]">minRTT {activeRtt}</span>
               </span>
-              <span className="hidden sm:inline-flex items-center rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-1 text-[#9e998e]">
+              <span className="hidden sm:inline-flex items-center rounded-full border border-[var(--sp-border)] bg-[var(--accent)] px-2.5 py-1 text-[var(--text-secondary)]">
                 {sandbox.guideTrack === 'zero-cloud'
                   ? `USB: ${sandbox.usbFiles.length} pkg`
                   : `SAS: ${sandbox.sasStatus.toUpperCase()} · ${sandbox.sasCode}`}
@@ -364,7 +420,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
             </div>
           </div>
 
-          <div className="ui-bottom-fade bg-[#020204]/75">
+          <div className="ui-bottom-fade bg-[var(--card)]/80">
             {/* Desktop (>=1024px) Hand-Coded SVG Multi-Node Pipeline */}
             <div className="hidden lg:block px-5 pt-6 pb-8">
               <svg
@@ -379,20 +435,19 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
               >
                 <defs>
                   <linearGradient id={`${svgBaseId}-metal`} x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#16181d" stopOpacity="0.98" />
-                    <stop offset="100%" stopColor="#07080b" stopOpacity="0.98" />
+                    <stop offset="0%" stopColor={svgTokens.metalFrom} stopOpacity="0.98" />
+                    <stop offset="100%" stopColor={svgTokens.metalTo} stopOpacity="0.98" />
                   </linearGradient>
                   <linearGradient id={`${svgBaseId}-core`} x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#1a1d22" stopOpacity="0.99" />
-                    <stop offset="100%" stopColor="#090b0f" stopOpacity="0.99" />
+                    <stop offset="0%" stopColor={svgTokens.coreFrom} stopOpacity="0.99" />
+                    <stop offset="100%" stopColor={svgTokens.coreTo} stopOpacity="0.99" />
                   </linearGradient>
                   <linearGradient id={`${svgBaseId}-sub`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#121418" stopOpacity="0.96" />
-                    <stop offset="100%" stopColor="#050608" stopOpacity="0.98" />
+                    <stop offset="0%" stopColor={svgTokens.subFrom} stopOpacity="0.96" />
+                    <stop offset="100%" stopColor={svgTokens.subTo} stopOpacity="0.98" />
                   </linearGradient>
                 </defs>
 
-                {/* Faint blueprint grid columns */}
                 {[127, 414, 752, 1052].map((gx) => (
                   <line
                     key={gx}
@@ -400,28 +455,26 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     y1={12}
                     x2={gx}
                     y2={358}
-                    stroke="rgba(255,255,255,0.04)"
+                    stroke={svgTokens.gridStroke}
                     strokeWidth="1"
                     strokeDasharray="3 5"
                   />
                 ))}
 
-                {/* Connecting dashed wires (rgba(0, 82, 255, 0.32-0.45)) */}
+                {/* Connecting dashed wires (rgba(0, 82, 255, ...)) */}
                 <g fill="none" strokeLinecap="round">
-                  {/* Col 1 -> Col 2 */}
                   <line
                     x1="234"
                     y1="178"
                     x2="282"
                     y2="178"
-                    stroke="rgba(0, 82, 255, 0.44)"
+                    stroke={svgTokens.wire1}
                     strokeWidth="1.5"
                     strokeDasharray="4 4"
                   />
-                  {/* Col 2 -> Col 3 (3-layer mesh fan-out) */}
                   <path
                     d="M 546 178 C 580 178, 578 66, 612 66"
-                    stroke="rgba(0, 82, 255, 0.42)"
+                    stroke={svgTokens.wire1}
                     strokeWidth="1.5"
                     strokeDasharray="4 4"
                   />
@@ -430,20 +483,19 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     y1="178"
                     x2="612"
                     y2="178"
-                    stroke="rgba(0, 82, 255, 0.44)"
+                    stroke={svgTokens.wire1}
                     strokeWidth="1.5"
                     strokeDasharray="4 4"
                   />
                   <path
                     d="M 546 178 C 580 178, 578 290, 612 290"
-                    stroke="rgba(0, 82, 255, 0.34)"
+                    stroke={svgTokens.wire3}
                     strokeWidth="1.5"
                     strokeDasharray="4 4"
                   />
-                  {/* Col 3 -> Col 4 (convergence) */}
                   <path
                     d="M 892 66 C 920 66, 916 178, 944 178"
-                    stroke="rgba(0, 82, 255, 0.42)"
+                    stroke={svgTokens.wire1}
                     strokeWidth="1.5"
                     strokeDasharray="4 4"
                   />
@@ -452,40 +504,21 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     y1="178"
                     x2="944"
                     y2="178"
-                    stroke="rgba(0, 82, 255, 0.40)"
+                    stroke={svgTokens.wire2}
                     strokeWidth="1.5"
                     strokeDasharray="4 4"
                   />
                   <path
                     d="M 892 290 C 920 290, 916 178, 944 178"
-                    stroke="rgba(0, 82, 255, 0.33)"
+                    stroke={svgTokens.wire3}
                     strokeWidth="1.5"
                     strokeDasharray="4 4"
                   />
                 </g>
 
-                {/* Composited traveling photon ticks along horizontal buses */}
-                <circle
-                  cx="248"
-                  cy="178"
-                  r="2.4"
-                  fill="#00c758"
-                  className="slice-wire-photon"
-                />
-                <circle
-                  cx="562"
-                  cy="178"
-                  r="2.4"
-                  fill="#60a5fa"
-                  className="slice-wire-photon"
-                />
-                <circle
-                  cx="902"
-                  cy="178"
-                  r="2.4"
-                  fill="#00c758"
-                  className="slice-wire-photon"
-                />
+                <circle cx="248" cy="178" r="2.4" fill={svgTokens.signal} className="slice-wire-photon" />
+                <circle cx="562" cy="178" r="2.4" fill="#2563eb" className="slice-wire-photon" />
+                <circle cx="902" cy="178" r="2.4" fill={svgTokens.signal} className="slice-wire-photon" />
 
                 {/* NODE 1: Bleacher PWA / Pit Client */}
                 <g transform="translate(20, 102)">
@@ -494,88 +527,32 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     height="152"
                     rx="11"
                     fill={`url(#${svgBaseId}-metal)`}
-                    stroke="rgba(255,255,255,0.10)"
+                    stroke={svgTokens.nodeBorder}
                     strokeWidth="1"
                   />
-                  <line
-                    x1="12"
-                    y1="1"
-                    x2="202"
-                    y2="1"
-                    stroke="rgba(255,255,255,0.16)"
-                    strokeWidth="1"
-                  />
-                  <text
-                    x="16"
-                    y="24"
-                    fill="#757168"
-                    fontFamily="var(--font-mono)"
-                    fontSize="9.5"
-                    letterSpacing="1.4"
-                  >
+                  <line x1="12" y1="1" x2="202" y2="1" stroke={svgTokens.specular} strokeWidth="1" />
+                  <text x="16" y="24" fill={svgTokens.textMuted} fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.4">
                     01 · EDGE TERMINAL
                   </text>
-                  <text
-                    x="16"
-                    y="48"
-                    fill="#ecebe7"
-                    fontFamily="var(--font-sans)"
-                    fontSize="14"
-                    fontWeight="600"
-                  >
+                  <text x="16" y="48" fill={svgTokens.textPrimary} fontFamily="var(--font-sans)" fontSize="14" fontWeight="600">
                     Bleacher PWA / Pit Client
                   </text>
-                  <text
-                    x="16"
-                    y="68"
-                    fill="#9e998e"
-                    fontFamily="var(--font-sans)"
-                    fontSize="11.5"
-                  >
+                  <text x="16" y="68" fill={svgTokens.textMuted} fontFamily="var(--font-sans)" fontSize="11.5">
                     {isZh ? 'Vue 3.5 · 离线优先写入' : 'Vue 3.5 · Local-first write'}
                   </text>
-                  <rect
-                    x="16"
-                    y="86"
-                    width="182"
-                    height="24"
-                    rx="5"
-                    fill="#040608"
-                    stroke="rgba(255,255,255,0.08)"
-                  />
-                  <text
-                    x="24"
-                    y="102"
-                    fill="#a8a39a"
-                    fontFamily="var(--font-mono)"
-                    fontSize="10"
-                  >
+                  <rect x="16" y="86" width="182" height="24" rx="5" fill={svgTokens.pillBg} stroke={svgTokens.pillBorder} />
+                  <text x="24" y="102" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="10">
                     Workbox · 126 precached
                   </text>
-                  <rect
-                    x="16"
-                    y="116"
-                    width="182"
-                    height="24"
-                    rx="5"
-                    fill="#040608"
-                    stroke="rgba(255,255,255,0.08)"
-                  />
-                  <text
-                    x="24"
-                    y="132"
-                    fill="#a8a39a"
-                    fontFamily="var(--font-mono)"
-                    fontSize="10"
-                  >
+                  <rect x="16" y="116" width="182" height="24" rx="5" fill={svgTokens.pillBg} stroke={svgTokens.pillBorder} />
+                  <text x="24" y="132" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="10">
                     IndexedDB · 5-Step / Pit
                   </text>
-                  <circle cx="214" cy="76" r="3.5" fill="#07090d" stroke="rgba(0,82,255,0.75)" strokeWidth="1.5" />
+                  <circle cx="214" cy="76" r="3.5" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
                 </g>
 
-                {/* NODE 2: Core Active Node (TinyBase 10-Table CRDT + ECDSA P-256 + 3-RTT HLC) */}
+                {/* NODE 2: Core Active Node */}
                 <g transform="translate(282, 80)">
-                  {/* Breathing pulse halo (composited transform + opacity only) */}
                   <rect
                     x="-4"
                     y="-4"
@@ -583,7 +560,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     height="204"
                     rx="14"
                     fill="none"
-                    stroke="#00c758"
+                    stroke={svgTokens.signal}
                     strokeOpacity="0.48"
                     strokeWidth="1.25"
                     className="slice-node-ring"
@@ -593,267 +570,113 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     height="196"
                     rx="11"
                     fill={`url(#${svgBaseId}-core)`}
-                    stroke="rgba(255,255,255,0.16)"
+                    stroke={svgTokens.coreBorder}
                     strokeWidth="1"
                   />
-                  <line
-                    x1="12"
-                    y1="1"
-                    x2="252"
-                    y2="1"
-                    stroke="rgba(255,255,255,0.22)"
-                    strokeWidth="1"
-                  />
-                  <circle
-                    cx="20"
-                    cy="22"
-                    r="4"
-                    fill="#00c758"
-                    className="slice-node-breathe"
-                  />
-                  <text
-                    x="32"
-                    y="25.5"
-                    fill="#00c758"
-                    fontFamily="var(--font-mono)"
-                    fontSize="9.5"
-                    letterSpacing="1.3"
-                  >
+                  <line x1="12" y1="1" x2="252" y2="1" stroke={svgTokens.specular} strokeWidth="1" />
+                  <circle cx="20" cy="22" r="4" fill={svgTokens.signal} className="slice-node-breathe" />
+                  <text x="32" y="25.5" fill={svgTokens.signal} fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.3">
                     ACTIVE CORE · PROMETHEUS-SYNC
                   </text>
-                  <text
-                    x="16"
-                    y="50"
-                    fill="#ecebe7"
-                    fontFamily="var(--font-sans)"
-                    fontSize="14.5"
-                    fontWeight="600"
-                  >
+                  <text x="16" y="50" fill={svgTokens.textPrimary} fontFamily="var(--font-sans)" fontSize="14.5" fontWeight="600">
                     TinyBase 10-Table CRDT
                   </text>
-                  <text
-                    x="16"
-                    y="70"
-                    fill="#b5b0a6"
-                    fontFamily="var(--font-mono)"
-                    fontSize="11"
-                  >
+                  <text x="16" y="70" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="11">
                     + ECDSA P-256 (SP27_REC_V1)
                   </text>
-                  <rect
-                    x="16"
-                    y="86"
-                    width="232"
-                    height="26"
-                    rx="5"
-                    fill="#040608"
-                    stroke="rgba(0,199,88,0.28)"
-                  />
-                  <text
-                    x="25"
-                    y="103"
-                    fill="#ecebe7"
-                    fontFamily="var(--font-mono)"
-                    fontSize="10"
-                  >
+                  <rect x="16" y="86" width="232" height="26" rx="5" fill={svgTokens.pillBg} stroke={svgTokens.signal} strokeOpacity="0.35" />
+                  <text x="25" y="103" fill={svgTokens.textPrimary} fontFamily="var(--font-mono)" fontSize="10">
                     3-RTT HLC · performance.now()
                   </text>
-                  <rect
-                    x="16"
-                    y="118"
-                    width="232"
-                    height="26"
-                    rx="5"
-                    fill="#040608"
-                    stroke="rgba(255,255,255,0.08)"
-                  />
-                  <text
-                    x="25"
-                    y="135"
-                    fill="#a8a39a"
-                    fontFamily="var(--font-mono)"
-                    fontSize="10"
-                  >
+                  <rect x="16" y="118" width="232" height="26" rx="5" fill={svgTokens.pillBg} stroke={svgTokens.pillBorder} />
+                  <text x="25" y="135" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="10">
                     64 KiB Dual-Lane · 16 KiB Chunks
                   </text>
-                  <rect
-                    x="16"
-                    y="150"
-                    width="232"
-                    height="26"
-                    rx="5"
-                    fill="#040608"
-                    stroke="rgba(255,255,255,0.08)"
-                  />
-                  <text
-                    x="25"
-                    y="167"
-                    fill="#a8a39a"
-                    fontFamily="var(--font-mono)"
-                    fontSize="10"
-                  >
+                  <rect x="16" y="150" width="232" height="26" rx="5" fill={svgTokens.pillBg} stroke={svgTokens.pillBorder} />
+                  <text x="25" y="167" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="10">
                     {isZh ? '拒绝 >300s 未来时钟偏移包' : 'Reject >300s future HLC skew'}
                   </text>
-                  <circle cx="0" cy="98" r="3.5" fill="#07090d" stroke="rgba(0,82,255,0.75)" strokeWidth="1.5" />
-                  <circle cx="264" cy="98" r="3.5" fill="#07090d" stroke="rgba(0,82,255,0.75)" strokeWidth="1.5" />
+                  <circle cx="0" cy="98" r="3.5" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
+                  <circle cx="264" cy="98" r="3.5" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
                 </g>
 
-                {/* NODE 3A: Layer 1 WebRTC PortMapper */}
+                {/* NODE 3A */}
                 <g transform="translate(612, 24)">
-                  <rect
-                    width="280"
-                    height="84"
-                    rx="10"
-                    fill={`url(#${svgBaseId}-sub)`}
-                    stroke="rgba(255,255,255,0.10)"
-                    strokeWidth="1"
-                  />
-                  <line x1="10" y1="1" x2="270" y2="1" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
-                  <text x="14" y="21" fill="#757168" fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.2">
+                  <rect width="280" height="84" rx="10" fill={`url(#${svgBaseId}-sub)`} stroke={svgTokens.nodeBorder} strokeWidth="1" />
+                  <line x1="10" y1="1" x2="270" y2="1" stroke={svgTokens.specular} strokeWidth="1" />
+                  <text x="14" y="21" fill={svgTokens.textMuted} fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.2">
                     L1 · WEBRTC DIRECT UDP
                   </text>
-                  <text x="14" y="43" fill="#ecebe7" fontFamily="var(--font-sans)" fontSize="13.5" fontWeight="600">
+                  <text x="14" y="43" fill={svgTokens.textPrimary} fontFamily="var(--font-sans)" fontSize="13.5" fontWeight="600">
                     PortMapper 50000-50009/UDP
                   </text>
-                  <text x="14" y="64" fill="#9e998e" fontFamily="var(--font-mono)" fontSize="10">
+                  <text x="14" y="64" fill={svgTokens.textMuted} fontFamily="var(--font-mono)" fontSize="10">
                     UPnP / NAT-PMP / PCP (12s) · NIC Bind
                   </text>
-                  <circle cx="0" cy="42" r="3" fill="#07090d" stroke="rgba(0,82,255,0.7)" strokeWidth="1.5" />
-                  <circle cx="280" cy="42" r="3" fill="#07090d" stroke="rgba(0,82,255,0.7)" strokeWidth="1.5" />
+                  <circle cx="0" cy="42" r="3" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
+                  <circle cx="280" cy="42" r="3" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
                 </g>
 
-                {/* NODE 3B: Layer 2 MQTT WSS + VirtualDataChannel */}
+                {/* NODE 3B */}
                 <g transform="translate(612, 136)">
-                  <rect
-                    width="280"
-                    height="84"
-                    rx="10"
-                    fill={`url(#${svgBaseId}-sub)`}
-                    stroke="rgba(255,255,255,0.10)"
-                    strokeWidth="1"
-                  />
-                  <line x1="10" y1="1" x2="270" y2="1" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
-                  <text x="14" y="21" fill="#757168" fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.2">
+                  <rect width="280" height="84" rx="10" fill={`url(#${svgBaseId}-sub)`} stroke={svgTokens.nodeBorder} strokeWidth="1" />
+                  <line x1="10" y1="1" x2="270" y2="1" stroke={svgTokens.specular} strokeWidth="1" />
+                  <text x="14" y="21" fill={svgTokens.textMuted} fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.2">
                     L2 · 3.8S ENCRYPTED TUNNEL
                   </text>
-                  <text x="14" y="43" fill="#ecebe7" fontFamily="var(--font-sans)" fontSize="13.5" fontWeight="600">
+                  <text x="14" y="43" fill={svgTokens.textPrimary} fontFamily="var(--font-sans)" fontSize="13.5" fontWeight="600">
                     MQTT WSS + VirtualDataChannel
                   </text>
-                  <text x="14" y="64" fill="#9e998e" fontFamily="var(--font-mono)" fontSize="10">
+                  <text x="14" y="64" fill={svgTokens.textMuted} fontFamily="var(--font-mono)" fontSize="10">
                     emqx -&gt; hivemq · AES-256-GCM · startDrain
                   </text>
-                  <circle cx="0" cy="42" r="3" fill="#07090d" stroke="rgba(0,82,255,0.7)" strokeWidth="1.5" />
-                  <circle cx="280" cy="42" r="3" fill="#07090d" stroke="rgba(0,82,255,0.7)" strokeWidth="1.5" />
+                  <circle cx="0" cy="42" r="3" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
+                  <circle cx="280" cy="42" r="3" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
                 </g>
 
-                {/* NODE 3C: Layer 3 LAN QR / Air-Gapped USB */}
+                {/* NODE 3C */}
                 <g transform="translate(612, 248)">
-                  <rect
-                    width="280"
-                    height="84"
-                    rx="10"
-                    fill={`url(#${svgBaseId}-sub)`}
-                    stroke="rgba(255,255,255,0.10)"
-                    strokeWidth="1"
-                  />
-                  <line x1="10" y1="1" x2="270" y2="1" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
-                  <text x="14" y="21" fill="#757168" fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.2">
+                  <rect width="280" height="84" rx="10" fill={`url(#${svgBaseId}-sub)`} stroke={svgTokens.nodeBorder} strokeWidth="1" />
+                  <line x1="10" y1="1" x2="270" y2="1" stroke={svgTokens.specular} strokeWidth="1" />
+                  <text x="14" y="21" fill={svgTokens.textMuted} fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.2">
                     L3 · ZERO-INTERNET FALLBACK
                   </text>
-                  <text x="14" y="43" fill="#ecebe7" fontFamily="var(--font-sans)" fontSize="13.5" fontWeight="600">
+                  <text x="14" y="43" fill={svgTokens.textPrimary} fontFamily="var(--font-sans)" fontSize="13.5" fontWeight="600">
                     LAN QR (:8080) &amp; USB .event/.info
                   </text>
-                  <text x="14" y="64" fill="#9e998e" fontFamily="var(--font-mono)" fontSize="10">
+                  <text x="14" y="64" fill={svgTokens.textMuted} fontFamily="var(--font-mono)" fontSize="10">
                     WS /ws/signal/{'{room}'} · Air-Gapped
                   </text>
-                  <circle cx="0" cy="42" r="3" fill="#07090d" stroke="rgba(0,82,255,0.7)" strokeWidth="1.5" />
-                  <circle cx="280" cy="42" r="3" fill="#07090d" stroke="rgba(0,82,255,0.7)" strokeWidth="1.5" />
+                  <circle cx="0" cy="42" r="3" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
+                  <circle cx="280" cy="42" r="3" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
                 </g>
 
-                {/* NODE 4: Javalin 7.2 + H2 Flyway V11 + hostEpoch */}
+                {/* NODE 4 */}
                 <g transform="translate(944, 88)">
-                  <rect
-                    width="216"
-                    height="180"
-                    rx="11"
-                    fill={`url(#${svgBaseId}-metal)`}
-                    stroke="rgba(255,255,255,0.10)"
-                    strokeWidth="1"
-                  />
-                  <line
-                    x1="12"
-                    y1="1"
-                    x2="204"
-                    y2="1"
-                    stroke="rgba(255,255,255,0.16)"
-                    strokeWidth="1"
-                  />
-                  <text
-                    x="16"
-                    y="24"
-                    fill="#757168"
-                    fontFamily="var(--font-mono)"
-                    fontSize="9.5"
-                    letterSpacing="1.3"
-                  >
+                  <rect width="216" height="180" rx="11" fill={`url(#${svgBaseId}-metal)`} stroke={svgTokens.nodeBorder} strokeWidth="1" />
+                  <line x1="12" y1="1" x2="204" y2="1" stroke={svgTokens.specular} strokeWidth="1" />
+                  <text x="16" y="24" fill={svgTokens.textMuted} fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.3">
                     04 · HOST PERSISTENCE
                   </text>
-                  <text
-                    x="16"
-                    y="48"
-                    fill="#ecebe7"
-                    fontFamily="var(--font-sans)"
-                    fontSize="14"
-                    fontWeight="600"
-                  >
+                  <text x="16" y="48" fill={svgTokens.textPrimary} fontFamily="var(--font-sans)" fontSize="14" fontWeight="600">
                     Javalin 7.2 + H2 V11
                   </text>
-                  <text
-                    x="16"
-                    y="68"
-                    fill="#b5b0a6"
-                    fontFamily="var(--font-mono)"
-                    fontSize="11"
-                  >
+                  <text x="16" y="68" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="11">
                     + hostEpoch Fencing
                   </text>
-                  <rect
-                    x="16"
-                    y="86"
-                    width="184"
-                    height="25"
-                    rx="5"
-                    fill="#040608"
-                    stroke="rgba(255,255,255,0.08)"
-                  />
-                  <text x="24" y="102" fill="#a8a39a" fontFamily="var(--font-mono)" fontSize="9.8">
+                  <rect x="16" y="86" width="184" height="25" rx="5" fill={svgTokens.pillBg} stroke={svgTokens.pillBorder} />
+                  <text x="24" y="102" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="9.8">
                     127.0.0.1 H2 · Flyway V11
                   </text>
-                  <rect
-                    x="16"
-                    y="116"
-                    width="184"
-                    height="25"
-                    rx="5"
-                    fill="#040608"
-                    stroke="rgba(255,255,255,0.08)"
-                  />
-                  <text x="24" y="132" fill="#a8a39a" fontFamily="var(--font-mono)" fontSize="9.8">
+                  <rect x="16" y="116" width="184" height="25" rx="5" fill={svgTokens.pillBg} stroke={svgTokens.pillBorder} />
+                  <text x="24" y="132" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="9.8">
                     dirtyRows -&gt; 6 H2 Tables
                   </text>
-                  <rect
-                    x="16"
-                    y="146"
-                    width="184"
-                    height="25"
-                    rx="5"
-                    fill="#040608"
-                    stroke="rgba(255,255,255,0.08)"
-                  />
-                  <text x="24" y="162" fill="#a8a39a" fontFamily="var(--font-mono)" fontSize="9.8">
+                  <rect x="16" y="146" width="184" height="25" rx="5" fill={svgTokens.pillBg} stroke={svgTokens.pillBorder} />
+                  <text x="24" y="162" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="9.8">
                     1500ms Probe · Witness Relay
                   </text>
-                  <circle cx="0" cy="90" r="3.5" fill="#07090d" stroke="rgba(0,82,255,0.75)" strokeWidth="1.5" />
+                  <circle cx="0" cy="90" r="3.5" fill={svgTokens.portFill} stroke={svgTokens.wire1} strokeWidth="1.5" />
                 </g>
               </svg>
             </div>
@@ -865,28 +688,28 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                   <div
                     className={`rounded-lg border p-3.5 ${
                       stage.active
-                        ? 'border-[#00c758]/35 bg-[#07090d]'
-                        : 'border-white/[0.09] bg-[#040608]/90'
-                    } shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]`}
+                        ? 'border-[var(--signal-live-border)] bg-[var(--accent)]'
+                        : 'border-[var(--sp-border)] bg-[var(--secondary)]/90'
+                    } shadow-[inset_0_1px_0_var(--specular-highlight)]`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="mono-micro-label text-[#757168]">{stage.code}</span>
+                      <span className="mono-micro-label text-[var(--muted-foreground)]">{stage.code}</span>
                       {stage.active ? (
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-[#00c758]">
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-[var(--signal-live-ink)]">
                           <span className="signal-dot-core h-1.5 w-1.5 rounded-full" aria-hidden="true" />
                           <span>3-RTT HLC</span>
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1.5 text-sm font-medium text-[#ecebe7]">
+                    <p className="mt-1.5 text-sm font-medium text-[var(--foreground)]">
                       {pickLocalized(stage.title, locale)}
                     </p>
-                    <p className="mt-1 text-xs font-mono text-[#9e998e] break-words">
+                    <p className="mt-1 text-xs font-mono text-[var(--text-secondary)] break-words">
                       {stage.detail}
                     </p>
                   </div>
                   {index < PIPELINE_MOBILE_STAGES.length - 1 ? (
-                    <div className="ml-5 h-3.5 border-l border-dashed border-[rgba(0,82,255,0.45)]" aria-hidden="true" />
+                    <div className="ml-5 h-3.5 border-l border-dashed border-[rgba(0,82,255,0.5)]" aria-hidden="true" />
                   ) : null}
                 </div>
               ))}
@@ -898,14 +721,14 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
       {/* Coded UI Slice B — Match Cycle & Audit Gantt w/ SVG Bezier Curve */}
       <div className="mt-7 double-bezel">
         <div className="double-bezel-inner surface-machined-card overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#040608]/90 px-4 sm:px-6 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] bg-[var(--secondary)]/90 px-4 sm:px-6 py-3">
             <div className="flex items-center gap-3">
-              <span className="mono-micro-label text-[#9e998e]">
+              <span className="mono-micro-label text-[var(--text-secondary)]">
                 {isZh ? 'SLICE B · 赛事周期与审计甘特切片' : 'SLICE B · MATCH CYCLE & AUDIT GANTT'}
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] font-mono text-[#9e998e]">
-              <span className="rounded border border-white/[0.08] bg-[#07090d] px-2 py-0.5 text-[#ecebe7]">
+            <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-secondary)]">
+              <span className="rounded border border-[var(--sp-border)] bg-[var(--accent)] px-2 py-0.5 text-[var(--foreground)]">
                 #{sandbox.selectedTeamNumber} · {activeRecordCount} rec
               </span>
               <span>
@@ -924,20 +747,20 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
             {/* Left Mini Sidebar */}
             <aside
               aria-label={isZh ? '同步侧栏与实时脉冲' : 'Sync sidebar and live pulse'}
-              className="border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#040608]/75 p-4 flex flex-col justify-between gap-4"
+              className="border-b lg:border-b-0 lg:border-r border-[var(--sp-border)] bg-[var(--secondary)]/85 p-4 flex flex-col justify-between gap-4"
             >
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between rounded-md border border-white/[0.10] bg-white/[0.05] px-3 py-2 text-xs text-[#ecebe7]">
+                <div className="flex items-center justify-between rounded-md border border-[var(--sp-border)] bg-[var(--sp-tint)] px-3 py-2 text-xs text-[var(--foreground)]">
                   <span className="font-medium">Inbox · Audit</span>
-                  <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] text-[#b5b0a6]">
-                    5
+                  <span className="rounded bg-[var(--sp-tint-hover)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-body)]">
+                    {Math.max(sandbox.discrepancies.length, 5)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between rounded-md px-3 py-2 text-xs text-[#9e998e]">
+                <div className="flex items-center justify-between rounded-md px-3 py-2 text-xs text-[var(--text-secondary)]">
                   <span>My Scouts</span>
-                  <span className="font-mono text-[10px] text-[#757168]">8 active</span>
+                  <span className="font-mono text-[10px] text-[var(--muted-foreground)]">8 active</span>
                 </div>
-                <div className="flex items-center justify-between rounded-md border border-[#00c758]/20 bg-[#00c758]/[0.06] px-3 py-2 text-xs text-[#ecebe7]">
+                <div className="flex items-center justify-between rounded-md border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-3 py-2 text-xs text-[var(--foreground)]">
                   <span className="inline-flex items-center gap-2">
                     <span className="relative inline-flex h-2 w-2" aria-hidden="true">
                       <span className="signal-dot-ring absolute inset-0 rounded-full" />
@@ -945,15 +768,15 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     </span>
                     <span className="font-medium">Live Pulse</span>
                   </span>
-                  <span className="mono-micro-label text-[#00c758]">2.8S</span>
+                  <span className="mono-micro-label text-[var(--signal-live-ink)]">2.8S</span>
                 </div>
               </div>
 
-              {/* Rotating Telemetry Log Stream (every ~2.8s when near viewport) */}
-              <div className="rounded-lg border border-white/[0.08] bg-[#020204] p-3">
+              {/* Rotating Telemetry Log Stream */}
+              <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--card)] p-3">
                 <div className="flex items-center justify-between">
-                  <span className="mono-micro-label text-[#757168]">TELEMETRY LOG</span>
-                  <span className="font-mono text-[10px] text-[#757168]">
+                  <span className="mono-micro-label text-[var(--muted-foreground)]">TELEMETRY LOG</span>
+                  <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
                     {visibleLogs[0]?.time}
                   </span>
                 </div>
@@ -962,7 +785,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     <p
                       key={`${entry.id}-${idx === 0 ? logIndex : 'static'}`}
                       className={`font-mono text-[11px] leading-[1.35] break-words ${
-                        idx === 0 ? 'slice-log-enter text-[#ecebe7]' : 'text-[#757168]'
+                        idx === 0 ? 'slice-log-enter text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'
                       }`}
                     >
                       {pickLocalized(entry.line, locale)}
@@ -973,24 +796,21 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
             </aside>
 
             {/* Right Gantt Area */}
-            <div className="bg-[#020204]/70">
+            <div className="bg-[var(--card)]/75">
               {/* Desktop (>=1024px) Full Live Gantt w/ SVG Dashed Grid + Curved SVG Bezier */}
               <div className="hidden lg:block ui-bottom-fade px-5 pt-4 pb-6">
-                {/* 7-column match grid header */}
-                <div className="slice-grid-columns-7 border-b border-white/[0.08] pb-2.5">
+                <div className="slice-grid-columns-7 border-b border-[var(--sp-border)] pb-2.5">
                   {GANTT_COLUMNS.map((col) => (
                     <div
                       key={col}
-                      className="text-center font-mono text-[10px] tracking-[0.14em] text-[#757168]"
+                      className="text-center font-mono text-[10px] tracking-[0.14em] text-[var(--muted-foreground)]"
                     >
                       {col}
                     </div>
                   ))}
                 </div>
 
-                {/* Gantt Track (6 rows x 46px = 276px + 34px feather buffer) */}
                 <div className="relative h-[310px]">
-                  {/* Vertical SVG dashed column grid */}
                   <svg
                     viewBox="0 0 700 310"
                     preserveAspectRatio="none"
@@ -1004,7 +824,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                         y1={0}
                         x2={vx}
                         y2={310}
-                        stroke="rgba(255, 255, 255, 0.08)"
+                        stroke={svgTokens.gridStroke}
                         strokeWidth="1"
                         strokeDasharray="3 4"
                         vectorEffect="non-scaling-stroke"
@@ -1012,74 +832,67 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     ))}
                   </svg>
 
-                  {/* Curved SVG Bezier Dependency Overlay */}
                   <svg
                     viewBox="0 0 1000 310"
                     preserveAspectRatio="none"
                     className="pointer-events-none absolute inset-0 h-full w-full z-10"
                     aria-hidden="true"
                   >
-                    {/* Q14 Teleop (row 1 end x=520, y=69) -> Predict Cycle (row 2 start x=380, y=115) */}
                     <path
                       d="M 520 69 C 585 69, 325 115, 380 115"
                       fill="none"
-                      stroke="rgba(0, 82, 255, 0.62)"
+                      stroke={svgTokens.wire1}
                       strokeWidth="1.6"
                       vectorEffect="non-scaling-stroke"
                     />
-                    {/* Predict Cycle (row 2 end x=780, y=115) -> Brag Index (row 3 start x=540, y=161) */}
                     <path
                       d="M 780 115 C 845 115, 485 161, 540 161"
                       fill="none"
-                      stroke="rgba(0, 199, 88, 0.52)"
+                      stroke={svgTokens.signal}
+                      strokeOpacity="0.65"
                       strokeWidth="1.5"
                       strokeDasharray="5 4"
                       vectorEffect="non-scaling-stroke"
                     />
-                    {/* 4-Digit SAS Verify (row 4 end x=440, y=207) -> Pit Battery Guard (row 5 start x=400, y=253) */}
                     <path
                       d="M 440 207 C 485 207, 355 253, 400 253"
                       fill="none"
-                      stroke="rgba(236, 235, 231, 0.28)"
+                      stroke={isDark ? 'rgba(236, 235, 231, 0.28)' : 'rgba(17, 18, 20, 0.30)'}
                       strokeWidth="1.25"
                       vectorEffect="non-scaling-stroke"
                     />
                   </svg>
 
-                  {/* Crisp circular Bezier endpoint anchors (HTML spans prevent SVG non-uniform scaling) */}
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute z-20 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#60a5fa] bg-[#020204]"
+                    className="pointer-events-none absolute z-20 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#2563eb] bg-[var(--card)]"
                     style={{ left: '52%', top: '69px' }}
                   />
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute z-20 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#00c758] bg-[#020204]"
+                    className="pointer-events-none absolute z-20 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--signal-live)] bg-[var(--card)]"
                     style={{ left: '38%', top: '115px' }}
                   />
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute z-20 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-300 bg-[#020204]"
+                    className="pointer-events-none absolute z-20 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-500 bg-[var(--card)]"
                     style={{ left: '54%', top: '161px' }}
                   />
 
-                  {/* 6 Gantt Task Bars + Fading Dashed Trails */}
                   <div className="relative z-10">
                     {GANTT_TASKS.map((task) => (
-                      <div key={task.id} className="relative h-[46px] border-b border-white/[0.04]">
-                        {/* Fading dashed trail */}
+                      <div key={task.id} className="relative h-[46px] border-b border-[var(--sp-border-subtle)]">
                         <div
                           aria-hidden="true"
-                          className="slice-trail-fade absolute top-1/2 -translate-y-1/2 border-t border-dashed border-white/25"
+                          className="slice-trail-fade absolute top-1/2 -translate-y-1/2 border-t border-dashed border-[var(--sp-border-strong)]"
                           style={{
                             left: `${task.leftPct + task.widthPct}%`,
                             width: `${task.trailPct}%`,
                           }}
                         />
 
-                        {/* Task Bar */}
                         <div
-                          className={`absolute top-1/2 -translate-y-1/2 h-[30px] rounded-md border px-2.5 flex items-center justify-between gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] slice-transition-card ${toneClasses(
+                          className={`absolute top-1/2 -translate-y-1/2 h-[30px] rounded-md border px-2.5 flex items-center justify-between gap-2 shadow-[inset_0_1px_0_var(--specular-highlight)] slice-transition-card ${toneClasses(
                             task.tone,
                           )}`}
                           style={{
@@ -1090,7 +903,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                           <span className="truncate text-[11.5px] font-medium">
                             {pickLocalized(task.label, locale)}
                           </span>
-                          <span className="shrink-0 font-mono text-[10px] opacity-80">
+                          <span className="shrink-0 font-mono text-[10px] opacity-85">
                             {pickLocalized(task.metric, locale)}
                           </span>
                         </div>
@@ -1105,13 +918,13 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                 {GANTT_TASKS.map((task) => (
                   <div
                     key={task.id}
-                    className={`rounded-lg border px-3 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] ${toneClasses(
+                    className={`rounded-lg border px-3 py-2.5 shadow-[inset_0_1px_0_var(--specular-highlight)] ${toneClasses(
                       task.tone,
                     )}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium">{pickLocalized(task.label, locale)}</span>
-                      <span className="font-mono text-[10.5px] opacity-80">
+                      <span className="font-mono text-[10.5px] opacity-85">
                         {pickLocalized(task.metric, locale)}
                       </span>
                     </div>

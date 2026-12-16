@@ -40,7 +40,13 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
       )
       .join(' | ');
     return `[Sandbox Snapshot · ${sandbox.event.name}] ${topRows}; Discrepancies=${sandbox.discrepancies.length}; Banned=${sandbox.bannedTeams.join(',')}`;
-  }, [sandbox.rankings, sandbox.bragByTeam, sandbox.event.name, sandbox.discrepancies.length, sandbox.bannedTeams]);
+  }, [
+    sandbox.rankings,
+    sandbox.bragByTeam,
+    sandbox.event.name,
+    sandbox.discrepancies.length,
+    sandbox.bannedTeams,
+  ]);
 
   const assembledPrompt = useMemo(
     () =>
@@ -52,7 +58,6 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
     [sandbox.aiPersonaId, dataContextSummary, locale],
   );
 
-  // Synthesize grounded answer directly from live sandbox state
   const groundedOutput = useMemo(() => {
     const sorted = [...sandbox.rankings].sort((a, b) => (b.spNpOpr ?? 0) - (a.spNpOpr ?? 0));
     const top1 = sorted[0];
@@ -136,7 +141,17 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
               1,
             )} Mobility RP for Swarm RP; avoid banned [${sandbox.bannedTeams.map((t) => `#${t}`).join(', ')}].`;
     }
-  }, [activeCommand, activePersona, isZh, sandbox.bannedTeams, sandbox.bracketSize, sandbox.bragByTeam, sandbox.discrepancies, sandbox.playoffSummary, sandbox.rankings]);
+  }, [
+    activeCommand,
+    activePersona,
+    isZh,
+    sandbox.bannedTeams,
+    sandbox.bracketSize,
+    sandbox.bragByTeam,
+    sandbox.discrepancies,
+    sandbox.playoffSummary,
+    sandbox.rankings,
+  ]);
 
   const handleExecuteTurboPreset = (
     kind: 'tag_27570' | 'ban_28410' | 'playoff_u1_blue',
@@ -169,14 +184,14 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
   };
 
   return (
-    <div className="slice-panel-enter space-y-5">
+    <div className="@container slice-panel-enter space-y-5">
       {/* Header + Ask / Turbo Switch + Gemini Live Voice */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] pb-4">
         <div>
-          <span className="mono-micro-label text-[#757168]">
+          <span className="mono-micro-label text-[var(--muted-foreground)]">
             {Object.keys(PROTOCOL_META).length} PROTOCOLS · {OPENAI_PRESETS.length} PRESETS · 28K CHAR BUDGET · GEMINI-4-LIVE (0.39S)
           </span>
-          <h3 className="mt-1 text-base sm:text-lg font-medium text-[#ecebe7]">
+          <h3 className="mt-1 text-base sm:text-lg font-medium text-[var(--foreground)]">
             {isZh
               ? '多协议 AI 副驾驶 (Ask / ⚡ Turbo sp27-action / 全双工语音)'
               : 'Multi-Protocol AI Copilot (Ask / ⚡ Turbo sp27-action / Live Voice)'}
@@ -185,33 +200,47 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Accessible Ask / Turbo Switch */}
-          <div className="flex items-center gap-2 rounded-lg border border-white/[0.10] bg-[#040608] px-3 py-1.5">
-            <span className={`font-mono text-[11px] ${aiMode === 'ask' ? 'text-[#ecebe7]' : 'text-[#757168]'}`}>
+          <div className="flex items-center gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-1.5">
+            <span
+              className={`font-mono text-[11px] ${
+                aiMode === 'ask' ? 'text-[var(--foreground)] font-semibold' : 'text-[var(--muted-foreground)]'
+              }`}
+            >
               Ask
             </span>
             <button
               type="button"
               role="switch"
               aria-checked={aiMode === 'turbo'}
-              aria-label={isZh ? '切换 Ask 只读与 Turbo 执行模式' : 'Toggle Ask read-only and Turbo action mode'}
+              aria-label={
+                isZh
+                  ? '切换 Ask 只读与 Turbo 执行模式'
+                  : 'Toggle Ask read-only and Turbo action mode'
+              }
               onClick={() => {
                 setLastGuardNotice(null);
                 setAiMode((prev) => (prev === 'turbo' ? 'ask' : 'turbo'));
               }}
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 slice-transition-card cursor-pointer ${
                 aiMode === 'turbo'
-                  ? 'border-[#00c758]/60 bg-[#00c758]'
-                  : 'border-white/[0.16] bg-[#101215]'
+                  ? 'border-[var(--signal-live-border)] bg-[var(--signal-live)]'
+                  : 'border-[var(--sp-border-strong)] bg-[var(--border)]'
               }`}
             >
               <span
-                className="inline-block h-4 w-4 rounded-full bg-[#ecebe7] shadow slice-transition-card"
+                className="inline-block h-4 w-4 rounded-full bg-white shadow slice-transition-card"
                 style={{
                   transform: aiMode === 'turbo' ? 'translateX(20px)' : 'translateX(0px)',
                 }}
               />
             </button>
-            <span className={`inline-flex items-center gap-1 font-mono text-[11px] ${aiMode === 'turbo' ? 'text-[#00c758]' : 'text-[#757168]'}`}>
+            <span
+              className={`inline-flex items-center gap-1 font-mono text-[11px] ${
+                aiMode === 'turbo'
+                  ? 'text-[var(--signal-live-ink)] font-semibold'
+                  : 'text-[var(--muted-foreground)]'
+              }`}
+            >
               <Zap className="h-3 w-3" aria-hidden="true" />
               <span>Turbo</span>
             </span>
@@ -224,12 +253,12 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
             aria-pressed={voiceActive}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-xs slice-transition-card cursor-pointer ${
               voiceActive
-                ? 'border-[#00c758]/50 bg-[#00c758]/16 text-[#ecebe7]'
-                : 'border-white/[0.12] bg-[#040608] text-[#9e998e] hover:text-[#ecebe7]'
+                ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)] hover:text-[var(--foreground)]'
             }`}
           >
             {voiceActive ? (
-              <Mic className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+              <Mic className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
             ) : (
               <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
             )}
@@ -246,7 +275,7 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
 
       {/* 5 Personas Selector */}
       <div className="space-y-2">
-        <div className="mono-micro-label text-[#757168]">
+        <div className="mono-micro-label text-[var(--muted-foreground)]">
           {isZh ? '5 种战术人格 (PERSONAS.TS)' : '5 TACTICAL PERSONAS (PERSONAS.TS)'}
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -259,8 +288,8 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
                 onClick={() => sandbox.setAiPersonaId(persona.id)}
                 className={`rounded-lg border px-3 py-1.5 text-left font-mono text-[11px] slice-transition-card cursor-pointer ${
                   active
-                    ? 'border-[#00c758]/45 bg-[#00c758]/14 text-[#ecebe7]'
-                    : 'border-white/[0.08] bg-[#040608] text-[#9e998e] hover:text-[#ecebe7]'
+                    ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                    : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {isZh ? persona.nameZh : persona.nameEn}
@@ -270,9 +299,9 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
         </div>
       </div>
 
-      {/* 6 Slash Commands + Grounded AI Brief */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.95fr] gap-5">
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3.5">
+      {/* 6 Slash Commands + Grounded AI Brief & Turbo Actions */}
+      <div className="grid grid-cols-1 @[680px]:grid-cols-[1.15fr_0.95fr] gap-5">
+        <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3.5">
           <div className="flex flex-wrap gap-1.5">
             {SLASH_COMMANDS.map((cmd) => (
               <button
@@ -281,8 +310,8 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
                 onClick={() => setActiveCommand(cmd.command)}
                 className={`rounded-md border px-2.5 py-1 font-mono text-[11px] slice-transition-card cursor-pointer ${
                   activeCommand === cmd.command
-                    ? 'border-[#00c758]/45 bg-[#07090d] text-[#00c758]'
-                    : 'border-white/[0.08] bg-[#040608] text-[#9e998e] hover:text-[#ecebe7]'
+                    ? 'border-[var(--signal-live-border)] bg-[var(--accent)] text-[var(--signal-live-ink)] font-semibold'
+                    : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {cmd.command}
@@ -290,10 +319,10 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
             ))}
           </div>
 
-          <div className="rounded-lg border border-white/[0.08] bg-[#040608] p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between font-mono text-[10.5px] text-[#757168]">
-              <span className="inline-flex items-center gap-1.5 text-[#ecebe7]">
-                <Bot className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+          <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between font-mono text-[10.5px] text-[var(--muted-foreground)]">
+              <span className="inline-flex items-center gap-1.5 text-[var(--foreground)]">
+                <Bot className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
                 <span>
                   {isZh ? activePersona.nameZh : activePersona.nameEn} · {activeCommand}
                 </span>
@@ -301,21 +330,22 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
               <span>{aiMode === 'turbo' ? '⚡ Turbo (20/turn)' : 'Read-Only Ask'}</span>
             </div>
 
-            <p className="text-xs sm:text-[13px] leading-relaxed text-[#ecebe7]">{groundedOutput}</p>
+            <p className="text-xs sm:text-[13px] leading-relaxed text-[var(--foreground)]">
+              {groundedOutput}
+            </p>
 
             {voiceActive ? (
-              <div className="rounded border border-[#00c758]/35 bg-[#00c758]/10 px-2.5 py-2 font-mono text-[10.5px] text-[#00c758] slice-log-enter">
+              <div className="rounded border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-2.5 py-2 font-mono text-[10.5px] text-[var(--signal-live-ink)] slice-log-enter">
                 ● VAD Live Caption (~0.39s): &ldquo;#27570 + #11115 lock Swarm RP at 16+ pts; avoid G410 early Nectar before 60s.&rdquo;
               </div>
             ) : null}
           </div>
 
-          {/* Real System Prompt Inspector Toggle */}
-          <div className="border-t border-white/[0.07] pt-2.5">
+          <div className="border-t border-[var(--sp-border-subtle)] pt-2.5">
             <button
               type="button"
               onClick={() => setShowPromptInspector((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[#9e998e] hover:text-[#ecebe7] cursor-pointer"
+              className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer"
             >
               {showPromptInspector ? (
                 <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
@@ -330,7 +360,7 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
             </button>
 
             {showPromptInspector ? (
-              <pre className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#040608] p-2.5 font-mono text-[10px] leading-relaxed text-[#a8a39a] whitespace-pre-wrap">
+              <pre className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-2.5 font-mono text-[10px] leading-relaxed text-[var(--text-body)] whitespace-pre-wrap">
                 {assembledPrompt}
               </pre>
             ) : null}
@@ -338,13 +368,16 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
         </div>
 
         {/* Turbo sp27-action Execution & Live Receipts */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3.5">
+        <div
+          data-guide-target="demo-ai-turbo"
+          className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3.5"
+        >
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 mono-micro-label text-[#ecebe7]">
-              <Sparkles className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 mono-micro-label text-[var(--foreground)]">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
               <span>SP27-ACTION SANDBOX MUTATIONS</span>
             </span>
-            <span className="font-mono text-[10px] text-[#757168]">
+            <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
               {sandbox.turboReceipts.length} {isZh ? '条回执' : 'receipts'}
             </span>
           </div>
@@ -353,37 +386,36 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
             <button
               type="button"
               onClick={() => handleExecuteTurboPreset('tag_27570')}
-              className="w-full rounded-lg border border-white/[0.10] bg-[#040608] px-3 py-2 text-left font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/45 slice-transition-card cursor-pointer"
+              className="w-full rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2 text-left font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
             >
               ⚡ add_tag (#27570 -&gt; &quot;AI Swarm Anchor&quot;)
             </button>
             <button
               type="button"
               onClick={() => handleExecuteTurboPreset('ban_28410')}
-              className="w-full rounded-lg border border-white/[0.10] bg-[#040608] px-3 py-2 text-left font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/45 slice-transition-card cursor-pointer"
+              className="w-full rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2 text-left font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
             >
               ⚡ {sandbox.bannedTeams.includes(28410) ? 'unban_team' : 'ban_team'} (#28410 · Brag Audit)
             </button>
             <button
               type="button"
               onClick={() => handleExecuteTurboPreset('playoff_u1_blue')}
-              className="w-full rounded-lg border border-white/[0.10] bg-[#040608] px-3 py-2 text-left font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/45 slice-transition-card cursor-pointer"
+              className="w-full rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2 text-left font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
             >
               ⚡ playoff_set_match_winner ({sandbox.projectedBracket[0]?.matchId ?? 'U1'} -&gt; BLUE)
             </button>
           </div>
 
           {lastGuardNotice ? (
-            <div className="rounded-lg border border-amber-300/40 bg-amber-300/10 px-3 py-2 font-mono text-[10.5px] text-amber-200">
+            <div className="rounded-lg border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-3 py-2 font-mono text-[10.5px] text-[var(--status-warn-fg)]">
               {lastGuardNotice}
             </div>
           ) : null}
 
-          {/* Execution Receipts */}
-          <div className="rounded-lg border border-white/[0.07] bg-[#040608] p-3 space-y-1.5 min-h-[96px]">
-            <div className="mono-micro-label text-[#757168]">TURBO AUDIT RECEIPTS</div>
+          <div className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] p-3 space-y-1.5 min-h-[96px]">
+            <div className="mono-micro-label text-[var(--muted-foreground)]">TURBO AUDIT RECEIPTS</div>
             {sandbox.turboReceipts.length === 0 ? (
-              <p className="text-[11px] font-mono text-[#757168]">
+              <p className="text-[11px] font-mono text-[var(--muted-foreground)]">
                 {isZh
                   ? '点击上方 ⚡ 指令即可实时改写沙盘榜单或淘汰赛对阵。'
                   : 'Trigger a ⚡ action above to mutate live Rankings or Playoff state.'}
@@ -394,8 +426,8 @@ export function AiCopilotPanel({ locale }: AiCopilotPanelProps) {
                   key={rec.id}
                   className="flex items-center justify-between gap-2 font-mono text-[10.5px] slice-log-enter"
                 >
-                  <span className="text-[#00c758] truncate">✓ {rec.summary}</span>
-                  <span className="shrink-0 text-[#757168]">{rec.actedAsUsername}</span>
+                  <span className="text-[var(--signal-live-ink)] truncate">✓ {rec.summary}</span>
+                  <span className="shrink-0 text-[var(--muted-foreground)]">{rec.actedAsUsername}</span>
                 </div>
               ))
             )}

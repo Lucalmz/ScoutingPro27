@@ -8,7 +8,7 @@ import {
   VERIFIED_PORTAL_LINKS,
   type QuickstartDistributionSpec,
 } from '@/data/portalContent';
-import { pickLocalized, type PortalSectionProps } from '@/types/portal';
+import { pickLocalized, usePortalTheme, type PortalSectionProps, type PortalTheme } from '@/types/portal';
 
 type DistributionId = QuickstartDistributionSpec['id'];
 
@@ -43,12 +43,20 @@ function createParticleField(count: number): StreamParticle[] {
 
 /**
  * Playbook Layer 4 closing CTA HTML5 Canvas 2D vertical streaming particles anchor.
- * Pauses offscreen via IntersectionObserver and renders one static frame under reduced motion.
+ * Adapts particle & guide palette to Dark / Light theme, pauses offscreen via IntersectionObserver,
+ * and renders one static frame under prefers-reduced-motion.
  */
-function ClosingParticlesCanvas() {
+function ClosingParticlesCanvas({ theme }: { readonly theme: PortalTheme }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const themeRef = useRef<PortalTheme>(theme);
+  const redrawRef = useRef<(() => void) | null>(null);
   const [staticSvgFallback, setStaticSvgFallback] = useState(false);
+
+  useEffect(() => {
+    themeRef.current = theme;
+    redrawRef.current?.();
+  }, [theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -83,10 +91,11 @@ function ClosingParticlesCanvas() {
     };
 
     const drawFrame = () => {
+      const isLight = themeRef.current === 'light';
       ctx.clearRect(0, 0, width, height);
 
       // Subtle architectural vertical stream guides
-      ctx.strokeStyle = 'rgba(236, 235, 231, 0.035)';
+      ctx.strokeStyle = isLight ? 'rgba(17, 18, 20, 0.055)' : 'rgba(236, 235, 231, 0.035)';
       ctx.lineWidth = 1;
       const guideColumns = 8;
       for (let c = 1; c < guideColumns; c += 1) {
@@ -97,7 +106,11 @@ function ClosingParticlesCanvas() {
         ctx.stroke();
       }
 
-      // Vertical upward streaming particles with restrained 90/10 monochrome + #00c758 conservation
+      // Vertical upward streaming particles with restrained 90/10 monochrome + live signal conservation
+      const inkRgb = isLight ? '17, 18, 20' : '236, 235, 231';
+      const sigRgb = isLight ? '4, 138, 62' : '0, 199, 88';
+      const alphaScale = isLight ? 0.68 : 1;
+
       for (const p of particles) {
         const px = p.xRatio * width;
         const py = p.y * height;
@@ -105,11 +118,11 @@ function ClosingParticlesCanvas() {
 
         const gradient = ctx.createLinearGradient(px, py, px, tailEnd);
         if (p.isSignal) {
-          gradient.addColorStop(0, `rgba(0, 199, 88, ${Math.min(0.75, p.alpha + 0.2)})`);
-          gradient.addColorStop(1, 'rgba(0, 199, 88, 0)');
+          gradient.addColorStop(0, `rgba(${sigRgb}, ${Math.min(0.75, (p.alpha + 0.2) * alphaScale)})`);
+          gradient.addColorStop(1, `rgba(${sigRgb}, 0)`);
         } else {
-          gradient.addColorStop(0, `rgba(236, 235, 231, ${p.alpha})`);
-          gradient.addColorStop(1, 'rgba(236, 235, 231, 0)');
+          gradient.addColorStop(0, `rgba(${inkRgb}, ${p.alpha * alphaScale})`);
+          gradient.addColorStop(1, `rgba(${inkRgb}, 0)`);
         }
 
         ctx.strokeStyle = gradient;
@@ -120,13 +133,15 @@ function ClosingParticlesCanvas() {
         ctx.stroke();
 
         ctx.fillStyle = p.isSignal
-          ? `rgba(0, 199, 88, ${Math.min(0.88, p.alpha + 0.35)})`
-          : `rgba(236, 235, 231, ${Math.min(0.7, p.alpha + 0.16)})`;
+          ? `rgba(${sigRgb}, ${Math.min(0.88, (p.alpha + 0.35) * alphaScale)})`
+          : `rgba(${inkRgb}, ${Math.min(0.7, (p.alpha + 0.16) * alphaScale)})`;
         ctx.beginPath();
         ctx.arc(px, py, p.radius, 0, Math.PI * 2);
         ctx.fill();
       }
     };
+
+    redrawRef.current = drawFrame;
 
     const pauseLoop = () => {
       if (rafId !== 0) {
@@ -233,6 +248,7 @@ function ClosingParticlesCanvas() {
 
     return () => {
       disposed = true;
+      redrawRef.current = null;
       pauseLoop();
       resizeObserver?.disconnect();
       io?.disconnect();
@@ -242,6 +258,8 @@ function ClosingParticlesCanvas() {
     };
   }, []);
 
+  const isLight = theme === 'light';
+
   return (
     <div
       ref={containerRef}
@@ -250,15 +268,44 @@ function ClosingParticlesCanvas() {
     >
       {staticSvgFallback ? (
         <svg viewBox="0 0 800 400" className="h-full w-full opacity-25" fill="none">
-          <line x1="200" y1="0" x2="200" y2="400" stroke="#ecebe7" strokeWidth="1" strokeDasharray="3 8" />
-          <line x1="400" y1="0" x2="400" y2="400" stroke="#00c758" strokeWidth="1" strokeDasharray="3 10" />
-          <line x1="600" y1="0" x2="600" y2="400" stroke="#ecebe7" strokeWidth="1" strokeDasharray="3 8" />
+          <line
+            x1="200"
+            y1="0"
+            x2="200"
+            y2="400"
+            stroke="var(--foreground)"
+            strokeWidth="1"
+            strokeDasharray="3 8"
+          />
+          <line
+            x1="400"
+            y1="0"
+            x2="400"
+            y2="400"
+            stroke="var(--signal-live)"
+            strokeWidth="1"
+            strokeDasharray="3 10"
+          />
+          <line
+            x1="600"
+            y1="0"
+            x2="600"
+            y2="400"
+            stroke="var(--foreground)"
+            strokeWidth="1"
+            strokeDasharray="3 8"
+          />
         </svg>
       ) : (
         <canvas ref={canvasRef} className="block h-full w-full" />
       )}
       <div
-        className="absolute inset-0 bg-gradient-to-b from-[#000101] via-[#000101]/25 to-[#000101]"
+        className="absolute inset-0"
+        style={{
+          backgroundImage: isLight
+            ? 'linear-gradient(to bottom, #f8f7f3 0%, rgba(248, 247, 243, 0.35) 50%, #f8f7f3 100%)'
+            : 'linear-gradient(to bottom, #000101 0%, rgba(0, 1, 1, 0.25) 50%, #000101 100%)',
+        }}
         aria-hidden="true"
       />
     </div>
@@ -304,6 +351,7 @@ function handleDistributionTabKeys(
 export function ClosingCtaSection({ locale }: PortalSectionProps) {
   const isZh = locale === 'zh';
   const baseId = useId();
+  const { theme } = usePortalTheme();
   const [selectedDist, setSelectedDist] = useState<DistributionId>('installer');
 
   const activeDist =
@@ -319,7 +367,7 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
       className="relative scroll-mt-20 px-5 sm:px-8 lg:px-12 py-20 sm:py-24 overflow-hidden"
     >
       {/* Closing Canvas 2D vertical streaming particles background */}
-      <ClosingParticlesCanvas />
+      <ClosingParticlesCanvas theme={theme} />
 
       <div className="relative z-10">
         {/* Closing Headline & Primary Action Anchor */}
@@ -329,7 +377,7 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
               <span className="signal-dot-ring absolute inset-0 rounded-full" />
               <span className="signal-dot-core relative h-2 w-2 rounded-full" />
             </span>
-            <span className="mono-micro-label text-[#9e998e]">
+            <span className="mono-micro-label text-[var(--text-secondary)]">
               {isZh
                 ? 'MIT 开源 · FTC TEAM 27570 B.E.A.R. · BIOBUZZ 2026–2027'
                 : 'MIT OPEN SOURCE · FTC TEAM 27570 B.E.A.R. · BIOBUZZ 2026–2027'}
@@ -342,17 +390,17 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
               isZh ? 'leading-[1.06]' : 'leading-[0.95]'
             }`}
           >
-            <span className="block text-[#ecebe7]">
+            <span className="block text-[var(--foreground)]">
               {isZh ? '零云端，随时准备上场。' : 'Zero cloud. Built for match day.'}
             </span>
-            <span className="block mt-1.5 bg-gradient-to-b from-white via-zinc-300 to-zinc-500 bg-clip-text text-transparent">
+            <span className="block mt-1.5 heading-metallic-line">
               {isZh
                 ? '安装主机、打开 PWA 或源码构建。'
                 : 'Run host, PWA, or build from source.'}
             </span>
           </h2>
 
-          <p className="mt-4 max-w-[58ch] mx-auto text-sm sm:text-[15px] leading-relaxed text-[#9e998e]">
+          <p className="mt-4 max-w-[58ch] mx-auto text-sm sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
             {isZh
               ? '领队电脑一键安装 Windows .msi / macOS .dmg，看台手机免安装直开离线 PWA；源码开放全部契约与 1,208 项自动化测试。'
               : 'Run native Windows .msi or macOS .dmg on the Host laptop, hand bleacher scouts the zero-install PWA, or compile the full stack from source.'}
@@ -366,16 +414,16 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
               size="md"
             >
               <span>{isZh ? '下载桌面安装包' : 'Download Releases'}</span>
-              <ArrowUpRight className="h-4 w-4 text-[#00c758]" aria-hidden="true" />
+              <ArrowUpRight className="h-4 w-4 text-[var(--signal-live-ink)]" aria-hidden="true" />
             </StarBorderButton>
 
             <a
               href={VERIFIED_PORTAL_LINKS.cloudPwa}
               target="_blank"
               rel="noopener noreferrer"
-              className="guide-tab-btn inline-flex items-center gap-2 min-h-11 px-4 py-2.5 rounded-full border border-white/[0.14] bg-[#040608]/90 text-sm font-medium text-[#ecebe7] hover:border-white/30"
+              className="guide-tab-btn inline-flex items-center gap-2 min-h-11 px-4 py-2.5 rounded-full border border-[var(--sp-border-strong)] bg-[var(--secondary)] text-sm font-medium text-[var(--foreground)] hover:bg-[var(--sp-tint-hover)]"
             >
-              <Globe className="h-4 w-4 text-[#9e998e]" aria-hidden="true" />
+              <Globe className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
               <span>{isZh ? '打开看台 Cloud PWA' : 'Launch Cloud PWA'}</span>
             </a>
 
@@ -383,9 +431,9 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
               href={isZh ? VERIFIED_PORTAL_LINKS.userGuideZh : VERIFIED_PORTAL_LINKS.userGuideEn}
               target="_blank"
               rel="noopener noreferrer"
-              className="guide-tab-btn inline-flex items-center gap-2 min-h-11 px-4 py-2.5 rounded-full border border-white/[0.1] bg-transparent text-sm font-medium text-[#b5b0a6] hover:text-[#ecebe7] hover:border-white/25"
+              className="guide-tab-btn inline-flex items-center gap-2 min-h-11 px-4 py-2.5 rounded-full border border-[var(--sp-border)] bg-transparent text-sm font-medium text-[var(--text-body)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)]"
             >
-              <BookOpen className="h-4 w-4 text-[#757168]" aria-hidden="true" />
+              <BookOpen className="h-4 w-4 text-[var(--muted-foreground)]" aria-hidden="true" />
               <span>{isZh ? '图文使用手册' : 'User Guide'}</span>
             </a>
           </div>
@@ -394,7 +442,7 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
         {/* Quickstart Distribution Selector Panel */}
         <div className="mt-12 double-bezel">
           <div className="double-bezel-inner surface-machined-card p-5 sm:p-8">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[var(--sp-border)]">
               <div
                 role="tablist"
                 aria-label={isZh ? '分发与启动方式' : 'Distribution channels'}
@@ -416,8 +464,8 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
                       }
                       className={`guide-tab-btn inline-flex items-center gap-2 min-h-11 px-3.5 py-2 rounded-lg border text-[13px] font-medium cursor-pointer ${
                         isActive
-                          ? 'border-white/25 bg-[#ecebe7] text-[#000101]'
-                          : 'border-white/[0.1] bg-[#040608] text-[#b5b0a6] hover:text-[#ecebe7] hover:border-white/20'
+                          ? 'border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)]'
+                          : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-body)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)]'
                       }`}
                     >
                       <DistributionIcon id={dist.id} />
@@ -427,7 +475,7 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
                 })}
               </div>
 
-              <span className="mono-micro-label text-[#757168]">
+              <span className="mono-micro-label text-[var(--muted-foreground)]">
                 {activeDist.microBadge}
               </span>
             </div>
@@ -440,10 +488,10 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
               className="guide-panel-transition pt-6"
             >
               <div className="mb-5">
-                <h3 className="text-lg sm:text-xl font-medium tracking-[-0.02em] text-[#ecebe7] m-0">
+                <h3 className="text-lg sm:text-xl font-medium tracking-[-0.02em] text-[var(--foreground)] m-0">
                   {pickLocalized(activeDist.headline, locale)}
                 </h3>
-                <p className="mt-1.5 text-sm text-[#9e998e] max-w-[66ch] m-0">
+                <p className="mt-1.5 text-sm text-[var(--text-secondary)] max-w-[66ch] m-0">
                   {pickLocalized(activeDist.summary, locale)}
                 </p>
               </div>
@@ -452,22 +500,22 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
                 {activeDist.items.map((item) => (
                   <article
                     key={item.id}
-                    className="rounded-xl border border-white/[0.08] bg-[#040608]/85 p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] min-w-0"
+                    className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[inset_0_1px_0_var(--specular-highlight)] min-w-0"
                   >
                     <div>
-                      <div className="mono-micro-label text-[#757168]">{item.badge}</div>
-                      <h4 className="mt-2 text-[15px] font-medium text-[#ecebe7] m-0">
+                      <div className="mono-micro-label text-[var(--muted-foreground)]">{item.badge}</div>
+                      <h4 className="mt-2 text-[15px] font-medium text-[var(--foreground)] m-0">
                         {pickLocalized(item.title, locale)}
                       </h4>
-                      <p className="mt-2 text-[13px] leading-relaxed text-[#9e998e] m-0">
+                      <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)] m-0">
                         {pickLocalized(item.description, locale)}
                       </p>
                     </div>
 
                     {item.command ? (
                       <div className="space-y-2 min-w-0">
-                        <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#020204] px-3 py-2 min-w-0">
-                          <code className="min-w-0 flex-1 font-mono text-[11.5px] text-[#ecebe7] overflow-x-auto whitespace-nowrap">
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 min-w-0">
+                          <code className="min-w-0 flex-1 font-mono text-[11.5px] text-[var(--foreground)] overflow-x-auto whitespace-nowrap">
                             {item.command}
                           </code>
                           <CopyCommandButton
@@ -477,7 +525,7 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
                           />
                         </div>
                         {item.note ? (
-                          <div className="font-mono text-[11px] text-[#757168] break-words">
+                          <div className="font-mono text-[11px] text-[var(--muted-foreground)] break-words">
                             {pickLocalized(item.note, locale)}
                           </div>
                         ) : null}

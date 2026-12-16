@@ -32,7 +32,7 @@ function fallbackCopyText(text: string): boolean {
 }
 
 /**
- * Clipboard copy button with 240ms visual confirmation and non-HTTPS fallback.
+ * Theme-aware clipboard copy button with 240ms visual confirmation and non-HTTPS fallback.
  */
 export function CopyCommandButton({
   value,
@@ -87,23 +87,19 @@ export function CopyCommandButton({
       <button
         type="button"
         onClick={handleCopy}
-        aria-label={
-          copied
-            ? `${copiedText}: ${value}`
-            : `${idleText}: ${value}`
-        }
+        aria-label={copied ? `${copiedText}: ${value}` : `${idleText}: ${value}`}
         className={`guide-copy-btn inline-flex items-center justify-center gap-1.5 shrink-0 rounded-md border font-mono text-[11px] cursor-pointer ${
           compact ? 'min-h-8 px-2.5 py-1' : 'min-h-10 px-3 py-1.5'
         } ${
           copied
-            ? 'border-[#00c758]/55 bg-[#00c758]/10 text-[#ecebe7]'
-            : 'border-white/[0.12] bg-[#040608] text-[#b5b0a6] hover:text-[#ecebe7] hover:border-white/25'
+            ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+            : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-body)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)]'
         } ${className}`}
       >
         {copied ? (
-          <Check className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+          <Check className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
         ) : (
-          <Copy className="h-3.5 w-3.5 text-[#757168]" aria-hidden="true" />
+          <Copy className="h-3.5 w-3.5 text-[var(--muted-foreground)]" aria-hidden="true" />
         )}
         <span>{copied ? copiedText : idleText}</span>
       </button>

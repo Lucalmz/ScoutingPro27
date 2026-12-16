@@ -1,20 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownRight, Check, ChevronDown, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Compass, Lock, ShieldCheck } from 'lucide-react';
 import { usePortalSandbox } from '@/sandbox/PortalSandboxContext';
-import { pickLocalized, type LocalizedText, type PortalSectionProps } from '@/types/portal';
-import { AiCopilotPanel } from './AiCopilotPanel';
-import { PitHubWorkbenchPanel } from './PitHubWorkbenchPanel';
-import { PlayoffSimulatorPanel } from './PlayoffSimulatorPanel';
-import { RankingsFormulaPanel } from './RankingsFormulaPanel';
-import { WhiteboardPanel } from './WhiteboardPanel';
+import {
+  pickLocalized,
+  usePortalNavigation,
+  usePortalTheme,
+  type LocalizedText,
+  type PortalSectionProps,
+} from '@/types/portal';
 import { useSliceVisibility } from './useSliceVisibility';
 import './slices.css';
 
 export interface BentoSlicesSectionProps extends PortalSectionProps {
   readonly id?: string;
 }
-
-export type WorkbenchTabId = 'rankings' | 'playoff' | 'pit-hub' | 'whiteboard' | 'ai';
 
 interface StackedBarDatum {
   readonly id: string;
@@ -113,59 +112,28 @@ const GUARDRAIL_ROWS = [
   { label: 'AiUrlGuard SSRF Filter', status: 'Block Private IP' },
 ] as const;
 
-const WORKBENCH_TABS: ReadonlyArray<{
-  readonly id: WorkbenchTabId;
-  readonly code: string;
-  readonly label: LocalizedText;
-}> = [
-  {
-    id: 'rankings',
-    code: '01',
-    label: { zh: '榜单 · A215 · AST 公式', en: 'Rankings · A215 · AST' },
-  },
-  {
-    id: 'playoff',
-    code: '02',
-    label: { zh: '淘汰赛蒙特卡洛', en: 'Playoff Monte Carlo' },
-  },
-  {
-    id: 'pit-hub',
-    code: '03',
-    label: { zh: 'Pit Hub 3D 与电池', en: 'Pit Hub 3D & Battery' },
-  },
-  {
-    id: 'whiteboard',
-    code: '04',
-    label: { zh: '战术白板 A1–F6', en: 'Whiteboard A1–F6' },
-  },
-  {
-    id: 'ai',
-    code: '05',
-    label: { zh: 'AI 副驾驶 · Turbo', en: 'AI Copilot · Turbo' },
-  },
-];
-
 function capsuleGradientClass(tone: ScheduleReadinessCol['tone']): string {
   switch (tone) {
     case 'cyan':
-      return 'bg-gradient-to-r from-cyan-400/20 via-cyan-300/65 to-cyan-400/20';
+      return 'bg-gradient-to-r from-sky-500/25 via-sky-500/75 to-sky-500/25';
     case 'emerald':
-      return 'bg-gradient-to-r from-[#00c758]/20 via-[#00c758]/70 to-[#00c758]/20';
+      return 'bg-gradient-to-r from-[#00c758]/25 via-[#00c758]/80 to-[#00c758]/25';
     case 'indigo':
-      return 'bg-gradient-to-r from-indigo-400/20 via-indigo-400/65 to-indigo-400/20';
+      return 'bg-gradient-to-r from-indigo-500/25 via-indigo-500/75 to-indigo-500/25';
   }
 }
 
 export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesSectionProps) {
   const sectionRef = useRef<HTMLElement>(null);
-  const workbenchRef = useRef<HTMLDivElement>(null);
-  const { isAnimationActive, prefersReducedMotion } = useSliceVisibility(sectionRef);
+  const { isAnimationActive } = useSliceVisibility(sectionRef);
+  const { theme } = usePortalTheme();
+  const { openDemo } = usePortalNavigation();
   const sandbox = usePortalSandbox();
 
   const [pulsePhase, setPulsePhase] = useState(0);
   const [copilotMode, setCopilotMode] = useState<CopilotModeId>('turbo');
-  const [activeWorkbenchTab, setActiveWorkbenchTab] = useState<WorkbenchTabId>('rankings');
   const isZh = locale === 'zh';
+  const isDark = theme === 'dark';
 
   useEffect(() => {
     if (!isAnimationActive) return;
@@ -175,15 +143,6 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
     return () => window.clearInterval(timer);
   }, [isAnimationActive]);
 
-  const jumpToWorkbench = (tab: WorkbenchTabId) => {
-    setActiveWorkbenchTab(tab);
-    workbenchRef.current?.scrollIntoView({
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      block: 'start',
-    });
-  };
-
-  // Wire Bento Card 1 bars to live Monte Carlo odds when available
   const livePlayoffBars = useMemo(() => {
     const odds = sandbox.playoffSummary?.allianceOdds;
     if (!odds) return BASE_PLAYOFF_BARS;
@@ -228,81 +187,97 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
       aria-labelledby="capabilities-heading"
       className="scroll-mt-20 px-5 sm:px-8 lg:px-12 py-20 sm:py-24 overflow-x-clip ambient-plum-top-glow"
     >
-      {/* Section Header */}
-      <div className="max-w-5xl">
-        <span className="mono-micro-label text-[#9e998e]">
-          MONTE CARLO · PIT HUB 3D · AI TURBO · ZERO-TRUST
-        </span>
-
-        <h2
-          id="capabilities-heading"
-          className={`mt-3 text-[37px] sm:text-[48px] tracking-[-0.025em] font-medium ${
-            isZh ? 'leading-[1.06]' : 'leading-[0.95]'
-          }`}
-        >
-          <span className="block text-[#ecebe7]">
-            {isZh ? '赛场战术与 3D 机械备战。' : 'Tactical intelligence & Pit Hub.'}
+      {/* Section Header + Quick Guided Tour CTA */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+        <div className="max-w-5xl">
+          <span className="mono-micro-label text-[var(--text-secondary)]">
+            MONTE CARLO · PIT HUB 3D · AI TURBO · ZERO-TRUST
           </span>
-          <span className="block mt-1.5 bg-gradient-to-b from-white via-zinc-300 to-zinc-500 bg-clip-text text-transparent">
-            {isZh ? '零信任防线护航每场选队。' : 'Zero-trust guardrails for every pick.'}
-          </span>
-        </h2>
 
-        <p className="mt-4 max-w-[64ch] text-sm sm:text-base leading-relaxed text-[#9e998e]">
-          {isZh
-            ? '从离线 Web Worker 淘汰赛蒙特卡洛推演、Three.js 机构运动学与假电识别实验室，到双工语音副驾驶与零信任协议护栏，全部已在下方共享沙盘实时运行。'
-            : 'Off-thread Monte Carlo playoff simulation, Three.js CAD kinematics with false-charge battery triage, full-duplex AI Copilot, and cryptographic RBAC guardrails — live below.'}
-        </p>
+          <h2
+            id="capabilities-heading"
+            className={`mt-3 text-[37px] sm:text-[48px] tracking-[-0.025em] font-medium ${
+              isZh ? 'leading-[1.06]' : 'leading-[0.95]'
+            }`}
+          >
+            <span className="block text-[var(--foreground)]">
+              {isZh ? '赛场战术与 3D 机械备战。' : 'Tactical intelligence & Pit Hub.'}
+            </span>
+            <span className="block mt-1.5 heading-metallic-line">
+              {isZh ? '零信任防线护航每场选队。' : 'Zero-trust guardrails for every pick.'}
+            </span>
+          </h2>
+
+          <p className="mt-4 max-w-[64ch] text-sm sm:text-base leading-relaxed text-[var(--text-secondary)]">
+            {isZh
+              ? '四张精密能力切片直连单机真实引擎沙盘——点击任意卡片即可直接进入对应在线体验模块，或启动分步聚光灯引导模式。'
+              : 'Four live coded UI slices backed by real browser-side tournament engines — jump straight into any subsystem in Live Demo or start the Spotlight Guided Tour.'}
+          </p>
+        </div>
+
+        <div className="shrink-0">
+          <button
+            type="button"
+            onClick={() => openDemo('scout', true)}
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-4 py-2.5 min-h-11 font-mono text-xs text-[var(--signal-live-ink)] hover:opacity-90 slice-transition-card cursor-pointer"
+          >
+            <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{isZh ? '启动 Guided Tour 引导模式' : 'Guided Tour'}</span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
-      {/* 2x2 Double-Bezel Bento Overview Cards (Live Sandbox Telemetry + Jump Triggers) */}
+      {/* Lean 2x2 Double-Bezel Bento Showcase Grid */}
       <div className="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-7">
-        {/* CARD 1: Playoff Alliance Simulator (Zero-Chart-Lib CSS Stacked Bars) */}
+        {/* CARD 1: Playoff Alliance Simulator */}
         <article className="double-bezel rounded-[14px] p-[5px]">
           <div className="rounded-xl surface-machined-card p-5 sm:p-6 h-full flex flex-col justify-between">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="mono-micro-label text-[#757168]">
+                <span className="mono-micro-label text-[var(--muted-foreground)]">
                   01 · PLAYOFF ALLIANCE SIMULATOR
                 </span>
-                <span className="rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-0.5 font-mono text-[10px] text-[#b5b0a6]">
+                <span className="rounded-full border border-[var(--sp-border)] bg-[var(--accent)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-body)]">
                   {sandbox.playoffSummary?.iterations ?? '3k–5k'} Monte Carlo
                 </span>
               </div>
 
-              {/* Coded UI Slice: 14-Column Pure CSS Stacked Bars over Dashed Axis */}
-              <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#020204]/90 p-4 ui-bottom-fade">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
+              <div className="mt-4 rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 ui-bottom-fade">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border-subtle)] pb-3">
                   <div>
-                    <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#757168]">
+                    <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--muted-foreground)]">
                       A1 · #{sandbox.playoffAlliances[0]?.teams[0] ?? 27570} + #{sandbox.playoffAlliances[0]?.teams[1] ?? 11115}
                     </div>
                     <div className="mt-1 flex items-baseline gap-3 font-mono text-xs">
-                      <span className="text-[#ecebe7]">Title {a1TitleStr}</span>
-                      <span className="text-indigo-300">Finals {a1FinalsStr}</span>
-                      <span className="text-amber-300">Top 3 {a1Top3Str}</span>
+                      <span className="text-[var(--foreground)]">Title {a1TitleStr}</span>
+                      <span className="text-[var(--status-ai-fg)]">Finals {a1FinalsStr}</span>
+                      <span className="text-[var(--status-warn-fg)]">Top 3 {a1Top3Str}</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2.5 text-[10px] font-mono text-[#9e998e]">
+                  <div className="flex items-center gap-2.5 text-[10px] font-mono text-[var(--text-secondary)]">
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-[2px] bg-slate-100/85" aria-hidden="true" />
+                      <span className="h-2 w-2 rounded-[2px] bg-[var(--foreground)]/85" aria-hidden="true" />
                       Title %
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-[2px] bg-indigo-400/80" aria-hidden="true" />
+                      <span className="h-2 w-2 rounded-[2px] bg-indigo-500/85" aria-hidden="true" />
                       Finals %
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-[2px] bg-amber-300/90" aria-hidden="true" />
+                      <span className="h-2 w-2 rounded-[2px] bg-amber-500/90" aria-hidden="true" />
                       Top 3 %
                     </span>
                   </div>
                 </div>
 
                 <div className="relative mt-4 h-36 pt-2 pb-5">
-                  <div className="pointer-events-none absolute inset-x-0 top-2 bottom-5 flex flex-col justify-between" aria-hidden="true">
+                  <div
+                    className="pointer-events-none absolute inset-x-0 top-2 bottom-5 flex flex-col justify-between"
+                    aria-hidden="true"
+                  >
                     {[0, 1, 2, 3].map((lineIdx) => (
-                      <div key={lineIdx} className="w-full border-t border-dashed border-white/[0.08]" />
+                      <div key={lineIdx} className="w-full border-t border-dashed border-[var(--sp-border)]" />
                     ))}
                   </div>
 
@@ -325,19 +300,19 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                             }`}
                           >
                             <div
-                              className="w-full rounded-[2px] bg-slate-100/85"
+                              className="w-full rounded-[2px] bg-[var(--foreground)]/85"
                               style={{ height: `${bar.titlePct}%` }}
                             />
                             <div
-                              className="w-full rounded-[2px] bg-indigo-400/80"
+                              className="w-full rounded-[2px] bg-indigo-500/85"
                               style={{ height: `${bar.finalsPct}%` }}
                             />
                             <div
-                              className="w-full rounded-[2px] bg-amber-300/90"
+                              className="w-full rounded-[2px] bg-amber-500/90"
                               style={{ height: `${bar.top3Pct}%` }}
                             />
                           </div>
-                          <span className="font-mono text-[9px] text-[#757168] leading-none">
+                          <span className="font-mono text-[9px] text-[var(--muted-foreground)] leading-none">
                             {bar.slot}
                           </span>
                         </div>
@@ -350,22 +325,21 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
 
             <div className="mt-4 pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
-                <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
+                <h3 className="text-lg font-medium tracking-[-0.015em] text-[var(--foreground)]">
                   {isZh ? '淘汰赛双败与概率矩阵' : 'Playoff Alliance Simulator'}
                 </h3>
-                <p className="mt-1 text-sm text-[#9e998e] leading-relaxed">
+                <p className="mt-1 text-sm text-[var(--text-secondary)] leading-relaxed">
                   {isZh
-                    ? '离线 Web Worker 执行蒙特卡洛推演（60ms 防抖），实时联动下方 What-If 对阵。'
-                    : 'Off-thread Monte Carlo simulations (60ms debounce) syncing live with the What-If bracket below.'}
+                    ? '离线 Web Worker 3k–5k 蒙特卡洛推演与 Swing Match 胜负手敏感度。'
+                    : 'Off-thread 3k–5k Monte Carlo iterations with 4/6/8-alliance What-If bracket simulation.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => jumpToWorkbench('playoff')}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#07090d] px-3 py-1.5 font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
+                onClick={() => openDemo('playoff', false)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
-                <span>{isZh ? '打开沙盘' : 'Open Lab'}</span>
-                <ArrowDownRight className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+                <span>{isZh ? '进入 Demo 体验 ->' : 'Try in Live Demo ->'}</span>
               </button>
             </div>
           </div>
@@ -376,10 +350,10 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
           <div className="rounded-xl surface-machined-card p-5 sm:p-6 h-full flex flex-col justify-between">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="mono-micro-label text-[#757168]">
+                <span className="mono-micro-label text-[var(--muted-foreground)]">
                   02 · PIT HUB 3D &amp; BATTERY LAB
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00c758]/35 bg-[#00c758]/10 px-2.5 py-0.5 font-mono text-[10px] text-[#00c758]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--signal-live-ink)]">
                   <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
                     <span className="signal-dot-ring absolute inset-0 rounded-full" />
                     <span className="signal-dot-core relative h-1.5 w-1.5 rounded-full" />
@@ -388,19 +362,19 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                 </span>
               </div>
 
-              <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#020204]/90 p-4 ui-bottom-fade space-y-3.5">
+              <div className="mt-4 rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 ui-bottom-fade space-y-3.5">
                 <div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-[#757168]">
+                  <div className="flex items-center justify-between text-[10px] font-mono text-[var(--muted-foreground)]">
                     <span>MATCH READINESS · Q1–Q7</span>
-                    <span className="text-[#ecebe7]">READINESS {activeReadiness}</span>
+                    <span className="text-[var(--foreground)]">READINESS {activeReadiness}</span>
                   </div>
                   <div className="mt-2 slice-grid-columns-7 gap-1.5">
                     {PIT_SCHEDULE_CAPSULES.map((col) => (
                       <div key={col.slot} className="space-y-1.5">
-                        <div className="text-center font-mono text-[9.5px] text-[#757168]">
+                        <div className="text-center font-mono text-[9.5px] text-[var(--muted-foreground)]">
                           {col.slot}
                         </div>
-                        <div className="h-5 rounded border border-white/[0.06] bg-[#040608] px-1 flex items-center">
+                        <div className="h-5 rounded border border-[var(--sp-border-subtle)] bg-[var(--secondary)] px-1 flex items-center">
                           <div
                             className={`h-2 rounded-full slice-capsule-fade ${capsuleGradientClass(col.tone)}`}
                             style={{
@@ -415,20 +389,20 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                 </div>
 
                 {/* 5.6s Scan Beam Meter */}
-                <div className="budget-scan-beam-track rounded-lg border border-white/[0.09] bg-[#040608] px-3 py-2">
+                <div className="budget-scan-beam-track rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2">
                   <div className="budget-scan-beam" aria-hidden="true" />
                   <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px]">
-                    <span className="text-[#ecebe7]">
+                    <span className="text-[var(--foreground)]">
                       {activeBattery?.label.split(' ')[0] ?? 'B-01'} ·{' '}
                       {activeBatDiag?.effectiveIrMOhm ?? 112}mΩ DCIR ·{' '}
                       {activeBatDiag?.verdict ?? 'VERIFIED_REAL'}
                     </span>
-                    <span className="text-[#00c758]">10Ω / 18A NiMH / 120A SLA</span>
+                    <span className="text-[var(--signal-live-ink)]">10Ω / 18A NiMH / 120A SLA</span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pb-3">
-                  <div className="rounded-lg border border-white/[0.08] bg-[#040608]/90 p-2.5 flex items-center gap-3">
+                  <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)]/90 p-2.5 flex items-center gap-3">
                     <svg viewBox="0 0 88 64" className="h-14 w-20 shrink-0" aria-hidden="true">
                       <rect
                         x="12"
@@ -436,37 +410,37 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                         width="48"
                         height="16"
                         rx="3"
-                        fill="#ecebe7"
+                        fill={isDark ? '#ecebe7' : '#111214'}
                         fillOpacity="0.14"
-                        stroke="rgba(255,255,255,0.28)"
+                        stroke={isDark ? 'rgba(255,255,255,0.28)' : 'rgba(17,18,20,0.35)'}
                         strokeWidth="1"
                       />
                       <path
                         d="M 28 38 L 44 16 L 72 22"
                         fill="none"
-                        stroke="#ecebe7"
+                        stroke={isDark ? '#ecebe7' : '#111214'}
                         strokeWidth="1.6"
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       />
-                      <circle cx="28" cy="38" r="3" fill="#020204" stroke="#00c758" strokeWidth="1.4" />
-                      <circle cx="44" cy="16" r="2.8" fill="#020204" stroke="#ecebe7" strokeWidth="1.3" />
-                      <circle cx="72" cy="22" r="2.6" fill="#00c758" />
+                      <circle cx="28" cy="38" r="3" fill="var(--card)" stroke="var(--signal-live)" strokeWidth="1.4" />
+                      <circle cx="44" cy="16" r="2.8" fill="var(--card)" stroke={isDark ? '#ecebe7' : '#111214'} strokeWidth="1.3" />
+                      <circle cx="72" cy="22" r="2.6" fill="var(--signal-live)" />
                     </svg>
                     <div className="min-w-0 font-mono text-[10px] leading-snug">
-                      <div className="text-[#ecebe7] truncate">Three.js 0.187</div>
-                      <div className="text-[#9e998e] truncate">.glb / .fbx / .3mf</div>
-                      <div className="text-[#757168] truncate">Ghost X-Ray 0.14</div>
+                      <div className="text-[var(--foreground)] truncate">Three.js 0.187</div>
+                      <div className="text-[var(--text-secondary)] truncate">.glb / .fbx / .3mf</div>
+                      <div className="text-[var(--muted-foreground)] truncate">Ghost X-Ray 0.14</div>
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-white/[0.08] bg-[#040608]/90 p-2.5 font-mono text-[10px] leading-snug space-y-1">
-                    <div className="flex items-center justify-between text-amber-300">
+                  <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)]/90 p-2.5 font-mono text-[10px] leading-snug space-y-1">
+                    <div className="flex items-center justify-between text-[var(--status-warn-fg)]">
                       <span>B-03 FALSE CHARGE</span>
                       <span>196mΩ</span>
                     </div>
-                    <div className="text-[#b5b0a6]">Median+MAD 1.4826</div>
-                    <div className="text-[#757168]">
+                    <div className="text-[var(--text-body)]">Median+MAD 1.4826</div>
+                    <div className="text-[var(--muted-foreground)]">
                       0.85^age · {outlierCount} incident(s) excluded
                     </div>
                   </div>
@@ -476,44 +450,43 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
 
             <div className="mt-4 pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
-                <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
+                <h3 className="text-lg font-medium tracking-[-0.015em] text-[var(--foreground)]">
                   {isZh ? 'Pit Hub 3D 运动学与假电防线' : 'Pit Hub 3D CAD & False-Charge Guard'}
                 </h3>
-                <p className="mt-1 text-sm text-[#9e998e] leading-relaxed">
+                <p className="mt-1 text-sm text-[var(--text-secondary)] leading-relaxed">
                   {isZh
-                    ? 'Three.js 关节爆破图与 10Ω 假电诊断、Median+MAD 抗离群预测器。'
-                    : 'Three.js articulated kinematics paired with 10Ω False-Charge lab and MAD pace predictor.'}
+                    ? 'Three.js 关节爆破图、10Ω 电池假电诊断与 Median+MAD 抗离群赛程预测。'
+                    : 'Three.js CAD kinematics paired with 10Ω False-Charge triage and MAD pace prediction.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => jumpToWorkbench('pit-hub')}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#07090d] px-3 py-1.5 font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
+                onClick={() => openDemo('pitbox', false)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
-                <span>{isZh ? '打开工作台' : 'Open Pit Hub'}</span>
-                <ArrowDownRight className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+                <span>{isZh ? '进入 Demo 体验 ->' : 'Try in Live Demo ->'}</span>
               </button>
             </div>
           </div>
         </article>
 
-        {/* CARD 3: AI Copilot (Ask / Turbo / Live Voice 0.39s) & Tactical Whiteboard (A1-F6) */}
+        {/* CARD 3: AI Copilot & Tactical Whiteboard (A1-F6) */}
         <article className="double-bezel rounded-[14px] p-[5px]">
           <div className="rounded-xl surface-machined-card p-5 sm:p-6 h-full flex flex-col justify-between">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="mono-micro-label text-[#757168]">
+                <span className="mono-micro-label text-[var(--muted-foreground)]">
                   03 · AI COPILOT &amp; WHITEBOARD
                 </span>
-                <span className="rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-0.5 font-mono text-[10px] text-[#b5b0a6]">
+                <span className="rounded-full border border-[var(--sp-border)] bg-[var(--accent)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-body)]">
                   28k char · {sandbox.turboReceipts.length} Turbo
                 </span>
               </div>
 
-              <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#020204]/90 p-4 ui-bottom-fade space-y-3.5">
+              <div className="mt-4 rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 ui-bottom-fade space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div
-                    className="inline-flex rounded-lg border border-white/[0.09] bg-[#040608] p-1 gap-1"
+                    className="inline-flex rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-1 gap-1"
                     role="tablist"
                     aria-label={isZh ? 'AI 模式切换' : 'AI Copilot mode'}
                   >
@@ -528,8 +501,8 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                           onClick={() => setCopilotMode(mode.id)}
                           className={`rounded-md px-2.5 py-1 text-[11px] font-mono slice-transition-card cursor-pointer ${
                             active
-                              ? 'bg-[#07090d] text-[#ecebe7] border border-[#00c758]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                              : 'text-[#757168] hover:text-[#ecebe7] border border-transparent'
+                              ? 'bg-[var(--accent)] text-[var(--foreground)] border border-[var(--signal-live-border)] shadow-[inset_0_1px_0_var(--specular-highlight)]'
+                              : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] border border-transparent'
                           }`}
                         >
                           {mode.label}
@@ -537,27 +510,29 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                       );
                     })}
                   </div>
-                  <span className="font-mono text-[10px] text-[#00c758]">
+                  <span className="font-mono text-[10px] text-[var(--signal-live-ink)]">
                     {activeCopilot.badge}
                   </span>
                 </div>
 
-                <div className="rounded-lg border border-white/[0.08] bg-[#040608] p-3 font-mono text-[11px] space-y-1">
-                  <div className="text-[#ecebe7] truncate">{activeCopilot.promptLine}</div>
-                  <div className="text-[#9e998e]">
+                <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-3 font-mono text-[11px] space-y-1">
+                  <div className="text-[var(--foreground)] truncate">{activeCopilot.promptLine}</div>
+                  <div className="text-[var(--text-secondary)]">
                     {pickLocalized(activeCopilot.outputLine, locale)}
                   </div>
-                  <div className="pt-1 flex flex-wrap gap-1.5 text-[9.5px] text-[#757168]">
-                    <span className="rounded border border-white/[0.07] px-1.5 py-0.5">
+                  <div className="pt-1 flex flex-wrap gap-1.5 text-[9.5px] text-[var(--muted-foreground)]">
+                    <span className="rounded border border-[var(--sp-border-subtle)] px-1.5 py-0.5">
                       persona: {sandbox.aiPersonaId}
                     </span>
-                    <span className="rounded border border-white/[0.07] px-1.5 py-0.5">6 /commands</span>
-                    <span className="rounded border border-white/[0.07] px-1.5 py-0.5">WS /ws/ai/voice</span>
+                    <span className="rounded border border-[var(--sp-border-subtle)] px-1.5 py-0.5">6 /commands</span>
+                    <span className="rounded border border-[var(--sp-border-subtle)] px-1.5 py-0.5">
+                      WS /ws/ai/voice
+                    </span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-[1fr_148px] gap-3 items-center pb-3">
-                  <div className="relative rounded-lg border border-white/[0.08] bg-[#040608] p-2">
+                  <div className="relative rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-2">
                     <div className="relative grid grid-cols-6 gap-1">
                       {WHITEBOARD_ROWS.map((row) =>
                         WHITEBOARD_COLS.map((col) => {
@@ -569,22 +544,22 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                           return (
                             <div
                               key={cell}
-                              className="h-[18px] rounded-[2px] border border-white/[0.05] bg-[#020204] flex items-center justify-center font-mono text-[8px] text-[#757168]"
+                              className="h-[18px] rounded-[2px] border border-[var(--sp-border-subtle)] bg-[var(--card)] flex items-center justify-center font-mono text-[8px] text-[var(--muted-foreground)]"
                             >
                               {isR1 ? (
-                                <span className="rounded px-1 bg-rose-500/25 text-rose-200 border border-rose-400/40 leading-none py-0.5">
+                                <span className="rounded px-1 bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)] border border-[var(--status-danger-border)] leading-none py-0.5">
                                   R1
                                 </span>
                               ) : isR2 ? (
-                                <span className="rounded px-1 bg-rose-500/20 text-rose-200 border border-rose-400/35 leading-none py-0.5">
+                                <span className="rounded px-1 bg-[var(--status-warn-bg)] text-[var(--status-warn-fg)] border border-[var(--status-warn-border)] leading-none py-0.5">
                                   R2
                                 </span>
                               ) : isB1 ? (
-                                <span className="rounded px-1 bg-sky-500/25 text-sky-200 border border-sky-400/40 leading-none py-0.5">
+                                <span className="rounded px-1 bg-[var(--status-blue-bg)] text-[var(--status-blue-fg)] border border-[var(--status-blue-border)] leading-none py-0.5">
                                   B1
                                 </span>
                               ) : isB2 ? (
-                                <span className="rounded px-1 bg-sky-500/20 text-sky-200 border border-sky-400/35 leading-none py-0.5">
+                                <span className="rounded px-1 bg-[var(--status-ai-bg)] text-[var(--status-ai-fg)] border border-[var(--status-ai-border)] leading-none py-0.5">
                                   B2
                                 </span>
                               ) : (
@@ -604,8 +579,8 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                         <path
                           d="M 45 28 C 72 34, 88 58, 105 70 C 122 82, 132 52, 145 30"
                           fill="none"
-                          stroke="#00c758"
-                          strokeOpacity="0.65"
+                          stroke="var(--signal-live)"
+                          strokeOpacity="0.7"
                           strokeWidth="1.5"
                           strokeDasharray="3 3"
                           vectorEffect="non-scaling-stroke"
@@ -614,11 +589,11 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-white/[0.08] bg-[#040608] p-2.5 font-mono text-[10px] space-y-1.5">
-                    <div className="text-[#ecebe7]">A1–F6 Field Grid</div>
-                    <div className="text-[#00c758]">0.5x / 1x / 2x Play Sim</div>
-                    <div className="text-[#a8a39a]">Snap-Chain 1 → 2 → 3</div>
-                    <div className="text-[#757168]">27 AST Funcs</div>
+                  <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-2.5 font-mono text-[10px] space-y-1.5">
+                    <div className="text-[var(--foreground)]">A1–F6 Field Grid</div>
+                    <div className="text-[var(--signal-live-ink)]">0.5x / 1x / 2x Play Sim</div>
+                    <div className="text-[var(--text-body)]">Snap-Chain 1 → 2 → 3</div>
+                    <div className="text-[var(--muted-foreground)]">27 AST Funcs</div>
                   </div>
                 </div>
               </div>
@@ -626,33 +601,22 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
 
             <div className="mt-4 pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
-                <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
+                <h3 className="text-lg font-medium tracking-[-0.015em] text-[var(--foreground)]">
                   {isZh ? 'AI 副驾驶 (Turbo/语音) 与战术白板' : 'AI Copilot (Turbo / Voice) & Whiteboard'}
                 </h3>
-                <p className="mt-1 text-sm text-[#9e998e] leading-relaxed">
+                <p className="mt-1 text-sm text-[var(--text-secondary)] leading-relaxed">
                   {isZh
-                    ? '支持下方直接绘制 A1–F6 磁吸路径，或用 Turbo 模式实时修改榜单。'
-                    : 'Draw A1–F6 snap-chains or trigger live Turbo sp27-action mutations below.'}
+                    ? 'A1–F6 磁吸轨迹回放搭配右侧常驻 AI Copilot 侧栏，单机实时驱动榜单。'
+                    : 'A1–F6 snap-chain Play Sim paired with the persistent AI Copilot dock in Live Demo.'}
                 </p>
               </div>
-              <div className="flex shrink-0 flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => jumpToWorkbench('whiteboard')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-[#07090d] px-2.5 py-1.5 font-mono text-[10.5px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
-                >
-                  <span>{isZh ? '白板' : 'Board'}</span>
-                  <ArrowDownRight className="h-3 w-3 text-[#00c758]" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => jumpToWorkbench('ai')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-[#07090d] px-2.5 py-1.5 font-mono text-[10.5px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
-                >
-                  <span>AI</span>
-                  <ArrowDownRight className="h-3 w-3 text-[#00c758]" aria-hidden="true" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => openDemo('whiteboard', false)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
+              >
+                <span>{isZh ? '进入 Demo 体验 ->' : 'Try in Live Demo ->'}</span>
+              </button>
             </div>
           </div>
         </article>
@@ -662,20 +626,20 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
           <div className="rounded-xl surface-machined-card p-5 sm:p-6 h-full flex flex-col justify-between">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="mono-micro-label text-[#757168]">
+                <span className="mono-micro-label text-[var(--muted-foreground)]">
                   04 · ZERO-TRUST SECURITY GUARDRAILS
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-0.5 font-mono text-[10px] text-[#ecebe7]">
-                  <ShieldCheck className="h-3 w-3 text-[#00c758]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--sp-border)] bg-[var(--accent)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--foreground)]">
+                  <ShieldCheck className="h-3 w-3 text-[var(--signal-live-ink)]" aria-hidden="true" />
                   <span>
                     {sandbox.lastUsbImportReport?.droppedRecordIds.length
                       ? `${sandbox.lastUsbImportReport.droppedRecordIds.length} Blocked`
-                      : `SAS ${sandbox.sasStatus.toUpperCase()}`}
+                      : `ECDSA P-256`}
                   </span>
                 </span>
               </div>
 
-              <div className="relative mt-4 rounded-xl border border-white/[0.08] bg-[#020204]/90 p-4">
+              <div className="relative mt-4 rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4">
                 <div
                   className="ui-bottom-fade space-y-2 opacity-50 select-none pointer-events-none pb-4"
                   aria-hidden="true"
@@ -683,10 +647,10 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                   {GUARDRAIL_ROWS.map((row) => (
                     <div
                       key={row.label}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#040608] px-3 py-2 text-[11.5px] text-[#757168]"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] px-3 py-2 text-[11.5px] text-[var(--muted-foreground)]"
                     >
                       <span className="inline-flex items-center gap-2 truncate">
-                        <Lock className="h-3 w-3 shrink-0 text-[#757168]" />
+                        <Lock className="h-3 w-3 shrink-0 text-[var(--muted-foreground)]" />
                         <span className="truncate font-mono">{row.label}</span>
                       </span>
                       <span className="inline-flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
@@ -698,26 +662,32 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                 </div>
 
                 {/* Offset Floating Dropdown Overlay Card */}
-                <div className="relative sm:absolute sm:top-9 sm:-right-5 z-20 mt-3 sm:mt-0 w-full sm:w-[288px] rounded-xl border border-white/[0.16] bg-[#040608]/98 p-2.5 shadow-[0_24px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.12)]">
-                  <div className="flex items-center justify-between px-2 py-1 border-b border-white/[0.08]">
-                    <span className="mono-micro-label text-[#757168]">GUARDRAIL POLICY</span>
-                    <span className="font-mono text-[10px] text-[#00c758]">ENFORCED</span>
+                <div
+                  className={`relative sm:absolute sm:top-9 sm:-right-5 z-20 mt-3 sm:mt-0 w-full sm:w-[288px] rounded-xl border border-[var(--sp-border-strong)] bg-[var(--card)]/98 p-2.5 ${
+                    isDark
+                      ? 'shadow-[0_24px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.12)]'
+                      : 'shadow-[0_20px_40px_rgba(17,18,20,0.14),inset_0_1px_0_rgba(255,255,255,0.9)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between px-2 py-1 border-b border-[var(--sp-border)]">
+                    <span className="mono-micro-label text-[var(--muted-foreground)]">GUARDRAIL POLICY</span>
+                    <span className="font-mono text-[10px] text-[var(--signal-live-ink)]">ENFORCED</span>
                   </div>
 
                   <ul className="mt-2 space-y-1 text-xs">
-                    <li className="flex items-center justify-between gap-2 rounded-lg border border-[#00c758]/40 bg-[#00c758]/14 px-2.5 py-2 text-[#ecebe7] font-medium">
+                    <li className="flex items-center justify-between gap-2 rounded-lg border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-2.5 py-2 text-[var(--foreground)] font-medium">
                       <span className="truncate">Require SAS + P-256 Verification</span>
-                      <Check className="h-3.5 w-3.5 shrink-0 text-[#00c758]" aria-hidden="true" />
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[var(--signal-live-ink)]" aria-hidden="true" />
                     </li>
-                    <li className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[#a8a39a]">
+                    <li className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-body)]">
                       <span className="truncate">Host RBAC ({sandbox.bannedTeams.length} banned)</span>
-                      <Check className="h-3.5 w-3.5 shrink-0 text-[#757168]" aria-hidden="true" />
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
                     </li>
-                    <li className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[#a8a39a]">
+                    <li className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-body)]">
                       <span className="truncate">127.0.0.1 Loopback &amp; SSRF Block</span>
-                      <Check className="h-3.5 w-3.5 shrink-0 text-[#757168]" aria-hidden="true" />
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
                     </li>
-                    <li className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[#757168] opacity-55">
+                    <li className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[var(--muted-foreground)] opacity-60">
                       <span className="truncate">Allow Unsigned Peer Injection</span>
                       <span className="font-mono text-[10px]">BLOCKED</span>
                     </li>
@@ -728,99 +698,25 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
 
             <div className="mt-4 pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
-                <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
+                <h3 className="text-lg font-medium tracking-[-0.015em] text-[var(--foreground)]">
                   {isZh ? '零信任验证与权限护栏' : 'Zero-Trust Security Guardrails'}
                 </h3>
-                <p className="mt-1 text-sm text-[#9e998e] leading-relaxed">
+                <p className="mt-1 text-sm text-[var(--text-secondary)] leading-relaxed">
                   {isZh
-                    ? '强制 4 位 SAS 门禁、ECDSA P-256 验签与 AST 沙箱防护，联动榜单禁选与公式实验室。'
-                    : '4-digit SAS gate, ECDSA P-256 checks, and AST sandbox security connected to Rankings below.'}
+                    ? 'ECDSA P-256 验签、Rule A215 晋级与 AST 沙箱，支持自传防篡改实战核验。'
+                    : 'ECDSA P-256 verification, Rule A215 rankings, and AST sandbox security in Live Demo.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => jumpToWorkbench('rankings')}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#07090d] px-3 py-1.5 font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
+                onClick={() => openDemo('rankings', false)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
-                <span>{isZh ? '打开榜单与 AST' : 'Rankings & AST'}</span>
-                <ArrowDownRight className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+                <span>{isZh ? '进入 Demo 体验 ->' : 'Try in Live Demo ->'}</span>
               </button>
             </div>
           </div>
         </article>
-      </div>
-
-      {/* Live Interactive Subsystem Workbench (5 Hands-On Modules Sharing Sandbox State) */}
-      <div
-        id="capabilities-workbench"
-        ref={workbenchRef}
-        className="mt-10 scroll-mt-24 double-bezel rounded-[14px] p-[5px]"
-      >
-        <div className="rounded-xl surface-machined-card overflow-hidden">
-          {/* Workbench Header & Module Tabs */}
-          <div className="border-b border-white/[0.08] bg-[#040608]/95 p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-2">
-                <span className="relative inline-flex h-2 w-2" aria-hidden="true">
-                  <span className="signal-dot-ring absolute inset-0 rounded-full" />
-                  <span className="signal-dot-core relative h-2 w-2 rounded-full" />
-                </span>
-                <span className="mono-micro-label text-[#ecebe7]">
-                  {isZh
-                    ? 'INTERACTIVE SUBSYSTEM WORKBENCH · 全模块实时联动沙盘'
-                    : 'INTERACTIVE SUBSYSTEM WORKBENCH · LIVE SHARED SANDBOX'}
-                </span>
-              </div>
-              <span className="font-mono text-[11px] text-[#9e998e]">
-                {sandbox.event.name} ({sandbox.event.inviteCode}) ·{' '}
-                {sandbox.records.filter((r) => !r.isDeleted).length} {isZh ? '条战报' : 'records'}
-              </span>
-            </div>
-
-            <div
-              className="flex flex-wrap gap-1.5"
-              role="tablist"
-              aria-label={isZh ? '子系统工作台切换' : 'Subsystem workbench tabs'}
-            >
-              {WORKBENCH_TABS.map((tab) => {
-                const active = activeWorkbenchTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    id={`workbench-tab-${tab.id}`}
-                    aria-selected={active}
-                    aria-controls={`workbench-panel-${tab.id}`}
-                    onClick={() => setActiveWorkbenchTab(tab.id)}
-                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 font-mono text-xs slice-transition-card cursor-pointer ${
-                      active
-                        ? 'border-[#00c758]/50 bg-[#07090d] text-[#ecebe7] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                        : 'border-white/[0.08] bg-[#020204] text-[#9e998e] hover:text-[#ecebe7] hover:border-white/[0.16]'
-                    }`}
-                  >
-                    <span className={active ? 'text-[#00c758]' : 'text-[#757168]'}>{tab.code}</span>
-                    <span>{pickLocalized(tab.label, locale)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Active Workbench Module Body */}
-          <div
-            id={`workbench-panel-${activeWorkbenchTab}`}
-            role="tabpanel"
-            aria-labelledby={`workbench-tab-${activeWorkbenchTab}`}
-            className="p-4 sm:p-6 bg-[#000101]/55"
-          >
-            {activeWorkbenchTab === 'rankings' ? <RankingsFormulaPanel locale={locale} /> : null}
-            {activeWorkbenchTab === 'playoff' ? <PlayoffSimulatorPanel locale={locale} /> : null}
-            {activeWorkbenchTab === 'pit-hub' ? <PitHubWorkbenchPanel locale={locale} /> : null}
-            {activeWorkbenchTab === 'whiteboard' ? <WhiteboardPanel locale={locale} /> : null}
-            {activeWorkbenchTab === 'ai' ? <AiCopilotPanel locale={locale} /> : null}
-          </div>
-        </div>
       </div>
     </section>
   );

@@ -6,8 +6,9 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-:root {
-  /* Layer 2: Warm ultra-dark machined palette (90/10 monochrome conservation) */
+:root,
+:root[data-theme="dark"] {
+  /* Layer 2: Precision Warm Ultra-Dark Machined Palette (90/10 monochrome conservation) */
   --background: #000101;
   --card: #020204;
   --popover: #020204;
@@ -19,10 +20,71 @@
 
   --foreground: #ecebe7;
   --primary: #ecebe7;
+  --primary-foreground: #000101;
   --muted-foreground: #757168;
+  --text-secondary: #9e998e;
+  --text-body: #b5b0a6;
 
-  /* 10% reserved semantic live signal ONLY */
+  /* Semantic Live Signal (10% reserved) */
   --signal-live: #00c758;
+  --signal-live-ink: #00c758;
+  --signal-live-bg: rgba(0, 199, 88, 0.12);
+  --signal-live-border: rgba(0, 199, 88, 0.35);
+
+  /* Semantic Chrome, Hairlines, & Surface Variables */
+  --sp-border: rgba(255, 255, 255, 0.09);
+  --sp-border-subtle: rgba(255, 255, 255, 0.06);
+  --sp-border-strong: rgba(255, 255, 255, 0.18);
+  --sp-tint: rgba(255, 255, 255, 0.04);
+  --sp-tint-hover: rgba(255, 255, 255, 0.08);
+  --rail-line: rgba(255, 255, 255, 0.12);
+  --hatch-bg: rgba(2, 2, 4, 0.65);
+  --hatch-stripe: rgba(255, 255, 255, 0.06);
+  --crosshair-color: rgba(226, 232, 240, 0.65);
+  --surface-card-bg: linear-gradient(145deg, rgba(19, 19, 21, 0.98), rgba(7, 7, 8, 0.98));
+  --border-card: rgba(255, 255, 255, 0.09);
+  --specular-highlight: rgba(255, 255, 255, 0.08);
+  --bezel-outer-bg: rgba(4, 6, 8, 0.85);
+  --ambient-top-glow: radial-gradient(circle at 50% 0%, rgba(94, 73, 86, 0.24), transparent 68%);
+  --hairline-color: rgba(255, 255, 255, 0.12);
+  --nav-bg: rgba(0, 1, 1, 0.72);
+  --nav-bg-scrolled: rgba(0, 1, 1, 0.9);
+  --hero-center-scrim: radial-gradient(circle at 50% 42%, rgba(0, 1, 1, 0.58) 0%, transparent 64%);
+  --demo-grid-dot: rgba(255, 255, 255, 0.08);
+
+  /* Metallic Display Heading Gradient Stops */
+  --sp-heading-grad-from: #ffffff;
+  --sp-heading-grad-via: #d4d4d8;
+  --sp-heading-grad-to: #71717a;
+
+  /* StarBorder, Marquee, Range & Scan Beam */
+  --star-btn-bg: rgba(16, 18, 21, 0.72);
+  --star-btn-border: rgba(255, 255, 255, 0.14);
+  --star-btn-hover-border: rgba(255, 255, 255, 0.28);
+  --star-mask-bg: linear-gradient(180deg, rgba(16, 17, 20, 0.96) 0%, rgba(2, 2, 4, 0.99) 100%);
+  --star-mask-hover-bg: linear-gradient(180deg, rgba(26, 27, 32, 0.98) 0%, rgba(7, 8, 10, 0.99) 100%);
+  --star-orb-core: rgba(236, 235, 231, 0.92);
+  --star-orb-glow: rgba(0, 199, 88, 0.45);
+  --marquee-icon-filter: grayscale(1) brightness(0) invert(1);
+  --range-track: rgba(255, 255, 255, 0.12);
+  --range-thumb: #ecebe7;
+  --range-thumb-border: rgba(255, 255, 255, 0.4);
+  --scan-beam-specular: rgba(236, 235, 231, 0.16);
+  --surface-hover-tint: rgba(255, 255, 255, 0.025);
+
+  /* Status & Alliance Tokens (WCAG AA on Dark) */
+  --status-warn-fg: #fde68a;
+  --status-warn-bg: rgba(245, 158, 11, 0.12);
+  --status-warn-border: rgba(245, 158, 11, 0.35);
+  --status-danger-fg: #fecdd3;
+  --status-danger-bg: rgba(244, 63, 94, 0.12);
+  --status-danger-border: rgba(244, 63, 94, 0.35);
+  --status-blue-fg: #bae6fd;
+  --status-blue-bg: rgba(56, 189, 248, 0.12);
+  --status-blue-border: rgba(56, 189, 248, 0.35);
+  --status-ai-fg: #c7d2fe;
+  --status-ai-bg: rgba(99, 102, 241, 0.14);
+  --status-ai-border: rgba(129, 140, 248, 0.38);
 
   /* Motion curve and timing tokens (strict >= 200ms floor per AGENTS.md) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -36,6 +98,84 @@
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, monospace;
 
   color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  /* Layer 2 Light: Precision Studio Warm Alabaster Palette */
+  --background: #f8f7f3;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --secondary: #f1efe9;
+  --muted: #f1efe9;
+  --accent: #e8e5dd;
+  --input: #eceae2;
+  --border: #dedbd2;
+
+  --foreground: #111214;
+  --primary: #111214;
+  --primary-foreground: #ffffff;
+  --muted-foreground: #5c5850;
+  --text-secondary: #4a4740;
+  --text-body: #322f29;
+
+  --signal-live: #048a3e;
+  --signal-live-ink: #047837;
+  --signal-live-bg: rgba(4, 138, 62, 0.1);
+  --signal-live-border: rgba(4, 138, 62, 0.32);
+
+  --sp-border: rgba(17, 18, 20, 0.11);
+  --sp-border-subtle: rgba(17, 18, 20, 0.07);
+  --sp-border-strong: rgba(17, 18, 20, 0.22);
+  --sp-tint: rgba(17, 18, 20, 0.04);
+  --sp-tint-hover: rgba(17, 18, 20, 0.08);
+  --rail-line: rgba(17, 18, 20, 0.1);
+  --hatch-bg: rgba(241, 239, 233, 0.8);
+  --hatch-stripe: rgba(17, 18, 20, 0.06);
+  --crosshair-color: rgba(17, 18, 20, 0.45);
+  --surface-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(244, 242, 236, 0.96));
+  --border-card: rgba(17, 18, 20, 0.1);
+  --specular-highlight: rgba(255, 255, 255, 0.9);
+  --bezel-outer-bg: rgba(235, 232, 224, 0.9);
+  --ambient-top-glow: radial-gradient(circle at 50% 0%, rgba(164, 152, 140, 0.14), transparent 68%);
+  --hairline-color: rgba(17, 18, 20, 0.12);
+  --nav-bg: rgba(248, 247, 243, 0.84);
+  --nav-bg-scrolled: rgba(248, 247, 243, 0.95);
+  --hero-center-scrim: radial-gradient(circle at 50% 42%, rgba(248, 247, 243, 0.72) 0%, transparent 66%);
+  --demo-grid-dot: rgba(17, 18, 20, 0.09);
+
+  --sp-heading-grad-from: #111214;
+  --sp-heading-grad-via: #3f3f46;
+  --sp-heading-grad-to: #71717a;
+
+  --star-btn-bg: rgba(232, 229, 221, 0.9);
+  --star-btn-border: rgba(17, 18, 20, 0.16);
+  --star-btn-hover-border: rgba(17, 18, 20, 0.34);
+  --star-mask-bg: linear-gradient(180deg, #ffffff 0%, #f1efe9 100%);
+  --star-mask-hover-bg: linear-gradient(180deg, #ffffff 0%, #e7e4db 100%);
+  --star-orb-core: rgba(17, 18, 20, 0.75);
+  --star-orb-glow: rgba(4, 138, 62, 0.42);
+  --marquee-icon-filter: grayscale(1) brightness(0);
+  --range-track: rgba(17, 18, 20, 0.14);
+  --range-thumb: #111214;
+  --range-thumb-border: rgba(17, 18, 20, 0.25);
+  --scan-beam-specular: rgba(17, 18, 20, 0.1);
+  --surface-hover-tint: rgba(17, 18, 20, 0.03);
+
+  /* Status & Alliance Tokens (WCAG AA Dark-Ink on Light) */
+  --status-warn-fg: #92400e;
+  --status-warn-bg: rgba(245, 158, 11, 0.14);
+  --status-warn-border: rgba(217, 119, 6, 0.35);
+  --status-danger-fg: #9f1239;
+  --status-danger-bg: rgba(244, 63, 94, 0.11);
+  --status-danger-border: rgba(225, 29, 72, 0.32);
+  --status-blue-fg: #075985;
+  --status-blue-bg: rgba(14, 165, 233, 0.11);
+  --status-blue-border: rgba(2, 132, 199, 0.32);
+  --status-ai-fg: #3730a3;
+  --status-ai-bg: rgba(99, 102, 241, 0.11);
+  --status-ai-border: rgba(79, 70, 229, 0.3);
+
+  color-scheme: light;
 }
 
 @layer base {
@@ -129,15 +269,15 @@
   /* Layer 1: 40px 45deg diagonal hatch divider */
   .section-hatch-divider {
     height: 40px;
-    border-top: 1px solid rgba(255, 255, 255, 0.12);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-    background-color: rgba(2, 2, 4, 0.65);
+    border-top: 1px solid var(--hairline-color);
+    border-bottom: 1px solid var(--hairline-color);
+    background-color: var(--hatch-bg);
     background-image: repeating-linear-gradient(
       135deg,
       transparent 0,
       transparent 6px,
-      rgba(255, 255, 255, 0.06) 6px,
-      rgba(255, 255, 255, 0.06) 7px
+      var(--hatch-stripe) 6px,
+      var(--hatch-stripe) 7px
     );
   }
 
@@ -153,7 +293,7 @@
   .crosshair-marker::after {
     content: "";
     position: absolute;
-    background: rgba(226, 232, 240, 0.65);
+    background: var(--crosshair-color);
   }
 
   .crosshair-marker::before {
@@ -174,31 +314,47 @@
 
   /* Layer 2: Machined card surface + top 1px metallic specular highlight */
   .surface-machined-card {
-    background: linear-gradient(145deg, rgba(19, 19, 21, 0.98), rgba(7, 7, 8, 0.98));
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    background: var(--surface-card-bg);
+    border: 1px solid var(--border-card);
+    box-shadow: inset 0 1px 0 var(--specular-highlight);
   }
 
-  /* Restrained dark plum radial spotlight at section top */
+  /* Restrained radial spotlight at section top */
   .ambient-plum-top-glow {
-    background-image: radial-gradient(
-      circle at 50% 0%,
-      rgba(94, 73, 86, 0.24),
-      transparent 68%
-    );
+    background-image: var(--ambient-top-glow);
   }
 
   /* Double-Bezel CNC hardware housing */
   .double-bezel {
     border-radius: 14px;
     padding: 5px;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    background: rgba(4, 6, 8, 0.85);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border-card);
+    background: var(--bezel-outer-bg);
+    box-shadow: inset 0 1px 0 var(--specular-highlight);
   }
 
   .double-bezel-inner {
     border-radius: 10px;
+  }
+
+  /* Formal App Demo dot-matrix background matching EventView.css */
+  .demo-dot-grid {
+    background-color: var(--background);
+    background-image: radial-gradient(var(--demo-grid-dot) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
+  /* Theme-aware metallic display line */
+  .heading-metallic-line {
+    background-image: linear-gradient(
+      to bottom,
+      var(--sp-heading-grad-from),
+      var(--sp-heading-grad-via),
+      var(--sp-heading-grad-to)
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 
   /* Bottom fade-out mask for coded UI slices */
@@ -213,8 +369,8 @@
     background: linear-gradient(
       to right,
       transparent 0%,
-      rgba(255, 255, 255, 0.12) 6.5%,
-      rgba(255, 255, 255, 0.12) 93.5%,
+      var(--hairline-color) 6.5%,
+      var(--hairline-color) 93.5%,
       transparent 100%
     );
   }
@@ -243,8 +399,8 @@
     justify-content: center;
     overflow: hidden;
     border-radius: 9999px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(16, 18, 21, 0.72);
+    border: 1px solid var(--star-btn-border);
+    background: var(--star-btn-bg);
     padding: 2px;
     text-decoration: none;
     cursor: pointer;
@@ -255,7 +411,7 @@
 
   @media (hover: hover) and (pointer: fine) {
     .star-border-btn:hover {
-      border-color: rgba(255, 255, 255, 0.28);
+      border-color: var(--star-btn-hover-border);
       transform: translateY(-1px);
     }
   }
@@ -273,8 +429,8 @@
     pointer-events: none;
     background: radial-gradient(
       ellipse at center,
-      rgba(236, 235, 231, 0.92) 0%,
-      rgba(0, 199, 88, 0.45) 36%,
+      var(--star-orb-core) 0%,
+      var(--star-orb-glow) 36%,
       transparent 72%
     );
     offset-path: var(
@@ -294,8 +450,8 @@
     justify-content: center;
     gap: 0.5rem;
     border-radius: 9999px;
-    background: linear-gradient(180deg, rgba(16, 17, 20, 0.96) 0%, rgba(2, 2, 4, 0.99) 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    background: var(--star-mask-bg);
+    box-shadow: inset 0 1px 0 var(--specular-highlight);
     color: var(--foreground);
     transition-property: background-color, color;
     transition-duration: 240ms;
@@ -304,7 +460,7 @@
 
   @media (hover: hover) and (pointer: fine) {
     .star-border-btn:hover .star-border-inner-mask {
-      background: linear-gradient(180deg, rgba(26, 27, 32, 0.98) 0%, rgba(7, 8, 10, 0.99) 100%);
+      background: var(--star-mask-hover-bg);
     }
   }
 
@@ -340,21 +496,21 @@
 
   .logo-marquee-item {
     filter: grayscale(1);
-    opacity: 0.78;
+    opacity: 0.84;
     transition-property: opacity, border-color, transform;
     transition-duration: 240ms;
     transition-timing-function: var(--ease-out);
   }
 
   .logo-marquee-icon-bleach {
-    filter: grayscale(1) brightness(0) invert(1);
-    opacity: 0.85;
+    filter: var(--marquee-icon-filter);
+    opacity: 0.88;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .logo-marquee-item:hover {
       opacity: 1;
-      border-color: rgba(255, 255, 255, 0.24);
+      border-color: var(--sp-border-strong);
     }
   }
 
@@ -397,4 +553,34 @@
       transform: scale(1.35);
     }
   }
+}
+
+/* Light-mode WCAG AA contrast safety remaps for shared utility classes */
+:root[data-theme="light"] .text-amber-100,
+:root[data-theme="light"] .text-amber-200,
+:root[data-theme="light"] .text-amber-300 {
+  color: var(--status-warn-fg);
+}
+
+:root[data-theme="light"] .text-rose-100,
+:root[data-theme="light"] .text-rose-200,
+:root[data-theme="light"] .text-rose-300 {
+  color: var(--status-danger-fg);
+}
+
+:root[data-theme="light"] .text-sky-100,
+:root[data-theme="light"] .text-sky-200,
+:root[data-theme="light"] .text-sky-300 {
+  color: var(--status-blue-fg);
+}
+
+:root[data-theme="light"] .text-indigo-100,
+:root[data-theme="light"] .text-indigo-200,
+:root[data-theme="light"] .text-indigo-300 {
+  color: var(--status-ai-fg);
+}
+
+:root[data-theme="light"] .text-emerald-200,
+:root[data-theme="light"] .text-emerald-300 {
+  color: var(--signal-live-ink);
 }

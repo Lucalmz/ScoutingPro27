@@ -1,5 +1,7 @@
 # ScoutingPro27 🚀
 
+<p align="left"><i>"Make it extraordinary, or don't bother."</i></p>
+
 <p align="left">
   <img src="https://img.shields.io/badge/FTC_Team-27570_B.E.A.R.-FF6F00?style=for-the-badge&logo=target&logoColor=white" alt="FTC 27570" />
   <img src="https://img.shields.io/badge/Season-BIOBUZZ_2026--2027-39FF14?style=for-the-badge&logoColor=black" alt="BIOBUZZ" />
@@ -356,5 +358,6 @@ npm run test:e2e
 
 <p align="center">
   <b>Designed & Built with ❤️ by FTC Team 27570 B.E.A.R.</b><br/>
-  <i>Empowering Every Robot Alliance with Next-Gen Distributed Intelligence.</i>
+  <i>Empowering Every Robot Alliance with Next-Gen Distributed Intelligence.</i><br/>
+  <sub><i>"Make it extraordinary, or don't bother."</i></sub>
 </p>

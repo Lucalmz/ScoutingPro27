@@ -1,6 +1,20 @@
 import { createContext, useContext } from 'react';
 
+export const PORTAL_MOTTO = "Make it extraordinary, or don't bother.";
+
 export type PortalLocale = 'zh' | 'en';
+export type PortalTheme = 'dark' | 'light';
+export type PortalView = 'home' | 'demo';
+export type DemoTabId =
+  | 'scout'
+  | 'pit'
+  | 'pitbox'
+  | 'schedule'
+  | 'whiteboard'
+  | 'rankings'
+  | 'playoff'
+  | 'history'
+  | 'transfer';
 
 export interface LocalizedText {
   readonly zh: string;
@@ -28,7 +42,60 @@ export function usePortalLocale(): PortalLocaleContextValue {
   return ctx;
 }
 
+export interface PortalThemeContextValue {
+  readonly theme: PortalTheme;
+  readonly setTheme: (next: PortalTheme) => void;
+  readonly toggleTheme: () => void;
+}
+
+export const PortalThemeContext = createContext<PortalThemeContextValue | null>(null);
+
+export function usePortalTheme(): PortalThemeContextValue {
+  const ctx = useContext(PortalThemeContext);
+  if (!ctx) {
+    throw new Error('usePortalTheme must be used inside PortalThemeContext.Provider');
+  }
+  return ctx;
+}
+
 export type PortalSectionId = 'hero' | 'architecture' | 'capabilities' | 'guide' | 'quickstart';
+
+export interface PortalNavigationContextValue {
+  readonly view: PortalView;
+  readonly demoTab: DemoTabId;
+  readonly guideMode: boolean;
+  readonly setGuideMode: (next: boolean) => void;
+  readonly setDemoTab: (tab: DemoTabId) => void;
+  readonly openDemo: (tab?: DemoTabId, startGuide?: boolean) => void;
+  readonly openHome: (sectionId?: PortalSectionId) => void;
+}
+
+export const PortalNavigationContext = createContext<PortalNavigationContextValue | null>(null);
+
+export function usePortalNavigation(): PortalNavigationContextValue {
+  const ctx = useContext(PortalNavigationContext);
+  if (!ctx) {
+    throw new Error('usePortalNavigation must be used inside PortalNavigationContext.Provider');
+  }
+  return ctx;
+}
+
+export interface DemoTabSpec {
+  readonly id: DemoTabId;
+  readonly label: LocalizedText;
+}
+
+export const DEMO_TAB_SPECS: readonly DemoTabSpec[] = [
+  { id: 'scout', label: { zh: '表单', en: 'Scout' } },
+  { id: 'pit', label: { zh: '展位侦察', en: 'Pit Scout' } },
+  { id: 'pitbox', label: { zh: '备战展台', en: 'Pit Hub' } },
+  { id: 'schedule', label: { zh: '赛程排班', en: 'Schedule' } },
+  { id: 'whiteboard', label: { zh: '战术白板', en: 'Whiteboard' } },
+  { id: 'rankings', label: { zh: '排名', en: 'Rankings' } },
+  { id: 'playoff', label: { zh: '季后赛推演', en: 'Playoff' } },
+  { id: 'history', label: { zh: '历史', en: 'History' } },
+  { id: 'transfer', label: { zh: '离线自传', en: 'Self-Transfer' } },
+] as const;
 
 export interface PortalNavItem {
   readonly id: PortalSectionId;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ClosingCtaSection, PortalFooter, UserGuideSection } from '@/components/guide';
+import { ClosingCtaSection, DemoAppView, PortalFooter, UserGuideSection } from '@/components/guide';
 import { HeroSection } from '@/components/hero/HeroSection';
 import { ArchitecturalFrame } from '@/components/layout/ArchitecturalFrame';
 import { SectionDivider } from '@/components/layout/SectionDivider';
@@ -7,27 +7,109 @@ import { TopNav } from '@/components/layout/TopNav';
 import { BentoSlicesSection, SyncPipelineSection } from '@/components/slices';
 import { PortalSandboxProvider } from '@/sandbox/PortalSandboxContext';
 import {
+  DEMO_TAB_SPECS,
   PORTAL_NAV_ITEMS,
   PortalLocaleContext,
+  PortalNavigationContext,
+  PortalThemeContext,
   pickLocalized,
+  type DemoTabId,
   type LocalizedText,
   type PortalLocale,
+  type PortalSectionId,
+  type PortalTheme,
+  type PortalView,
 } from '@/types/portal';
+
+const VALID_DEMO_TABS = new Set<DemoTabId>(DEMO_TAB_SPECS.map((t) => t.id));
+const VALID_SECTION_IDS = new Set<PortalSectionId>([
+  'hero',
+  'architecture',
+  'capabilities',
+  'guide',
+  'quickstart',
+]);
 
 function getInitialLocale(): PortalLocale {
   if (typeof window === 'undefined') return 'zh';
-  const stored = window.localStorage.getItem('sp27_portal_locale');
-  if (stored === 'zh' || stored === 'en') return stored;
+  try {
+    const stored = window.localStorage.getItem('sp27_portal_locale');
+    if (stored === 'zh' || stored === 'en') return stored;
+  } catch {
+    // Ignore storage read restrictions
+  }
   return window.navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
+function getInitialTheme(): PortalTheme {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const stored = window.localStorage.getItem('sp27_portal_theme');
+    if (stored === 'light' || stored === 'dark') return stored;
+  } catch {
+    // Ignore storage read restrictions
+  }
+  return 'dark';
+}
+
+interface ParsedHashState {
+  readonly view: PortalView;
+  readonly demoTab: DemoTabId;
+  readonly guideMode: boolean;
+  readonly sectionId: PortalSectionId;
+}
+
+function parsePortalHash(rawHash: string): ParsedHashState {
+  const cleaned = rawHash.replace(/^#/, '');
+  if (cleaned === '/demo' || cleaned.startsWith('/demo?')) {
+    const queryIdx = cleaned.indexOf('?');
+    const params = queryIdx >= 0 ? new URLSearchParams(cleaned.slice(queryIdx + 1)) : null;
+    const rawTab = params?.get('tab') as DemoTabId | null;
+    const demoTab: DemoTabId = rawTab && VALID_DEMO_TABS.has(rawTab) ? rawTab : 'scout';
+    const guideMode = params?.get('guide') === '1' || params?.get('guide') === 'true';
+    return { view: 'demo', demoTab, guideMode, sectionId: 'hero' };
+  }
+  const maybeSection = cleaned as PortalSectionId;
+  const sectionId: PortalSectionId = VALID_SECTION_IDS.has(maybeSection) ? maybeSection : 'hero';
+  return { view: 'home', demoTab: 'scout', guideMode: false, sectionId };
+}
+
+function buildDemoHash(tab: DemoTabId, guideMode: boolean): string {
+  const params = new URLSearchParams();
+  if (tab !== 'scout') params.set('tab', tab);
+  if (guideMode) params.set('guide', '1');
+  const qs = params.toString();
+  return qs ? `#/demo?${qs}` : '#/demo';
+}
+
+function scrollToSection(sectionId: PortalSectionId) {
+  if (typeof window === 'undefined') return;
+  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const behavior: ScrollBehavior = prefersReduced ? 'auto' : 'smooth';
+  if (sectionId === 'hero') {
+    window.scrollTo({ top: 0, behavior });
+    return;
+  }
+  document.getElementById(sectionId)?.scrollIntoView({ behavior });
 }
 
 export function App() {
   const [locale, setLocaleState] = useState<PortalLocale>(getInitialLocale);
+  const [theme, setThemeState] = useState<PortalTheme>(getInitialTheme);
+  const [navState, setNavState] = useState<ParsedHashState>(() =>
+    typeof window === 'undefined'
+      ? { view: 'home', demoTab: 'scout', guideMode: false, sectionId: 'hero' }
+      : parsePortalHash(window.location.hash),
+  );
 
   const setLocale = useCallback((next: PortalLocale) => {
     setLocaleState(next);
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('sp27_portal_locale', next);
+      try {
+        window.localStorage.setItem('sp27_portal_locale', next);
+      } catch {
+        // Ignore storage write restrictions
+      }
     }
   }, []);
 
@@ -35,15 +117,114 @@ export function App() {
     setLocaleState((prev) => {
       const next: PortalLocale = prev === 'zh' ? 'en' : 'zh';
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem('sp27_portal_locale', next);
+        try {
+          window.localStorage.setItem('sp27_portal_locale', next);
+        } catch {
+          // Ignore storage write restrictions
+        }
       }
       return next;
+    });
+  }, []);
+
+  const setTheme = useCallback((next: PortalTheme) => {
+    setThemeState(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('sp27_portal_theme', next);
+      } catch {
+        // Ignore storage write restrictions
+      }
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setThemeState((prev) => {
+      const next: PortalTheme = prev === 'dark' ? 'light' : 'dark';
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('sp27_portal_theme', next);
+        } catch {
+          // Ignore storage write restrictions
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const openDemo = useCallback((tab: DemoTabId = 'scout', startGuide = false) => {
+    setNavState({ view: 'demo', demoTab: tab, guideMode: startGuide, sectionId: 'hero' });
+    if (typeof window !== 'undefined') {
+      const nextHash = buildDemoHash(tab, startGuide);
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, '', nextHash);
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  const openHome = useCallback((sectionId: PortalSectionId = 'hero') => {
+    setNavState((prev) => ({
+      ...prev,
+      view: 'home',
+      sectionId,
+    }));
+    if (typeof window !== 'undefined') {
+      const nextHash = `#${sectionId}`;
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, '', nextHash);
+      }
+      window.requestAnimationFrame(() => {
+        scrollToSection(sectionId);
+      });
+    }
+  }, []);
+
+  const setDemoTab = useCallback((tab: DemoTabId) => {
+    setNavState((prev) => {
+      const nextHash = buildDemoHash(tab, prev.guideMode);
+      if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+      return { ...prev, view: 'demo', demoTab: tab };
+    });
+  }, []);
+
+  const setGuideMode = useCallback((next: boolean) => {
+    setNavState((prev) => {
+      const nextHash = buildDemoHash(prev.demoTab, next);
+      if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+      return { ...prev, guideMode: next };
     });
   }, []);
 
   useEffect(() => {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
   }, [locale]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'light' ? '#f8f7f3' : '#000101');
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parsePortalHash(window.location.hash);
+      setNavState(parsed);
+      if (parsed.view === 'home' && parsed.sectionId !== 'hero') {
+        window.requestAnimationFrame(() => {
+          scrollToSection(parsed.sectionId);
+        });
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const localeContextValue = useMemo(
     () => ({
@@ -55,64 +236,96 @@ export function App() {
     [locale, setLocale, toggleLocale],
   );
 
+  const themeContextValue = useMemo(
+    () => ({
+      theme,
+      setTheme,
+      toggleTheme,
+    }),
+    [theme, setTheme, toggleTheme],
+  );
+
+  const navigationContextValue = useMemo(
+    () => ({
+      view: navState.view,
+      demoTab: navState.demoTab,
+      guideMode: navState.guideMode,
+      setGuideMode,
+      setDemoTab,
+      openDemo,
+      openHome,
+    }),
+    [navState.view, navState.demoTab, navState.guideMode, setGuideMode, setDemoTab, openDemo, openHome],
+  );
+
   const isZh = locale === 'zh';
 
   return (
-    <PortalLocaleContext.Provider value={localeContextValue}>
-      <PortalSandboxProvider locale={locale}>
-        <div className="relative min-h-dvh bg-[#000101] text-[#ecebe7] overflow-x-clip">
-        {/* Global subtle fractalNoise grain overlay (opacity 0.03, zero banding) */}
-        <div
-          className="pointer-events-none fixed inset-0 z-40 fractal-noise-overlay"
-          aria-hidden="true"
-        />
+    <PortalThemeContext.Provider value={themeContextValue}>
+      <PortalLocaleContext.Provider value={localeContextValue}>
+        <PortalNavigationContext.Provider value={navigationContextValue}>
+          <PortalSandboxProvider locale={locale}>
+            <div className="relative min-h-dvh bg-[var(--background)] text-[var(--foreground)] overflow-x-clip">
+              {/* Global subtle fractalNoise grain overlay (opacity 0.03, zero banding) */}
+              <div
+                className="pointer-events-none fixed inset-0 z-40 fractal-noise-overlay"
+                aria-hidden="true"
+              />
 
-        {/* Keyboard Skip Link */}
-        <a
-          href="#hero-heading"
-          className="visually-hidden fixed top-3 left-3 z-[60] rounded-md bg-[#ecebe7] px-3.5 py-2 text-sm font-medium text-[#000101]"
-        >
-          {isZh ? '跳至正文' : 'Skip to main content'}
-        </a>
+              {navState.view === 'demo' ? (
+                <DemoAppView locale={locale} />
+              ) : (
+                <>
+                  {/* Keyboard Skip Link */}
+                  <a
+                    href="#hero-heading"
+                    className="visually-hidden fixed top-3 left-3 z-[60] rounded-md bg-[var(--primary)] px-3.5 py-2 text-sm font-medium text-[var(--primary-foreground)]"
+                  >
+                    {isZh ? '跳至正文' : 'Skip to main content'}
+                  </a>
 
-        {/* Fixed Top Navigation */}
-        <TopNav sections={PORTAL_NAV_ITEMS} locale={locale} onChangeLocale={setLocale} />
+                  {/* Fixed Top Navigation */}
+                  <TopNav sections={PORTAL_NAV_ITEMS} locale={locale} onChangeLocale={setLocale} />
 
-        {/* Layer 1 Architectural Frame */}
-        <ArchitecturalFrame>
-          <main id="main-content">
-            {/* Stage 2: Hero Section + WebGL Mesh + StarBorder CTA + Monochrome Marquee */}
-            <HeroSection id="hero" locale={locale} />
+                  {/* Layer 1 Architectural Frame */}
+                  <ArchitecturalFrame>
+                    <main id="main-content">
+                      {/* Stage 2: Hero Section + WebGL Mesh + StarBorder CTA + Monochrome Marquee */}
+                      <HeroSection id="hero" locale={locale} />
 
-            <SectionDivider />
+                      <SectionDivider />
 
-            {/* Stage 3: Dual-Stack Sync Pipeline SVG + Match Timeline Gantt Coded UI Slices */}
-            <SyncPipelineSection locale={locale} />
+                      {/* Stage 3: Dual-Stack Sync Pipeline SVG + Match Timeline Gantt Coded UI Slices */}
+                      <SyncPipelineSection locale={locale} />
 
-            <SectionDivider />
+                      <SectionDivider />
 
-            {/* Stage 3: 2x2 Double-Bezel Bento Grid + Security Guardrails Depth Stack */}
-            <BentoSlicesSection locale={locale} />
+                      {/* Stage 3: 2x2 Double-Bezel Bento Grid + Security Guardrails Depth Stack */}
+                      <BentoSlicesSection locale={locale} />
 
-            <SectionDivider />
+                      <SectionDivider />
 
-            {/* Stage 4: Interactive Deployment Mode Switcher + 4-Role Field Guide */}
-            <UserGuideSection locale={locale} />
+                      {/* Stage 4: Interactive Deployment Mode Switcher + 4-Role Field Guide */}
+                      <UserGuideSection locale={locale} />
 
-            <SectionDivider />
+                      <SectionDivider />
 
-            {/* Stage 4: Closing Canvas 2D CTA Stage + Installers & Quickstart */}
-            <ClosingCtaSection locale={locale} />
-          </main>
+                      {/* Stage 4: Closing Canvas 2D CTA Stage + Installers & Quickstart */}
+                      <ClosingCtaSection locale={locale} />
+                    </main>
 
-          <SectionDivider />
+                    <SectionDivider />
 
-          {/* Stage 4: Compact Industrial Footer inside Architectural Frame */}
-          <PortalFooter locale={locale} />
-        </ArchitecturalFrame>
-        </div>
-      </PortalSandboxProvider>
-    </PortalLocaleContext.Provider>
+                    {/* Stage 4: Compact Industrial Footer inside Architectural Frame */}
+                    <PortalFooter locale={locale} />
+                  </ArchitecturalFrame>
+                </>
+              )}
+            </div>
+          </PortalSandboxProvider>
+        </PortalNavigationContext.Provider>
+      </PortalLocaleContext.Provider>
+    </PortalThemeContext.Provider>
   );
 }
 

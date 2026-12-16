@@ -47,13 +47,13 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
   return (
     <div className="slice-panel-enter space-y-6">
       {/* Format Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] pb-4">
         <div>
-          <span className="mono-micro-label text-[#757168]">
+          <span className="mono-micro-label text-[var(--muted-foreground)]">
             WEB WORKER MONTE CARLO · {sandbox.playoffSummary?.iterations ?? 3000} ITERS ·{' '}
             {sandbox.playoffSummary?.durationMs ?? 0}MS
           </span>
-          <h3 className="mt-1 text-base sm:text-lg font-medium text-[#ecebe7]">
+          <h3 className="mt-1 text-base sm:text-lg font-medium text-[var(--foreground)]">
             {isZh
               ? '4/6/8 联队双败淘汰赛沙盘与 What-If 胜负手推演'
               : '4/6/8-Alliance Double-Elimination Simulator & What-If Matrix'}
@@ -61,7 +61,11 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-white/[0.09] bg-[#040608] p-1 gap-1" role="group" aria-label="Bracket size">
+          <div
+            className="inline-flex rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-1 gap-1"
+            role="group"
+            aria-label="Bracket size"
+          >
             {([4, 6, 8] as readonly BracketSize[]).map((size) => (
               <button
                 key={size}
@@ -69,8 +73,8 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
                 onClick={() => sandbox.setBracketSize(size)}
                 className={`rounded-md px-2.5 py-1 font-mono text-[11px] slice-transition-card cursor-pointer ${
                   sandbox.bracketSize === size
-                    ? 'border border-[#00c758]/45 bg-[#07090d] text-[#ecebe7]'
-                    : 'border border-transparent text-[#9e998e] hover:text-[#ecebe7]'
+                    ? 'border border-[var(--signal-live-border)] bg-[var(--accent)] text-[var(--foreground)]'
+                    : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {size} {isZh ? '联队' : 'Alliances'}
@@ -78,7 +82,11 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
             ))}
           </div>
 
-          <div className="inline-flex rounded-lg border border-white/[0.09] bg-[#040608] p-1 gap-1" role="group" aria-label="Robots per alliance">
+          <div
+            className="inline-flex rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-1 gap-1"
+            role="group"
+            aria-label="Robots per alliance"
+          >
             {([2, 3] as readonly AllianceSize[]).map((sz) => (
               <button
                 key={sz}
@@ -86,8 +94,8 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
                 onClick={() => sandbox.setAllianceSize(sz)}
                 className={`rounded-md px-2.5 py-1 font-mono text-[11px] slice-transition-card cursor-pointer ${
                   sandbox.allianceSize === sz
-                    ? 'border border-[#00c758]/45 bg-[#07090d] text-[#ecebe7]'
-                    : 'border border-transparent text-[#9e998e] hover:text-[#ecebe7]'
+                    ? 'border border-[var(--signal-live-border)] bg-[var(--accent)] text-[var(--foreground)]'
+                    : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {sz}-{isZh ? '车' : 'Robot'}
@@ -99,7 +107,7 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
             <button
               type="button"
               onClick={handleClearOverrides}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/35 bg-amber-300/10 px-2.5 py-1.5 font-mono text-[11px] text-amber-200 slice-transition-card cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--status-warn-fg)] slice-transition-card cursor-pointer"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
               <span>{isZh ? `清除 ${overrideCount} 项假设` : `Reset ${overrideCount} What-If`}</span>
@@ -109,26 +117,26 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
       </div>
 
       {/* Pure CSS Probability Matrix (Zero Chart Libraries!) */}
-      <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3">
+      <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="mono-micro-label text-[#757168]">
+          <span className="mono-micro-label text-[var(--muted-foreground)]">
             {isZh ? '纯 CSS 概率分布矩阵 (TITLE / FINALS / TOP 3)' : 'PROBABILITY MATRIX · TITLE % / FINALS % / TOP 3 %'}
           </span>
-          <div className="flex items-center gap-3 font-mono text-[10px] text-[#9e998e]">
+          <div className="flex items-center gap-3 font-mono text-[10px] text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-[2px] bg-slate-100/85" aria-hidden="true" />
+              <span className="h-2 w-2 rounded-[2px] bg-[var(--foreground)]/85" aria-hidden="true" />
               Title %
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-[2px] bg-indigo-400/80" aria-hidden="true" />
+              <span className="h-2 w-2 rounded-[2px] bg-indigo-500/85" aria-hidden="true" />
               Finals %
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-[2px] bg-amber-300/90" aria-hidden="true" />
+              <span className="h-2 w-2 rounded-[2px] bg-amber-500/90" aria-hidden="true" />
               Top 3 %
             </span>
             {sandbox.playoffRunning ? (
-              <span className="text-[#00c758]">Worker Running...</span>
+              <span className="text-[var(--signal-live-ink)]">Worker Running...</span>
             ) : null}
           </div>
         </div>
@@ -137,63 +145,62 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
           {oddsRows.map((row) => (
             <div
               key={row.allianceNumber}
-              className="rounded-lg border border-white/[0.07] bg-[#040608] p-3 grid grid-cols-1 md:grid-cols-[190px_1fr_130px] gap-3 items-center"
+              className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] p-3 grid grid-cols-1 md:grid-cols-[190px_1fr_130px] gap-3 items-center"
             >
               <div>
-                <div className="flex items-center gap-2 font-mono text-xs text-[#ecebe7]">
-                  <Trophy className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+                <div className="flex items-center gap-2 font-mono text-xs text-[var(--foreground)]">
+                  <Trophy className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
                   <span>Alliance {row.allianceNumber}</span>
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-[#9e998e]">
+                <div className="mt-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
                   {row.teams.map((t) => `#${t}`).join(' · ')}
                 </div>
               </div>
 
-              {/* Pure CSS Proportional Stacked/Multi-Track Bars */}
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="w-12 font-mono text-[10px] text-[#757168]">Title</span>
-                  <div className="flex-1 h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                  <span className="w-12 font-mono text-[10px] text-[var(--muted-foreground)]">Title</span>
+                  <div className="flex-1 h-2 rounded-full bg-[var(--sp-tint)] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-slate-100/85 slice-transition-card"
+                      className="h-full rounded-full bg-[var(--foreground)]/85 slice-transition-card"
                       style={{ width: `${Math.max(2, Math.min(100, row.titlePct))}%` }}
                     />
                   </div>
-                  <span className="w-11 text-right font-mono text-[10.5px] text-[#ecebe7]">
+                  <span className="w-11 text-right font-mono text-[10.5px] text-[var(--foreground)]">
                     {row.titlePct.toFixed(1)}%
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="w-12 font-mono text-[10px] text-[#757168]">Finals</span>
-                  <div className="flex-1 h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                  <span className="w-12 font-mono text-[10px] text-[var(--muted-foreground)]">Finals</span>
+                  <div className="flex-1 h-2 rounded-full bg-[var(--sp-tint)] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-indigo-400/80 slice-transition-card"
+                      className="h-full rounded-full bg-indigo-500/85 slice-transition-card"
                       style={{ width: `${Math.max(2, Math.min(100, row.finalsPct))}%` }}
                     />
                   </div>
-                  <span className="w-11 text-right font-mono text-[10.5px] text-indigo-200">
+                  <span className="w-11 text-right font-mono text-[10.5px] text-[var(--status-ai-fg)]">
                     {row.finalsPct.toFixed(1)}%
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="w-12 font-mono text-[10px] text-[#757168]">Top 3</span>
-                  <div className="flex-1 h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                  <span className="w-12 font-mono text-[10px] text-[var(--muted-foreground)]">Top 3</span>
+                  <div className="flex-1 h-2 rounded-full bg-[var(--sp-tint)] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-amber-300/90 slice-transition-card"
+                      className="h-full rounded-full bg-amber-500/90 slice-transition-card"
                       style={{ width: `${Math.max(2, Math.min(100, row.top3Pct))}%` }}
                     />
                   </div>
-                  <span className="w-11 text-right font-mono text-[10.5px] text-amber-200">
+                  <span className="w-11 text-right font-mono text-[10.5px] text-[var(--status-warn-fg)]">
                     {row.top3Pct.toFixed(1)}%
                   </span>
                 </div>
               </div>
 
               <div className="flex md:flex-col items-end justify-between font-mono text-[11px]">
-                <span className="text-[#ecebe7]">{row.expectedPts.toFixed(1)} pts</span>
-                <span className="text-[#757168]">Exp Rank #{row.expectedRank.toFixed(1)}</span>
+                <span className="text-[var(--foreground)]">{row.expectedPts.toFixed(1)} pts</span>
+                <span className="text-[var(--muted-foreground)]">Exp Rank #{row.expectedRank.toFixed(1)}</span>
               </div>
             </div>
           ))}
@@ -202,13 +209,15 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
 
       {/* Interactive What-If Bracket & Swing Match Sensitivity */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_0.95fr] gap-5">
-        {/* What-If Bracket Matches */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3">
+        <div
+          data-guide-target="demo-playoff-bracket"
+          className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3"
+        >
           <div className="flex items-center justify-between">
-            <span className="mono-micro-label text-[#757168]">
+            <span className="mono-micro-label text-[var(--muted-foreground)]">
               {isZh ? '点击切换假设胜者 (WHAT-IF OVERRIDES)' : 'INTERACTIVE WHAT-IF MATCHUP OVERRIDES'}
             </span>
-            <span className="font-mono text-[10px] text-[#9e998e]">
+            <span className="font-mono text-[10px] text-[var(--text-secondary)]">
               {playableMatches.length} {isZh ? '场对阵' : 'matches'}
             </span>
           </div>
@@ -223,13 +232,11 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
               return (
                 <div
                   key={m.matchId}
-                  className="rounded-lg border border-white/[0.08] bg-[#040608] p-2.5 space-y-2"
+                  className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-2.5 space-y-2"
                 >
                   <div className="flex items-center justify-between font-mono text-[10px]">
-                    <span className="text-[#ecebe7]">{m.node.label}</span>
-                    <span className="text-[#757168] uppercase">
-                      {m.sourceState}
-                    </span>
+                    <span className="text-[var(--foreground)]">{m.node.label}</span>
+                    <span className="text-[var(--muted-foreground)] uppercase">{m.sourceState}</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5">
@@ -243,17 +250,17 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
                         canPick ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
                       } ${
                         redWinSelected
-                          ? 'border-[#00c758]/55 bg-[#00c758]/16 text-[#ecebe7]'
+                          ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
                           : m.effectiveWinner === 'red'
-                            ? 'border-rose-400/35 bg-rose-500/10 text-rose-100'
-                            : 'border-white/[0.08] bg-[#020204] text-[#9e998e]'
+                            ? 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]'
+                            : 'border-[var(--sp-border)] bg-[var(--card)] text-[var(--text-secondary)]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <span>RED A{m.redAllianceNumber ?? '?'}</span>
                         <span>{Math.round(m.redWinProb * 100)}%</span>
                       </div>
-                      <div className="text-[9.5px] opacity-75 truncate">
+                      <div className="text-[9.5px] opacity-80 truncate">
                         {m.redTeams.map((t) => `#${t}`).join(' ')}
                       </div>
                     </button>
@@ -268,17 +275,17 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
                         canPick ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
                       } ${
                         blueWinSelected
-                          ? 'border-[#00c758]/55 bg-[#00c758]/16 text-[#ecebe7]'
+                          ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
                           : m.effectiveWinner === 'blue'
-                            ? 'border-sky-400/35 bg-sky-500/10 text-sky-100'
-                            : 'border-white/[0.08] bg-[#020204] text-[#9e998e]'
+                            ? 'border-[var(--status-blue-border)] bg-[var(--status-blue-bg)] text-[var(--status-blue-fg)]'
+                            : 'border-[var(--sp-border)] bg-[var(--card)] text-[var(--text-secondary)]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <span>BLU A{m.blueAllianceNumber ?? '?'}</span>
                         <span>{Math.round(m.blueWinProb * 100)}%</span>
                       </div>
-                      <div className="text-[9.5px] opacity-75 truncate">
+                      <div className="text-[9.5px] opacity-80 truncate">
                         {m.blueTeams.map((t) => `#${t}`).join(' ')}
                       </div>
                     </button>
@@ -289,14 +296,13 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
           </div>
         </div>
 
-        {/* Swing Match Sensitivity Ranking */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3">
-          <span className="mono-micro-label text-[#757168]">
+        <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3">
+          <span className="mono-micro-label text-[var(--muted-foreground)]">
             {isZh ? '关键胜负手敏感度 (SWING MATCHES)' : 'SWING MATCH SENSITIVITY (ALLIANCE 1)'}
           </span>
 
           {sandbox.swingMatches.length === 0 ? (
-            <p className="text-xs font-mono text-[#757168]">
+            <p className="text-xs font-mono text-[var(--muted-foreground)]">
               {isZh ? '正在计算敏感度...' : 'Computing Monte Carlo sensitivity...'}
             </p>
           ) : (
@@ -304,15 +310,17 @@ export function PlayoffSimulatorPanel({ locale }: PlayoffSimulatorPanelProps) {
               {sandbox.swingMatches.slice(0, 6).map((sw) => (
                 <div
                   key={sw.matchId}
-                  className="rounded-lg border border-white/[0.07] bg-[#040608] px-3 py-2 font-mono text-[11px]"
+                  className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] px-3 py-2 font-mono text-[11px]"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#ecebe7]">
+                    <span className="text-[var(--foreground)]">
                       {sw.label} (A{sw.redAllianceNumber ?? '?'} vs A{sw.blueAllianceNumber ?? '?'})
                     </span>
-                    <span className="text-[#00c758]">±{(sw.swingDelta * 100).toFixed(1)}%</span>
+                    <span className="text-[var(--signal-live-ink)] font-semibold">
+                      ±{(sw.swingDelta * 100).toFixed(1)}%
+                    </span>
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[10px] text-[#757168]">
+                  <div className="mt-1 flex items-center justify-between text-[10px] text-[var(--muted-foreground)]">
                     <span>Red Win Title: {(sw.titleProbIfRedWins * 100).toFixed(1)}%</span>
                     <span>Blue Win Title: {(sw.titleProbIfBlueWins * 100).toFixed(1)}%</span>
                   </div>

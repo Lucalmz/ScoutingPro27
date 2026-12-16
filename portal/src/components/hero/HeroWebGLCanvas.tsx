@@ -16,8 +16,59 @@ import {
   WebGLRenderer,
 } from 'three';
 
+import type { PortalTheme } from '@/types/portal';
+
 export interface HeroWebGLCanvasProps {
   readonly className?: string;
+  readonly theme?: PortalTheme;
+}
+
+interface HeroPalette {
+  readonly outerHex: number;
+  readonly outerOpacity: number;
+  readonly innerHex: number;
+  readonly innerOpacity: number;
+  readonly ringHex: number;
+  readonly ringOpacity: number;
+  readonly neutralHex: number;
+  readonly neutralOpacity: number;
+  readonly signalHex: number;
+  readonly canvasRingRgba: string;
+  readonly canvasNeutralRgb: string;
+  readonly canvasSignalRgb: string;
+}
+
+function getHeroPalette(theme: PortalTheme): HeroPalette {
+  if (theme === 'light') {
+    return {
+      outerHex: 0x1e242b,
+      outerOpacity: 0.14,
+      innerHex: 0x4b5563,
+      innerOpacity: 0.2,
+      ringHex: 0x5c5850,
+      ringOpacity: 0.26,
+      neutralHex: 0x181c20,
+      neutralOpacity: 0.42,
+      signalHex: 0x048a3e,
+      canvasRingRgba: 'rgba(17, 18, 20, 0.11)',
+      canvasNeutralRgb: '24, 28, 32',
+      canvasSignalRgb: '4, 138, 62',
+    };
+  }
+  return {
+    outerHex: 0xecebe7,
+    outerOpacity: 0.11,
+    innerHex: 0x9ca3af,
+    innerOpacity: 0.17,
+    ringHex: 0x757168,
+    ringOpacity: 0.25,
+    neutralHex: 0xecebe7,
+    neutralOpacity: 0.48,
+    signalHex: 0x00c758,
+    canvasRingRgba: 'rgba(236, 235, 231, 0.09)',
+    canvasNeutralRgb: '236, 235, 231',
+    canvasSignalRgb: '0, 199, 88',
+  };
 }
 
 interface Node2D {
@@ -33,10 +84,17 @@ interface Node2D {
  * freezes to one static frame under reduced-motion,
  * and falls back gracefully to Canvas 2D projection if WebGL is unavailable.
  */
-export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
+export function HeroWebGLCanvas({ className = '', theme = 'dark' }: HeroWebGLCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [fallbackMode, setFallbackMode] = useState<'webgl' | 'canvas2d' | 'static'>('webgl');
+  const themeRef = useRef<PortalTheme>(theme);
+  const applyThemeRef = useRef<((next: PortalTheme) => void) | null>(null);
+
+  useEffect(() => {
+    themeRef.current = theme;
+    applyThemeRef.current?.(theme);
+  }, [theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -96,13 +154,15 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
       const rootGroup = new Group();
       scene.add(rootGroup);
 
+      const initPalette = getHeroPalette(themeRef.current);
+
       // Outer geodesic frame
       const outerIco = new IcosahedronGeometry(2.35, 2);
       const outerEdges = new EdgesGeometry(outerIco, 1);
       const outerMat = new LineBasicMaterial({
-        color: 0xecebe7,
+        color: initPalette.outerHex,
         transparent: true,
-        opacity: 0.11,
+        opacity: initPalette.outerOpacity,
       });
       const outerWire = new LineSegments(outerEdges, outerMat);
       rootGroup.add(outerWire);
@@ -111,9 +171,9 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
       const innerOcta = new OctahedronGeometry(1.36, 1);
       const innerEdges = new EdgesGeometry(innerOcta, 1);
       const innerMat = new LineBasicMaterial({
-        color: 0x9ca3af,
+        color: initPalette.innerHex,
         transparent: true,
-        opacity: 0.17,
+        opacity: initPalette.innerOpacity,
       });
       const innerWire = new LineSegments(innerEdges, innerMat);
       rootGroup.add(innerWire);
@@ -130,16 +190,16 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
       const ringGeo = new BufferGeometry();
       ringGeo.setAttribute('position', new BufferAttribute(ringPositions, 3));
       const ringMat = new LineBasicMaterial({
-        color: 0x757168,
+        color: initPalette.ringHex,
         transparent: true,
-        opacity: 0.25,
+        opacity: initPalette.ringOpacity,
       });
       const ringLine = new Line(ringGeo, ringMat);
       ringLine.rotation.x = Math.PI * 0.38;
       ringLine.rotation.z = -0.18;
       rootGroup.add(ringLine);
 
-      // Neutral spatial particle mesh + sparse #00c758 signal peer nodes
+      // Neutral spatial particle mesh + sparse signal peer nodes
       const totalNeutral = 240;
       const neutralPositions = new Float32Array(totalNeutral * 3);
       const goldenAngle = Math.PI * (3 - Math.sqrt(5));
@@ -155,10 +215,10 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
       const neutralGeo = new BufferGeometry();
       neutralGeo.setAttribute('position', new BufferAttribute(neutralPositions, 3));
       const neutralMat = new PointsMaterial({
-        color: 0xecebe7,
+        color: initPalette.neutralHex,
         size: 0.032,
         transparent: true,
-        opacity: 0.48,
+        opacity: initPalette.neutralOpacity,
         sizeAttenuation: true,
       });
       const neutralPoints = new Points(neutralGeo, neutralMat);
@@ -178,7 +238,7 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
       const signalGeo = new BufferGeometry();
       signalGeo.setAttribute('position', new BufferAttribute(signalPositions, 3));
       const signalMat = new PointsMaterial({
-        color: 0x00c758,
+        color: initPalette.signalHex,
         size: 0.058,
         transparent: true,
         opacity: 0.88,
@@ -186,6 +246,20 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
       });
       const signalPoints = new Points(signalGeo, signalMat);
       rootGroup.add(signalPoints);
+
+      applyThemeRef.current = (nextTheme) => {
+        const pal = getHeroPalette(nextTheme);
+        outerMat.color.setHex(pal.outerHex);
+        outerMat.opacity = pal.outerOpacity;
+        innerMat.color.setHex(pal.innerHex);
+        innerMat.opacity = pal.innerOpacity;
+        ringMat.color.setHex(pal.ringHex);
+        ringMat.opacity = pal.ringOpacity;
+        neutralMat.color.setHex(pal.neutralHex);
+        neutralMat.opacity = pal.neutralOpacity;
+        signalMat.color.setHex(pal.signalHex);
+        renderSingleFrame?.();
+      };
 
       const syncSize = () => {
         const rect = container.getBoundingClientRect();
@@ -311,7 +385,8 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
           const cosA = Math.cos(angle);
           const sinA = Math.sin(angle);
 
-          ctx.strokeStyle = 'rgba(236, 235, 231, 0.09)';
+          const pal = getHeroPalette(themeRef.current);
+          ctx.strokeStyle = pal.canvasRingRgba;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.ellipse(cx, cy, radius * 1.15, radius * 0.42, -0.18, 0, Math.PI * 2);
@@ -336,8 +411,8 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
           for (const p of projected) {
             const alpha = Math.max(0.14, (p.rz + 1) * 0.38);
             ctx.fillStyle = p.isSignal
-              ? `rgba(0, 199, 88, ${Math.min(0.9, alpha + 0.3)})`
-              : `rgba(236, 235, 231, ${alpha})`;
+              ? `rgba(${pal.canvasSignalRgb}, ${Math.min(0.9, alpha + 0.3)})`
+              : `rgba(${pal.canvasNeutralRgb}, ${alpha})`;
             ctx.beginPath();
             ctx.arc(p.px, p.py, p.isSignal ? 2.4 : 1.4, 0, Math.PI * 2);
             ctx.fill();
@@ -345,6 +420,9 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
         };
 
         renderSingleFrame = draw2D;
+        applyThemeRef.current = () => {
+          draw2D();
+        };
         let lastTime = performance.now();
         const tick2D = (now: number) => {
           if (disposed || reducedMotion || !isVisible || !isDocumentActive) {
@@ -442,6 +520,7 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
 
     return () => {
       disposed = true;
+      applyThemeRef.current = null;
       window.removeEventListener('pointermove', handlePointerMove);
       container.removeEventListener('contentvisibilityautostatechange', handleContentVisibility);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -460,21 +539,22 @@ export function HeroWebGLCanvas({ className = '' }: HeroWebGLCanvasProps) {
       {/* Subtle monochrome geodesic CSS fallback if both WebGL and Canvas 2D are absent */}
       {fallbackMode === 'static' ? (
         <svg viewBox="0 0 800 600" className="h-full w-full opacity-25" fill="none" aria-hidden="true">
-          <circle cx="400" cy="280" r="190" stroke="#ecebe7" strokeWidth="1" strokeDasharray="4 6" />
-          <ellipse cx="400" cy="280" rx="240" ry="90" stroke="#757168" strokeWidth="1" />
-          <circle cx="520" cy="215" r="3" fill="#00c758" />
-          <circle cx="295" cy="340" r="3" fill="#00c758" />
+          <circle cx="400" cy="280" r="190" stroke="var(--foreground)" strokeWidth="1" strokeDasharray="4 6" />
+          <ellipse cx="400" cy="280" rx="240" ry="90" stroke="var(--muted-foreground)" strokeWidth="1" />
+          <circle cx="520" cy="215" r="3" fill="var(--signal-live)" />
+          <circle cx="295" cy="340" r="3" fill="var(--signal-live)" />
         </svg>
       ) : (
         <canvas ref={canvasRef} className="block h-full w-full" />
       )}
       {/* Bottom and center readability vignette */}
       <div
-        className="absolute inset-0 bg-gradient-to-b from-[#000101]/45 via-transparent to-[#000101]"
+        className="absolute inset-0 bg-gradient-to-b from-[var(--background)]/45 via-transparent to-[var(--background)]"
         aria-hidden="true"
       />
       <div
-        className="absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(0,1,1,0.58)_0%,transparent_64%)]"
+        className="absolute inset-0"
+        style={{ backgroundImage: 'var(--hero-center-scrim)' }}
         aria-hidden="true"
       />
     </div>

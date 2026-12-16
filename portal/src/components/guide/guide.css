@@ -1,4 +1,4 @@
-/* Stage 4 Guide, Dual-Track Interactive Walkthroughs, Match Scorer, Virtual USB & Footer styles */
+/* Stage 4 Guide, Copy Button, Dual Entry & Proof Card styles (Dark + Light theme-aware) */
 /* Strictly honors AGENTS.md §5 Motion: every visible transition/animation >= 200ms, composite-only properties, prefers-reduced-motion degradation */
 
 @keyframes guide-panel-enter {
@@ -25,9 +25,9 @@
   height: 26px;
   padding: 2px;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background-color: #101215;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--sp-border-strong);
+  background-color: var(--accent);
+  box-shadow: inset 0 1px 0 var(--specular-highlight);
   transition-property: background-color, border-color;
   transition-duration: 240ms;
   transition-timing-function: var(--ease-out);
@@ -36,7 +36,7 @@
 
 .guide-switch-track[aria-checked='true'] {
   background-color: #00c758;
-  border-color: rgba(0, 199, 88, 0.72);
+  border-color: var(--signal-live-border);
 }
 
 .guide-switch-thumb {
@@ -44,8 +44,8 @@
   width: 20px;
   height: 20px;
   border-radius: 9999px;
-  background-color: #ecebe7;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  background-color: var(--foreground);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   transform: translateX(0);
   transition-property: transform, background-color;
   transition-duration: 240ms;
@@ -54,7 +54,7 @@
 
 .guide-switch-track[aria-checked='true'] .guide-switch-thumb {
   transform: translateX(22px);
-  background-color: #000101;
+  background-color: #ffffff;
 }
 
 /* Interactive tab, stepper, and action button transitions >= 200ms */
@@ -87,7 +87,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .guide-proof-card:hover {
-    background-color: rgba(255, 255, 255, 0.018);
+    background-color: var(--surface-hover-tint);
   }
 }
 

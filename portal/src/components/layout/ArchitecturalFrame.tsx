@@ -16,10 +16,10 @@ export function ArchitecturalFrame({ children, className = '' }: ArchitecturalFr
     >
       {/* 4 vertical 1px structural reference tracks */}
       <div className="pointer-events-none absolute inset-y-0 inset-x-0 z-30" aria-hidden="true">
-        <span className="absolute inset-y-0 left-0 w-px bg-white/15 mix-blend-difference" />
-        <span className="hidden lg:block absolute inset-y-0 left-6 w-px bg-white/15 mix-blend-difference" />
-        <span className="hidden lg:block absolute inset-y-0 right-6 w-px bg-white/15 mix-blend-difference" />
-        <span className="absolute inset-y-0 right-0 w-px bg-white/15 mix-blend-difference" />
+        <span className="absolute inset-y-0 left-0 w-px bg-[var(--rail-line)]" />
+        <span className="hidden lg:block absolute inset-y-0 left-6 w-px bg-[var(--rail-line)]" />
+        <span className="hidden lg:block absolute inset-y-0 right-6 w-px bg-[var(--rail-line)]" />
+        <span className="absolute inset-y-0 right-0 w-px bg-[var(--rail-line)]" />
       </div>
 
       <div className="relative z-10">{children}</div>

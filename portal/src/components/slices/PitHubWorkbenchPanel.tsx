@@ -24,7 +24,7 @@ import {
 } from '@sp27/utils/cad/cadKinematics';
 import { AlertTriangle, BatteryCharging, Box, Eye, Flame, RefreshCw } from 'lucide-react';
 import { usePortalSandbox } from '@/sandbox/PortalSandboxContext';
-import type { PortalLocale } from '@/types/portal';
+import { usePortalTheme, type PortalLocale } from '@/types/portal';
 
 const CAD_JOINTS: CadJointBinding[] = [
   {
@@ -58,13 +58,13 @@ const GHOST_FOCUS_PATH = 'HiveRunner/Turret[0]/Arm[0]';
 function verdictBadgeStyle(verdict: string): string {
   switch (verdict) {
     case 'VERIFIED_REAL':
-      return 'border-[#00c758]/45 bg-[#00c758]/14 text-[#00c758]';
+      return 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--signal-live-ink)]';
     case 'FALSE_CHARGE':
-      return 'border-rose-400/50 bg-rose-500/16 text-rose-200';
+      return 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]';
     case 'SUSPECT':
-      return 'border-amber-300/45 bg-amber-300/14 text-amber-200';
+      return 'border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-fg)]';
     default:
-      return 'border-white/[0.12] bg-[#07090d] text-[#9e998e]';
+      return 'border-[var(--sp-border)] bg-[var(--accent)] text-[var(--text-secondary)]';
   }
 }
 
@@ -74,9 +74,10 @@ export interface PitHubWorkbenchPanelProps {
 
 export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
   const sandbox = usePortalSandbox();
+  const { theme } = usePortalTheme();
   const isZh = locale === 'zh';
+  const isDark = theme === 'dark';
 
-  // CAD Kinematics State
   const cadContainerRef = useRef<HTMLDivElement>(null);
   const cadCanvasRef = useRef<HTMLCanvasElement>(null);
   const [explodePct, setExplodePct] = useState(18);
@@ -87,7 +88,15 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
   const [cadTelemetry, setCadTelemetry] = useState({ focused: 4, ghosted: 0 });
 
   const kinematicsCtxRef = useRef<{
+    renderer: WebGLRenderer;
+    scene: Scene;
+    grid: GridHelper;
     root: Group;
+    chassisMat: MeshStandardMaterial;
+    accentMat: MeshStandardMaterial;
+    signalMat: MeshStandardMaterial;
+    wheelMat: MeshStandardMaterial;
+    rimLight: DirectionalLight;
     pathToNode: Map<string, KinematicsNodeLike>;
     restPoses: Map<string, NodeRestPose>;
     originalMaterials: WeakMap<object, unknown>;
@@ -124,15 +133,14 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
       grid.position.y = -0.18;
       scene.add(grid);
 
-      scene.add(new AmbientLight(0xffffff, 0.85));
-      const keyLight = new DirectionalLight(0xecebe7, 1.55);
+      scene.add(new AmbientLight(0xffffff, 0.92));
+      const keyLight = new DirectionalLight(0xffffff, 1.5);
       keyLight.position.set(3.2, 4.5, 2.8);
       scene.add(keyLight);
       const rimLight = new DirectionalLight(0x00c758, 0.45);
       rimLight.position.set(-3, 2.0, -2.5);
       scene.add(rimLight);
 
-      // Build articulated FTC BIOBUZZ robot hierarchy matching CAD_JOINTS nodePaths
       const root = new Group();
       root.name = 'HiveRunner';
 
@@ -225,7 +233,15 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
 
       syncResize();
       kinematicsCtxRef.current = {
+        renderer,
+        scene,
+        grid,
         root,
+        chassisMat,
+        accentMat,
+        signalMat,
+        wheelMat,
+        rimLight,
         pathToNode,
         restPoses,
         originalMaterials,
@@ -233,7 +249,6 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
         renderFrame,
       };
 
-      // Apply initial transforms
       applyKinematicsAndExplode(
         pathToNode,
         restPoses,
@@ -244,10 +259,12 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
       renderFrame();
 
       const resizeObs =
-        typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
-          syncResize();
-          renderFrame();
-        }) : null;
+        typeof ResizeObserver !== 'undefined'
+          ? new ResizeObserver(() => {
+              syncResize();
+              renderFrame();
+            })
+          : null;
       resizeObs?.observe(container);
 
       let angle = 0.68;
@@ -282,6 +299,9 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
         if (rafId !== 0) window.cancelAnimationFrame(rafId);
         motionQuery.removeEventListener('change', onMotionChange);
         resizeObs?.disconnect();
+        if (kinematicsCtxRef.current?.grid) {
+          kinematicsCtxRef.current.grid.dispose();
+        }
         kinematicsCtxRef.current = null;
         chassisMat.dispose();
         accentMat.dispose();
@@ -295,6 +315,36 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
       return undefined;
     }
   }, []);
+
+  // Dynamically adapt Three.js clear color, GridHelper, and materials to Dark / Light theme
+  useEffect(() => {
+    const ctx = kinematicsCtxRef.current;
+    if (!ctx) return;
+
+    ctx.renderer.setClearColor(isDark ? 0x040608 : 0xf1efe9, 1);
+
+    // Swap GridHelper colors cleanly
+    ctx.scene.remove(ctx.grid);
+    ctx.grid.dispose();
+    const nextGrid = new GridHelper(
+      5,
+      10,
+      isDark ? 0x2a2f38 : 0xa8a29e,
+      isDark ? 0x161920 : 0xd6d3cb,
+    );
+    nextGrid.position.y = -0.18;
+    ctx.scene.add(nextGrid);
+    ctx.grid = nextGrid;
+
+    ctx.chassisMat.color.setHex(isDark ? 0x3f444e : 0x27272a);
+    ctx.accentMat.color.setHex(isDark ? 0xd4d2cc : 0x52525b);
+    ctx.signalMat.color.setHex(isDark ? 0x00c758 : 0x048a3e);
+    ctx.wheelMat.color.setHex(isDark ? 0x1a1d22 : 0x18181b);
+    ctx.ghostMaterial.color.setHex(isDark ? 0xecebe7 : 0x3f3f46);
+    ctx.rimLight.color.setHex(isDark ? 0x00c758 : 0x048a3e);
+
+    ctx.renderFrame();
+  }, [isDark]);
 
   // Re-run real cadKinematics whenever sliders or Ghost X-Ray change
   useEffect(() => {
@@ -347,24 +397,23 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
   return (
     <div className="slice-panel-enter space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] pb-4">
         <div>
-          <span className="mono-micro-label text-[#757168]">
+          <span className="mono-micro-label text-[var(--muted-foreground)]">
             THREE.JS 0.187 · CADKINEMATICS.TS · BATTERYENGINE.TS · MEDIAN+MAD 1.4826
           </span>
-          <h3 className="mt-1 text-base sm:text-lg font-medium text-[#ecebe7]">
+          <h3 className="mt-1 text-base sm:text-lg font-medium text-[var(--foreground)]">
             {isZh
               ? 'Pit Hub 3D 机构运动学、电池假电诊断实验室与抗离群赛程预测'
               : 'Pit Hub 3D CAD Kinematics, False-Charge Battery Lab & MAD Pace Predictor'}
           </h3>
         </div>
 
-        {/* Next Match Countdown Badge (<20m Swap Alert) */}
         <div
           className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-xs ${
             sandbox.nextMatchStatus.needsBatterySwapWarning
-              ? 'border-rose-400/50 bg-rose-500/14 text-rose-200'
-              : 'border-[#00c758]/40 bg-[#00c758]/10 text-[#00c758]'
+              ? 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]'
+              : 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--signal-live-ink)]'
           }`}
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -384,10 +433,13 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
       {/* Top Grid: 3D CAD Stage + Battery False-Charge Lab */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.05fr_1.15fr] gap-5">
         {/* 3D CAD Kinematics Stage */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3.5">
+        <div
+          data-guide-target="demo-pitbox-cad"
+          className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3.5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 mono-micro-label text-[#ecebe7]">
-              <Box className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 mono-micro-label text-[var(--foreground)]">
+              <Box className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
               <span>CADKINEMATICS · HIVERUNNER V3</span>
             </span>
 
@@ -397,18 +449,18 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
               aria-pressed={ghostXRay}
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[10.5px] slice-transition-card cursor-pointer ${
                 ghostXRay
-                  ? 'border-[#00c758]/50 bg-[#00c758]/15 text-[#ecebe7]'
-                  : 'border-white/[0.10] bg-[#040608] text-[#9e998e] hover:text-[#ecebe7]'
+                  ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                  : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)] hover:text-[var(--foreground)]'
               }`}
             >
-              <Eye className="h-3 w-3 text-[#00c758]" aria-hidden="true" />
+              <Eye className="h-3 w-3 text-[var(--signal-live-ink)]" aria-hidden="true" />
               <span>Ghost X-Ray (0.14)</span>
             </button>
           </div>
 
           <div
             ref={cadContainerRef}
-            className="relative h-56 sm:h-64 w-full rounded-lg border border-white/[0.08] bg-[#040608] overflow-hidden"
+            className="relative h-56 sm:h-64 w-full rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] overflow-hidden"
           >
             {!cadFallbackSvg ? (
               <canvas
@@ -417,7 +469,6 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                 aria-label={isZh ? 'Three.js 3D 机器人运动学装配画布' : 'Three.js 3D robot kinematics stage'}
               />
             ) : (
-              /* Graceful WebGL-unavailable SVG kinematic fallback synced to exact sliders */
               <svg viewBox="0 0 360 220" className="h-full w-full" role="img" aria-label="CAD kinematic fallback">
                 <g transform={`translate(180, 148) rotate(${turretAngleDeg * 0.25})`}>
                   <rect
@@ -426,20 +477,20 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                     width="124"
                     height="24"
                     rx="4"
-                    fill="#3f444e"
+                    fill={isDark ? '#3f444e' : '#27272a'}
                     fillOpacity={ghostXRay ? 0.14 : 0.85}
-                    stroke="#ecebe7"
-                    strokeOpacity={ghostXRay ? 0.25 : 0.5}
+                    stroke={isDark ? '#ecebe7' : '#111214'}
+                    strokeOpacity={ghostXRay ? 0.25 : 0.55}
                   />
                   <g transform={`translate(0, ${-explodePct * 0.25}) rotate(${-armAngleDeg * 0.55})`}>
-                    <rect x="-8" y="-76" width="16" height="76" rx="3" fill="#d4d2cc" />
-                    <rect x="-24" y="-92" width="48" height="16" rx="3" fill="#00c758" />
+                    <rect x="-8" y="-76" width="16" height="76" rx="3" fill={isDark ? '#d4d2cc' : '#52525b'} />
+                    <rect x="-24" y="-92" width="48" height="16" rx="3" fill={isDark ? '#00c758' : '#048a3e'} />
                   </g>
                 </g>
               </svg>
             )}
 
-            <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between font-mono text-[10px] text-[#9e998e]">
+            <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between font-mono text-[10px] text-[var(--text-secondary)]">
               <span>
                 Explode {explodePct}% · Arm {armAngleDeg}° · Turret {turretAngleDeg}°
               </span>
@@ -449,12 +500,11 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
             </div>
           </div>
 
-          {/* Sliders */}
           <div className="space-y-2.5 pt-1">
             <div>
-              <div className="flex items-center justify-between font-mono text-[11px] text-[#a8a39a] mb-1">
+              <div className="flex items-center justify-between font-mono text-[11px] text-[var(--text-body)] mb-1">
                 <label htmlFor="cad-explode-range">0–100% Explode View</label>
-                <span className="text-[#ecebe7]">{explodePct}%</span>
+                <span className="text-[var(--foreground)]">{explodePct}%</span>
               </div>
               <input
                 id="cad-explode-range"
@@ -469,9 +519,9 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <div className="flex items-center justify-between font-mono text-[11px] text-[#a8a39a] mb-1">
+                <div className="flex items-center justify-between font-mono text-[11px] text-[var(--text-body)] mb-1">
                   <label htmlFor="cad-arm-range">Arm Hinge DOF</label>
-                  <span className="text-[#ecebe7]">{armAngleDeg}°</span>
+                  <span className="text-[var(--foreground)]">{armAngleDeg}°</span>
                 </div>
                 <input
                   id="cad-arm-range"
@@ -484,9 +534,9 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                 />
               </div>
               <div>
-                <div className="flex items-center justify-between font-mono text-[11px] text-[#a8a39a] mb-1">
+                <div className="flex items-center justify-between font-mono text-[11px] text-[var(--text-body)] mb-1">
                   <label htmlFor="cad-turret-range">Turret Hinge DOF</label>
-                  <span className="text-[#ecebe7]">{turretAngleDeg}°</span>
+                  <span className="text-[var(--foreground)]">{turretAngleDeg}°</span>
                 </div>
                 <input
                   id="cad-turret-range"
@@ -503,18 +553,20 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
         </div>
 
         {/* False-Charge Battery Lab */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3.5">
+        <div
+          data-guide-target="demo-pitbox-battery"
+          className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3.5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 mono-micro-label text-[#ecebe7]">
-              <BatteryCharging className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 mono-micro-label text-[var(--foreground)]">
+              <BatteryCharging className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
               <span>FALSE-CHARGE BATTERY LAB · 10Ω / 18A NIMH / 120A SLA</span>
             </span>
-            <span className="font-mono text-[10px] text-[#00c758]">
+            <span className="font-mono text-[10px] text-[var(--signal-live-ink)]">
               Rec: {sandbox.batteryRecommendation.battery?.label ?? 'None'}
             </span>
           </div>
 
-          {/* Battery Tabs */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             {sandbox.batteries.map((bat) => {
               const diag = sandbox.batteryDiagnostics[bat.id];
@@ -526,25 +578,26 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                   onClick={() => selectBattery(bat.id)}
                   className={`rounded-lg border p-2 text-left font-mono text-[10.5px] slice-transition-card cursor-pointer ${
                     isSelected
-                      ? 'border-[#00c758]/50 bg-[#07090d]'
-                      : 'border-white/[0.08] bg-[#040608] hover:border-white/[0.16]'
+                      ? 'border-[var(--signal-live-border)] bg-[var(--accent)]'
+                      : 'border-[var(--sp-border)] bg-[var(--secondary)] hover:border-[var(--sp-border-strong)]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1 text-[#ecebe7]">
+                  <div className="flex items-center justify-between gap-1 text-[var(--foreground)]">
                     <span className="truncate font-semibold">{bat.label.split(' ')[0]}</span>
-                    <span className="text-[9.5px] text-[#757168]">{diag?.healthGrade ?? bat.healthGrade}</span>
+                    <span className="text-[9.5px] text-[var(--muted-foreground)]">
+                      {diag?.healthGrade ?? bat.healthGrade}
+                    </span>
                   </div>
-                  <div className="mt-0.5 text-[9.5px] text-[#9e998e] truncate">{bat.status}</div>
+                  <div className="mt-0.5 text-[9.5px] text-[var(--text-secondary)] truncate">{bat.status}</div>
                 </button>
               );
             })}
           </div>
 
-          {/* Active Battery Diagnostic Telemetry */}
           {activeDiag ? (
-            <div className="rounded-lg border border-white/[0.08] bg-[#040608] p-3 space-y-2">
+            <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-mono text-xs text-[#ecebe7]">
+                <div className="font-mono text-xs text-[var(--foreground)]">
                   {activeBattery.label} · {activeBattery.chemistry}
                 </div>
                 <span
@@ -558,22 +611,28 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
                 <div>
-                  <div className="text-[9.5px] text-[#757168]">SOH</div>
-                  <div className="text-[#ecebe7]">{activeDiag.sohPct}%</div>
+                  <div className="text-[9.5px] text-[var(--muted-foreground)]">SOH</div>
+                  <div className="text-[var(--foreground)]">{activeDiag.sohPct}%</div>
                 </div>
                 <div>
-                  <div className="text-[9.5px] text-[#757168]">False-Charge Risk</div>
-                  <div className={activeDiag.falseChargeRiskScore >= 50 ? 'text-rose-300' : 'text-[#00c758]'}>
+                  <div className="text-[9.5px] text-[var(--muted-foreground)]">False-Charge Risk</div>
+                  <div
+                    className={
+                      activeDiag.falseChargeRiskScore >= 50
+                        ? 'text-[var(--status-danger-fg)] font-semibold'
+                        : 'text-[var(--signal-live-ink)] font-semibold'
+                    }
+                  >
                     {activeDiag.falseChargeRiskScore}/100
                   </div>
                 </div>
                 <div>
-                  <div className="text-[9.5px] text-[#757168]">DCIR</div>
-                  <div className="text-[#ecebe7]">{activeDiag.effectiveIrMOhm ?? '—'} mΩ</div>
+                  <div className="text-[9.5px] text-[var(--muted-foreground)]">DCIR</div>
+                  <div className="text-[var(--foreground)]">{activeDiag.effectiveIrMOhm ?? '—'} mΩ</div>
                 </div>
                 <div>
-                  <div className="text-[9.5px] text-[#757168]">Pred. Load V</div>
-                  <div className="text-[#ecebe7]">
+                  <div className="text-[9.5px] text-[var(--muted-foreground)]">Pred. Load V</div>
+                  <div className="text-[var(--foreground)]">
                     {activeDiag.predictedMatchLoadV !== null ? `${activeDiag.predictedMatchLoadV.toFixed(2)}V` : '—'}
                   </div>
                 </div>
@@ -584,7 +643,7 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                   {activeDiag.flags.map((flag: FalseChargeFlag) => (
                     <span
                       key={flag}
-                      className="rounded border border-amber-300/30 bg-amber-300/10 px-1.5 py-0.5 font-mono text-[9.5px] text-amber-200"
+                      className="rounded border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--status-warn-fg)]"
                     >
                       {flag}
                     </span>
@@ -594,7 +653,6 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
             </div>
           ) : null}
 
-          {/* 10Ω Load Test Controls + Quick Presets */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap gap-1.5">
               <button
@@ -605,7 +663,7 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                   setLoadCurrentInput(18);
                   sandbox.runBatteryLoadTest(activeBattery.id, 13.45, 12.74, 18);
                 }}
-                className="rounded border border-[#00c758]/35 bg-[#00c758]/10 px-2 py-1 font-mono text-[10px] text-[#00c758] cursor-pointer"
+                className="rounded border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-2 py-1 font-mono text-[10px] text-[var(--signal-live-ink)] cursor-pointer"
               >
                 {isZh ? '预设: 健康电芯' : 'Preset: Healthy'}
               </button>
@@ -617,7 +675,7 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                   setLoadCurrentInput(18);
                   sandbox.runBatteryLoadTest(activeBattery.id, 14.08, 11.12, 18);
                 }}
-                className="rounded border border-amber-300/35 bg-amber-300/10 px-2 py-1 font-mono text-[10px] text-amber-200 cursor-pointer"
+                className="rounded border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-2 py-1 font-mono text-[10px] text-[var(--status-warn-fg)] cursor-pointer"
               >
                 {isZh ? '预设: 虚电/假峰' : 'Preset: False Charge'}
               </button>
@@ -629,41 +687,41 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                   setLoadCurrentInput(18);
                   sandbox.runBatteryLoadTest(activeBattery.id, 11.75, 9.4, 18);
                 }}
-                className="rounded border border-rose-400/35 bg-rose-500/10 px-2 py-1 font-mono text-[10px] text-rose-200 cursor-pointer"
+                className="rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2 py-1 font-mono text-[10px] text-[var(--status-danger-fg)] cursor-pointer"
               >
                 {isZh ? '预设: 坏芯坍塌' : 'Preset: Dead Cell'}
               </button>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              <label className="block font-mono text-[10px] text-[#9e998e]">
+              <label className="block font-mono text-[10px] text-[var(--text-secondary)]">
                 Rest OCV (V)
                 <input
                   type="number"
                   step="0.05"
                   value={restVInput}
                   onChange={(e) => setRestVInput(Number(e.target.value))}
-                  className="mt-1 w-full rounded border border-white/[0.10] bg-[#040608] px-2 py-1 text-xs text-[#ecebe7]"
+                  className="mt-1 w-full rounded border border-[var(--sp-border)] bg-[var(--secondary)] px-2 py-1 text-xs text-[var(--foreground)]"
                 />
               </label>
-              <label className="block font-mono text-[10px] text-[#9e998e]">
+              <label className="block font-mono text-[10px] text-[var(--text-secondary)]">
                 Loaded (V)
                 <input
                   type="number"
                   step="0.05"
                   value={loadedVInput}
                   onChange={(e) => setLoadedVInput(Number(e.target.value))}
-                  className="mt-1 w-full rounded border border-white/[0.10] bg-[#040608] px-2 py-1 text-xs text-[#ecebe7]"
+                  className="mt-1 w-full rounded border border-[var(--sp-border)] bg-[var(--secondary)] px-2 py-1 text-xs text-[var(--foreground)]"
                 />
               </label>
-              <label className="block font-mono text-[10px] text-[#9e998e]">
+              <label className="block font-mono text-[10px] text-[var(--text-secondary)]">
                 Load (A)
                 <input
                   type="number"
                   step="1"
                   value={loadCurrentInput}
                   onChange={(e) => setLoadCurrentInput(Number(e.target.value))}
-                  className="mt-1 w-full rounded border border-white/[0.10] bg-[#040608] px-2 py-1 text-xs text-[#ecebe7]"
+                  className="mt-1 w-full rounded border border-[var(--sp-border)] bg-[var(--secondary)] px-2 py-1 text-xs text-[var(--foreground)]"
                 />
               </label>
             </div>
@@ -679,7 +737,7 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                     loadCurrentInput,
                   )
                 }
-                className="rounded-lg border border-white/[0.14] bg-[#07090d] px-3 py-1.5 font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/45 slice-transition-card cursor-pointer"
+                className="rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
                 {isZh ? '执行 10Ω 负载诊断' : 'Run 10Ω Load Test'}
               </button>
@@ -689,8 +747,8 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
                 disabled={activeBattery.status === 'IN_ROBOT'}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-[11px] slice-transition-card ${
                   activeBattery.status === 'IN_ROBOT'
-                    ? 'border-white/[0.08] bg-[#040608] text-[#757168] cursor-not-allowed'
-                    : 'border-[#00c758]/45 bg-[#00c758]/14 text-[#ecebe7] hover:bg-[#00c758]/22 cursor-pointer'
+                    ? 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--muted-foreground)] cursor-not-allowed'
+                    : 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)] hover:opacity-90 cursor-pointer'
                 }`}
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
@@ -710,13 +768,13 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
       </div>
 
       {/* MAD Schedule Pace Predictor Strip */}
-      <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4">
+      <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="mono-micro-label text-[#757168]">
+            <span className="mono-micro-label text-[var(--muted-foreground)]">
               SCHEDULEPREDICTOR.TS · MEDIAN + MAD (1.4826) · 0.85^AGE RECENCY DECAY
             </span>
-            <p className="mt-1 text-xs text-[#9e998e]">
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
               {isZh
                 ? '自动剥离场内故障/崩溃带来的极端长间隔离群值，同时保留正常节奏衰减预测。'
                 : 'Isolates sudden field breakdown spikes via 50%-breakdown Median + MAD while preserving 0.85^age exponential recency pace.'}
@@ -729,11 +787,11 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
             aria-pressed={sandbox.crashSpikeInjected}
             className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 font-mono text-xs slice-transition-card cursor-pointer ${
               sandbox.crashSpikeInjected
-                ? 'border-amber-300/50 bg-amber-300/14 text-amber-200'
-                : 'border-white/[0.14] bg-[#07090d] text-[#ecebe7] hover:border-[#00c758]/45'
+                ? 'border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-fg)]'
+                : 'border-[var(--sp-border-strong)] bg-[var(--accent)] text-[var(--foreground)] hover:border-[var(--signal-live-border)]'
             }`}
           >
-            <Flame className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            <Flame className="h-3.5 w-3.5 text-[var(--status-warn-fg)]" aria-hidden="true" />
             <span>
               {sandbox.crashSpikeInjected
                 ? isZh
@@ -747,33 +805,37 @@ export function PitHubWorkbenchPanel({ locale }: PitHubWorkbenchPanelProps) {
         </div>
 
         <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
-          <div className="rounded-lg border border-white/[0.07] bg-[#040608] p-2.5">
-            <div className="text-[10px] text-[#757168]">Outliers Isolated</div>
-            <div className="mt-1 text-sm font-medium text-[#00c758]">
+          <div className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] p-2.5">
+            <div className="text-[10px] text-[var(--muted-foreground)]">Outliers Isolated</div>
+            <div className="mt-1 text-sm font-medium text-[var(--signal-live-ink)]">
               {predStats?.outlierCount ?? 0} incident(s) excluded
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.07] bg-[#040608] p-2.5">
-            <div className="text-[10px] text-[#757168]">Schedule Eff. %</div>
-            <div className="mt-1 text-sm font-medium text-[#ecebe7]">
+          <div className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] p-2.5">
+            <div className="text-[10px] text-[var(--muted-foreground)]">Schedule Eff. %</div>
+            <div className="mt-1 text-sm font-medium text-[var(--foreground)]">
               {predStats?.efficiencyPct !== null && predStats?.efficiencyPct !== undefined
                 ? `${predStats.efficiencyPct.toFixed(1)}%`
                 : '—'}
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.07] bg-[#040608] p-2.5">
-            <div className="text-[10px] text-[#757168]">Robust vs Naive Interval</div>
-            <div className="mt-1 text-sm font-medium text-[#ecebe7]">
+          <div className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] p-2.5">
+            <div className="text-[10px] text-[var(--muted-foreground)]">Robust vs Naive Interval</div>
+            <div className="mt-1 text-sm font-medium text-[var(--foreground)]">
               {predStats?.robustActualIntervalMin?.toFixed(1) ?? '—'}m vs{' '}
-              <span className="text-[#9e998e]">
+              <span className="text-[var(--text-secondary)]">
                 {predStats?.naiveActualIntervalMin?.toFixed(1) ?? '—'}m
               </span>
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.07] bg-[#040608] p-2.5">
-            <div className="text-[10px] text-[#757168]">Current Delay</div>
-            <div className="mt-1 text-sm font-medium text-[#ecebe7]">
-              +{predStats?.currentDelayMin !== null && predStats?.currentDelayMin !== undefined ? Math.round(predStats.currentDelayMin) : 0}m
+          <div className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] p-2.5">
+            <div className="text-[10px] text-[var(--muted-foreground)]">Current Delay</div>
+            <div className="mt-1 text-sm font-medium text-[var(--foreground)]">
+              +
+              {predStats?.currentDelayMin !== null && predStats?.currentDelayMin !== undefined
+                ? Math.round(predStats.currentDelayMin)
+                : 0}
+              m
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-/* Stage 3 Coded UI Slices — Isolated Motion & Surface Rules
+/* Stage 3 Coded UI Slices — Isolated Motion & Theme-Aware Surface Rules
  * Strict AGENTS.md §5 compliance:
  * - Every visible animation/transition duration >= 200ms
  * - Composited properties only (transform, opacity, clip-path)
@@ -83,8 +83,8 @@
   background: linear-gradient(
     105deg,
     transparent 34%,
-    rgba(236, 235, 231, 0.16) 47%,
-    rgba(0, 199, 88, 0.24) 51%,
+    var(--scan-beam-specular, rgba(236, 235, 231, 0.16)) 47%,
+    var(--signal-live-bg, rgba(0, 199, 88, 0.24)) 51%,
     transparent 65%
   );
   transform: translateX(-110%);
@@ -139,7 +139,7 @@
 }
 
 .slice-transition-card {
-  transition-property: border-color, background-color, opacity, transform;
+  transition-property: border-color, background-color, color, opacity, transform;
   transition-duration: 240ms;
   transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
@@ -149,14 +149,14 @@
   will-change: transform, opacity;
 }
 
-/* Precision dark industrial range input for CAD kinematics & Play Sim scrubbers */
+/* Theme-aware precision range input for CAD kinematics & Play Sim scrubbers */
 .sp27-range {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
   height: 6px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--range-track, rgba(255, 255, 255, 0.12));
   outline: none;
 }
 
@@ -166,8 +166,8 @@
   width: 16px;
   height: 16px;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  background: #ecebe7;
+  border: 1px solid var(--range-thumb-border, rgba(255, 255, 255, 0.4));
+  background: var(--range-thumb, #ecebe7);
   cursor: pointer;
   transition-property: transform, background-color, border-color;
   transition-duration: 220ms;
@@ -175,8 +175,8 @@
 }
 
 .sp27-range::-webkit-slider-thumb:hover {
-  background: #00c758;
-  border-color: #00c758;
+  background: var(--signal-live, #00c758);
+  border-color: var(--signal-live, #00c758);
   transform: scale(1.08);
 }
 
@@ -184,8 +184,8 @@
   width: 16px;
   height: 16px;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  background: #ecebe7;
+  border: 1px solid var(--range-thumb-border, rgba(255, 255, 255, 0.4));
+  background: var(--range-thumb, #ecebe7);
   cursor: pointer;
   transition-property: transform, background-color, border-color;
   transition-duration: 220ms;
@@ -208,7 +208,8 @@
   .slice-node-breathe,
   .slice-node-ring,
   .slice-wire-photon,
-  .slice-log-enter {
+  .slice-log-enter,
+  .slice-panel-enter {
     animation: none !important;
   }
 
@@ -236,7 +237,6 @@
   .slice-panel-enter {
     opacity: 1;
     transform: none;
-    animation: none !important;
   }
 
   .slice-transition-card {

@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#000101" />
+    <script>
+      try {
+        var sp27Theme = localStorage.getItem('sp27_portal_theme');
+        if (sp27Theme === 'light' || sp27Theme === 'dark') {
+          document.documentElement.dataset.theme = sp27Theme;
+          var tc = document.querySelector('meta[name="theme-color"]');
+          if (tc) tc.setAttribute('content', sp27Theme === 'light' ? '#f8f7f3' : '#000101');
+        } else {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
     <meta
       name="description"
       content="ScoutingPro27 — Local-first WebRTC P2P + TinyBase CRDT/HLC collaborative robotics scouting and 3D Pit Hub intelligence platform by FTC Team 27570 B.E.A.R."
@@ -17,7 +31,7 @@
     />
     <title>ScoutingPro27 — Distributed FTC Scouting & Tactical Intelligence</title>
   </head>
-  <body class="bg-[#000101] text-[#ecebe7] antialiased selection:bg-[#00c758]/25 selection:text-[#ecebe7]">
+  <body class="bg-[var(--background)] text-[var(--foreground)] antialiased selection:bg-[var(--signal-live)]/25 selection:text-[var(--foreground)]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

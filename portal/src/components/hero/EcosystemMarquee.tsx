@@ -213,7 +213,7 @@ export function EcosystemMarquee({ locale }: EcosystemMarqueeProps) {
       <div className="edge-fading-hairline w-full mb-5" aria-hidden="true" />
 
       <div className="px-4 sm:px-8 lg:px-12 flex items-center justify-between gap-4 mb-4">
-        <p className="text-[12px] font-mono tracking-[0.04em] text-[#757168] m-0">
+        <p className="text-[12px] font-mono tracking-[0.04em] text-[var(--muted-foreground)] m-0">
           {locale === 'zh'
             ? '真实生产技术栈 · 零云端后端运维成本'
             : 'Verified production stack · Zero cloud backend'}
@@ -224,7 +224,7 @@ export function EcosystemMarquee({ locale }: EcosystemMarqueeProps) {
           onClick={() => setPaused((prev) => !prev)}
           aria-controls={trackId}
           aria-label={toggleLabel}
-          className="inline-flex items-center gap-1.5 min-h-8 px-2.5 rounded-md border border-white/[0.1] bg-[#020204] text-[12px] font-mono text-[#9e998e] hover:text-[#ecebe7] hover:border-white/25 transition-[color,border-color] duration-[220ms] ease-out cursor-pointer"
+          className="inline-flex items-center gap-1.5 min-h-8 px-2.5 rounded-md border border-[var(--sp-border)] bg-[var(--card)] text-[12px] font-mono text-[var(--text-secondary)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)] transition-[color,border-color] duration-[220ms] ease-out cursor-pointer"
         >
           {paused ? <Play className="h-3 w-3" aria-hidden="true" /> : <Pause className="h-3 w-3" aria-hidden="true" />}
           <span>{paused ? (locale === 'zh' ? '继续' : 'Play') : locale === 'zh' ? '暂停' : 'Pause'}</span>
@@ -238,12 +238,12 @@ export function EcosystemMarquee({ locale }: EcosystemMarqueeProps) {
         >
           {VERIFIED_ECOSYSTEM_STACK.map((item) => (
             <li key={item.id} className="shrink-0 pr-6 sm:pr-8">
-              <div className="logo-marquee-item inline-flex items-center gap-2.5 px-3.5 py-2 rounded-md border border-white/[0.12] bg-[#040608]/90 text-[#ecebe7] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div className="logo-marquee-item inline-flex items-center gap-2.5 px-3.5 py-2 rounded-md border border-[var(--sp-border)] bg-[var(--secondary)]/90 text-[var(--foreground)] shadow-[inset_0_1px_0_var(--specular-highlight)]">
                 <span className="logo-marquee-icon-bleach inline-flex items-center text-black">
                   <MonochromeGlyph iconKey={item.iconKey} />
                 </span>
                 <span className="text-[13px] font-medium tracking-[-0.01em] whitespace-nowrap">{item.name}</span>
-                <span className="text-[11px] font-mono text-[#757168] whitespace-nowrap border-l border-white/12 pl-2">
+                <span className="text-[11px] font-mono text-[var(--muted-foreground)] whitespace-nowrap border-l border-[var(--sp-border)] pl-2">
                   {locale === 'zh' ? item.category.zh : item.category.en}
                 </span>
               </div>
@@ -253,12 +253,12 @@ export function EcosystemMarquee({ locale }: EcosystemMarqueeProps) {
           {/* Duplicate items solely for seamless CSS translateX(-50%) loop */}
           {VERIFIED_ECOSYSTEM_STACK.map((item) => (
             <li key={`${item.id}-clone`} aria-hidden="true" className="logo-marquee-clone shrink-0 pr-6 sm:pr-8">
-              <div className="logo-marquee-item inline-flex items-center gap-2.5 px-3.5 py-2 rounded-md border border-white/[0.12] bg-[#040608]/90 text-[#ecebe7] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div className="logo-marquee-item inline-flex items-center gap-2.5 px-3.5 py-2 rounded-md border border-[var(--sp-border)] bg-[var(--secondary)]/90 text-[var(--foreground)] shadow-[inset_0_1px_0_var(--specular-highlight)]">
                 <span className="logo-marquee-icon-bleach inline-flex items-center text-black">
                   <MonochromeGlyph iconKey={item.iconKey} />
                 </span>
                 <span className="text-[13px] font-medium tracking-[-0.01em] whitespace-nowrap">{item.name}</span>
-                <span className="text-[11px] font-mono text-[#757168] whitespace-nowrap border-l border-white/12 pl-2">
+                <span className="text-[11px] font-mono text-[var(--muted-foreground)] whitespace-nowrap border-l border-[var(--sp-border)] pl-2">
                   {locale === 'zh' ? item.category.zh : item.category.en}
                 </span>
               </div>

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Eraser, Move, Pause, PenTool, Play, RotateCw, RotateCcw } from 'lucide-react';
+import { Eraser, Move, Pause, PenTool, Play, RotateCcw, RotateCw } from 'lucide-react';
 import type { StationType } from '@sp27/types';
 import { usePortalSandbox } from '@/sandbox/PortalSandboxContext';
-import type { PortalLocale } from '@/types/portal';
+import { usePortalTheme, type PortalLocale } from '@/types/portal';
 
 type WhiteboardPhase = 'auto' | 'teleop' | 'endgame';
 type PlaySpeed = 0.5 | 1 | 2;
@@ -14,7 +14,7 @@ interface NormalizedPoint {
 
 interface WhiteboardStroke {
   id: string;
-  color: string;
+  station: StationType;
   points: NormalizedPoint[];
   chainId?: string;
   order?: number;
@@ -33,7 +33,6 @@ interface PhaseBoardState {
   robots: Record<StationType, RobotTokenState>;
 }
 
-// Pure chain geometry constants mirrored directly from `whiteboardChains.ts` (zero Vue/Pinia imports)
 const ENDPOINT_SNAP_RADIUS = 0.045;
 const CHAIN_BRIDGE_EPSILON = 0.008;
 const ROBOT_CHAIN_MATCH_RADIUS = 0.16;
@@ -41,11 +40,34 @@ const ROBOT_CHAIN_MATCH_RADIUS = 0.16;
 const FIELD_COLS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 const FIELD_ROWS = ['1', '2', '3', '4', '5', '6'] as const;
 
-const STATION_META: Record<StationType, { label: string; color: string; pill: string }> = {
-  red1: { label: 'R1', color: '#FF5D52', pill: 'border-rose-400/50 bg-rose-500/20 text-rose-100' },
-  red2: { label: 'R2', color: '#FF8F87', pill: 'border-rose-300/45 bg-rose-400/15 text-rose-100' },
-  blue1: { label: 'B1', color: '#4FA3FF', pill: 'border-sky-400/50 bg-sky-500/20 text-sky-100' },
-  blue2: { label: 'B2', color: '#5ED3E0', pill: 'border-cyan-300/45 bg-cyan-400/15 text-cyan-100' },
+const STATION_META: Record<
+  StationType,
+  { label: string; darkColor: string; lightColor: string; pill: string }
+> = {
+  red1: {
+    label: 'R1',
+    darkColor: '#FF5D52',
+    lightColor: '#dc2626',
+    pill: 'border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-fg)]',
+  },
+  red2: {
+    label: 'R2',
+    darkColor: '#FF8F87',
+    lightColor: '#ea580c',
+    pill: 'border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-fg)]',
+  },
+  blue1: {
+    label: 'B1',
+    darkColor: '#4FA3FF',
+    lightColor: '#2563eb',
+    pill: 'border-[var(--status-blue-border)] bg-[var(--status-blue-bg)] text-[var(--status-blue-fg)]',
+  },
+  blue2: {
+    label: 'B2',
+    darkColor: '#5ED3E0',
+    lightColor: '#0d9488',
+    pill: 'border-[var(--status-ai-border)] bg-[var(--status-ai-bg)] text-[var(--status-ai-fg)]',
+  },
 };
 
 function clamp01(val: number): number {
@@ -97,7 +119,7 @@ function interpolatePointAlongPolyline(
 function findEndpointSnapTarget(
   strokes: WhiteboardStroke[],
   pt: NormalizedPoint,
-  activeColor: string,
+  activeStation: StationType,
 ): { point: NormalizedPoint; chainId: string; nextOrder: number } | null {
   let best: { point: NormalizedPoint; chainId: string; nextOrder: number; dist: number } | null = null;
   for (const s of strokes) {
@@ -105,12 +127,12 @@ function findEndpointSnapTarget(
     const endPt = s.points[s.points.length - 1]!;
     const dist = Math.hypot(pt.x - endPt.x, pt.y - endPt.y);
     if (dist > ENDPOINT_SNAP_RADIUS) continue;
-    const sameColorBonus = s.color.toLowerCase() === activeColor.toLowerCase() ? -0.02 : 0;
+    const sameStationBonus = s.station === activeStation ? -0.02 : 0;
     const cid = s.chainId ?? `chain-${s.id}`;
     const maxOrder = strokes
       .filter((x) => x.chainId === cid)
       .reduce((m, x) => Math.max(m, x.order ?? 1), 1);
-    const score = dist + sameColorBonus;
+    const score = dist + sameStationBonus;
     if (!best || score < best.dist) {
       best = {
         point: { x: clamp01(endPt.x), y: clamp01(endPt.y) },
@@ -125,7 +147,7 @@ function findEndpointSnapTarget(
 
 interface StrokeChain {
   chainId: string;
-  color: string;
+  station: StationType;
   strokes: WhiteboardStroke[];
   segments: Array<{
     kind: 'stroke' | 'bridge';
@@ -189,7 +211,7 @@ function buildStrokeChains(strokes: WhiteboardStroke[]): StrokeChain[] {
 
     return {
       chainId,
-      color: sorted[0]?.color ?? '#FF5D52',
+      station: sorted[0]?.station ?? 'red1',
       strokes: sorted,
       segments,
     };
@@ -224,7 +246,7 @@ function createInitialPhaseBoards(): Record<WhiteboardPhase, PhaseBoardState> {
       strokes: [
         {
           id: 'seed-a-r1-1',
-          color: STATION_META.red1.color,
+          station: 'red1',
           chainId: 'chain-r1',
           order: 1,
           points: [
@@ -235,7 +257,7 @@ function createInitialPhaseBoards(): Record<WhiteboardPhase, PhaseBoardState> {
         },
         {
           id: 'seed-a-r1-2',
-          color: STATION_META.red1.color,
+          station: 'red1',
           chainId: 'chain-r1',
           order: 2,
           points: [
@@ -246,7 +268,7 @@ function createInitialPhaseBoards(): Record<WhiteboardPhase, PhaseBoardState> {
         },
         {
           id: 'seed-a-b1-1',
-          color: STATION_META.blue1.color,
+          station: 'blue1',
           chainId: 'chain-b1',
           order: 1,
           points: [
@@ -262,7 +284,7 @@ function createInitialPhaseBoards(): Record<WhiteboardPhase, PhaseBoardState> {
       strokes: [
         {
           id: 'seed-t-r1-1',
-          color: STATION_META.red1.color,
+          station: 'red1',
           chainId: 'chain-t-r1',
           order: 1,
           points: [
@@ -273,7 +295,7 @@ function createInitialPhaseBoards(): Record<WhiteboardPhase, PhaseBoardState> {
         },
         {
           id: 'seed-t-r2-1',
-          color: STATION_META.red2.color,
+          station: 'red2',
           chainId: 'chain-t-r2',
           order: 1,
           points: [
@@ -289,7 +311,7 @@ function createInitialPhaseBoards(): Record<WhiteboardPhase, PhaseBoardState> {
       strokes: [
         {
           id: 'seed-e-r1-1',
-          color: STATION_META.red1.color,
+          station: 'red1',
           chainId: 'chain-e-r1',
           order: 1,
           points: [
@@ -309,7 +331,9 @@ export interface WhiteboardPanelProps {
 
 export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
   const sandbox = usePortalSandbox();
+  const { theme } = usePortalTheme();
   const isZh = locale === 'zh';
+  const isDark = theme === 'dark';
 
   const fieldRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<WhiteboardPhase>('auto');
@@ -337,7 +361,6 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
     return map;
   }, [chains]);
 
-  // Play Sim loop (>= 200ms guaranteed: 2000ms at 2x, 4000ms at 1x, 8000ms at 0.5x; respects reduced-motion)
   useEffect(() => {
     if (!isPlaying) return;
     const reduced =
@@ -369,20 +392,18 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
     return () => window.cancelAnimationFrame(rafId);
   }, [isPlaying, playSpeed]);
 
-  // Animated robot token coordinates during Play Sim
   const renderedRobots = useMemo(() => {
     const result: Record<StationType, RobotTokenState> = { ...currentBoard.robots };
     if (!isPlaying && simProgress === 0) return result;
 
     for (const station of ['red1', 'red2', 'blue1', 'blue2'] as const) {
       const baseRobot = currentBoard.robots[station];
-      const metaColor = STATION_META[station].color.toLowerCase();
       const matched =
         chains.find((ch) => {
           const first = ch.strokes[0]?.points[0];
           if (!first) return false;
           const dist = Math.hypot(first.x - baseRobot.x, first.y - baseRobot.y);
-          return ch.color.toLowerCase() === metaColor || dist <= ROBOT_CHAIN_MATCH_RADIUS;
+          return ch.station === station || dist <= ROBOT_CHAIN_MATCH_RADIUS;
         }) ?? null;
 
       if (matched) {
@@ -394,6 +415,9 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
     }
     return result;
   }, [currentBoard.robots, chains, isPlaying, simProgress]);
+
+  const getStrokeHex = (station: StationType) =>
+    isDark ? STATION_META[station].darkColor : STATION_META[station].lightColor;
 
   const toNormalizedCoords = (e: ReactPointerEvent<Element>): NormalizedPoint | null => {
     const box = fieldRef.current?.getBoundingClientRect();
@@ -410,7 +434,7 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
     if (!pt) return;
     setIsPlaying(false);
     setSimProgress(0);
-    const snap = findEndpointSnapTarget(currentBoard.strokes, pt, STATION_META[activeStation].color);
+    const snap = findEndpointSnapTarget(currentBoard.strokes, pt, activeStation);
     const startPt = snap ? snap.point : pt;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setDraftPoints([startPt]);
@@ -457,11 +481,10 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
     }
 
     const startPt = draftPoints[0]!;
-    const activeColor = STATION_META[activeStation].color;
-    const snap = findEndpointSnapTarget(currentBoard.strokes, startPt, activeColor);
+    const snap = findEndpointSnapTarget(currentBoard.strokes, startPt, activeStation);
     const newStroke: WhiteboardStroke = {
       id: `stroke-${Date.now()}`,
-      color: activeColor,
+      station: activeStation,
       points: draftPoints,
       chainId: snap ? snap.chainId : `chain-${activeStation}-${Date.now()}`,
       order: snap ? snap.nextOrder : 1,
@@ -522,26 +545,28 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
     });
   }, [currentBoard.robots, sandbox.rankings, sandbox.bragByTeam]);
 
-  const redMobilitySum =
-    (sidebarTeams[0]?.mobility ?? 0) + (sidebarTeams[1]?.mobility ?? 0);
+  const redMobilitySum = (sidebarTeams[0]?.mobility ?? 0) + (sidebarTeams[1]?.mobility ?? 0);
 
   return (
     <div className="slice-panel-enter space-y-5">
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] pb-4">
         <div>
-          <span className="mono-micro-label text-[#757168]">
+          <span className="mono-micro-label text-[var(--muted-foreground)]">
             A1–F6 6×6 FIELD · SNAP RADIUS {ENDPOINT_SNAP_RADIUS} · CHAIN BRIDGE {CHAIN_BRIDGE_EPSILON}
           </span>
-          <h3 className="mt-1 text-base sm:text-lg font-medium text-[#ecebe7]">
+          <h3 className="mt-1 text-base sm:text-lg font-medium text-[var(--foreground)]">
             {isZh
               ? '战术白板 (A1–F6)、磁吸轨迹链与 0.5x/1x/2x Play Sim 回放'
               : 'Tactical Whiteboard (A1–F6), Magnetic Snap-Chains & Play Sim'}
           </h3>
         </div>
 
-        {/* Phase Tabs */}
-        <div className="inline-flex rounded-lg border border-white/[0.09] bg-[#040608] p-1 gap-1" role="tablist" aria-label="Match phase">
+        <div
+          className="inline-flex rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] p-1 gap-1"
+          role="tablist"
+          aria-label="Match phase"
+        >
           {(
             [
               { id: 'auto', label: 'Auto' },
@@ -561,8 +586,8 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
               }}
               className={`rounded-md px-3 py-1 font-mono text-[11px] slice-transition-card cursor-pointer ${
                 phase === p.id
-                  ? 'border border-[#00c758]/45 bg-[#07090d] text-[#ecebe7]'
-                  : 'border border-transparent text-[#9e998e] hover:text-[#ecebe7]'
+                  ? 'border border-[var(--signal-live-border)] bg-[var(--accent)] text-[var(--foreground)]'
+                  : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--foreground)]'
               }`}
             >
               {p.label}
@@ -571,11 +596,9 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
         </div>
       </div>
 
-      {/* Main Grid: Field Canvas + 4-Team Live Telemetry Sidebar */}
+      {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_0.95fr] gap-5 items-start">
-        {/* Field + Controls */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3">
-          {/* Tool & Station Bar */}
+        <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -583,8 +606,8 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                 onClick={() => setTool('draw')}
                 className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-[11px] slice-transition-card cursor-pointer ${
                   tool === 'draw'
-                    ? 'border-[#00c758]/45 bg-[#00c758]/14 text-[#ecebe7]'
-                    : 'border-white/[0.08] bg-[#040608] text-[#9e998e]'
+                    ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                    : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)]'
                 }`}
               >
                 <PenTool className="h-3 w-3" aria-hidden="true" />
@@ -595,8 +618,8 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                 onClick={() => setTool('move')}
                 className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-[11px] slice-transition-card cursor-pointer ${
                   tool === 'move'
-                    ? 'border-[#00c758]/45 bg-[#00c758]/14 text-[#ecebe7]'
-                    : 'border-white/[0.08] bg-[#040608] text-[#9e998e]'
+                    ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                    : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)]'
                 }`}
               >
                 <Move className="h-3 w-3" aria-hidden="true" />
@@ -613,7 +636,7 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                   className={`rounded border px-2 py-0.5 font-mono text-[10.5px] slice-transition-card cursor-pointer ${
                     activeStation === st
                       ? STATION_META[st].pill
-                      : 'border-white/[0.08] bg-[#040608] text-[#757168]'
+                      : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--muted-foreground)]'
                   }`}
                 >
                   {STATION_META[st].label}
@@ -629,17 +652,16 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
             onPointerMove={handleFieldPointerMove}
             onPointerUp={handleFieldPointerUp}
             onPointerCancel={handleFieldPointerUp}
-            className={`relative mx-auto w-full max-w-[460px] aspect-square rounded-xl border border-white/[0.12] bg-[#040608] overflow-hidden select-none touch-none ${
+            className={`relative mx-auto w-full max-w-[460px] aspect-square rounded-xl border border-[var(--sp-border-strong)] bg-[var(--secondary)] overflow-hidden select-none touch-none ${
               tool === 'draw' ? 'cursor-crosshair' : 'cursor-default'
             }`}
           >
-            {/* 6x6 Grid Cells A1-F6 */}
             <div className="grid grid-cols-6 grid-rows-6 h-full w-full pointer-events-none">
               {FIELD_ROWS.map((r) =>
                 FIELD_COLS.map((c) => (
                   <div
                     key={`${c}${r}`}
-                    className="border border-white/[0.05] flex items-start justify-start p-1 font-mono text-[9px] text-[#757168]/75"
+                    className="border border-[var(--sp-border-subtle)] flex items-start justify-start p-1 font-mono text-[9px] text-[var(--muted-foreground)]"
                   >
                     {c}
                     {r}
@@ -648,7 +670,6 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
               )}
             </div>
 
-            {/* SVG Strokes & Snap-Chain Paths */}
             <svg
               viewBox="0 0 100 100"
               className="pointer-events-none absolute inset-0 h-full w-full"
@@ -659,23 +680,24 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                   .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x * 100} ${pt.y * 100}`)
                   .join(' ');
                 const endPt = stroke.points[stroke.points.length - 1]!;
+                const strokeColor = getStrokeHex(stroke.station);
                 return (
                   <g key={stroke.id}>
                     <path
                       d={d}
                       fill="none"
-                      stroke={stroke.color}
-                      strokeWidth="1.4"
+                      stroke={strokeColor}
+                      strokeWidth="1.5"
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      strokeOpacity="0.9"
+                      strokeOpacity="0.92"
                     />
                     <circle
                       cx={endPt.x * 100}
                       cy={endPt.y * 100}
                       r="1.4"
-                      fill="#020204"
-                      stroke={stroke.color}
+                      fill="var(--card)"
+                      stroke={strokeColor}
                       strokeWidth="0.9"
                     />
                   </g>
@@ -688,14 +710,13 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                     .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x * 100} ${pt.y * 100}`)
                     .join(' ')}
                   fill="none"
-                  stroke={STATION_META[activeStation].color}
-                  strokeWidth="1.4"
+                  stroke={getStrokeHex(activeStation)}
+                  strokeWidth="1.5"
                   strokeDasharray="2 2"
                 />
               ) : null}
             </svg>
 
-            {/* Chain Step Badges */}
             {currentBoard.strokes.map((stroke) => {
               const badge = stepBadgeMap.get(stroke.id);
               const mid = stroke.points[Math.floor(stroke.points.length / 2)];
@@ -704,7 +725,7 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                 <span
                   key={`badge-${stroke.id}`}
                   aria-hidden="true"
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25 bg-[#020204]/90 px-1.5 py-0.5 font-mono text-[9px] text-[#ecebe7]"
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--sp-border-strong)] bg-[var(--card)]/95 px-1.5 py-0.5 font-mono text-[9px] text-[var(--foreground)]"
                   style={{ left: `${mid.x * 100}%`, top: `${mid.y * 100}%` }}
                 >
                   {badge.step}
@@ -712,7 +733,6 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
               );
             })}
 
-            {/* Interactive Robot Tokens R1/R2/B1/B2 */}
             {(['red1', 'red2', 'blue1', 'blue2'] as const).map((st) => {
               const token = renderedRobots[st];
               const isSelected = activeStation === st;
@@ -731,9 +751,9 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                     }
                   }}
                   aria-label={`${STATION_META[st].label} #${token.teamNumber}`}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-md border px-2 py-1 font-mono text-[10px] font-semibold shadow-md slice-transition-card ${
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-md border px-2 py-1 font-mono text-[10px] font-semibold shadow-sm slice-transition-card ${
                     tool === 'move' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                  } ${STATION_META[st].pill} ${isSelected ? 'ring-2 ring-[#00c758]' : ''}`}
+                  } ${STATION_META[st].pill} ${isSelected ? 'ring-2 ring-[var(--signal-live)]' : ''}`}
                   style={{
                     left: `${token.x * 100}%`,
                     top: `${token.y * 100}%`,
@@ -747,21 +767,24 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
           </div>
 
           {/* Play Sim Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div
+            data-guide-target="demo-whiteboard-play"
+            className="flex flex-wrap items-center justify-between gap-2 pt-1"
+          >
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setIsPlaying((prev) => !prev)}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-xs slice-transition-card cursor-pointer ${
                   isPlaying
-                    ? 'border-[#00c758]/50 bg-[#00c758]/16 text-[#ecebe7]'
-                    : 'border-white/[0.14] bg-[#07090d] text-[#ecebe7] hover:border-[#00c758]/45'
+                    ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                    : 'border-[var(--sp-border-strong)] bg-[var(--accent)] text-[var(--foreground)] hover:border-[var(--signal-live-border)]'
                 }`}
               >
                 {isPlaying ? (
-                  <Pause className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+                  <Pause className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
                 ) : (
-                  <Play className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+                  <Play className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
                 )}
                 <span>{isPlaying ? 'Pause' : 'Play Sim'}</span>
               </button>
@@ -773,8 +796,8 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                   onClick={() => setPlaySpeed(spd)}
                   className={`rounded-md border px-2 py-1 font-mono text-[10.5px] slice-transition-card cursor-pointer ${
                     playSpeed === spd
-                      ? 'border-[#00c758]/45 bg-[#00c758]/12 text-[#ecebe7]'
-                      : 'border-white/[0.08] bg-[#040608] text-[#9e998e]'
+                      ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--foreground)]'
+                      : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--text-secondary)]'
                   }`}
                 >
                   {spd}x
@@ -786,7 +809,7 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
               <button
                 type="button"
                 onClick={handleRotateSelected}
-                className="inline-flex items-center gap-1 rounded-md border border-white/[0.10] bg-[#040608] px-2 py-1 font-mono text-[10.5px] text-[#9e998e] hover:text-[#ecebe7] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--sp-border)] bg-[var(--secondary)] px-2 py-1 font-mono text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer"
                 title={isZh ? '旋转选中机器人朝向 90°' : 'Rotate active robot 90 deg'}
               >
                 <RotateCw className="h-3 w-3" aria-hidden="true" />
@@ -795,7 +818,7 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
               <button
                 type="button"
                 onClick={handleClearPhase}
-                className="inline-flex items-center gap-1 rounded-md border border-white/[0.10] bg-[#040608] px-2 py-1 font-mono text-[10.5px] text-[#9e998e] hover:text-rose-200 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--sp-border)] bg-[var(--secondary)] px-2 py-1 font-mono text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--status-danger-fg)] cursor-pointer"
               >
                 <Eraser className="h-3 w-3" aria-hidden="true" />
                 <span>{isZh ? '清空' : 'Clear'}</span>
@@ -807,7 +830,7 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
                   setSimProgress(0);
                   setBoards(createInitialPhaseBoards());
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-white/[0.10] bg-[#040608] px-2 py-1 font-mono text-[10.5px] text-[#9e998e] hover:text-[#ecebe7] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--sp-border)] bg-[var(--secondary)] px-2 py-1 font-mono text-[10.5px] text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
                 <span>{isZh ? '重置' : 'Reset'}</span>
@@ -816,17 +839,17 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
           </div>
         </div>
 
-        {/* 4-Team Live Telemetry Sidebar (Synced from sandbox.rankings) */}
-        <div className="rounded-xl border border-white/[0.09] bg-[#020204]/90 p-4 space-y-3">
-          <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
-            <span className="mono-micro-label text-[#757168]">
+        {/* 4-Team Live Telemetry Sidebar */}
+        <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--card)]/90 p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[var(--sp-border)] pb-2.5">
+            <span className="mono-micro-label text-[var(--muted-foreground)]">
               {isZh ? '四车实时榜单侧栏 (Q6)' : '4-TEAM TELEMETRY SIDEBAR (Q6)'}
             </span>
             <span
               className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
                 redMobilitySum >= 16
-                  ? 'border-[#00c758]/45 bg-[#00c758]/12 text-[#00c758]'
-                  : 'border-amber-300/35 bg-amber-300/10 text-amber-200'
+                  ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--signal-live-ink)]'
+                  : 'border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-fg)]'
               }`}
             >
               Red Swarm RP: {redMobilitySum.toFixed(1)} / 16
@@ -837,18 +860,18 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
             {sidebarTeams.map((tm) => (
               <div
                 key={tm.station}
-                className="rounded-lg border border-white/[0.07] bg-[#040608] p-3 font-mono text-[11px]"
+                className="rounded-lg border border-[var(--sp-border-subtle)] bg-[var(--secondary)] p-3 font-mono text-[11px]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className={`rounded border px-1.5 py-0.5 text-[10px] ${STATION_META[tm.station].pill}`}>
                       {STATION_META[tm.station].label}
                     </span>
-                    <span className="text-xs font-semibold text-[#ecebe7]">#{tm.teamNumber}</span>
+                    <span className="text-xs font-semibold text-[var(--foreground)]">#{tm.teamNumber}</span>
                   </div>
-                  <span className="text-[#00c758]">OPR {tm.opr.toFixed(1)}</span>
+                  <span className="text-[var(--signal-live-ink)] font-semibold">OPR {tm.opr.toFixed(1)}</span>
                 </div>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#9e998e]">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--text-secondary)]">
                   <span>Cycle: {tm.cycle ? `${tm.cycle.toFixed(1)}s` : '—'}</span>
                   <span>Mobility: {tm.mobility.toFixed(1)}/13</span>
                   <span className="uppercase">Brag: {tm.bragTier}</span>
@@ -857,7 +880,7 @@ export function WhiteboardPanel({ locale }: WhiteboardPanelProps) {
             ))}
           </div>
 
-          <p className="text-[11px] font-mono text-[#757168] leading-relaxed">
+          <p className="text-[11px] font-mono text-[var(--muted-foreground)] leading-relaxed">
             {isZh
               ? '提示：切换「绘制磁吸路径」，从现有路径终点 0.045 半径内起笔将自动磁吸编号为连续路线，点击 Play Sim 即可验证撞车风险。'
               : 'Tip: Draw within 0.045 normalized radius of an endpoint to auto-chain numbered segments, then press Play Sim to inspect mid-field traffic.'}
