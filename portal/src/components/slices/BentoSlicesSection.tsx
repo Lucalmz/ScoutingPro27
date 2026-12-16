@@ -1,12 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Lock, ShieldCheck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownRight, Check, ChevronDown, Lock, ShieldCheck } from 'lucide-react';
+import { usePortalSandbox } from '@/sandbox/PortalSandboxContext';
 import { pickLocalized, type LocalizedText, type PortalSectionProps } from '@/types/portal';
+import { AiCopilotPanel } from './AiCopilotPanel';
+import { PitHubWorkbenchPanel } from './PitHubWorkbenchPanel';
+import { PlayoffSimulatorPanel } from './PlayoffSimulatorPanel';
+import { RankingsFormulaPanel } from './RankingsFormulaPanel';
+import { WhiteboardPanel } from './WhiteboardPanel';
 import { useSliceVisibility } from './useSliceVisibility';
 import './slices.css';
 
 export interface BentoSlicesSectionProps extends PortalSectionProps {
   readonly id?: string;
 }
+
+export type WorkbenchTabId = 'rankings' | 'playoff' | 'pit-hub' | 'whiteboard' | 'ai';
 
 interface StackedBarDatum {
   readonly id: string;
@@ -33,7 +41,7 @@ interface CopilotModeSpec {
   readonly outputLine: LocalizedText;
 }
 
-const PLAYOFF_STACKED_BARS: readonly StackedBarDatum[] = [
+const BASE_PLAYOFF_BARS: readonly StackedBarDatum[] = [
   { id: 'b01', slot: 'A1', titlePct: 44, finalsPct: 26, top3Pct: 18 },
   { id: 'b02', slot: 'A2', titlePct: 28, finalsPct: 28, top3Pct: 24 },
   { id: 'b03', slot: 'A3', titlePct: 18, finalsPct: 24, top3Pct: 28 },
@@ -75,7 +83,7 @@ const COPILOT_MODES: readonly CopilotModeSpec[] = [
     id: 'turbo',
     label: 'Turbo',
     badge: 'sp27-action',
-    promptLine: '> /pick #27570 + #11115 -> assign Q14',
+    promptLine: '> /pick #27570 + #11115 -> assign Q6',
     outputLine: {
       zh: 'sp27-action · 最多 20 指令/轮 · Host/Scout RBAC 校验',
       en: 'sp27-action · up to 20 actions/turn · Host/Scout RBAC',
@@ -105,6 +113,38 @@ const GUARDRAIL_ROWS = [
   { label: 'AiUrlGuard SSRF Filter', status: 'Block Private IP' },
 ] as const;
 
+const WORKBENCH_TABS: ReadonlyArray<{
+  readonly id: WorkbenchTabId;
+  readonly code: string;
+  readonly label: LocalizedText;
+}> = [
+  {
+    id: 'rankings',
+    code: '01',
+    label: { zh: '榜单 · A215 · AST 公式', en: 'Rankings · A215 · AST' },
+  },
+  {
+    id: 'playoff',
+    code: '02',
+    label: { zh: '淘汰赛蒙特卡洛', en: 'Playoff Monte Carlo' },
+  },
+  {
+    id: 'pit-hub',
+    code: '03',
+    label: { zh: 'Pit Hub 3D 与电池', en: 'Pit Hub 3D & Battery' },
+  },
+  {
+    id: 'whiteboard',
+    code: '04',
+    label: { zh: '战术白板 A1–F6', en: 'Whiteboard A1–F6' },
+  },
+  {
+    id: 'ai',
+    code: '05',
+    label: { zh: 'AI 副驾驶 · Turbo', en: 'AI Copilot · Turbo' },
+  },
+];
+
 function capsuleGradientClass(tone: ScheduleReadinessCol['tone']): string {
   switch (tone) {
     case 'cyan':
@@ -118,9 +158,13 @@ function capsuleGradientClass(tone: ScheduleReadinessCol['tone']): string {
 
 export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesSectionProps) {
   const sectionRef = useRef<HTMLElement>(null);
-  const { isAnimationActive } = useSliceVisibility(sectionRef);
+  const workbenchRef = useRef<HTMLDivElement>(null);
+  const { isAnimationActive, prefersReducedMotion } = useSliceVisibility(sectionRef);
+  const sandbox = usePortalSandbox();
+
   const [pulsePhase, setPulsePhase] = useState(0);
   const [copilotMode, setCopilotMode] = useState<CopilotModeId>('turbo');
+  const [activeWorkbenchTab, setActiveWorkbenchTab] = useState<WorkbenchTabId>('rankings');
   const isZh = locale === 'zh';
 
   useEffect(() => {
@@ -130,6 +174,43 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
     }, 3400);
     return () => window.clearInterval(timer);
   }, [isAnimationActive]);
+
+  const jumpToWorkbench = (tab: WorkbenchTabId) => {
+    setActiveWorkbenchTab(tab);
+    workbenchRef.current?.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  };
+
+  // Wire Bento Card 1 bars to live Monte Carlo odds when available
+  const livePlayoffBars = useMemo(() => {
+    const odds = sandbox.playoffSummary?.allianceOdds;
+    if (!odds) return BASE_PLAYOFF_BARS;
+    return BASE_PLAYOFF_BARS.map((bar, idx) => {
+      if (idx < 4) {
+        const a = odds[idx + 1];
+        if (a) {
+          return {
+            ...bar,
+            titlePct: Math.max(8, Math.min(52, Math.round(a.titleProb * 60))),
+            finalsPct: Math.max(10, Math.min(34, Math.round(a.finalsProb * 34))),
+            top3Pct: Math.max(8, Math.min(28, Math.round(a.top3Prob * 24))),
+          };
+        }
+      }
+      return bar;
+    });
+  }, [sandbox.playoffSummary]);
+
+  const a1Odds = sandbox.playoffSummary?.allianceOdds[1];
+  const a1TitleStr = a1Odds ? `${(a1Odds.titleProb * 100).toFixed(1)}%` : '64.2%';
+  const a1FinalsStr = a1Odds ? `${(a1Odds.finalsProb * 100).toFixed(1)}%` : '81.4%';
+  const a1Top3Str = a1Odds ? `${(a1Odds.top3Prob * 100).toFixed(1)}%` : '94.0%';
+
+  const activeBattery = sandbox.batteries.find((b) => b.status === 'IN_ROBOT') ?? sandbox.batteries[0];
+  const activeBatDiag = activeBattery ? sandbox.batteryDiagnostics[activeBattery.id] : undefined;
+  const outlierCount = sandbox.schedulePrediction.activeStats?.outlierCount ?? 0;
 
   const activeCopilot =
     COPILOT_MODES.find((item) => item.id === copilotMode) ?? COPILOT_MODES[1]!;
@@ -169,12 +250,12 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
 
         <p className="mt-4 max-w-[64ch] text-sm sm:text-base leading-relaxed text-[#9e998e]">
           {isZh
-            ? '从离线 Web Worker 淘汰赛蒙特卡洛推演、Three.js 机构运动学与假电识别实验室，到双工语音副驾驶与零信任协议护栏，全部原生同构运行。'
-            : 'Off-thread Monte Carlo playoff simulation, Three.js CAD kinematics with false-charge battery triage, full-duplex AI Copilot, and cryptographic RBAC guardrails.'}
+            ? '从离线 Web Worker 淘汰赛蒙特卡洛推演、Three.js 机构运动学与假电识别实验室，到双工语音副驾驶与零信任协议护栏，全部已在下方共享沙盘实时运行。'
+            : 'Off-thread Monte Carlo playoff simulation, Three.js CAD kinematics with false-charge battery triage, full-duplex AI Copilot, and cryptographic RBAC guardrails — live below.'}
         </p>
       </div>
 
-      {/* 2x2 Double-Bezel Bento Grid */}
+      {/* 2x2 Double-Bezel Bento Overview Cards (Live Sandbox Telemetry + Jump Triggers) */}
       <div className="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-7">
         {/* CARD 1: Playoff Alliance Simulator (Zero-Chart-Lib CSS Stacked Bars) */}
         <article className="double-bezel rounded-[14px] p-[5px]">
@@ -185,7 +266,7 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                   01 · PLAYOFF ALLIANCE SIMULATOR
                 </span>
                 <span className="rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-0.5 font-mono text-[10px] text-[#b5b0a6]">
-                  3k–5k Monte Carlo
+                  {sandbox.playoffSummary?.iterations ?? '3k–5k'} Monte Carlo
                 </span>
               </div>
 
@@ -194,12 +275,12 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
                   <div>
                     <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#757168]">
-                      A1 · #27570 + #11115
+                      A1 · #{sandbox.playoffAlliances[0]?.teams[0] ?? 27570} + #{sandbox.playoffAlliances[0]?.teams[1] ?? 11115}
                     </div>
                     <div className="mt-1 flex items-baseline gap-3 font-mono text-xs">
-                      <span className="text-[#ecebe7]">Title 64.2%</span>
-                      <span className="text-indigo-300">Finals 81.4%</span>
-                      <span className="text-amber-300">Top 3 94.0%</span>
+                      <span className="text-[#ecebe7]">Title {a1TitleStr}</span>
+                      <span className="text-indigo-300">Finals {a1FinalsStr}</span>
+                      <span className="text-amber-300">Top 3 {a1Top3Str}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2.5 text-[10px] font-mono text-[#9e998e]">
@@ -219,14 +300,12 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                 </div>
 
                 <div className="relative mt-4 h-36 pt-2 pb-5">
-                  {/* Horizontal dashed axis lines */}
                   <div className="pointer-events-none absolute inset-x-0 top-2 bottom-5 flex flex-col justify-between" aria-hidden="true">
                     {[0, 1, 2, 3].map((lineIdx) => (
                       <div key={lineIdx} className="w-full border-t border-dashed border-white/[0.08]" />
                     ))}
                   </div>
 
-                  {/* 14-Column CSS Grid Stacked Bars */}
                   <div
                     className="relative z-10 h-full slice-grid-columns-14 gap-1 sm:gap-1.5 items-end"
                     role="img"
@@ -236,7 +315,7 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                         : '14-column playoff Monte Carlo stacked probability bars'
                     }
                   >
-                    {PLAYOFF_STACKED_BARS.map((bar, idx) => {
+                    {livePlayoffBars.map((bar, idx) => {
                       const isFocus = idx === highlightedBarIndex;
                       return (
                         <div key={bar.id} className="h-full flex flex-col items-center justify-end gap-1">
@@ -269,15 +348,25 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
               </div>
             </div>
 
-            <div className="mt-4 pt-1">
-              <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
-                {isZh ? '淘汰赛双败与概率矩阵' : 'Playoff Alliance Simulator'}
-              </h3>
-              <p className="mt-1.5 text-sm text-[#9e998e] leading-relaxed">
-                {isZh
-                  ? '离线 Web Worker 执行 3,000–5,000 次蒙特卡洛推演（60ms 防抖防竞态），零图表库实时绘制 Title %、Finals %、Top 3 % 与 Swing Match 敏感度。'
-                  : 'Runs 3k–5k off-thread Monte Carlo iterations with 60ms debounce across 4/6/8-alliance double-elimination trees, charting Title %, Finals %, and Top 3 % odds.'}
-              </p>
+            <div className="mt-4 pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
+                  {isZh ? '淘汰赛双败与概率矩阵' : 'Playoff Alliance Simulator'}
+                </h3>
+                <p className="mt-1 text-sm text-[#9e998e] leading-relaxed">
+                  {isZh
+                    ? '离线 Web Worker 执行蒙特卡洛推演（60ms 防抖），实时联动下方 What-If 对阵。'
+                    : 'Off-thread Monte Carlo simulations (60ms debounce) syncing live with the What-If bracket below.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToWorkbench('playoff')}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#07090d] px-3 py-1.5 font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
+              >
+                <span>{isZh ? '打开沙盘' : 'Open Lab'}</span>
+                <ArrowDownRight className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </article>
@@ -295,12 +384,11 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                     <span className="signal-dot-ring absolute inset-0 rounded-full" />
                     <span className="signal-dot-core relative h-1.5 w-1.5 rounded-full" />
                   </span>
-                  <span>LIVE</span>
+                  <span>LIVE · {sandbox.nextMatchStatus.formattedCountdown}</span>
                 </span>
               </div>
 
               <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#020204]/90 p-4 ui-bottom-fade space-y-3.5">
-                {/* 7-column Q1-Q7 Schedule / Readiness Strip w/ Fading Capsules */}
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-mono text-[#757168]">
                     <span>MATCH READINESS · Q1–Q7</span>
@@ -330,21 +418,18 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                 <div className="budget-scan-beam-track rounded-lg border border-white/[0.09] bg-[#040608] px-3 py-2">
                   <div className="budget-scan-beam" aria-hidden="true" />
                   <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px]">
-                    <span className="text-[#ecebe7]">BAT-01 · 98mΩ DCIR · VERIFIED REAL</span>
+                    <span className="text-[#ecebe7]">
+                      {activeBattery?.label.split(' ')[0] ?? 'B-01'} ·{' '}
+                      {activeBatDiag?.effectiveIrMOhm ?? 112}mΩ DCIR ·{' '}
+                      {activeBatDiag?.verdict ?? 'VERIFIED_REAL'}
+                    </span>
                     <span className="text-[#00c758]">10Ω / 18A NiMH / 120A SLA</span>
                   </div>
                 </div>
 
-                {/* Split CAD Wireframe & Predictor */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pb-3">
-                  {/* CAD SVG Wireframe */}
                   <div className="rounded-lg border border-white/[0.08] bg-[#040608]/90 p-2.5 flex items-center gap-3">
-                    <svg
-                      viewBox="0 0 88 64"
-                      className="h-14 w-20 shrink-0"
-                      aria-hidden="true"
-                    >
-                      {/* Ghost X-Ray Chassis (opacity 0.14) */}
+                    <svg viewBox="0 0 88 64" className="h-14 w-20 shrink-0" aria-hidden="true">
                       <rect
                         x="12"
                         y="36"
@@ -356,7 +441,6 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                         stroke="rgba(255,255,255,0.28)"
                         strokeWidth="1"
                       />
-                      {/* Articulated Hinge Arm */}
                       <path
                         d="M 28 38 L 44 16 L 72 22"
                         fill="none"
@@ -376,28 +460,39 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                     </div>
                   </div>
 
-                  {/* False-Charge & MAD Predictor */}
                   <div className="rounded-lg border border-white/[0.08] bg-[#040608]/90 p-2.5 font-mono text-[10px] leading-snug space-y-1">
                     <div className="flex items-center justify-between text-amber-300">
-                      <span>BAT-04 FALSE CHARGE</span>
-                      <span>215mΩ</span>
+                      <span>B-03 FALSE CHARGE</span>
+                      <span>196mΩ</span>
                     </div>
                     <div className="text-[#b5b0a6]">Median+MAD 1.4826</div>
-                    <div className="text-[#757168]">0.85^age · 1 incident excluded</div>
+                    <div className="text-[#757168]">
+                      0.85^age · {outlierCount} incident(s) excluded
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="mt-4 pt-1">
-              <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
-                {isZh ? 'Pit Hub 3D 运动学与假电防线' : 'Pit Hub 3D CAD & False-Charge Guard'}
-              </h3>
-              <p className="mt-1.5 text-sm text-[#9e998e] leading-relaxed">
-                {isZh
-                  ? '本地 IndexedDB 解析 .glb/.fbx/.3mf 装配体并支持 Ghost X-Ray (0.14) 与关节推演；叠加 10Ω / 18A NiMH / 120A SLA 假电诊断与 Median+MAD 1.4826 赛程预测。'
-                  : 'Loads .glb/.fbx/.3mf CAD locally with Ghost X-Ray (0.14) and hinge kinematics, paired with 10Ω / 18A NiMH / 120A SLA False-Charge detection and Median+MAD 1.4826 forecasting.'}
-              </p>
+            <div className="mt-4 pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
+                  {isZh ? 'Pit Hub 3D 运动学与假电防线' : 'Pit Hub 3D CAD & False-Charge Guard'}
+                </h3>
+                <p className="mt-1 text-sm text-[#9e998e] leading-relaxed">
+                  {isZh
+                    ? 'Three.js 关节爆破图与 10Ω 假电诊断、Median+MAD 抗离群预测器。'
+                    : 'Three.js articulated kinematics paired with 10Ω False-Charge lab and MAD pace predictor.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToWorkbench('pit-hub')}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#07090d] px-3 py-1.5 font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
+              >
+                <span>{isZh ? '打开工作台' : 'Open Pit Hub'}</span>
+                <ArrowDownRight className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </article>
@@ -411,14 +506,17 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                   03 · AI COPILOT &amp; WHITEBOARD
                 </span>
                 <span className="rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-0.5 font-mono text-[10px] text-[#b5b0a6]">
-                  28k char budget
+                  28k char · {sandbox.turboReceipts.length} Turbo
                 </span>
               </div>
 
               <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#020204]/90 p-4 ui-bottom-fade space-y-3.5">
-                {/* Interactive Mode Switcher (Ask / Turbo / Live Voice 0.39s) */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-lg border border-white/[0.09] bg-[#040608] p-1 gap-1" role="tablist" aria-label={isZh ? 'AI 模式切换' : 'AI Copilot mode'}>
+                  <div
+                    className="inline-flex rounded-lg border border-white/[0.09] bg-[#040608] p-1 gap-1"
+                    role="tablist"
+                    aria-label={isZh ? 'AI 模式切换' : 'AI Copilot mode'}
+                  >
                     {COPILOT_MODES.map((mode) => {
                       const active = mode.id === copilotMode;
                       return (
@@ -444,20 +542,20 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                   </span>
                 </div>
 
-                {/* Terminal Slice */}
                 <div className="rounded-lg border border-white/[0.08] bg-[#040608] p-3 font-mono text-[11px] space-y-1">
                   <div className="text-[#ecebe7] truncate">{activeCopilot.promptLine}</div>
                   <div className="text-[#9e998e]">
                     {pickLocalized(activeCopilot.outputLine, locale)}
                   </div>
                   <div className="pt-1 flex flex-wrap gap-1.5 text-[9.5px] text-[#757168]">
-                    <span className="rounded border border-white/[0.07] px-1.5 py-0.5">5 personas</span>
+                    <span className="rounded border border-white/[0.07] px-1.5 py-0.5">
+                      persona: {sandbox.aiPersonaId}
+                    </span>
                     <span className="rounded border border-white/[0.07] px-1.5 py-0.5">6 /commands</span>
                     <span className="rounded border border-white/[0.07] px-1.5 py-0.5">WS /ws/ai/voice</span>
                   </div>
                 </div>
 
-                {/* Mini A1-F6 Tactical Field Grid + 27 AST Funcs */}
                 <div className="grid grid-cols-1 sm:grid-cols-[1fr_148px] gap-3 items-center pb-3">
                   <div className="relative rounded-lg border border-white/[0.08] bg-[#040608] p-2">
                     <div className="relative grid grid-cols-6 gap-1">
@@ -497,7 +595,6 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                         }),
                       )}
 
-                      {/* Magnetic Snap-Chain 1->2->3 Overlay */}
                       <svg
                         viewBox="0 0 180 120"
                         preserveAspectRatio="none"
@@ -527,15 +624,35 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
               </div>
             </div>
 
-            <div className="mt-4 pt-1">
-              <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
-                {isZh ? 'AI 副驾驶 (Turbo/语音) 与战术白板' : 'AI Copilot (Turbo / Voice) & Whiteboard'}
-              </h3>
-              <p className="mt-1.5 text-sm text-[#9e998e] leading-relaxed">
-                {isZh
-                  ? '28k 字符上下文引擎搭配 5 种人格与 6 个斜杠指令，支持 Ask 只读、Turbo 结构化写库与 0.39s gemini-4-live 实时语音；叠加 A1–F6 磁吸轨迹回放与 27 项同构公式。'
-                  : '28k char budget across 5 personas and 6 /commands, supporting Ask, Turbo sp27-action edits, and ~0.39s gemini-4-live voice, paired with A1–F6 Play Sim and 27 AST functions.'}
-              </p>
+            <div className="mt-4 pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
+                  {isZh ? 'AI 副驾驶 (Turbo/语音) 与战术白板' : 'AI Copilot (Turbo / Voice) & Whiteboard'}
+                </h3>
+                <p className="mt-1 text-sm text-[#9e998e] leading-relaxed">
+                  {isZh
+                    ? '支持下方直接绘制 A1–F6 磁吸路径，或用 Turbo 模式实时修改榜单。'
+                    : 'Draw A1–F6 snap-chains or trigger live Turbo sp27-action mutations below.'}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => jumpToWorkbench('whiteboard')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-[#07090d] px-2.5 py-1.5 font-mono text-[10.5px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
+                >
+                  <span>{isZh ? '白板' : 'Board'}</span>
+                  <ArrowDownRight className="h-3 w-3 text-[#00c758]" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToWorkbench('ai')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-[#07090d] px-2.5 py-1.5 font-mono text-[10.5px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
+                >
+                  <span>AI</span>
+                  <ArrowDownRight className="h-3 w-3 text-[#00c758]" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </div>
         </article>
@@ -550,13 +667,15 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-0.5 font-mono text-[10px] text-[#ecebe7]">
                   <ShieldCheck className="h-3 w-3 text-[#00c758]" aria-hidden="true" />
-                  <span>ECDSA P-256</span>
+                  <span>
+                    {sandbox.lastUsbImportReport?.droppedRecordIds.length
+                      ? `${sandbox.lastUsbImportReport.droppedRecordIds.length} Blocked`
+                      : `SAS ${sandbox.sasStatus.toUpperCase()}`}
+                  </span>
                 </span>
               </div>
 
-              {/* Depth-Stacked Scene: Recessed 6 disabled-look rows + Offset Floating Overlay Card */}
               <div className="relative mt-4 rounded-xl border border-white/[0.08] bg-[#020204]/90 p-4">
-                {/* Underlying 6 disabled-look guardrail rows (faded at bottom) */}
                 <div
                   className="ui-bottom-fade space-y-2 opacity-50 select-none pointer-events-none pb-4"
                   aria-hidden="true"
@@ -578,10 +697,8 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                   ))}
                 </div>
 
-                {/* Offset Floating Dropdown Overlay Card (Depth Illusion) */}
-                <div
-                  className="relative sm:absolute sm:top-9 sm:-right-5 z-20 mt-3 sm:mt-0 w-full sm:w-[288px] rounded-xl border border-white/[0.16] bg-[#040608]/98 p-2.5 shadow-[0_24px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.12)]"
-                >
+                {/* Offset Floating Dropdown Overlay Card */}
+                <div className="relative sm:absolute sm:top-9 sm:-right-5 z-20 mt-3 sm:mt-0 w-full sm:w-[288px] rounded-xl border border-white/[0.16] bg-[#040608]/98 p-2.5 shadow-[0_24px_48px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.12)]">
                   <div className="flex items-center justify-between px-2 py-1 border-b border-white/[0.08]">
                     <span className="mono-micro-label text-[#757168]">GUARDRAIL POLICY</span>
                     <span className="font-mono text-[10px] text-[#00c758]">ENFORCED</span>
@@ -593,7 +710,7 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
                       <Check className="h-3.5 w-3.5 shrink-0 text-[#00c758]" aria-hidden="true" />
                     </li>
                     <li className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[#a8a39a]">
-                      <span className="truncate">Host RBAC Snapshot Rollback</span>
+                      <span className="truncate">Host RBAC ({sandbox.bannedTeams.length} banned)</span>
                       <Check className="h-3.5 w-3.5 shrink-0 text-[#757168]" aria-hidden="true" />
                     </li>
                     <li className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[#a8a39a]">
@@ -609,18 +726,101 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
               </div>
             </div>
 
-            <div className="mt-4 pt-1">
-              <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
-                {isZh ? '零信任验证与权限护栏' : 'Zero-Trust Security Guardrails'}
-              </h3>
-              <p className="mt-1.5 text-sm text-[#9e998e] leading-relaxed">
-                {isZh
-                  ? '全量强制 4 位 SAS 首次配对门禁 (60s) 与 ECDSA P-256 (SP27_REC_V1) 签名、Host RBAC 脏快照回滚、hostEpoch 防脑裂、127.0.0.1 环回校验及 AiUrlGuard SSRF 拦截。'
-                  : 'Enforces 4-digit SAS TOFU pairing (60s), ECDSA P-256 SP27_REC_V1 signatures, Host RBAC CRDT rollback, hostEpoch fencing, 127.0.0.1 loopback checks, and AiUrlGuard SSRF filters.'}
-              </p>
+            <div className="mt-4 pt-1 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-medium tracking-[-0.015em] text-[#ecebe7]">
+                  {isZh ? '零信任验证与权限护栏' : 'Zero-Trust Security Guardrails'}
+                </h3>
+                <p className="mt-1 text-sm text-[#9e998e] leading-relaxed">
+                  {isZh
+                    ? '强制 4 位 SAS 门禁、ECDSA P-256 验签与 AST 沙箱防护，联动榜单禁选与公式实验室。'
+                    : '4-digit SAS gate, ECDSA P-256 checks, and AST sandbox security connected to Rankings below.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToWorkbench('rankings')}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#07090d] px-3 py-1.5 font-mono text-[11px] text-[#ecebe7] hover:border-[#00c758]/50 slice-transition-card cursor-pointer"
+              >
+                <span>{isZh ? '打开榜单与 AST' : 'Rankings & AST'}</span>
+                <ArrowDownRight className="h-3.5 w-3.5 text-[#00c758]" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </article>
+      </div>
+
+      {/* Live Interactive Subsystem Workbench (5 Hands-On Modules Sharing Sandbox State) */}
+      <div
+        id="capabilities-workbench"
+        ref={workbenchRef}
+        className="mt-10 scroll-mt-24 double-bezel rounded-[14px] p-[5px]"
+      >
+        <div className="rounded-xl surface-machined-card overflow-hidden">
+          {/* Workbench Header & Module Tabs */}
+          <div className="border-b border-white/[0.08] bg-[#040608]/95 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2">
+                <span className="relative inline-flex h-2 w-2" aria-hidden="true">
+                  <span className="signal-dot-ring absolute inset-0 rounded-full" />
+                  <span className="signal-dot-core relative h-2 w-2 rounded-full" />
+                </span>
+                <span className="mono-micro-label text-[#ecebe7]">
+                  {isZh
+                    ? 'INTERACTIVE SUBSYSTEM WORKBENCH · 全模块实时联动沙盘'
+                    : 'INTERACTIVE SUBSYSTEM WORKBENCH · LIVE SHARED SANDBOX'}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] text-[#9e998e]">
+                {sandbox.event.name} ({sandbox.event.inviteCode}) ·{' '}
+                {sandbox.records.filter((r) => !r.isDeleted).length} {isZh ? '条战报' : 'records'}
+              </span>
+            </div>
+
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="tablist"
+              aria-label={isZh ? '子系统工作台切换' : 'Subsystem workbench tabs'}
+            >
+              {WORKBENCH_TABS.map((tab) => {
+                const active = activeWorkbenchTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    id={`workbench-tab-${tab.id}`}
+                    aria-selected={active}
+                    aria-controls={`workbench-panel-${tab.id}`}
+                    onClick={() => setActiveWorkbenchTab(tab.id)}
+                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 font-mono text-xs slice-transition-card cursor-pointer ${
+                      active
+                        ? 'border-[#00c758]/50 bg-[#07090d] text-[#ecebe7] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                        : 'border-white/[0.08] bg-[#020204] text-[#9e998e] hover:text-[#ecebe7] hover:border-white/[0.16]'
+                    }`}
+                  >
+                    <span className={active ? 'text-[#00c758]' : 'text-[#757168]'}>{tab.code}</span>
+                    <span>{pickLocalized(tab.label, locale)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Active Workbench Module Body */}
+          <div
+            id={`workbench-panel-${activeWorkbenchTab}`}
+            role="tabpanel"
+            aria-labelledby={`workbench-tab-${activeWorkbenchTab}`}
+            className="p-4 sm:p-6 bg-[#000101]/55"
+          >
+            {activeWorkbenchTab === 'rankings' ? <RankingsFormulaPanel locale={locale} /> : null}
+            {activeWorkbenchTab === 'playoff' ? <PlayoffSimulatorPanel locale={locale} /> : null}
+            {activeWorkbenchTab === 'pit-hub' ? <PitHubWorkbenchPanel locale={locale} /> : null}
+            {activeWorkbenchTab === 'whiteboard' ? <WhiteboardPanel locale={locale} /> : null}
+            {activeWorkbenchTab === 'ai' ? <AiCopilotPanel locale={locale} /> : null}
+          </div>
+        </div>
       </div>
     </section>
   );

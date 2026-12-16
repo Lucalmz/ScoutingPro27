@@ -144,6 +144,54 @@
   transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
+.slice-panel-enter {
+  animation: slice-log-slide-in 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
+  will-change: transform, opacity;
+}
+
+/* Precision dark industrial range input for CAD kinematics & Play Sim scrubbers */
+.sp27-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+
+.sp27-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: #ecebe7;
+  cursor: pointer;
+  transition-property: transform, background-color, border-color;
+  transition-duration: 220ms;
+  transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.sp27-range::-webkit-slider-thumb:hover {
+  background: #00c758;
+  border-color: #00c758;
+  transform: scale(1.08);
+}
+
+.sp27-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: #ecebe7;
+  cursor: pointer;
+  transition-property: transform, background-color, border-color;
+  transition-duration: 220ms;
+  transition-timing-function: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
 /* Pause continuous GPU animations when scrolled outside viewport (+120px margin) */
 [data-slice-active="false"] .budget-scan-beam,
 [data-slice-active="false"] .slice-node-breathe,
@@ -184,9 +232,11 @@
     transform: none;
   }
 
-  .slice-log-enter {
+  .slice-log-enter,
+  .slice-panel-enter {
     opacity: 1;
     transform: none;
+    animation: none !important;
   }
 
   .slice-transition-card {

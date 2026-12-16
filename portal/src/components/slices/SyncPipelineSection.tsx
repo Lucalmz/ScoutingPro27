@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { usePortalSandbox } from '@/sandbox/PortalSandboxContext';
 import { pickLocalized, type LocalizedText, type PortalSectionProps } from '@/types/portal';
 import { useSliceVisibility } from './useSliceVisibility';
 import './slices.css';
@@ -193,26 +194,98 @@ function toneClasses(tone: GanttTaskSpec['tone']): string {
 export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelineSectionProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const { isAnimationActive } = useSliceVisibility(sectionRef);
+  const sandbox = usePortalSandbox();
   const [logIndex, setLogIndex] = useState(0);
   const [rttStep, setRttStep] = useState(0);
   const svgBaseId = useId().replace(/:/g, '');
   const isZh = locale === 'zh';
 
+  const liveTelemetryLogs = useMemo<readonly TelemetryLogItem[]>(() => {
+    const activeRecordsCount = sandbox.records.filter((r) => !r.isDeleted).length;
+    const signedCount = sandbox.records.filter((r) => !r.isDeleted && Boolean(r.authorSig)).length;
+    const topDisc = sandbox.discrepancies[0];
+    const outlierCount = sandbox.schedulePrediction.activeStats?.outlierCount ?? 0;
+    const effPct = sandbox.schedulePrediction.activeStats?.efficiencyPct;
+    const effDisplay = typeof effPct === 'number' ? `${Math.round(effPct)}%` : '93%';
+
+    const trackLine: LocalizedText =
+      sandbox.guideTrack === 'zero-cloud'
+        ? {
+            zh: `> 零云端 U 盘模式 · 已挂载 ${sandbox.usbFiles.length} 个数据包 (${sandbox.clientMountedEvent ? '客户端已就绪' : '待导出 .event'})`,
+            en: `> Zero-Cloud USB · ${sandbox.usbFiles.length} packet(s) (${sandbox.clientMountedEvent ? 'Client mounted' : 'Export .event'})`,
+          }
+        : {
+            zh: `> 混合 P2P 中继 · 链路 ${sandbox.transportMode} · SAS ${sandbox.sasStatus.toUpperCase()} (${sandbox.sasCode})`,
+            en: `> Hybrid Relay · Link ${sandbox.transportMode} · SAS ${sandbox.sasStatus.toUpperCase()} (${sandbox.sasCode})`,
+          };
+
+    const usbOrSigLine: LocalizedText = sandbox.lastUsbImportReport
+      ? {
+          zh: `> USB 验签审计: 通过 ${sandbox.lastUsbImportReport.acceptedCount} 条 / 拦截 ${sandbox.lastUsbImportReport.droppedRecordIds.length} 条篡改`,
+          en: `> USB Gate: ${sandbox.lastUsbImportReport.acceptedCount} accepted / ${sandbox.lastUsbImportReport.droppedRecordIds.length} tampered dropped`,
+        }
+      : {
+          zh: `> ECDSA P-256 SP27_REC_V1 验签 (${signedCount}/${activeRecordsCount} 条实时记录)`,
+          en: `> ECDSA P-256 SP27_REC_V1 verified (${signedCount}/${activeRecordsCount} active records)`,
+        };
+
+    const discLine: LocalizedText = topDisc
+      ? {
+          zh: `> 误差审计: 发现 ${sandbox.discrepancies.length} 场核对项 (最大差值 Q${topDisc.matchNumber} ${topDisc.maxDiff} 分)`,
+          en: `> Audit: ${sandbox.discrepancies.length} flagged match(es) (top Q${topDisc.matchNumber} Δ${topDisc.maxDiff} pts)`,
+        }
+      : {
+          zh: '> 误差审计: 全场评分与 FTC 官方净分偏差均在阈值内',
+          en: '> Audit: All scouted totals aligned within official threshold',
+        };
+
+    return [
+      { id: 'track-live', time: 'LIVE', line: trackLine },
+      {
+        id: 'crdt-live',
+        time: `${activeRecordsCount} REC`,
+        line: {
+          zh: `> TinyBase 10 表 CRDT -> H2 V11 增量投影 (${activeRecordsCount} 条记录 · #${sandbox.selectedTeamNumber})`,
+          en: `> TinyBase 10-Table CRDT -> H2 V11 (${activeRecordsCount} records · #${sandbox.selectedTeamNumber})`,
+        },
+      },
+      { id: 'sig-live', time: 'P-256', line: usbOrSigLine },
+      { id: 'audit-live', time: 'AUDIT', line: discLine },
+      {
+        id: 'mad-live',
+        time: effDisplay,
+        line: {
+          zh: `> MAD 赛程预测: 剔除 ${outlierCount} 次故障离群 · 推进效率 ${effDisplay}`,
+          en: `> MAD forecast: ${outlierCount} incident(s) excluded · Eff ${effDisplay}`,
+        },
+      },
+    ];
+  }, [sandbox]);
+
   useEffect(() => {
     if (!isAnimationActive) return;
     const timer = window.setInterval(() => {
-      setLogIndex((prev) => (prev + 1) % TELEMETRY_LOGS.length);
+      setLogIndex((prev) => (prev + 1) % liveTelemetryLogs.length);
       setRttStep((prev) => (prev + 1) % 3);
     }, 2800);
     return () => window.clearInterval(timer);
-  }, [isAnimationActive]);
+  }, [isAnimationActive, liveTelemetryLogs.length]);
 
   const rttSamples = ['1.4ms', '1.2ms', '1.5ms'] as const;
   const activeRtt = rttSamples[rttStep] ?? '1.4ms';
+  const activeRecordCount = sandbox.records.filter((r) => !r.isDeleted).length;
+  const liveTrackLabel =
+    sandbox.guideTrack === 'zero-cloud'
+      ? isZh
+        ? '零云端 USB'
+        : 'Zero-Cloud USB'
+      : isZh
+        ? '混合 P2P'
+        : 'Hybrid P2P';
 
   const visibleLogs = [0, 1, 2].map((offset) => {
-    const idx = (logIndex + offset) % TELEMETRY_LOGS.length;
-    return TELEMETRY_LOGS[idx]!;
+    const idx = (logIndex + offset) % liveTelemetryLogs.length;
+    return liveTelemetryLogs[idx] ?? TELEMETRY_LOGS[offset]!;
   });
 
   return (
@@ -270,16 +343,23 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono text-[#a8a39a]">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-1">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00c758]/35 bg-[#00c758]/10 px-2.5 py-1">
                 <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
                   <span className="signal-dot-ring absolute inset-0 rounded-full" />
                   <span className="signal-dot-core relative h-1.5 w-1.5 rounded-full" />
                 </span>
+                <span className="text-[#00c758]">LIVE</span>
+                <span className="text-[#ecebe7]">{liveTrackLabel}</span>
+                <span className="text-[#9e998e]">· {activeRecordCount} rec</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-1">
                 <span className="text-[#ecebe7]">prometheus-sync</span>
                 <span className="text-[#757168]">minRTT {activeRtt}</span>
               </span>
               <span className="hidden sm:inline-flex items-center rounded-full border border-white/[0.09] bg-[#07090d] px-2.5 py-1 text-[#9e998e]">
-                hostEpoch #2 · HLC &le;300s
+                {sandbox.guideTrack === 'zero-cloud'
+                  ? `USB: ${sandbox.usbFiles.length} pkg`
+                  : `SAS: ${sandbox.sasStatus.toUpperCase()} · ${sandbox.sasCode}`}
               </span>
             </div>
           </div>
@@ -826,9 +906,17 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
             </div>
             <div className="flex items-center gap-2 text-[11px] font-mono text-[#9e998e]">
               <span className="rounded border border-white/[0.08] bg-[#07090d] px-2 py-0.5 text-[#ecebe7]">
-                #27570 · Q14
+                #{sandbox.selectedTeamNumber} · {activeRecordCount} rec
               </span>
-              <span>{isZh ? '6 周期采样 · 贝塞尔依赖流' : '6+ Cycles · Bezier Dependency'}</span>
+              <span>
+                {sandbox.discrepancies.length > 0
+                  ? isZh
+                    ? `${sandbox.discrepancies.length} 项误差核对`
+                    : `${sandbox.discrepancies.length} audit flag(s)`
+                  : isZh
+                    ? '6 周期采样 · 贝塞尔依赖流'
+                    : '6+ Cycles · Bezier Dependency'}
+              </span>
             </div>
           </div>
 

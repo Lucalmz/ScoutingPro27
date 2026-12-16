@@ -4,12 +4,16 @@ import {
   HardDrive,
   Laptop,
   Network,
+  Radio,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
   Terminal,
   Wrench,
 } from 'lucide-react';
 import { CopyCommandButton } from '@/components/guide/CopyCommandButton';
+import { HybridOnlineGuide } from '@/components/guide/HybridOnlineGuide';
+import { VirtualUsbGuide } from '@/components/guide/VirtualUsbGuide';
 import '@/components/guide/guide.css';
 import {
   DEPLOYMENT_MODES,
@@ -18,6 +22,7 @@ import {
   type DeploymentModeConfig,
   type RoleWorkflowConfig,
 } from '@/data/portalContent';
+import { usePortalSandbox } from '@/sandbox/PortalSandboxContext';
 import {
   pickLocalized,
   type DeploymentModeId,
@@ -90,8 +95,8 @@ function renderRoleHeading(locale: PortalLocale) {
         </span>
         <span className="mono-micro-label text-[#9e998e]">
           {isZh
-            ? '部署决策开关 · 四角色实战工作流'
-            : 'DEPLOYMENT TOPOLOGY · TOURNAMENT WORKFLOWS'}
+            ? '两套交互式实战 GUIDE · 真实算法复用演练场'
+            : 'DUAL INTERACTIVE GUIDES · LIVE REUSED ENGINE SANDBOX'}
         </span>
       </div>
 
@@ -111,26 +116,31 @@ function renderRoleHeading(locale: PortalLocale) {
         </span>
       </h2>
 
-      <p className="mt-4 max-w-[62ch] text-sm sm:text-[15px] leading-relaxed text-[#9e998e]">
+      <p className="mt-4 max-w-[66ch] text-sm sm:text-[15px] leading-relaxed text-[#9e998e]">
         {isZh
-          ? 'ScoutingPro27 为 MIT 开源项目，无 SaaS 订阅档位。下方开关真实重算部署端点、传输端口、安全核验链路与可执行启动命令，并拆解领队、看台、Pit 与战术四类角色怎么用。'
-          : 'ScoutingPro27 is MIT open-source with zero SaaS tiers. Toggle deployment topologies and offline/hybrid modes below to recalculate live ports, security gates, and launch commands alongside verified 4-role field guides.'}
+          ? '直接在网页中完整走通两套实战 Guide（A：纯离线虚拟 U 盘 .event/.info 导入导出与 P-256 验签；B：混合中继扫码 + 4 位 SAS + 实时打分与对账），所有操作实时驱动下/上方真实代码分析引擎。'
+          : 'Walk through both complete tournament guides right in your browser — Guide A (Zero-Cloud Virtual USB .event/.info & WebCrypto P-256) and Guide B (Hybrid QR + 4-digit SAS + Live Scoring & Discrepancy Audit) — wired to real production TypeScript engines.'}
       </p>
     </div>
   );
 }
 
 /**
- * Stage 4 Interactive Decision Controls, 4-Role Field Workflows ("怎么用"),
- * and Edge-Fading Engineering Proof Cards for `#guide`.
+ * Stage 4 Dual-Track Interactive UserGuide Walkthrough (`Guide A` + `Guide B`),
+ * Deployment Topology Decision Switcher, Role Playbook Tabs, and Engineering Proof Cards.
  */
 export function UserGuideSection({ locale }: PortalSectionProps) {
   const isZh = locale === 'zh';
   const baseId = useId();
+  const sandbox = usePortalSandbox();
 
   const [selectedMode, setSelectedMode] = useState<DeploymentModeId>('desktop-host');
-  const [isHybridRelay, setIsHybridRelay] = useState<boolean>(false);
   const [selectedRole, setSelectedRole] = useState<GuideRoleId>('head-scout');
+
+  const isHybridRelay = sandbox.guideTrack === 'hybrid-ai';
+  const toggleGuideTrack = () => {
+    sandbox.setGuideTrack(isHybridRelay ? 'zero-cloud' : 'hybrid-ai');
+  };
 
   const modeConfig: DeploymentModeConfig =
     DEPLOYMENT_MODES.find((m) => m.id === selectedMode) ?? DEPLOYMENT_MODES[0]!;
@@ -151,11 +161,104 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
     >
       {renderRoleHeading(locale)}
 
-      {/* Part 1: Real Interactive Deployment Mode & Offline/Hybrid Switch */}
+      {/* Part 1: Master Dual-Guide Track Switcher + Topology Decision Matrix */}
       <div className="double-bezel">
-        <div className="double-bezel-inner surface-machined-card p-5 sm:p-8">
+        <div className="double-bezel-inner surface-machined-card p-5 sm:p-8 space-y-6">
+          {/* Two-Track Guide Selector Cards + Reset Sandbox */}
+          <div className="flex flex-col xl:flex-row xl:items-stretch justify-between gap-3.5 pb-5 border-b border-white/[0.08]">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
+              <button
+                type="button"
+                aria-pressed={!isHybridRelay}
+                onClick={() => sandbox.setGuideTrack('zero-cloud')}
+                className={`guide-tab-btn text-left rounded-xl border p-4 cursor-pointer ${
+                  !isHybridRelay
+                    ? 'border-[#00c758]/60 bg-[#040608] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                    : 'border-white/[0.08] bg-[#020204] hover:border-white/20'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 mono-micro-label text-[#ecebe7]">
+                    <HardDrive
+                      className={`h-3.5 w-3.5 ${!isHybridRelay ? 'text-[#00c758]' : 'text-[#757168]'}`}
+                      aria-hidden="true"
+                    />
+                    <span>GUIDE A · ZERO-CLOUD OFFLINE</span>
+                  </span>
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      !isHybridRelay ? 'bg-[#00c758]' : 'bg-[#757168]/40'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </div>
+                <div className="mt-2 text-sm sm:text-[15px] font-medium text-[#ecebe7]">
+                  {isZh
+                    ? '纯离线虚拟 U 盘导入导出 (.event / .info)'
+                    : 'Zero-Cloud Offline — Virtual USB (.event / .info)'}
+                </div>
+                <div className="mt-1 text-xs text-[#9e998e]">
+                  {isZh
+                    ? '导出赛事包 -> 从机离线打分 -> ECDSA P-256 签名 -> 模拟篡改拦截合流'
+                    : 'Export .event -> Offline Scout -> P-256 Sign -> Tamper Defense Merge'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={isHybridRelay}
+                onClick={() => sandbox.setGuideTrack('hybrid-ai')}
+                className={`guide-tab-btn text-left rounded-xl border p-4 cursor-pointer ${
+                  isHybridRelay
+                    ? 'border-[#00c758]/60 bg-[#040608] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                    : 'border-white/[0.08] bg-[#020204] hover:border-white/20'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 mono-micro-label text-[#ecebe7]">
+                    <Radio
+                      className={`h-3.5 w-3.5 ${isHybridRelay ? 'text-[#00c758]' : 'text-[#757168]'}`}
+                      aria-hidden="true"
+                    />
+                    <span>GUIDE B · HYBRID RELAY + AI</span>
+                  </span>
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isHybridRelay ? 'bg-[#00c758]' : 'bg-[#757168]/40'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </div>
+                <div className="mt-2 text-sm sm:text-[15px] font-medium text-[#ecebe7]">
+                  {isZh
+                    ? '在线模拟实时计分 · 4 位 SAS · 差额对账'
+                    : 'Hybrid Relay + AI — Live Scoring, 4-Digit SAS & Audit'}
+                </div>
+                <div className="mt-1 text-xs text-[#9e998e]">
+                  {isZh
+                    ? 'FTC API 同步 -> 扫码/SAS 握手 -> 在线打分 -> Top 5 差额改单闭环'
+                    : 'FTC API Sync -> QR / 4-Digit SAS -> Live Match Scorer -> Top 5 Edit'}
+                </div>
+              </button>
+            </div>
+
+            <div className="flex sm:flex-row xl:flex-col items-center justify-between xl:justify-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => sandbox.resetSandbox()}
+                className="guide-action-btn inline-flex items-center justify-center gap-1.5 min-h-10 px-3.5 py-2 rounded-lg border border-white/[0.12] bg-[#020204] text-xs font-mono text-[#b5b0a6] hover:text-[#ecebe7] hover:border-white/25 cursor-pointer w-full xl:w-auto"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isZh ? '重置演练沙盒' : 'Reset Sandbox'}</span>
+              </button>
+              <span className="mono-micro-label text-[#757168] text-center">
+                {sandbox.records.length} {isZh ? '条活跃记录' : 'live records'}
+              </span>
+            </div>
+          </div>
+
+          {/* 3 Deployment Mode Tabs + Accessible Emerald Switch */}
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-6 border-b border-white/[0.08]">
-            {/* 3 Deployment Mode Tabs */}
             <div
               role="tablist"
               aria-label={isZh ? '部署形态选择' : 'Deployment topology selector'}
@@ -188,11 +291,11 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               })}
             </div>
 
-            {/* Accessible Operational Profile Switch: Zero-Cloud Offline vs Hybrid Relay + AI */}
+            {/* Accessible Operational Profile Switch synced with sandbox.guideTrack */}
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.09] bg-[#040608]/95 px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
               <button
                 type="button"
-                onClick={() => setIsHybridRelay(false)}
+                onClick={() => sandbox.setGuideTrack('zero-cloud')}
                 className={`guide-tab-btn text-xs font-medium min-h-8 px-1.5 rounded cursor-pointer ${
                   !isHybridRelay ? 'text-[#ecebe7]' : 'text-[#757168] hover:text-[#b5b0a6]'
                 }`}
@@ -209,7 +312,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                     ? '切换零云端离线与混合中继 + AI 模式'
                     : 'Toggle between Zero-Cloud Offline and Hybrid Relay + AI mode'
                 }
-                onClick={() => setIsHybridRelay((prev) => !prev)}
+                onClick={toggleGuideTrack}
                 className={`guide-switch-track shrink-0 ${
                   isHybridRelay ? 'bg-[#00c758]' : 'bg-[#101215]'
                 }`}
@@ -219,7 +322,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
 
               <button
                 type="button"
-                onClick={() => setIsHybridRelay(true)}
+                onClick={() => sandbox.setGuideTrack('hybrid-ai')}
                 className={`guide-tab-btn inline-flex items-center gap-1.5 text-xs font-medium min-h-8 px-1.5 rounded cursor-pointer ${
                   isHybridRelay ? 'text-[#ecebe7]' : 'text-[#757168] hover:text-[#b5b0a6]'
                 }`}
@@ -241,9 +344,9 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
             role="tabpanel"
             aria-labelledby={`${baseId}-mode-tab-${modeConfig.id}`}
             key={`${modeConfig.id}-${isHybridRelay ? 'hybrid' : 'offline'}`}
-            className="guide-panel-transition pt-6"
+            className="guide-panel-transition"
           >
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-5">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5 mb-2">
                   <span className="mono-micro-label text-[#757168]">{modeConfig.badge}</span>
@@ -265,7 +368,6 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                 </p>
               </div>
 
-              {/* Cloud Hosting Cost Metric Anchor */}
               <div className="shrink-0 rounded-xl border border-white/[0.09] bg-[#040608] px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                 <div className="mono-micro-label text-[#757168]">
                   {isZh ? '云端托管费用' : 'CLOUD HOSTING COST'}
@@ -284,7 +386,6 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               </div>
             </div>
 
-            {/* 4-Column Live Recalculated Network/Port/Security Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div className="rounded-xl border border-white/[0.08] bg-[#040608]/85 p-4 min-w-0">
                 <div className="flex items-center gap-1.5 mono-micro-label text-[#757168]">
@@ -327,7 +428,6 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               </div>
             </div>
 
-            {/* Recalculated Executable Command Bar */}
             <div className="mt-4 rounded-xl border border-white/[0.09] bg-[#020204] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="mono-micro-label text-[#757168]">
@@ -340,15 +440,26 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               <CopyCommandButton value={activeProfile.command} locale={locale} />
             </div>
           </div>
+
+          {/* Part 2: Active Interactive Guided Walkthrough (Guide A vs Guide B) */}
+          <div className="pt-4 border-t border-white/[0.08]">
+            <div key={`track-body-${sandbox.guideTrack}`} className="guide-panel-transition">
+              {isHybridRelay ? (
+                <HybridOnlineGuide locale={locale} />
+              ) : (
+                <VirtualUsbGuide locale={locale} />
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Part 2: 4-Role Interactive Workflow Tabs ("怎么用") */}
+      {/* Part 3: Compact 4-Role Reference Playbooks ("怎么用") */}
       <div className="mt-10 sm:mt-12">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
           <div>
             <div className="mono-micro-label text-[#757168]">
-              {isZh ? '赛场四岗位分工手册' : 'ARENA ROLE PLAYBOOKS'}
+              {isZh ? '赛场四岗位速查手册' : 'ARENA ROLE PLAYBOOKS'}
             </div>
             <h3 className="mt-1.5 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[#ecebe7]">
               {isZh ? '按你的岗位选择，四步直接上手' : 'Pick your arena role — 4 concrete steps'}
@@ -359,7 +470,6 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
           </span>
         </div>
 
-        {/* Role Selector Tablist */}
         <div
           role="tablist"
           aria-label={isZh ? '赛场角色工作流切换' : 'Arena role workflow selector'}
@@ -409,7 +519,6 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
           })}
         </div>
 
-        {/* Active Role Tabpanel */}
         <div className="double-bezel">
           <div
             id={`${baseId}-role-panel`}
@@ -445,7 +554,6 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               </div>
             </div>
 
-            {/* 4 Numbered Workflow Step Cards */}
             <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
               {roleConfig.steps.map((step) => (
                 <article
@@ -485,7 +593,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
         </div>
       </div>
 
-      {/* Part 3: Engineering Proof Cards with .edge-fading-hairline top & bottom borders */}
+      {/* Part 4: Engineering Proof Cards with .edge-fading-hairline top & bottom borders */}
       <div className="mt-12 sm:mt-14">
         <div className="mono-micro-label text-[#757168] mb-5">
           {isZh

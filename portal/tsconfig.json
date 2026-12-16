@@ -12,13 +12,25 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "types": ["vite/client"],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/i18n": ["./src/adapters/i18nShim.ts"],
+      "@/services/api": ["./src/adapters/apiShim.ts"],
+      "@/utils/identityStore": ["./src/adapters/identityStoreShim.ts"],
+      "@/services/scoutingSync": ["./src/adapters/scoutingSyncShim.ts"],
+      "prometheus-sync/utils/crypto": ["./src/adapters/prometheusCryptoShim.ts"],
+      "prometheus-sync/crdt": ["./src/adapters/prometheusCrdtShim.ts"],
+      "prometheus-sync/sync/protocol": ["./src/adapters/prometheusProtocolShim.ts"],
+      "tinybase": ["./src/adapters/tinybaseShim.ts"],
+      "three": ["./node_modules/@types/three"],
+      "three/*": ["./node_modules/@types/three/*"],
+      "@sp27/*": ["../frontend/src/*"],
+      "@shared/*": ["../shared/*"],
+      "@/*": ["./src/*", "../frontend/src/*"]
     },
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo"
   },

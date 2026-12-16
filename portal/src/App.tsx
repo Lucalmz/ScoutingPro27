@@ -5,6 +5,7 @@ import { ArchitecturalFrame } from '@/components/layout/ArchitecturalFrame';
 import { SectionDivider } from '@/components/layout/SectionDivider';
 import { TopNav } from '@/components/layout/TopNav';
 import { BentoSlicesSection, SyncPipelineSection } from '@/components/slices';
+import { PortalSandboxProvider } from '@/sandbox/PortalSandboxContext';
 import {
   PORTAL_NAV_ITEMS,
   PortalLocaleContext,
@@ -58,7 +59,8 @@ export function App() {
 
   return (
     <PortalLocaleContext.Provider value={localeContextValue}>
-      <div className="relative min-h-dvh bg-[#000101] text-[#ecebe7] overflow-x-clip">
+      <PortalSandboxProvider locale={locale}>
+        <div className="relative min-h-dvh bg-[#000101] text-[#ecebe7] overflow-x-clip">
         {/* Global subtle fractalNoise grain overlay (opacity 0.03, zero banding) */}
         <div
           className="pointer-events-none fixed inset-0 z-40 fractal-noise-overlay"
@@ -108,7 +110,8 @@ export function App() {
           {/* Stage 4: Compact Industrial Footer inside Architectural Frame */}
           <PortalFooter locale={locale} />
         </ArchitecturalFrame>
-      </div>
+        </div>
+      </PortalSandboxProvider>
     </PortalLocaleContext.Provider>
   );
 }

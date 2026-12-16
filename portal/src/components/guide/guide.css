@@ -1,4 +1,4 @@
-/* Stage 4 Guide, Decision Matrix, Proof Cards, Closing Canvas CTA & Footer styles */
+/* Stage 4 Guide, Dual-Track Interactive Walkthroughs, Match Scorer, Virtual USB & Footer styles */
 /* Strictly honors AGENTS.md §5 Motion: every visible transition/animation >= 200ms, composite-only properties, prefers-reduced-motion degradation */
 
 @keyframes guide-panel-enter {
@@ -57,21 +57,25 @@
   background-color: #000101;
 }
 
-/* Interactive tab & command button transitions >= 200ms */
-.guide-tab-btn {
-  transition-property: color, background-color, border-color, transform;
+/* Interactive tab, stepper, and action button transitions >= 200ms */
+.guide-tab-btn,
+.guide-copy-btn,
+.guide-action-btn {
+  transition-property: color, background-color, border-color, transform, opacity;
   transition-duration: 240ms;
   transition-timing-function: var(--ease-out);
 }
 
-.guide-copy-btn {
-  transition-property: color, background-color, border-color, transform;
-  transition-duration: 240ms;
-  transition-timing-function: var(--ease-out);
+.guide-copy-btn:active,
+.guide-action-btn:active {
+  transform: scale(0.98);
 }
 
-.guide-copy-btn:active {
-  transform: scale(0.97);
+/* Chamber ball slot indicator inside PhaseCycleTracker */
+.guide-chamber-dot {
+  transition-property: transform, background-color, border-color, opacity;
+  transition-duration: 220ms;
+  transition-timing-function: var(--ease-out);
 }
 
 /* Proof card subtle hairline hover contrast */
@@ -97,6 +101,8 @@
   .guide-switch-thumb,
   .guide-tab-btn,
   .guide-copy-btn,
+  .guide-action-btn,
+  .guide-chamber-dot,
   .guide-proof-card {
     transition-duration: 0ms;
   }
