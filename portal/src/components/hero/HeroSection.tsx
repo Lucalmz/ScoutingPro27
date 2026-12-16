@@ -1,4 +1,4 @@
-import { ArrowDownRight, Compass, Play } from 'lucide-react';
+import { ArrowDownRight, Play } from 'lucide-react';
 import { EcosystemMarquee } from '@/components/hero/EcosystemMarquee';
 import { HeroWebGLCanvas } from '@/components/hero/HeroWebGLCanvas';
 import { StarBorderButton } from '@/components/hero/StarBorderButton';
@@ -52,18 +52,17 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
         </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-          <StarBorderButton size="md" onClick={() => openDemo('scout', false)}>
+          <StarBorderButton size="md" onClick={() => openDemo('scout')}>
             <Play className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
-            <span>{isZh ? '进入单机体验 Demo' : 'Launch Live Demo'}</span>
+            <span>{isZh ? '进入在线体验 Demo' : 'Launch Live Demo'}</span>
           </StarBorderButton>
 
           <button
             type="button"
-            onClick={() => openDemo('scout', true)}
+            onClick={() => openDemo('pitbox')}
             className="inline-flex items-center gap-2 rounded-full border border-[var(--sp-border-strong)] bg-[var(--card)] px-5 py-2.5 min-h-11 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--sp-tint-hover)] transition-[color,background-color,border-color] duration-[220ms] ease-out cursor-pointer shadow-[inset_0_1px_0_var(--specular-highlight)]"
           >
-            <Compass className="h-4 w-4 text-[var(--signal-live-ink)]" aria-hidden="true" />
-            <span>{isZh ? 'Guide 引导模式体验' : 'Guided Demo Mode'}</span>
+            <span>{isZh ? '直达 3D Pit Hub' : 'Open 3D Pit Hub'}</span>
           </button>
 
           <a

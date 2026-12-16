@@ -119,8 +119,8 @@ function renderRoleHeading(locale: PortalLocale) {
 
       <p className="mt-4 max-w-[66ch] text-sm sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
         {isZh
-          ? '完整交互式体验已迁入独立正式版单机视图（含虚拟自传 .event/.info 与 8 步高亮聚光灯引导），保持首页清爽简洁；同时可在此对照四类赛场岗位与部署拓扑参数。'
-          : 'Hands-on scoring, 3D Pit Hub, Playoff Monte Carlo, Self-Transfer packets, and the 8-step Spotlight coach live inside the dedicated Formal Demo View so this overview stays sharp and scannable.'}
+          ? '在线 Demo 直接全量复用 ScoutingPro27 原版程序与全部样式，仅替换为浏览器内存预置数据供体（省略 WebRTC/CRDT 同步内核，并将 AI/配对弹窗替换为功能说明），同时可在此对照四类赛场岗位与部署拓扑参数。'
+          : 'The Live Demo runs the full original ScoutingPro27 web application and styling directly against local pre-seeded tournament data (omitting the sync kernel and replacing AI/pairing dialogs with feature overviews), while keeping role playbooks and topology specs right here.'}
       </p>
     </div>
   );
@@ -155,10 +155,13 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
 
   const quickDemoModules: readonly { id: DemoTabId; labelZh: string; labelEn: string }[] = [
     { id: 'scout', labelZh: '正赛计分', labelEn: 'Scout' },
-    { id: 'transfer', labelZh: '离线自传 .info', labelEn: 'Self-Transfer' },
+    { id: 'pit', labelZh: '展位侦察', labelEn: 'Pit Scout' },
     { id: 'pitbox', labelZh: '3D Pit Hub', labelEn: 'Pit Hub' },
-    { id: 'rankings', labelZh: '排名与 AST', labelEn: 'Rankings AST' },
+    { id: 'schedule', labelZh: '赛程排班', labelEn: 'Schedule' },
+    { id: 'whiteboard', labelZh: '战术白板', labelEn: 'Whiteboard' },
+    { id: 'rankings', labelZh: '排名与公式', labelEn: 'Rankings' },
     { id: 'playoff', labelZh: '淘汰赛推演', labelEn: 'Playoff MC' },
+    { id: 'history', labelZh: '历史记录', labelEn: 'History' },
   ];
 
   return (
@@ -187,13 +190,13 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               </div>
 
               <h3 className="mt-3 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[var(--foreground)] m-0">
-                {isZh ? '自由探索正式版单机 Demo' : 'Free Explore Single-Player Demo'}
+                {isZh ? '全量复用原版工作台 Demo' : 'Full Original Workbench Demo'}
               </h3>
 
               <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)] m-0">
                 {isZh
-                  ? '直接进入与正式版 EventView 同构的工作台：打分、Pit 3D CAD、防虚电、战术白板、蒙特卡洛、AI Copilot 侧边栏，以及单机自传虚拟队友 .event/.info 验签演练。'
-                  : 'Enter the full formal EventView workspace in your browser: live BIOBUZZ scoring, Three.js Pit Hub, False-Charge Battery Lab, Whiteboard, Playoff MC, persistent AI Dock, and local Self-Transfer.'}
+                  ? '直接运行原版 Vue 3 EventView 与完整 Pit Wall 样式：正赛打分、展位侦察、Pit Hub 3D CAD 运动学与防虚电实验室、赛程预测、战术白板、SP-NP OPR 排名、淘汰赛蒙特卡洛与自定义字段管理器。'
+                  : 'Runs the full original Vue 3 EventView & Pit Wall CSS: live BIOBUZZ scoring, Pit Scout, Three.js Pit Hub CAD & False-Charge Lab, Schedule Predictor, Tactical Whiteboard, SP-NP OPR Rankings, Playoff MC, and Custom Fields.'}
               </p>
 
               <div className="mt-4 flex flex-wrap gap-1.5">
@@ -201,7 +204,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => openDemo(m.id, false)}
+                    onClick={() => openDemo(m.id)}
                     className="guide-tab-btn min-h-8 px-2.5 py-1 rounded-md border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-[11px] text-[var(--text-body)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)] cursor-pointer"
                   >
                     {isZh ? m.labelZh : m.labelEn}
@@ -213,46 +216,46 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
             <div className="pt-2">
               <button
                 type="button"
-                onClick={() => openDemo('scout', false)}
+                onClick={() => openDemo('scout')}
                 className="guide-action-btn inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-full border border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-medium hover:opacity-90 cursor-pointer"
               >
                 <Play className="h-4 w-4" aria-hidden="true" />
-                <span>{isZh ? '进入单机体验 Demo' : 'Launch Free Demo'}</span>
+                <span>{isZh ? '进入原版交互 Demo' : 'Launch Live Demo'}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Card B: Spotlight Guided Walkthrough Mode */}
+        {/* Card B: Demo Boundary & Seed Data Overview */}
         <div className="double-bezel">
           <div className="double-bezel-inner surface-machined-card p-6 sm:p-7 h-full flex flex-col justify-between gap-5">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <span className="mono-micro-label text-[var(--signal-live-ink)]">
-                  MODE 02 · 8-STEP SPOTLIGHT COACH
+                  MODE 02 · LOCAL DATA PROVIDER
                 </span>
                 <span className="font-mono text-[10.5px] text-[var(--muted-foreground)]">
-                  HIGHLIGHT OVERLAY
+                  ZERO SYNC KERNEL
                 </span>
               </div>
 
               <h3 className="mt-3 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[var(--foreground)] m-0">
-                {isZh ? 'Guide 高亮聚光灯引导模式' : 'Interactive Spotlight Guide Mode'}
+                {isZh ? '底层预置数据供体与模块边界' : 'Seeded Data Provider & Demo Scope'}
               </h3>
 
               <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)] m-0">
                 {isZh
-                  ? '首次上手不知点哪里？开启 8 步屏幕高亮聚光灯向导：手把手高亮每个核心按钮，带你走完打分 -> 自传打包 -> 模拟篡改包拦截 -> 改单 -> AST 公式 -> 3D 展台 -> 淘汰赛 -> AI Turbo。'
-                  : 'New to ScoutingPro27? Launch the 8-step Spotlight coach that dims the backdrop, frames each target control, and guides you from Match Scoring & Self-Transfer tamper defense through AI Turbo.'}
+                  ? 'Demo 默认内置 8 支战队、Q1–Q6 赛程、16 条打分记录、Brag Index 审计样本、5 块电池遥测与可交互 3D 机械臂模型；未装载 WebRTC/CRDT 同步内核，AI Copilot / 扫码 / U 盘弹窗改为基础说明。'
+                  : 'Pre-loaded with 8 teams, Q1–Q6 schedule, 16 match records, Brag Index outliers, 5 batteries, and a procedural 3D robot model. WebRTC/CRDT sync is omitted, and AI/QR/USB modals show basic feature overviews.'}
               </p>
 
               <div className="mt-4 grid grid-cols-2 gap-2 text-xs font-mono text-[var(--text-secondary)]">
                 <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2">
-                  01–04 · {isZh ? '计分 / 自传 / 篡改拦截 / 改单' : 'Score / Self-Transfer / Edit'}
+                  8 Teams · Q1–Q6 · {isZh ? '可写可改可重置' : 'Editable + Resettable'}
                 </div>
                 <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2">
-                  05–08 · {isZh ? 'AST / 3D 电池 / 淘汰赛 / AI' : 'AST / Pit 3D / Playoff / AI'}
+                  {isZh ? '3D CAD + 4 联队推演 + CSV 导出' : '3D CAD + Playoff MC + CSV'}
                 </div>
               </div>
             </div>
@@ -260,7 +263,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
             <div className="pt-2">
               <button
                 type="button"
-                onClick={() => openDemo('scout', true)}
+                onClick={() => openDemo('pitbox')}
                 style={{
                   borderColor: 'var(--signal-live-ink)',
                   backgroundColor: 'var(--signal-live-ink)',
@@ -269,7 +272,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                 className="guide-action-btn inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-full border text-sm font-semibold hover:brightness-105 cursor-pointer"
               >
                 <Compass className="h-4 w-4" aria-hidden="true" />
-                <span>{isZh ? '开启 8 步 Spotlight 引导' : 'Start Spotlight Guide'}</span>
+                <span>{isZh ? '体验 3D Pit Hub 与电池实验室' : 'Explore 3D Pit Hub'}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>

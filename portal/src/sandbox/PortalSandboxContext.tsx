@@ -102,7 +102,6 @@ import {
   resetSandboxIdentityCache,
   setActiveSandboxPersonaId,
 } from '@/adapters/identityStoreShim';
-import { setShimLocale } from '@/adapters/i18nShim';
 import { createMergeableStore } from '@/adapters/tinybaseShim';
 import type { PortalLocale } from '@/types/portal';
 import {
@@ -423,11 +422,6 @@ export function PortalSandboxProvider({ locale, children }: PortalSandboxProvide
   // AI Copilot state
   const [aiPersonaId, setAiPersonaId] = useState('strategist');
   const [turboReceipts, setTurboReceipts] = useState<AiTurboActionResult[]>([]);
-
-  // Sync `@/i18n` shim locale with live portal switcher
-  useEffect(() => {
-    setShimLocale(locale);
-  }, [locale]);
 
   // Sign seeded records asynchronously with Scout Alice / Bob browser WebCrypto keys so existing records verify natively
   useEffect(() => {

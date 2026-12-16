@@ -218,11 +218,11 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
         <div className="shrink-0">
           <button
             type="button"
-            onClick={() => openDemo('scout', true)}
+            onClick={() => openDemo('scout')}
             className="inline-flex items-center gap-2 rounded-full border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-4 py-2.5 min-h-11 font-mono text-xs text-[var(--signal-live-ink)] hover:opacity-90 slice-transition-card cursor-pointer"
           >
             <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{isZh ? '启动 Guided Tour 引导模式' : 'Guided Tour'}</span>
+            <span>{isZh ? '进入原版交互 Demo' : 'Open Live Demo'}</span>
             <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </button>
         </div>
@@ -336,7 +336,7 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
               </div>
               <button
                 type="button"
-                onClick={() => openDemo('playoff', false)}
+                onClick={() => openDemo('playoff')}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
                 <span>{isZh ? '进入 Demo 体验 ->' : 'Try in Live Demo ->'}</span>
@@ -461,7 +461,7 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
               </div>
               <button
                 type="button"
-                onClick={() => openDemo('pitbox', false)}
+                onClick={() => openDemo('pitbox')}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
                 <span>{isZh ? '进入 Demo 体验 ->' : 'Try in Live Demo ->'}</span>
@@ -612,7 +612,7 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
               </div>
               <button
                 type="button"
-                onClick={() => openDemo('whiteboard', false)}
+                onClick={() => openDemo('whiteboard')}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
                 <span>{isZh ? '进入 Demo 体验 ->' : 'Try in Live Demo ->'}</span>
@@ -709,7 +709,7 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
               </div>
               <button
                 type="button"
-                onClick={() => openDemo('rankings', false)}
+                onClick={() => openDemo('rankings')}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--accent)] px-3 py-1.5 font-mono text-[11px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] slice-transition-card cursor-pointer"
               >
                 <span>{isZh ? '进入 Demo 体验 ->' : 'Try in Live Demo ->'}</span>

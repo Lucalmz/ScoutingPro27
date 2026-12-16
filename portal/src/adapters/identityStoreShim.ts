@@ -65,3 +65,15 @@ export function resetSandboxIdentityCache(): void {
   personaIdentities.clear();
   activePersonaKey = 'scout_alice_27570';
 }
+
+export function evictTrustedPeersMemoryCache(_eventId?: string): void {
+  // No-op in Demo mode
+}
+
+export async function evaluatePeerKeyTrust(_params: Record<string, unknown>): Promise<{ status: 'trusted' }> {
+  return { status: 'trusted' };
+}
+
+export async function savePeerTrustRecord(_record: unknown): Promise<void> {
+  // No-op in Demo mode
+}

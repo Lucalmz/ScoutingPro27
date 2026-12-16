@@ -14,7 +14,7 @@ export type DemoTabId =
   | 'rankings'
   | 'playoff'
   | 'history'
-  | 'transfer';
+  | 'scouts';
 
 export interface LocalizedText {
   readonly zh: string;
@@ -63,10 +63,8 @@ export type PortalSectionId = 'hero' | 'architecture' | 'capabilities' | 'guide'
 export interface PortalNavigationContextValue {
   readonly view: PortalView;
   readonly demoTab: DemoTabId;
-  readonly guideMode: boolean;
-  readonly setGuideMode: (next: boolean) => void;
   readonly setDemoTab: (tab: DemoTabId) => void;
-  readonly openDemo: (tab?: DemoTabId, startGuide?: boolean) => void;
+  readonly openDemo: (tab?: DemoTabId) => void;
   readonly openHome: (sectionId?: PortalSectionId) => void;
 }
 
@@ -94,7 +92,7 @@ export const DEMO_TAB_SPECS: readonly DemoTabSpec[] = [
   { id: 'rankings', label: { zh: '排名', en: 'Rankings' } },
   { id: 'playoff', label: { zh: '季后赛推演', en: 'Playoff' } },
   { id: 'history', label: { zh: '历史', en: 'History' } },
-  { id: 'transfer', label: { zh: '离线自传', en: 'Self-Transfer' } },
+  { id: 'scouts', label: { zh: '管理', en: 'Manage' } },
 ] as const;
 
 export interface PortalNavItem {

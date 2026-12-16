@@ -1,0 +1,309 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useAiStore } from '@/stores/ai';
+
+const props = withDefaults(
+  defineProps<{
+    eventId: string;
+    mode?: 'dock' | 'mobile';
+  }>(),
+  {
+    mode: 'dock',
+  },
+);
+
+const { locale } = useI18n();
+const aiStore = useAiStore();
+
+const isZh = computed(() => (locale.value || 'zh').toLowerCase().startsWith('zh'));
+
+const featureCards = computed(() =>
+  isZh.value
+    ? [
+        {
+          icon: 'hub',
+          title: '多协议自带密钥 (BYOK)',
+          desc: '支持 OpenAI、Anthropic Claude、Google Gemini、DeepSeek 及本地 Ollama，API Key 在 Java 后端 AES-256-GCM 加密托管，永不明文暴露给前端。',
+        },
+        {
+          icon: 'data_object',
+          title: '28K 字符赛事上下文注入',
+          desc: '自动聚合赛事 SP-NP OPR 榜单、Cycle 耗时、Pit 展位硬件与 Brag 吹牛审计指数，一键锁定单队、单场或季后赛推演提问。',
+        },
+        {
+          icon: 'bolt',
+          title: 'Ask 只读 / ⚡ Turbo 执行模式',
+          desc: 'Ask 模式仅分析不改数；Turbo 模式可经用户二次确认后执行 sp27-action，直接写入战队标签、禁选名单或淘汰赛 What-If 推演胜者。',
+        },
+        {
+          icon: 'graphic_eq',
+          title: 'Gemini Live 全双工实时语音',
+          desc: '赛场嘈杂环境下通过低延迟 WebSocket 语音通话直接询问联队推荐与赛前简报，支持自动 VAD 打断与实时字幕转录。',
+        },
+      ]
+    : [
+        {
+          icon: 'hub',
+          title: 'Multi-Protocol BYOK Vault',
+          desc: 'Supports OpenAI, Anthropic Claude, Google Gemini, DeepSeek, and local Ollama. Keys are AES-256-GCM encrypted in the desktop Java host.',
+        },
+        {
+          icon: 'data_object',
+          title: '28K Grounded Tournament Context',
+          desc: 'Injects live SP-NP OPR rankings, Cycle Pace, Pit specs, and Brag Index into prompts—or scope directly to a team, match, or playoff bracket.',
+        },
+        {
+          icon: 'bolt',
+          title: 'Ask Read-Only vs ⚡ Turbo Actions',
+          desc: 'Ask mode stays strictly read-only; Turbo mode emits confirmed sp27-action commands to update team tags, ban lists, and playoff What-If overrides.',
+        },
+        {
+          icon: 'graphic_eq',
+          title: 'Gemini Live Full-Duplex Voice',
+          desc: 'Hands-free WebSocket voice calls in noisy arena pits with server-side VAD barge-in and live transcript cards.',
+        },
+      ],
+);
+</script>
+
+<template>
+  <div class="demo-ai-workspace">
+    <header class="demo-ai-header">
+      <div class="demo-ai-title-wrap">
+        <span class="material-icons demo-ai-icon">auto_awesome</span>
+        <div>
+          <h3 class="demo-ai-title">AI Copilot</h3>
+          <span class="demo-ai-subtitle">
+            {{ isZh ? '在线 Demo · 基础功能说明' : 'Online Demo · Feature Overview' }}
+          </span>
+        </div>
+      </div>
+
+      <div v-if="props.mode === 'dock'" class="demo-ai-actions">
+        <button
+          type="button"
+          class="demo-ai-icon-btn"
+          :title="aiStore.isDockExpanded ? (isZh ? '收窄侧栏' : 'Restore width') : isZh ? '展开侧栏' : 'Expand dock'"
+          @click="aiStore.toggleDockExpanded()"
+        >
+          <span class="material-icons">{{ aiStore.isDockExpanded ? 'close_fullscreen' : 'open_in_full' }}</span>
+        </button>
+        <button
+          type="button"
+          class="demo-ai-icon-btn"
+          :title="isZh ? '关闭 AI 侧栏' : 'Close AI Dock'"
+          @click="aiStore.setDockOpen(false)"
+        >
+          <span class="material-icons">close</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="demo-ai-body">
+      <div class="demo-ai-banner">
+        <span class="material-icons demo-ai-banner-icon">info</span>
+        <p class="demo-ai-banner-text">
+          {{
+            isZh
+              ? '当前为纯静态在线体验 Demo，未连接本地后端密钥代理与 AI 推理接口，AI 对话与实时语音已替换为功能说明。下载桌面完整版并配置自有 API Key 后即可启用全部 AI Copilot 能力。'
+              : 'Live LLM streaming, API key proxy, and voice WebSockets are disabled in the static online Demo. Install the desktop host and bring your own API key to unlock full AI Copilot features.'
+          }}
+        </p>
+      </div>
+
+      <div v-if="aiStore.demoContextHint" class="demo-ai-context-hint">
+        <div class="demo-ai-context-badge">
+          <span class="material-icons" style="font-size: 14px;">gps_fixed</span>
+          <span>{{ aiStore.demoContextHint.label }}</span>
+        </div>
+        <p class="demo-ai-context-text">{{ aiStore.demoContextHint.detail }}</p>
+      </div>
+
+      <div class="demo-ai-cards">
+        <article v-for="card in featureCards" :key="card.title" class="demo-ai-card">
+          <div class="demo-ai-card-head">
+            <span class="material-icons demo-ai-card-icon">{{ card.icon }}</span>
+            <h4 class="demo-ai-card-title">{{ card.title }}</h4>
+          </div>
+          <p class="demo-ai-card-desc">{{ card.desc }}</p>
+        </article>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.demo-ai-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.demo-ai-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  flex-shrink: 0;
+}
+
+.demo-ai-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.demo-ai-icon {
+  font-size: 20px;
+  color: var(--status-ai);
+}
+
+.demo-ai-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--foreground);
+  line-height: 1.2;
+}
+
+.demo-ai-subtitle {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+}
+
+.demo-ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.demo-ai-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color 220ms ease, border-color 220ms ease, background-color 220ms ease;
+}
+
+.demo-ai-icon-btn:hover {
+  color: var(--foreground);
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.demo-ai-icon-btn .material-icons {
+  font-size: 16px;
+}
+
+.demo-ai-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.demo-ai-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--status-ai-border);
+  background: var(--status-ai-bg);
+}
+
+.demo-ai-banner-icon {
+  font-size: 18px;
+  color: var(--status-ai);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.demo-ai-banner-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--foreground);
+}
+
+.demo-ai-context-hint {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--status-success-border);
+  background: var(--status-success-bg);
+}
+
+.demo-ai-context-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--primary);
+}
+
+.demo-ai-context-text {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.demo-ai-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.demo-ai-card {
+  padding: 12px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.demo-ai-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.demo-ai-card-icon {
+  font-size: 17px;
+  color: var(--primary);
+}
+
+.demo-ai-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.demo-ai-card-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+</style>

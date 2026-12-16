@@ -55,7 +55,6 @@ function getInitialTheme(): PortalTheme {
 interface ParsedHashState {
   readonly view: PortalView;
   readonly demoTab: DemoTabId;
-  readonly guideMode: boolean;
   readonly sectionId: PortalSectionId;
 }
 
@@ -66,18 +65,16 @@ function parsePortalHash(rawHash: string): ParsedHashState {
     const params = queryIdx >= 0 ? new URLSearchParams(cleaned.slice(queryIdx + 1)) : null;
     const rawTab = params?.get('tab') as DemoTabId | null;
     const demoTab: DemoTabId = rawTab && VALID_DEMO_TABS.has(rawTab) ? rawTab : 'scout';
-    const guideMode = params?.get('guide') === '1' || params?.get('guide') === 'true';
-    return { view: 'demo', demoTab, guideMode, sectionId: 'hero' };
+    return { view: 'demo', demoTab, sectionId: 'hero' };
   }
   const maybeSection = cleaned as PortalSectionId;
   const sectionId: PortalSectionId = VALID_SECTION_IDS.has(maybeSection) ? maybeSection : 'hero';
-  return { view: 'home', demoTab: 'scout', guideMode: false, sectionId };
+  return { view: 'home', demoTab: 'scout', sectionId };
 }
 
-function buildDemoHash(tab: DemoTabId, guideMode: boolean): string {
+function buildDemoHash(tab: DemoTabId): string {
   const params = new URLSearchParams();
   if (tab !== 'scout') params.set('tab', tab);
-  if (guideMode) params.set('guide', '1');
   const qs = params.toString();
   return qs ? `#/demo?${qs}` : '#/demo';
 }
@@ -98,7 +95,7 @@ export function App() {
   const [theme, setThemeState] = useState<PortalTheme>(getInitialTheme);
   const [navState, setNavState] = useState<ParsedHashState>(() =>
     typeof window === 'undefined'
-      ? { view: 'home', demoTab: 'scout', guideMode: false, sectionId: 'hero' }
+      ? { view: 'home', demoTab: 'scout', sectionId: 'hero' }
       : parsePortalHash(window.location.hash),
   );
 
@@ -152,10 +149,11 @@ export function App() {
     });
   }, []);
 
-  const openDemo = useCallback((tab: DemoTabId = 'scout', startGuide = false) => {
-    setNavState({ view: 'demo', demoTab: tab, guideMode: startGuide, sectionId: 'hero' });
+  const openDemo = useCallback((tab: DemoTabId = 'scout') => {
+    const safeTab = VALID_DEMO_TABS.has(tab) ? tab : 'scout';
+    setNavState({ view: 'demo', demoTab: safeTab, sectionId: 'hero' });
     if (typeof window !== 'undefined') {
-      const nextHash = buildDemoHash(tab, startGuide);
+      const nextHash = buildDemoHash(safeTab);
       if (window.location.hash !== nextHash) {
         window.history.pushState(null, '', nextHash);
       }
@@ -181,22 +179,13 @@ export function App() {
   }, []);
 
   const setDemoTab = useCallback((tab: DemoTabId) => {
+    const safeTab = VALID_DEMO_TABS.has(tab) ? tab : 'scout';
     setNavState((prev) => {
-      const nextHash = buildDemoHash(tab, prev.guideMode);
+      const nextHash = buildDemoHash(safeTab);
       if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
         window.history.replaceState(null, '', nextHash);
       }
-      return { ...prev, view: 'demo', demoTab: tab };
-    });
-  }, []);
-
-  const setGuideMode = useCallback((next: boolean) => {
-    setNavState((prev) => {
-      const nextHash = buildDemoHash(prev.demoTab, next);
-      if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
-        window.history.replaceState(null, '', nextHash);
-      }
-      return { ...prev, guideMode: next };
+      return { ...prev, view: 'demo', demoTab: safeTab };
     });
   }, []);
 
@@ -249,13 +238,11 @@ export function App() {
     () => ({
       view: navState.view,
       demoTab: navState.demoTab,
-      guideMode: navState.guideMode,
-      setGuideMode,
       setDemoTab,
       openDemo,
       openHome,
     }),
-    [navState.view, navState.demoTab, navState.guideMode, setGuideMode, setDemoTab, openDemo, openHome],
+    [navState.view, navState.demoTab, setDemoTab, openDemo, openHome],
   );
 
   const isZh = locale === 'zh';
