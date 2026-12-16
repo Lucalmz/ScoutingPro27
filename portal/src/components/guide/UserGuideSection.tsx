@@ -94,7 +94,7 @@ function renderRoleHeading(locale: PortalLocale) {
           <span className="signal-dot-ring absolute inset-0 rounded-full" />
           <span className="signal-dot-core relative h-2 w-2 rounded-full" />
         </span>
-        <span className="mono-micro-label text-[var(--text-secondary)]">
+        <span className="mono-micro-label text-[var(--signal-live-ink)]">
           {isZh
             ? '在线单机 Demo 入口 · 四角色指南与部署拓扑'
             : 'SINGLE-PLAYER DEMO ENTRY · WORKFLOWS & TOPOLOGIES'}
@@ -180,7 +180,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
           <div className="double-bezel-inner surface-machined-card p-6 sm:p-7 h-full flex flex-col justify-between gap-5">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="mono-micro-label text-[var(--text-secondary)]">
+                <span className="mono-micro-label text-[var(--signal-live-ink)]">
                   MODE 01 · STANDALONE WORKBENCH
                 </span>
                 <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--signal-live-ink)]">

@@ -40,16 +40,18 @@
   --rail-line: rgba(255, 255, 255, 0.12);
   --hatch-bg: rgba(2, 2, 4, 0.65);
   --hatch-stripe: rgba(255, 255, 255, 0.06);
-  --crosshair-color: rgba(226, 232, 240, 0.65);
+  --crosshair-color: rgba(0, 199, 88, 0.65);
   --surface-card-bg: linear-gradient(145deg, rgba(19, 19, 21, 0.98), rgba(7, 7, 8, 0.98));
   --border-card: rgba(255, 255, 255, 0.09);
   --specular-highlight: rgba(255, 255, 255, 0.08);
   --bezel-outer-bg: rgba(4, 6, 8, 0.85);
-  --ambient-top-glow: radial-gradient(circle at 50% 0%, rgba(94, 73, 86, 0.24), transparent 68%);
+  --ambient-top-glow: radial-gradient(ellipse 68% 48% at 50% 0%, rgba(0, 199, 88, 0.14) 0%, rgba(0, 199, 88, 0.035) 46%, transparent 74%);
   --hairline-color: rgba(255, 255, 255, 0.12);
   --nav-bg: rgba(0, 1, 1, 0.72);
   --nav-bg-scrolled: rgba(0, 1, 1, 0.9);
-  --hero-center-scrim: radial-gradient(circle at 50% 42%, rgba(0, 1, 1, 0.58) 0%, transparent 64%);
+  --hero-center-scrim: radial-gradient(circle at 50% 42%, rgba(0, 1, 1, 0.56) 0%, transparent 64%);
+  --hero-grid-line: rgba(236, 235, 231, 0.055);
+  --hero-dot-color: rgba(0, 199, 88, 0.22);
   --demo-grid-dot: rgba(255, 255, 255, 0.08);
 
   /* Metallic Display Heading Gradient Stops */
@@ -59,11 +61,12 @@
 
   /* StarBorder, Marquee, Range & Scan Beam */
   --star-btn-bg: rgba(16, 18, 21, 0.72);
-  --star-btn-border: rgba(255, 255, 255, 0.14);
-  --star-btn-hover-border: rgba(255, 255, 255, 0.28);
+  --star-btn-border: rgba(0, 199, 88, 0.34);
+  --star-btn-hover-border: rgba(0, 199, 88, 0.6);
   --star-mask-bg: linear-gradient(180deg, rgba(16, 17, 20, 0.96) 0%, rgba(2, 2, 4, 0.99) 100%);
   --star-mask-hover-bg: linear-gradient(180deg, rgba(26, 27, 32, 0.98) 0%, rgba(7, 8, 10, 0.99) 100%);
-  --star-orb-core: rgba(236, 235, 231, 0.92);
+  --star-mask-fg: #ecebe7;
+  --star-orb-core: rgba(0, 199, 88, 0.95);
   --star-orb-glow: rgba(0, 199, 88, 0.45);
   --marquee-icon-filter: grayscale(1) brightness(0) invert(1);
   --range-track: rgba(255, 255, 255, 0.12);
@@ -131,29 +134,32 @@
   --rail-line: rgba(17, 18, 20, 0.1);
   --hatch-bg: rgba(241, 239, 233, 0.8);
   --hatch-stripe: rgba(17, 18, 20, 0.06);
-  --crosshair-color: rgba(17, 18, 20, 0.45);
+  --crosshair-color: rgba(4, 138, 62, 0.72);
   --surface-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(244, 242, 236, 0.96));
   --border-card: rgba(17, 18, 20, 0.1);
   --specular-highlight: rgba(255, 255, 255, 0.9);
   --bezel-outer-bg: rgba(235, 232, 224, 0.9);
-  --ambient-top-glow: radial-gradient(circle at 50% 0%, rgba(164, 152, 140, 0.14), transparent 68%);
+  --ambient-top-glow: radial-gradient(ellipse 68% 46% at 50% 0%, rgba(4, 138, 62, 0.11) 0%, rgba(0, 199, 88, 0.035) 45%, transparent 72%);
   --hairline-color: rgba(17, 18, 20, 0.12);
   --nav-bg: rgba(248, 247, 243, 0.84);
   --nav-bg-scrolled: rgba(248, 247, 243, 0.95);
-  --hero-center-scrim: radial-gradient(circle at 50% 42%, rgba(248, 247, 243, 0.72) 0%, transparent 66%);
+  --hero-center-scrim: radial-gradient(circle at 50% 42%, rgba(248, 247, 243, 0.76) 0%, transparent 66%);
+  --hero-grid-line: rgba(17, 18, 20, 0.065);
+  --hero-dot-color: rgba(4, 138, 62, 0.24);
   --demo-grid-dot: rgba(17, 18, 20, 0.09);
 
   --sp-heading-grad-from: #111214;
   --sp-heading-grad-via: #3f3f46;
   --sp-heading-grad-to: #71717a;
 
-  --star-btn-bg: rgba(232, 229, 221, 0.9);
-  --star-btn-border: rgba(17, 18, 20, 0.16);
-  --star-btn-hover-border: rgba(17, 18, 20, 0.34);
-  --star-mask-bg: linear-gradient(180deg, #ffffff 0%, #f1efe9 100%);
-  --star-mask-hover-bg: linear-gradient(180deg, #ffffff 0%, #e7e4db 100%);
-  --star-orb-core: rgba(17, 18, 20, 0.75);
-  --star-orb-glow: rgba(4, 138, 62, 0.42);
+  --star-btn-bg: rgba(4, 138, 62, 0.12);
+  --star-btn-border: rgba(4, 138, 62, 0.45);
+  --star-btn-hover-border: rgba(4, 138, 62, 0.72);
+  --star-mask-bg: linear-gradient(180deg, #1a1c20 0%, #0d0f12 100%);
+  --star-mask-hover-bg: linear-gradient(180deg, #22262b 0%, #111317 100%);
+  --star-mask-fg: #f8f7f3;
+  --star-orb-core: rgba(0, 199, 88, 0.95);
+  --star-orb-glow: rgba(4, 138, 62, 0.48);
   --marquee-icon-filter: grayscale(1) brightness(0);
   --range-track: rgba(17, 18, 20, 0.14);
   --range-thumb: #111214;
@@ -344,6 +350,34 @@
     background-size: 24px 24px;
   }
 
+  /* Plan A: Architectural 96px coordinate grid + 24px wing micro dot matrix */
+  .hero-blueprint-grid {
+    background-image:
+      linear-gradient(to right, var(--hero-grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--hero-grid-line) 1px, transparent 1px);
+    background-size: 96px 96px;
+    background-position: center top;
+    -webkit-mask-image: radial-gradient(ellipse 84% 78% at 50% 44%, #000 32%, transparent 100%);
+    mask-image: radial-gradient(ellipse 84% 78% at 50% 44%, #000 32%, transparent 100%);
+  }
+
+  .hero-blueprint-dots {
+    background-image: radial-gradient(var(--hero-dot-color) 1.15px, transparent 1.15px);
+    background-size: 24px 24px;
+    background-position: 12px 12px;
+    -webkit-mask-image:
+      radial-gradient(circle at 12% 24%, #000 0%, transparent 32%),
+      radial-gradient(circle at 88% 24%, #000 0%, transparent 32%);
+    mask-image:
+      radial-gradient(circle at 12% 24%, #000 0%, transparent 32%),
+      radial-gradient(circle at 88% 24%, #000 0%, transparent 32%);
+  }
+
+  .hero-canvas-layer {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 640px;
+  }
+
   /* Theme-aware metallic display line */
   .heading-metallic-line {
     background-image: linear-gradient(
@@ -452,7 +486,7 @@
     border-radius: 9999px;
     background: var(--star-mask-bg);
     box-shadow: inset 0 1px 0 var(--specular-highlight);
-    color: var(--foreground);
+    color: var(--star-mask-fg, var(--foreground));
     transition-property: background-color, color;
     transition-duration: 240ms;
     transition-timing-function: var(--ease-out);
@@ -510,7 +544,7 @@
   @media (hover: hover) and (pointer: fine) {
     .logo-marquee-item:hover {
       opacity: 1;
-      border-color: var(--sp-border-strong);
+      border-color: var(--signal-live-border);
     }
   }
 

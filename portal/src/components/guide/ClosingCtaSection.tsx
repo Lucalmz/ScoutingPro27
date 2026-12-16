@@ -35,7 +35,7 @@ function createParticleField(count: number): StreamParticle[] {
       length: 16 + seedA * 38,
       radius: i % 8 === 0 ? 1.65 : 1.05,
       alpha: 0.14 + seedB * 0.38,
-      isSignal: i % 11 === 0,
+      isSignal: i % 7 === 0,
     });
   }
   return list;
@@ -377,7 +377,7 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
               <span className="signal-dot-ring absolute inset-0 rounded-full" />
               <span className="signal-dot-core relative h-2 w-2 rounded-full" />
             </span>
-            <span className="mono-micro-label text-[var(--text-secondary)]">
+            <span className="mono-micro-label text-[var(--signal-live-ink)]">
               {isZh
                 ? 'MIT 开源 · FTC TEAM 27570 B.E.A.R. · BIOBUZZ 2026–2027'
                 : 'MIT OPEN SOURCE · FTC TEAM 27570 B.E.A.R. · BIOBUZZ 2026–2027'}
@@ -414,7 +414,7 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
               size="md"
             >
               <span>{isZh ? '下载桌面安装包' : 'Download Releases'}</span>
-              <ArrowUpRight className="h-4 w-4 text-[var(--signal-live-ink)]" aria-hidden="true" />
+              <ArrowUpRight className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
             </StarBorderButton>
 
             <a

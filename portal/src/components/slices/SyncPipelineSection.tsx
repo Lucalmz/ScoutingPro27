@@ -357,7 +357,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
             <span className="signal-dot-ring absolute inset-0 rounded-full" />
             <span className="signal-dot-core relative h-2 w-2 rounded-full" />
           </span>
-          <span className="mono-micro-label text-[var(--text-secondary)]">
+          <span className="mono-micro-label text-[var(--signal-live-ink)]">
             CRDT · WEBRTC · QR MESH
           </span>
         </div>

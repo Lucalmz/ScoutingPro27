@@ -190,8 +190,9 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
       {/* Section Header + Quick Guided Tour CTA */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div className="max-w-5xl">
-          <span className="mono-micro-label text-[var(--text-secondary)]">
-            MONTE CARLO · PIT HUB 3D · AI TURBO · ZERO-TRUST
+          <span className="inline-flex items-center gap-2 mono-micro-label text-[var(--signal-live-ink)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-live)]" aria-hidden="true" />
+            <span>MONTE CARLO · PIT HUB 3D · AI TURBO · ZERO-TRUST</span>
           </span>
 
           <h2

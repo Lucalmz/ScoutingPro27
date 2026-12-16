@@ -110,7 +110,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
             <span className="text-[14px] sm:text-[15px] font-semibold tracking-[-0.02em] text-[var(--foreground)] leading-none">
               ScoutingPro27
             </span>
-            <span className="mt-1 inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono text-[var(--muted-foreground)] leading-none">
+            <span className="mt-1 inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono text-[var(--signal-live-ink)] leading-none">
               <span className="relative inline-flex h-1.5 w-1.5" aria-hidden="true">
                 <span className="signal-dot-ring absolute inset-0 rounded-full" />
                 <span className="signal-dot-core relative h-1.5 w-1.5 rounded-full" />
@@ -168,7 +168,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
                     }}
                     className={`relative px-2.5 xl:px-3 py-2 text-[13px] font-medium rounded-md transition-[color,background-color] duration-[220ms] ease-out min-h-9 inline-flex items-center whitespace-nowrap ${
                       isActive
-                        ? 'text-[var(--foreground)] bg-[var(--sp-tint-hover)]'
+                        ? 'text-[var(--signal-live-ink)] bg-[var(--signal-live-bg)]'
                         : 'text-[var(--text-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--sp-tint)]'
                     }`}
                   >

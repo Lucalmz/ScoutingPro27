@@ -213,10 +213,13 @@ export function EcosystemMarquee({ locale }: EcosystemMarqueeProps) {
       <div className="edge-fading-hairline w-full mb-5" aria-hidden="true" />
 
       <div className="px-4 sm:px-8 lg:px-12 flex items-center justify-between gap-4 mb-4">
-        <p className="text-[12px] font-mono tracking-[0.04em] text-[var(--muted-foreground)] m-0">
-          {locale === 'zh'
-            ? '真实生产技术栈 · 零云端后端运维成本'
-            : 'Verified production stack · Zero cloud backend'}
+        <p className="inline-flex items-center gap-2 text-[12px] font-mono tracking-[0.04em] text-[var(--text-secondary)] m-0">
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-live)] shrink-0" aria-hidden="true" />
+          <span>
+            {locale === 'zh'
+              ? '真实生产技术栈 · 零云端后端运维成本'
+              : 'Verified production stack · Zero cloud backend'}
+          </span>
         </p>
 
         <button
