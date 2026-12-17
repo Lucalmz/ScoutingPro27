@@ -15,11 +15,15 @@ interface ConstellationNode {
   baseVy: number;
   radius: number;
   isGreen: boolean;
+  captured: boolean;
+  releaseCooldown: number;
 }
 
 const LINK_DIST = 78;
 const MOUSE_LINK_DIST = 165;
-const MOUSE_CUSHION_RADIUS = 36;
+const MOUSE_CUSHION_RADIUS = 38;
+const MAX_MOUSE_CAPTURE = 8;
+const RELEASE_COOLDOWN_SEC = 2.8;
 const MAX_SPEED = 115;
 
 function halton(index: number, base: number): number {
@@ -77,6 +81,8 @@ function buildConstellationField(width: number, height: number): ConstellationNo
       baseVy,
       radius: 0.85 + seedS * 0.7,
       isGreen: i % 3 === 0,
+      captured: false,
+      releaseCooldown: 0,
     });
   }
 
@@ -122,12 +128,24 @@ export function HeroMagneticParticles({
     let width = 1;
     let height = 1;
     let nodes: ConstellationNode[] = [];
+    const capturedQueue: number[] = [];
 
     let pointerActive = false;
     let targetMouseX = 0;
     let targetMouseY = 0;
     let smoothMouseX = 0;
     let smoothMouseY = 0;
+
+    const releaseAllCaptured = () => {
+      for (const idx of capturedQueue) {
+        const node = nodes[idx];
+        if (node) {
+          node.captured = false;
+          node.releaseCooldown = 0;
+        }
+      }
+      capturedQueue.length = 0;
+    };
 
     const syncSize = () => {
       const rect = container.getBoundingClientRect();
@@ -144,13 +162,14 @@ export function HeroMagneticParticles({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       if (needsRebuild) {
+        capturedQueue.length = 0;
         nodes = buildConstellationField(width, height);
       }
     };
 
     const handlePointerMove = (event: PointerEvent) => {
       if (!finePointerQuery.matches || reducedMotion) {
-        pointerActive = false;
+        clearPointer();
         return;
       }
       const rect = container.getBoundingClientRect();
@@ -162,7 +181,7 @@ export function HeroMagneticParticles({
         event.clientY < rect.top ||
         event.clientY > rect.bottom
       ) {
-        pointerActive = false;
+        clearPointer();
         return;
       }
 
@@ -179,6 +198,7 @@ export function HeroMagneticParticles({
 
     const clearPointer = () => {
       pointerActive = false;
+      releaseAllCaptured();
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
@@ -201,19 +221,10 @@ export function HeroMagneticParticles({
       const signalRgb = isLight ? '4, 138, 62' : '0, 199, 88';
       const linkDistSq = LINK_DIST * LINK_DIST;
 
-      // Compute mouse proximity once per frame for crisp stick highlighting
-      const mouseDist = new Float32Array(nodes.length);
-      for (let i = 0; i < nodes.length; i += 1) {
-        const n = nodes[i]!;
-        mouseDist[i] = pointerActive
-          ? Math.hypot(smoothMouseX - n.x, smoothMouseY - n.y)
-          : MOUSE_LINK_DIST + 1;
-      }
-
       // 1. Global node-to-node constellation sticks
       for (let i = 0; i < nodes.length; i += 1) {
         const a = nodes[i]!;
-        const aNearMouse = pointerActive && mouseDist[i]! < MOUSE_LINK_DIST;
+        const aNearMouse = pointerActive && a.captured;
 
         for (let j = i + 1; j < nodes.length; j += 1) {
           const b = nodes[j]!;
@@ -224,7 +235,7 @@ export function HeroMagneticParticles({
 
           const d = Math.sqrt(distSq);
           const t = 1 - d / LINK_DIST;
-          const bNearMouse = pointerActive && mouseDist[j]! < MOUSE_LINK_DIST;
+          const bNearMouse = pointerActive && b.captured;
           const greenEdge = aNearMouse || bNearMouse || (a.isGreen && b.isGreen);
 
           ctx.lineWidth = greenEdge ? 1.25 : 1.05;
@@ -238,14 +249,15 @@ export function HeroMagneticParticles({
         }
       }
 
-      // 2. Prominent signal-green sticks converging on the live mouse cursor
+      // 2. Capped FIFO signal-green sticks converging on the live mouse cursor (max MAX_MOUSE_CAPTURE)
       if (pointerActive) {
         ctx.lineWidth = 1.45;
-        for (let i = 0; i < nodes.length; i += 1) {
-          const d = mouseDist[i]!;
-          if (d >= MOUSE_LINK_DIST) continue;
-          const n = nodes[i]!;
-          const alpha = (1 - d / MOUSE_LINK_DIST) * 0.66;
+        for (let k = 0; k < capturedQueue.length; k += 1) {
+          const n = nodes[capturedQueue[k]!];
+          if (!n) continue;
+          const d = Math.hypot(smoothMouseX - n.x, smoothMouseY - n.y);
+          if (d >= MOUSE_LINK_DIST + 24) continue;
+          const alpha = Math.max(0.08, (1 - d / (MOUSE_LINK_DIST + 24)) * 0.66);
           ctx.strokeStyle = `rgba(${signalRgb}, ${alpha.toFixed(3)})`;
           ctx.beginPath();
           ctx.moveTo(n.x, n.y);
@@ -262,8 +274,13 @@ export function HeroMagneticParticles({
       // 3. Constellation node dots
       for (let i = 0; i < nodes.length; i += 1) {
         const n = nodes[i]!;
-        const d = mouseDist[i]!;
-        const nearRatio = pointerActive && d < MOUSE_LINK_DIST ? 1 - d / MOUSE_LINK_DIST : 0;
+        let nearRatio = 0;
+        if (pointerActive && n.captured) {
+          const d = Math.hypot(smoothMouseX - n.x, smoothMouseY - n.y);
+          if (d < MOUSE_LINK_DIST + 24) {
+            nearRatio = 1 - d / (MOUSE_LINK_DIST + 24);
+          }
+        }
         const r = n.radius + nearRatio * 0.7;
 
         if (nearRatio > 0) {
@@ -292,6 +309,8 @@ export function HeroMagneticParticles({
         const cursorLerp = 1 - Math.exp(-20 * dt);
         smoothMouseX += (targetMouseX - smoothMouseX) * cursorLerp;
         smoothMouseY += (targetMouseY - smoothMouseY) * cursorLerp;
+      } else if (capturedQueue.length > 0) {
+        releaseAllCaptured();
       }
 
       const relax = 1 - Math.exp(-2.2 * dt);
@@ -301,13 +320,21 @@ export function HeroMagneticParticles({
       const rx = Math.max(120, width * 0.22);
       const ry = Math.max(110, height * 0.25);
 
-      for (const n of nodes) {
+      for (let i = 0; i < nodes.length; i += 1) {
+        const n = nodes[i]!;
+        if (n.releaseCooldown > 0) {
+          n.releaseCooldown = Math.max(0, n.releaseCooldown - dt);
+        }
+
         // Relax smoothly toward steady cruising drift
         n.vx += (n.baseVx - n.vx) * relax;
         n.vy += (n.baseVy - n.vy) * relax;
 
         // Gentle outward nudge if a dot wanders deep behind the center title/icosahedron
         if (!pointerActive) {
+          if (n.captured) {
+            n.captured = false;
+          }
           const ndx = (n.x - cx) / rx;
           const ndy = (n.y - cy) / ry;
           const ellipDist = Math.hypot(ndx, ndy);
@@ -323,16 +350,48 @@ export function HeroMagneticParticles({
           const dy = smoothMouseY - n.y;
           const d = Math.hypot(dx, dy);
 
-          if (d < MOUSE_LINK_DIST && d > 0.001) {
+          if (n.captured && d > MOUSE_LINK_DIST + 24) {
+            // Node left the active capture zone (e.g. fast cursor sweep) — free its slot
+            n.captured = false;
+            const qIdx = capturedQueue.indexOf(i);
+            if (qIdx >= 0) capturedQueue.splice(qIdx, 1);
+          } else if (!n.captured && n.releaseCooldown <= 0 && d < MOUSE_LINK_DIST) {
+            // FIFO cap: evict oldest captured particle when reaching MAX_MOUSE_CAPTURE
+            if (capturedQueue.length >= MAX_MOUSE_CAPTURE) {
+              const evictedIdx = capturedQueue.shift();
+              if (evictedIdx !== undefined) {
+                const evicted = nodes[evictedIdx];
+                if (evicted) {
+                  evicted.captured = false;
+                  evicted.releaseCooldown = RELEASE_COOLDOWN_SEC;
+                }
+              }
+            }
+            n.captured = true;
+            capturedQueue.push(i);
+          }
+
+          if (d > 0.001) {
             const nx = dx / d;
             const ny = dy / d;
-            if (d > 40) {
-              const pull = ((MOUSE_LINK_DIST - d) / MOUSE_LINK_DIST) * 95 * dt;
-              n.vx += nx * pull;
-              n.vy += ny * pull;
+            if (n.captured) {
+              if (d > 42) {
+                const pull = ((MOUSE_LINK_DIST - d) / MOUSE_LINK_DIST) * 95 * dt;
+                n.vx += nx * pull;
+                n.vy += ny * pull;
+              } else if (d < MOUSE_CUSHION_RADIUS) {
+                // Soft cushion prevents captured dots collapsing onto a single pixel
+                const push = ((MOUSE_CUSHION_RADIUS - d) / MOUSE_CUSHION_RADIUS) * 85 * dt;
+                n.vx -= nx * push;
+                n.vy -= ny * push;
+              }
+            } else if (n.releaseCooldown > 0 && d < MOUSE_LINK_DIST * 0.72) {
+              // Gently disperse FIFO-evicted nodes outward so they don't linger in the ring
+              const releasePush = ((MOUSE_LINK_DIST * 0.72 - d) / (MOUSE_LINK_DIST * 0.72)) * 34 * dt;
+              n.vx -= nx * releasePush;
+              n.vy -= ny * releasePush;
             } else if (d < MOUSE_CUSHION_RADIUS) {
-              // Soft cushion prevents dots collapsing onto a single pixel
-              const push = ((MOUSE_CUSHION_RADIUS - d) / MOUSE_CUSHION_RADIUS) * 85 * dt;
+              const push = ((MOUSE_CUSHION_RADIUS - d) / MOUSE_CUSHION_RADIUS) * 70 * dt;
               n.vx -= nx * push;
               n.vy -= ny * push;
             }
@@ -387,8 +446,12 @@ export function HeroMagneticParticles({
 
     const resumeOrRenderStatic = () => {
       if (disposed) return;
+      if (!pointerActive && capturedQueue.length > 0) {
+        releaseAllCaptured();
+      }
       if (reducedMotion || !isVisible || !isDocumentActive) {
         pointerActive = false;
+        releaseAllCaptured();
         drawFrame();
         return;
       }
