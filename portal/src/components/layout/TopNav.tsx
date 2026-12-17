@@ -70,7 +70,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
   }, [mobileOpen]);
 
   const isZh = locale === 'zh';
-  const ctaLabel = isZh ? '进入在线 Demo' : 'Launch Demo';
+  const ctaLabel = isZh ? '开启引导 Demo' : 'Guided Demo';
   const themeToggleLabel =
     theme === 'dark'
       ? isZh
@@ -142,7 +142,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
             <button
               type="button"
               aria-pressed={view === 'demo'}
-              onClick={() => openDemo('scout')}
+              onClick={() => openDemo('scout', false)}
               className={`min-h-8 px-3 rounded-full text-[12px] font-medium transition-[color,background-color] duration-[220ms] ease-out cursor-pointer whitespace-nowrap ${
                 view === 'demo'
                   ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
@@ -239,7 +239,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
               size="sm"
               onClick={() => {
                 setMobileOpen(false);
-                openDemo('scout');
+                openDemo('scout', true);
               }}
             >
               <span>{ctaLabel}</span>
@@ -300,7 +300,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
               aria-pressed={view === 'demo'}
               onClick={() => {
                 setMobileOpen(false);
-                openDemo('scout');
+                openDemo('scout', false);
               }}
               className={`min-h-10 rounded-lg border text-xs font-medium transition-[color,background-color,border-color] duration-[220ms] ease-out cursor-pointer ${
                 view === 'demo'
@@ -344,7 +344,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
               className="w-full"
               onClick={() => {
                 setMobileOpen(false);
-                openDemo('scout');
+                openDemo('scout', true);
               }}
             >
               <span>{ctaLabel}</span>

@@ -219,11 +219,11 @@ export function BentoSlicesSection({ locale, id = 'capabilities' }: BentoSlicesS
         <div className="shrink-0">
           <button
             type="button"
-            onClick={() => openDemo('scout')}
+            onClick={() => openDemo('scout', true)}
             className="inline-flex items-center gap-2 rounded-full border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-4 py-2.5 min-h-11 font-mono text-xs text-[var(--signal-live-ink)] hover:opacity-90 slice-transition-card cursor-pointer"
           >
             <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{isZh ? '进入原版交互 Demo' : 'Open Live Demo'}</span>
+            <span>{isZh ? '启动 Guide 高光引导' : 'Start Guided Tour'}</span>
             <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </button>
         </div>

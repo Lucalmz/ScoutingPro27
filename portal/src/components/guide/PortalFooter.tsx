@@ -126,11 +126,21 @@ export function PortalFooter({ locale }: PortalSectionProps) {
             <li>
               <button
                 type="button"
-                onClick={() => openDemo('scout')}
+                onClick={() => openDemo('scout', false)}
                 className="guide-tab-btn inline-flex items-center gap-1 min-h-8 text-[13px] font-medium text-[var(--signal-live-ink)] hover:opacity-85 cursor-pointer bg-transparent border-0 p-0"
               >
                 <span>{isZh ? '进入原版交互 Demo' : 'Launch Interactive Demo'}</span>
                 <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => openDemo('scout', true)}
+                className="guide-tab-btn inline-flex items-center gap-1 min-h-8 text-[13px] font-medium text-[var(--foreground)] hover:text-[var(--signal-live-ink)] cursor-pointer bg-transparent border-0 p-0"
+              >
+                <span>{isZh ? 'Guide 聚光灯引导模式' : 'Spotlight Guided Tour'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-[var(--signal-live-ink)]" aria-hidden="true" />
               </button>
             </li>
           </ul>

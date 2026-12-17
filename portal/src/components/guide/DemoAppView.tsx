@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Compass, RotateCcw } from 'lucide-react';
 import { DEMO_EVENT_ID } from '@/demo/providers/demoSeedData';
 import {
   usePortalLocale,
@@ -24,6 +24,11 @@ const VALID_TABS = new Set<DemoTabId>([
   'scouts',
 ]);
 
+interface GuideProgress {
+  readonly stepIndex: number;
+  readonly totalSteps: number;
+}
+
 /**
  * Hosts the 100% original Vue 3 ScoutingPro27 web application inside an isolated iframe (`./demo.html`)
  * so every stylesheet (`frontend/src/assets/main.css` + all SFC scoped CSS), router transition,
@@ -34,16 +39,39 @@ export function DemoAppView({ locale: propLocale }: DemoAppViewProps) {
   const localeCtx = usePortalLocale();
   const locale = propLocale ?? localeCtx.locale;
   const isZh = locale === 'zh';
-  const { demoTab, setDemoTab, openHome } = usePortalNavigation();
+  const { demoTab, setDemoTab, guideMode, setGuideMode, openHome } = usePortalNavigation();
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeReadyRef = useRef(false);
+  const lastIframeGuideRef = useRef<boolean | null>(null);
+  const lastIframeLocaleRef = useRef<PortalLocale | null>(null);
+  const lastIframeTabRef = useRef<DemoTabId | null>(null);
+
+  const demoTabRef = useRef(demoTab);
+  const guideModeRef = useRef(guideMode);
+  const localeRef = useRef(locale);
+  const setDemoTabRef = useRef(setDemoTab);
+  const setGuideModeRef = useRef(setGuideMode);
+  const setLocaleRef = useRef(localeCtx.setLocale);
+
+  demoTabRef.current = demoTab;
+  guideModeRef.current = guideMode;
+  localeRef.current = locale;
+  setDemoTabRef.current = setDemoTab;
+  setGuideModeRef.current = setGuideMode;
+  setLocaleRef.current = localeCtx.setLocale;
+
   const initialTab = VALID_TABS.has(demoTab) ? demoTab : 'scout';
   const [iframeSrc] = useState<string>(
-    () => `./demo.html?lang=${locale}#/event/${DEMO_EVENT_ID}?tab=${initialTab}`,
+    () =>
+      `./demo.html?lang=${locale}${guideMode ? '&guide=1' : ''}#/event/${DEMO_EVENT_ID}?tab=${initialTab}`,
   );
   const [resetting, setResetting] = useState(false);
+  const [guideProgress, setGuideProgress] = useState<GuideProgress | null>(() =>
+    guideMode ? { stepIndex: 0, totalSteps: 10 } : null,
+  );
 
-  const postToDemo = (payload: Record<string, unknown>) => {
+  const postToDemo = useCallback((payload: Record<string, unknown>) => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     const targetOrigin =
@@ -51,14 +79,36 @@ export function DemoAppView({ locale: propLocale }: DemoAppViewProps) {
         ? window.location.origin
         : '*';
     win.postMessage(payload, targetOrigin);
-  };
+  }, []);
 
-  // Sync Portal language switches into the running Vue Demo iframe
+  // Sync Portal language switches into the running Vue Demo iframe (also replayed on ready)
   useEffect(() => {
+    if (lastIframeLocaleRef.current === locale) return;
+    lastIframeLocaleRef.current = locale;
     postToDemo({ type: 'sp27-demo:set-locale', locale });
-  }, [locale]);
+  }, [locale, postToDemo]);
 
-  // Listen for tab / locale updates emitted from inside the Vue Demo iframe
+  // Sync Portal tab switches (e.g. browser back/forward) into the running Vue Demo iframe
+  useEffect(() => {
+    if (!iframeReadyRef.current) return;
+    if (lastIframeTabRef.current === demoTab) return;
+    lastIframeTabRef.current = demoTab;
+    postToDemo({ type: 'sp27-demo:set-tab', tab: demoTab });
+  }, [demoTab, postToDemo]);
+
+  // Sync Portal guide toggle changes into the running Vue Demo iframe (guard against iframe echo)
+  useEffect(() => {
+    if (!iframeReadyRef.current) return;
+    if (lastIframeGuideRef.current === guideMode) return;
+    lastIframeGuideRef.current = guideMode;
+    postToDemo({
+      type: 'sp27-demo:set-guide',
+      active: guideMode,
+      restart: guideMode,
+    });
+  }, [guideMode, postToDemo]);
+
+  // Listen once for ready / tab / locale / guide updates emitted from inside the Vue Demo iframe
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (
@@ -71,30 +121,96 @@ export function DemoAppView({ locale: propLocale }: DemoAppViewProps) {
       ) {
         return;
       }
-      const data = e.data as { type?: string; tab?: string; locale?: string } | null;
+      const data = e.data as {
+        type?: string;
+        tab?: string;
+        locale?: string;
+        active?: boolean;
+        stepIndex?: number;
+        totalSteps?: number;
+      } | null;
       if (!data || typeof data !== 'object') return;
-      if (data.type === 'sp27-demo:tab-changed' && typeof data.tab === 'string') {
+
+      if (data.type === 'sp27-demo:ready') {
+        iframeReadyRef.current = true;
+        const iframeGuideActive = Boolean(data.active);
+        const iframeLocale: PortalLocale | null =
+          data.locale === 'zh' || data.locale === 'en' ? data.locale : null;
+        const iframeTab: DemoTabId | null =
+          typeof data.tab === 'string' && VALID_TABS.has(data.tab as DemoTabId)
+            ? (data.tab as DemoTabId)
+            : null;
+
+        lastIframeGuideRef.current = iframeGuideActive;
+        lastIframeLocaleRef.current = iframeLocale;
+        lastIframeTabRef.current = iframeTab;
+
+        if (typeof data.stepIndex === 'number' && typeof data.totalSteps === 'number') {
+          setGuideProgress({ stepIndex: data.stepIndex, totalSteps: data.totalSteps });
+        }
+        if (iframeLocale !== localeRef.current) {
+          lastIframeLocaleRef.current = localeRef.current;
+          postToDemo({ type: 'sp27-demo:set-locale', locale: localeRef.current });
+        }
+        if (iframeTab !== demoTabRef.current) {
+          lastIframeTabRef.current = demoTabRef.current;
+          postToDemo({ type: 'sp27-demo:set-tab', tab: demoTabRef.current });
+        }
+        if (guideModeRef.current !== iframeGuideActive) {
+          lastIframeGuideRef.current = guideModeRef.current;
+          postToDemo({
+            type: 'sp27-demo:set-guide',
+            active: guideModeRef.current,
+            restart: guideModeRef.current,
+          });
+        }
+      } else if (data.type === 'sp27-demo:guide-changed') {
+        const nextActive = Boolean(data.active);
+        lastIframeGuideRef.current = nextActive;
+        if (typeof data.stepIndex === 'number' && typeof data.totalSteps === 'number') {
+          setGuideProgress({ stepIndex: data.stepIndex, totalSteps: data.totalSteps });
+        }
+        if (nextActive !== guideModeRef.current) {
+          setGuideModeRef.current(nextActive);
+        }
+      } else if (data.type === 'sp27-demo:tab-changed' && typeof data.tab === 'string') {
         const nextTab = data.tab as DemoTabId;
-        if (VALID_TABS.has(nextTab) && nextTab !== demoTab) {
-          setDemoTab(nextTab);
+        if (VALID_TABS.has(nextTab)) {
+          lastIframeTabRef.current = nextTab;
+          if (nextTab !== demoTabRef.current) {
+            setDemoTabRef.current(nextTab);
+          }
         }
       } else if (
         data.type === 'sp27-demo:locale-changed' &&
-        (data.locale === 'zh' || data.locale === 'en') &&
-        data.locale !== locale
+        (data.locale === 'zh' || data.locale === 'en')
       ) {
-        localeCtx.setLocale(data.locale);
+        const nextLocale = data.locale as PortalLocale;
+        lastIframeLocaleRef.current = nextLocale;
+        if (nextLocale !== localeRef.current) {
+          setLocaleRef.current(nextLocale);
+        }
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [demoTab, locale, localeCtx, setDemoTab]);
+  }, [postToDemo]);
 
   const handleResetDemo = () => {
     setResetting(true);
-    postToDemo({ type: 'sp27-demo:reset' });
+    iframeReadyRef.current = false;
+    postToDemo({ type: 'sp27-demo:reset', preserveGuide: guideMode });
     window.setTimeout(() => setResetting(false), 450);
   };
+
+  const handleToggleGuide = () => {
+    setGuideMode(!guideMode);
+  };
+
+  const stepDisplay =
+    guideProgress && guideProgress.totalSteps > 0
+      ? `${guideProgress.stepIndex + 1}/${guideProgress.totalSteps}`
+      : '1/10';
 
   return (
     <div className="h-dvh w-full flex flex-col bg-[#0B0E10] text-[#E6EBEE] overflow-hidden">
@@ -121,6 +237,43 @@ export function DemoAppView({ locale: propLocale }: DemoAppViewProps) {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleGuide}
+            aria-pressed={guideMode}
+            data-testid="portal-demo-guide-toggle"
+            title={
+              guideMode
+                ? isZh
+                  ? '关闭高光聚光灯引导'
+                  : 'Exit Spotlight Guide'
+                : isZh
+                  ? '开启 10 步高光聚光灯引导'
+                  : 'Start 10-Step Spotlight Guide'
+            }
+            className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border font-mono text-[11.5px] transition-colors duration-[220ms] cursor-pointer shrink-0 ${
+              guideMode
+                ? 'border-[#39FF14] bg-[#39FF14] text-[#07090A] font-semibold hover:brightness-105'
+                : 'border-[#24661A] bg-[#0E2210] text-[#8DF56E] font-medium hover:border-[#39FF14]'
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {guideMode
+                ? isZh
+                  ? `Guide ${stepDisplay}`
+                  : `Guide ${stepDisplay}`
+                : isZh
+                  ? 'Guide 引导'
+                  : 'Guide Tour'}
+            </span>
+            {guideMode ? (
+              <span className="hidden sm:inline opacity-80">
+                {isZh ? '· 退出' : '· Exit'}
+              </span>
+            ) : null}
+          </button>
+
           <button
             type="button"
             onClick={localeCtx.toggleLocale}

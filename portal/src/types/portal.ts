@@ -63,8 +63,10 @@ export type PortalSectionId = 'hero' | 'architecture' | 'capabilities' | 'guide'
 export interface PortalNavigationContextValue {
   readonly view: PortalView;
   readonly demoTab: DemoTabId;
+  readonly guideMode: boolean;
+  readonly setGuideMode: (next: boolean) => void;
   readonly setDemoTab: (tab: DemoTabId) => void;
-  readonly openDemo: (tab?: DemoTabId) => void;
+  readonly openDemo: (tab?: DemoTabId, startGuide?: boolean) => void;
   readonly openHome: (sectionId?: PortalSectionId) => void;
 }
 

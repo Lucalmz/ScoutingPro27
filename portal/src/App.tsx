@@ -30,11 +30,41 @@ const VALID_SECTION_IDS = new Set<PortalSectionId>([
   'quickstart',
 ]);
 
+function persistSharedLocale(next: PortalLocale): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem('sp27_portal_locale', next);
+    window.localStorage.setItem('app-locale', next);
+  } catch {
+    // Ignore storage write restrictions
+  }
+}
+
+function clearDemoNavPositions(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith('sp27_nav_pos_')) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.sessionStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
 function getInitialLocale(): PortalLocale {
   if (typeof window === 'undefined') return 'zh';
   try {
     const stored = window.localStorage.getItem('sp27_portal_locale');
     if (stored === 'zh' || stored === 'en') return stored;
+    const appLocale = window.localStorage.getItem('app-locale');
+    if (appLocale === 'zh' || appLocale === 'en') return appLocale;
   } catch {
     // Ignore storage read restrictions
   }
@@ -55,6 +85,7 @@ function getInitialTheme(): PortalTheme {
 interface ParsedHashState {
   readonly view: PortalView;
   readonly demoTab: DemoTabId;
+  readonly guideMode: boolean;
   readonly sectionId: PortalSectionId;
 }
 
@@ -65,16 +96,18 @@ function parsePortalHash(rawHash: string): ParsedHashState {
     const params = queryIdx >= 0 ? new URLSearchParams(cleaned.slice(queryIdx + 1)) : null;
     const rawTab = params?.get('tab') as DemoTabId | null;
     const demoTab: DemoTabId = rawTab && VALID_DEMO_TABS.has(rawTab) ? rawTab : 'scout';
-    return { view: 'demo', demoTab, sectionId: 'hero' };
+    const guideMode = params?.get('guide') === '1' || params?.get('guide') === 'true';
+    return { view: 'demo', demoTab, guideMode, sectionId: 'hero' };
   }
   const maybeSection = cleaned as PortalSectionId;
   const sectionId: PortalSectionId = VALID_SECTION_IDS.has(maybeSection) ? maybeSection : 'hero';
-  return { view: 'home', demoTab: 'scout', sectionId };
+  return { view: 'home', demoTab: 'scout', guideMode: false, sectionId };
 }
 
-function buildDemoHash(tab: DemoTabId): string {
+function buildDemoHash(tab: DemoTabId, guideMode: boolean): string {
   const params = new URLSearchParams();
   if (tab !== 'scout') params.set('tab', tab);
+  if (guideMode) params.set('guide', '1');
   const qs = params.toString();
   return qs ? `#/demo?${qs}` : '#/demo';
 }
@@ -95,31 +128,19 @@ export function App() {
   const [theme, setThemeState] = useState<PortalTheme>(getInitialTheme);
   const [navState, setNavState] = useState<ParsedHashState>(() =>
     typeof window === 'undefined'
-      ? { view: 'home', demoTab: 'scout', sectionId: 'hero' }
+      ? { view: 'home', demoTab: 'scout', guideMode: false, sectionId: 'hero' }
       : parsePortalHash(window.location.hash),
   );
 
   const setLocale = useCallback((next: PortalLocale) => {
     setLocaleState(next);
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem('sp27_portal_locale', next);
-      } catch {
-        // Ignore storage write restrictions
-      }
-    }
+    persistSharedLocale(next);
   }, []);
 
   const toggleLocale = useCallback(() => {
     setLocaleState((prev) => {
       const next: PortalLocale = prev === 'zh' ? 'en' : 'zh';
-      if (typeof window !== 'undefined') {
-        try {
-          window.localStorage.setItem('sp27_portal_locale', next);
-        } catch {
-          // Ignore storage write restrictions
-        }
-      }
+      persistSharedLocale(next);
       return next;
     });
   }, []);
@@ -149,11 +170,12 @@ export function App() {
     });
   }, []);
 
-  const openDemo = useCallback((tab: DemoTabId = 'scout') => {
+  const openDemo = useCallback((tab: DemoTabId = 'scout', startGuide = false) => {
     const safeTab = VALID_DEMO_TABS.has(tab) ? tab : 'scout';
-    setNavState({ view: 'demo', demoTab: safeTab, sectionId: 'hero' });
+    clearDemoNavPositions();
+    setNavState({ view: 'demo', demoTab: safeTab, guideMode: startGuide, sectionId: 'hero' });
     if (typeof window !== 'undefined') {
-      const nextHash = buildDemoHash(safeTab);
+      const nextHash = buildDemoHash(safeTab, startGuide);
       if (window.location.hash !== nextHash) {
         window.history.pushState(null, '', nextHash);
       }
@@ -181,7 +203,7 @@ export function App() {
   const setDemoTab = useCallback((tab: DemoTabId) => {
     const safeTab = VALID_DEMO_TABS.has(tab) ? tab : 'scout';
     setNavState((prev) => {
-      const nextHash = buildDemoHash(safeTab);
+      const nextHash = buildDemoHash(safeTab, prev.guideMode);
       if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
         window.history.replaceState(null, '', nextHash);
       }
@@ -189,9 +211,33 @@ export function App() {
     });
   }, []);
 
+  const setGuideMode = useCallback((next: boolean) => {
+    setNavState((prev) => {
+      const nextHash = buildDemoHash(prev.demoTab, next);
+      if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+      return { ...prev, guideMode: next };
+    });
+  }, []);
+
   useEffect(() => {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+    persistSharedLocale(locale);
   }, [locale]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (
+        (e.key === 'sp27_portal_locale' || e.key === 'app-locale') &&
+        (e.newValue === 'zh' || e.newValue === 'en')
+      ) {
+        setLocaleState((prev) => (prev === e.newValue ? prev : e.newValue as PortalLocale));
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -238,11 +284,13 @@ export function App() {
     () => ({
       view: navState.view,
       demoTab: navState.demoTab,
+      guideMode: navState.guideMode,
+      setGuideMode,
       setDemoTab,
       openDemo,
       openHome,
     }),
-    [navState.view, navState.demoTab, setDemoTab, openDemo, openHome],
+    [navState.view, navState.demoTab, navState.guideMode, setGuideMode, setDemoTab, openDemo, openHome],
   );
 
   const isZh = locale === 'zh';

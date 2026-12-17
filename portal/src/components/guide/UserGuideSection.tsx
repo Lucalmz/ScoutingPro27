@@ -204,7 +204,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => openDemo(m.id)}
+                    onClick={() => openDemo(m.id, false)}
                     className="guide-tab-btn min-h-8 px-2.5 py-1 rounded-md border border-[var(--sp-border)] bg-[var(--secondary)] font-mono text-[11px] text-[var(--text-body)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)] cursor-pointer"
                   >
                     {isZh ? m.labelZh : m.labelEn}
@@ -216,7 +216,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
             <div className="pt-2">
               <button
                 type="button"
-                onClick={() => openDemo('scout')}
+                onClick={() => openDemo('scout', false)}
                 className="guide-action-btn inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-full border border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)] text-sm font-medium hover:opacity-90 cursor-pointer"
               >
                 <Play className="h-4 w-4" aria-hidden="true" />
@@ -227,35 +227,35 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
           </div>
         </div>
 
-        {/* Card B: Demo Boundary & Seed Data Overview */}
+        {/* Card B: 10-Step Spotlight Coach Guide Mode */}
         <div className="double-bezel">
           <div className="double-bezel-inner surface-machined-card p-6 sm:p-7 h-full flex flex-col justify-between gap-5">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <span className="mono-micro-label text-[var(--signal-live-ink)]">
-                  MODE 02 · LOCAL DATA PROVIDER
+                  MODE 02 · 10-STEP SPOTLIGHT COACH
                 </span>
                 <span className="font-mono text-[10.5px] text-[var(--muted-foreground)]">
-                  ZERO SYNC KERNEL
+                  HIGHLIGHT OVERLAY
                 </span>
               </div>
 
               <h3 className="mt-3 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[var(--foreground)] m-0">
-                {isZh ? '底层预置数据供体与模块边界' : 'Seeded Data Provider & Demo Scope'}
+                {isZh ? 'Guide 高光聚光灯引导模式' : 'Interactive Spotlight Guide Mode'}
               </h3>
 
               <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)] m-0">
                 {isZh
-                  ? 'Demo 默认内置 8 支战队、Q1–Q6 赛程、16 条打分记录、Brag Index 审计样本、5 块电池遥测与可交互 3D 机械臂模型；未装载 WebRTC/CRDT 同步内核，AI Copilot / 扫码 / U 盘弹窗改为基础说明。'
-                  : 'Pre-loaded with 8 teams, Q1–Q6 schedule, 16 match records, Brag Index outliers, 5 batteries, and a procedural 3D robot model. WebRTC/CRDT sync is omitted, and AI/QR/USB modals show basic feature overviews.'}
+                  ? '首次上手不知点哪里？在全量原版 Vue 3 工作台上开启 10 步高光条引导：自动切换页签、聚光框选核心控件，并给出清晰的「下一步该干啥」动作提示条，带您走完正赛打分、3D 机械臂、防虚电到蒙特卡洛推演。'
+                  : 'New to ScoutingPro27? Launch the 10-step spotlight highlight bar over the real Vue 3 workbench: auto-switches tabs, frames active controls, and shows clear action cues from live scoring & 3D CAD through Playoff Monte Carlo.'}
               </p>
 
-              <div className="mt-4 grid grid-cols-2 gap-2 text-xs font-mono text-[var(--text-secondary)]">
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono text-[var(--text-secondary)]">
                 <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2">
-                  8 Teams · Q1–Q6 · {isZh ? '可写可改可重置' : 'Editable + Resettable'}
+                  01–05 · {isZh ? '计分 / 展位 / 3D CAD / 防虚电 / 赛程' : 'Scout / Pit / 3D CAD / Battery / Schedule'}
                 </div>
                 <div className="rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2">
-                  {isZh ? '3D CAD + 4 联队推演 + CSV 导出' : '3D CAD + Playoff MC + CSV'}
+                  06–10 · {isZh ? '白板 / OPR / 淘汰赛 / 改单 / AI' : 'Whiteboard / OPR / Playoff / History / AI'}
                 </div>
               </div>
             </div>
@@ -263,7 +263,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
             <div className="pt-2">
               <button
                 type="button"
-                onClick={() => openDemo('pitbox')}
+                onClick={() => openDemo('scout', true)}
                 style={{
                   borderColor: 'var(--signal-live-ink)',
                   backgroundColor: 'var(--signal-live-ink)',
@@ -272,7 +272,7 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                 className="guide-action-btn inline-flex items-center justify-center gap-2 min-h-11 px-5 py-2.5 rounded-full border text-sm font-semibold hover:brightness-105 cursor-pointer"
               >
                 <Compass className="h-4 w-4" aria-hidden="true" />
-                <span>{isZh ? '体验 3D Pit Hub 与电池实验室' : 'Explore 3D Pit Hub'}</span>
+                <span>{isZh ? '开启 10 步高光引导' : 'Start 10-Step Spotlight Guide'}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
