@@ -67,7 +67,8 @@ const FRONTEND_DEMO_OVERRIDES = new Map<string, string>(
 
 function normalizeForCompare(p: string): string {
   const clean = (p.split('?')[0] ?? '').split(path.sep).join('/');
-  return process.platform === 'win32' ? clean.toLowerCase() : clean;
+  // FRONTEND_DEMO_OVERRIDES is keyed in lowercase, so case-fold on every OS (including Linux CI).
+  return clean.toLowerCase();
 }
 
 const normalizedFrontendSrc = normalizeForCompare(frontendSrcDir);
