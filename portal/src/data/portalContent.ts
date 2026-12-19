@@ -92,13 +92,13 @@ export const DEPLOYMENT_MODES: readonly DeploymentModeConfig[] = [
         zh: '无自有云主机费用 · 公共 MQTT WSS + 自带 AI Key / Ollama',
         en: 'Zero server rent · Public MQTT WSS + BYOK AI / local Ollama',
       },
-      bindEndpoint: '127.0.0.1:8080 (JCEF 146) · Physical NIC ICE',
+      bindEndpoint: '127.0.0.1:8080 (JCEF 146) · BindUsingInterfaceIndex NIC',
       portsAndTransport:
-        '50000-50009/UDP (PortMapper) · WSS 8084/8884/8081 · 3.8s VDC',
+        '50000-50009/UDP (UPnP, 198.18.* filtered) · WSS · 3.8s VDC',
       syncAndLatency: '<50 ms Direct P2P · 3-RTT Crystal HLC · 1.5s hostEpoch probe',
       securityGate: {
-        zh: '4 位 SAS (60s) · PBKDF2 100k HMAC · AES-256-GCM · AiUrlGuard SSRF',
-        en: '4-digit SAS (60s) · PBKDF2 100k HMAC · AES-256-GCM · AiUrlGuard SSRF',
+        zh: '4 位 SAS (60s) · PBKDF2 100k HMAC · AES-256-GCM · 零路由表篡改',
+        en: '4-digit SAS (60s) · PBKDF2 100k HMAC · AES-256-GCM · 0 routing edits',
       },
       commandLabel: {
         zh: 'macOS Gatekeeper 首次启动放行命令（Windows 直接运行 .msi）',
@@ -642,8 +642,8 @@ export const QUICKSTART_DISTRIBUTIONS: readonly QuickstartDistributionSpec[] = [
           en: 'Windows (ScoutingPro27-windows-<ver>.msi)',
         },
         description: {
-          zh: '运行 MSI 安装向导；若 SmartScreen 提示「Windows 已保护你的电脑」，点击「更多信息 -> 仍要运行」；首次启动批准 UAC 放行本程序 TCP 8080 与 WebRTC UDP 端口。',
-          en: 'Run the MSI wizard; if SmartScreen prompts "Windows protected your PC", click More info -> Run anyway. Approve UAC once for scoped java.exe/jcef_helper.exe firewall rules (TCP 8080 + UDP edge=yes).',
+          zh: '运行 MSI 安装向导；若 SmartScreen 提示「Windows 已保护你的电脑」，点击「更多信息 -> 仍要运行」；首次启动批准 UAC 仅为 java.exe / jcef_helper.exe 添加 TCP 8080 与 UDP edge=yes 规则，绝不改动路由表，Clash/Sing-box TUN 代理可无感共存。',
+          en: 'Run the MSI wizard; if SmartScreen prompts "Windows protected your PC", click More info -> Run anyway. One-time UAC adds scoped java.exe/jcef_helper.exe rules (TCP 8080 + UDP edge=yes) without touching routing tables, keeping Clash/Sing-box TUN proxies untouched.',
         },
       },
       {

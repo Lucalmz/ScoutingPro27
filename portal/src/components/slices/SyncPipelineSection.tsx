@@ -37,6 +37,86 @@ interface TelemetryLogItem {
   readonly line: LocalizedText;
 }
 
+type TunScenarioId = 'all' | 'tun-proxy' | 'public-wifi' | 'sym-nat';
+
+interface TunBypassLayerSpec {
+  readonly id: string;
+  readonly code: string;
+  readonly title: LocalizedText;
+  readonly body: LocalizedText;
+  readonly specPill: string;
+  readonly activeIn: readonly Exclude<TunScenarioId, 'all'>[];
+}
+
+const TUN_SCENARIO_FILTERS: readonly {
+  readonly id: TunScenarioId;
+  readonly label: LocalizedText;
+}[] = [
+  { id: 'all', label: { zh: '全链路 4 关', en: 'All 4 Guards' } },
+  { id: 'tun-proxy', label: { zh: 'Clash / Sing-box TUN', en: 'Clash / Sing-box TUN' } },
+  { id: 'public-wifi', label: { zh: '公用网络防火墙', en: 'Public Wi-Fi UAC' } },
+  { id: 'sym-nat', label: { zh: '手机 VPN / 对称 NAT', en: 'Mobile VPN / Sym NAT' } },
+];
+
+const TUN_BYPASS_LAYERS: readonly TunBypassLayerSpec[] = [
+  {
+    id: 'uac-firewall',
+    code: 'UAC · SCOPED FIREWALL',
+    title: {
+      zh: '进程限定 UAC 防火墙放行',
+      en: 'Scoped java.exe / jcef_helper.exe Rules',
+    },
+    body: {
+      zh: '首次启动仅申请一次 UAC，为当前 java.exe 与内置 jcef_helper.exe 写入 TCP 8080 及带 edge=yes 的 WebRTC UDP 入站放行；绝不改路由表、InterfaceMetric 或 WeakHost。',
+      en: 'One-time UAC adds inbound Allow rules exclusively for java.exe & jcef_helper.exe (TCP 8080 QR + WebRTC UDP edge=yes). Never alters OS routing tables, InterfaceMetric, or WeakHost.',
+    },
+    specPill: 'edge=yes · 0 Routing / Metric Edits',
+    activeIn: ['public-wifi', 'tun-proxy'],
+  },
+  {
+    id: 'l1-nic-bind',
+    code: 'L1 · CHROMIUM NIC BIND',
+    title: {
+      zh: 'Chromium Socket 级物理网卡直绑',
+      en: 'Physical NIC Socket Binding (JCEF 146)',
+    },
+    body: {
+      zh: 'JCEF 启动注入 WebRTC-BindUsingInterfaceIndex 与 WebRTC-IPv6Default（关闭 mDNS 主机名隐藏），使 libwebrtc (50000-50099/UDP) 直接按物理网卡索引绑定，绕开 TUN 劫持。',
+      en: 'Launches JCEF with WebRTC-BindUsingInterfaceIndex/Enabled & WebRTC-IPv6Default/Enabled (mDNS off), binding 50000-50099/UDP ICE sockets straight to physical NICs.',
+    },
+    specPill: '50000-50099/UDP · Bypass TUN Hijack',
+    activeIn: ['tun-proxy'],
+  },
+  {
+    id: 'l2-adapter-filter',
+    code: 'L2 · TUN FILTER & UPNP',
+    title: {
+      zh: '虚拟网卡过滤 + 热点与 IPv6 保留',
+      en: 'Fake-IP Filter + Hotspot & IPv6 Preservation',
+    },
+    body: {
+      zh: '过滤 wintun、sing-tun、clash、mihomo、198.18.* Fake-IP、wsl 与 tailscale（保留 Wi-Fi Direct 热点），提取物理 IPv4 与 240e/2408/2409 公网 IPv6 并申请 12s UPnP/PCP 映射。',
+      en: 'Drops wintun, sing-tun, clash, mihomo, 198.18.* Fake-IP, wsl & tailscale while keeping Windows Wi-Fi Direct hotspots; maps 50000-50009/UDP via UPnP/NAT-PMP/PCP & ISP IPv6.',
+    },
+    specPill: '198.18.* Filtered · Wi-Fi Direct Kept',
+    activeIn: ['tun-proxy', 'public-wifi'],
+  },
+  {
+    id: 'l3-vdc-drain',
+    code: 'L3 · 3.8S ENCRYPTED TUNNEL',
+    title: {
+      zh: 'VirtualDataChannel 兜底与热切换',
+      en: '3.8s Encrypted Tunnel & startDrain Upgrade',
+    },
+    body: {
+      zh: '若对称型 NAT 或手机全局 VPN 在 3.8s 内阻断 UDP，立即切入经 WSS/MQTT 透传的 ECDH AES-256-GCM 隧道，后台持续探测打通后经 startDrain 零丢包热切回原生 UDP。',
+      en: 'When symmetric carrier NAT or a mobile VPN blocks UDP past 3.8s, traffic switches to an ECDH AES-256-GCM tunnel over WSS/MQTT while silent probes hot-upgrade back via startDrain.',
+    },
+    specPill: 'ECDH AES-256-GCM · Zero-Loss startDrain',
+    activeIn: ['sym-nat'],
+  },
+];
+
 const PIPELINE_MOBILE_STAGES: readonly PipelineMobileStage[] = [
   {
     id: 'edge-client',
@@ -203,6 +283,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
   const sandbox = usePortalSandbox();
   const [logIndex, setLogIndex] = useState(0);
   const [rttStep, setRttStep] = useState(0);
+  const [tunScenario, setTunScenario] = useState<TunScenarioId>('all');
   const svgBaseId = useId().replace(/:/g, '');
   const isZh = locale === 'zh';
   const isDark = theme === 'dark';
@@ -718,13 +799,111 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
         </div>
       </div>
 
-      {/* Coded UI Slice B — Match Cycle & Audit Gantt w/ SVG Bezier Curve */}
+      {/* Coded UI Slice B — Non-Invasive TUN Proxy Bypass & Scoped UAC Firewall */}
+      <div className="mt-7 double-bezel">
+        <div className="double-bezel-inner surface-machined-card overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] bg-[var(--secondary)]/90 px-4 sm:px-6 py-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="mono-micro-label text-[var(--text-secondary)]">
+                {isZh
+                  ? 'SLICE B · 三层无损 TUN 代理绕行与 UAC 放行'
+                  : 'SLICE B · NON-INVASIVE TUN BYPASS & UAC'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--signal-live-ink)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-live)]" aria-hidden="true" />
+                <span>{isZh ? '代理软件不断网 · 零路由表修改' : '0 Routing / Metric Edits'}</span>
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-label={isZh ? '筛选绕行场景' : 'Filter traversal scenario'}
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {TUN_SCENARIO_FILTERS.map((scenario) => {
+                const isSelected = tunScenario === scenario.id;
+                return (
+                  <button
+                    key={scenario.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setTunScenario(scenario.id)}
+                    className={`min-h-8 rounded-md border px-2.5 py-1 font-mono text-[11px] slice-transition-card cursor-pointer ${
+                      isSelected
+                        ? 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] text-[var(--signal-live-ink)] font-medium'
+                        : 'border-[var(--sp-border)] bg-[var(--card)] text-[var(--text-secondary)] hover:text-[var(--foreground)] hover:border-[var(--sp-border-strong)]'
+                    }`}
+                  >
+                    {pickLocalized(scenario.label, locale)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-[var(--card)]/75 p-4 sm:p-6">
+            <p className="text-[13px] sm:text-sm leading-relaxed text-[var(--text-secondary)] max-w-[82ch] m-0 mb-4">
+              {isZh
+                ? '赛场电脑常遇 Windows「公用网络」拦截入站 UDP 与 Clash / Mihomo / Sing-box 等 TUN 虚拟网卡劫持默认路由（198.18.* Fake-IP）。主机端通过受限 UAC 规则与三层物理网卡直绑机制，在不触动系统路由表与代理软件的前提下完成 WebRTC 打洞与热点扫码。'
+                : 'Arena laptops routinely hit two blockers: Windows Public Wi-Fi dropping inbound UDP, and Clash / Mihomo / Sing-box TUN virtual adapters hijacking default routes (198.18.* Fake-IP). ScoutingPro27 pairs scoped UAC rules with three non-invasive bypass layers so P2P hole-punching succeeds without touching your proxy or OS routing table.'}
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+              {TUN_BYPASS_LAYERS.map((layer) => {
+                const isEngaged =
+                  tunScenario === 'all' || layer.activeIn.includes(tunScenario);
+                return (
+                  <article
+                    key={layer.id}
+                    className={`rounded-xl border p-4 flex flex-col justify-between gap-3 slice-transition-card shadow-[inset_0_1px_0_var(--specular-highlight)] min-w-0 ${
+                      isEngaged
+                        ? tunScenario === 'all'
+                          ? 'border-[var(--sp-border-strong)] bg-[var(--secondary)]/90 opacity-100'
+                          : 'border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] opacity-100'
+                        : 'border-[var(--sp-border-subtle)] bg-[var(--secondary)]/45 opacity-55'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`mono-micro-label ${
+                            tunScenario !== 'all' && isEngaged
+                              ? 'text-[var(--signal-live-ink)]'
+                              : 'text-[var(--muted-foreground)]'
+                          }`}
+                        >
+                          {layer.code}
+                        </span>
+                        {tunScenario !== 'all' && isEngaged ? (
+                          <span className="h-1.5 w-1.5 rounded-full bg-[var(--signal-live)] shrink-0" aria-hidden="true" />
+                        ) : null}
+                      </div>
+                      <h3 className="mt-2 text-[14.5px] font-medium tracking-[-0.01em] text-[var(--foreground)] m-0">
+                        {pickLocalized(layer.title, locale)}
+                      </h3>
+                      <p className="mt-2 text-[12.5px] leading-relaxed text-[var(--text-secondary)] m-0">
+                        {pickLocalized(layer.body, locale)}
+                      </p>
+                    </div>
+
+                    <div className="rounded-md border border-[var(--sp-border)] bg-[var(--card)]/90 px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--text-body)] break-words leading-snug">
+                      {layer.specPill}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Coded UI Slice C — Match Cycle & Audit Gantt w/ SVG Bezier Curve */}
       <div className="mt-7 double-bezel">
         <div className="double-bezel-inner surface-machined-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--sp-border)] bg-[var(--secondary)]/90 px-4 sm:px-6 py-3">
             <div className="flex items-center gap-3">
               <span className="mono-micro-label text-[var(--text-secondary)]">
-                {isZh ? 'SLICE B · 赛事周期与审计甘特切片' : 'SLICE B · MATCH CYCLE & AUDIT GANTT'}
+                {isZh ? 'SLICE C · 赛事周期与审计甘特切片' : 'SLICE C · MATCH CYCLE & AUDIT GANTT'}
               </span>
             </div>
             <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-secondary)]">
