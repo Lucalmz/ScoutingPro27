@@ -114,7 +114,7 @@
 
 ## 二、 宿主机安全边界、穿透原理与容灾机制
 
-> 交互式同步流水线、核心业务能力（SP-NP OPR、Rule A215、27 函数同构公式、淘汰赛蒙特卡洛、Pit Hub 3D CAD 与电池实验室、AI Ask/Turbo/语音、战术白板）请前往 **[官方网站](https://scoutingpro27.pages.dev/#capabilities)** 或 **[在线 Demo](https://scoutingpro27.pages.dev/#/demo)** 直观体验；以下聚焦官网未展开的底层安全边界与容灾机理。
+> 交互式同步流水线、三层 TUN 代理绕行概览与核心业务能力请前往 **[官方网站](https://scoutingpro27.pages.dev/#architecture)** 或 **[在线 Demo](https://scoutingpro27.pages.dev/#/demo)** 直观体验；以下进一步拆解底层宿主机安全边界、系统级网络穿透参数与容灾机理。
 
 ### 2.1 桌面端 `localhost` 通信边界与局域网 `:8080` 监听策略
 

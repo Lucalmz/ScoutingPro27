@@ -114,7 +114,7 @@ Under 3,000-person congested venue Wi-Fi, RF restrictions, and cross-carrier NAT
 
 ## 2. Host Security, Network Traversal & Failover Architecture
 
-> Interactive subsystem showcases (SP-NP OPR, Rule A215, 27-function isomorphic AST formulas, Playoff Monte Carlo, Pit Hub 3D CAD & Battery Lab, AI Ask/Turbo/Voice, and Tactical Whiteboard) are demonstrated on the **[Official Portal](https://scoutingpro27.pages.dev/#capabilities)** and documented in **[CONTRACT.md](CONTRACT.md)**. Below are the underlying host boundary, NAT traversal, and disaster-recovery mechanics.
+> Interactive subsystem showcases and the 3-layer TUN bypass overview live on the **[Official Portal](https://scoutingpro27.pages.dev/#architecture)**, with full API specs in **[CONTRACT.md](CONTRACT.md)**. Below are the underlying host security boundaries, OS-level traversal flags, and disaster-recovery mechanics.
 
 ### 2.1 Desktop `localhost` Boundary vs. LAN `:8080` Onboarding
 
