@@ -2,6 +2,7 @@ import { ArrowUpRight } from 'lucide-react';
 import brandIconUrl from '@/assets/brand/icon.svg';
 import '@/components/guide/guide.css';
 import { VERIFIED_PORTAL_LINKS } from '@/data/portalContent';
+import { useLatestRelease } from '@/hooks/useLatestRelease';
 import {
   PORTAL_MOTTO,
   PORTAL_NAV_ITEMS,
@@ -16,15 +17,20 @@ import {
 export function PortalFooter({ locale }: PortalSectionProps) {
   const isZh = locale === 'zh';
   const { openHome, openDemo } = usePortalNavigation();
+  const { release } = useLatestRelease();
 
+  const releasesSuffix = release ? ` (${release.tagName})` : '';
   const docLinks = [
     {
       label: { zh: 'GitHub 开源仓库', en: 'GitHub Repository' },
       href: VERIFIED_PORTAL_LINKS.githubRepo,
     },
     {
-      label: { zh: 'Releases 安装包', en: 'Release Installers' },
-      href: VERIFIED_PORTAL_LINKS.githubReleases,
+      label: {
+        zh: `Releases 安装包${releasesSuffix}`,
+        en: `Release Installers${releasesSuffix}`,
+      },
+      href: release?.releaseUrl ?? VERIFIED_PORTAL_LINKS.githubReleases,
     },
     {
       label: { zh: '看台 Cloud PWA', en: 'Hosted Cloud PWA' },

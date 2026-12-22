@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, URL } from 'node:url';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
 
 const portalSrcDir = fileURLToPath(new URL('./src', import.meta.url));
+const portalCloudflareDir = path.resolve(portalSrcDir, '../cloudflare');
 const portalDemoDir = path.join(portalSrcDir, 'demo');
 const frontendSrcDir = path.resolve(portalSrcDir, '../../frontend/src');
 const frontendPublicDir = path.resolve(portalSrcDir, '../../frontend/public');
@@ -202,11 +203,90 @@ function sp27ContextualAliasPlugin(): Plugin {
   };
 }
 
+/**
+ * Mirrors the Cloudflare Pages `_worker.js` release proxy inside Vite dev server
+ * and emits `_worker.js` + `_routes.json` directly into `dist/` on build without
+ * polluting shared `../../frontend/public`.
+ */
+function sp27CloudflareReleasePlugin(): Plugin {
+  const workerPath = path.join(portalCloudflareDir, '_worker.js');
+  const routesPath = path.join(portalCloudflareDir, '_routes.json');
+
+  return {
+    name: 'sp27-cloudflare-release',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const rawUrl = req.url ?? '';
+        const pathname = rawUrl.split('?')[0] ?? '';
+        if (pathname !== '/api/latest-release' && !pathname.startsWith('/api/download/')) {
+          return next();
+        }
+
+        try {
+          const mtimeMs = fs.statSync(workerPath).mtimeMs;
+          const workerMod = (await import(`${pathToFileURL(workerPath).href}?t=${mtimeMs}`)) as {
+            default: {
+              fetch: (
+                request: Request,
+                env: { GITHUB_TOKEN?: string },
+                ctx: { waitUntil: (promise: Promise<unknown>) => void },
+              ) => Promise<Response>;
+            };
+          };
+
+          const host = req.headers.host ?? '127.0.0.1';
+          const requestUrl = `http://${host}${rawUrl}`;
+          const webHeaders = new Headers();
+          for (const [key, value] of Object.entries(req.headers)) {
+            if (typeof value === 'string') {
+              webHeaders.set(key, value);
+            } else if (Array.isArray(value)) {
+              webHeaders.set(key, value.join(', '));
+            }
+          }
+
+          const webReq = new Request(requestUrl, {
+            method: req.method ?? 'GET',
+            headers: webHeaders,
+          });
+          const webRes = await workerMod.default.fetch(
+            webReq,
+            { GITHUB_TOKEN: process.env.GITHUB_TOKEN },
+            { waitUntil() {} },
+          );
+
+          res.statusCode = webRes.status;
+          webRes.headers.forEach((value, key) => {
+            res.setHeader(key, value);
+          });
+
+          if ((req.method ?? 'GET').toUpperCase() === 'HEAD') {
+            res.end();
+            return;
+          }
+          const bodyBuffer = Buffer.from(await webRes.arrayBuffer());
+          res.end(bodyBuffer);
+        } catch (err) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ error: 'dev_worker_error', message: String(err) }));
+        }
+      });
+    },
+    writeBundle(options) {
+      const outDir = options.dir ?? path.resolve(portalSrcDir, '../dist');
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.copyFileSync(workerPath, path.join(outDir, '_worker.js'));
+      fs.copyFileSync(routesPath, path.join(outDir, '_routes.json'));
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   publicDir: frontendPublicDir,
   tsconfig: portalTsconfigPath,
-  plugins: [sp27ContextualAliasPlugin(), react(), vue(), tailwindcss()],
+  plugins: [sp27CloudflareReleasePlugin(), sp27ContextualAliasPlugin(), react(), vue(), tailwindcss()],
   worker: {
     format: 'es',
     plugins: () => [sp27ContextualAliasPlugin()],

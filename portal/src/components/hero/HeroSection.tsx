@@ -1,7 +1,8 @@
-import { ArrowDownRight, Compass, Play } from 'lucide-react';
+import { ArrowDownRight, Compass, Download, Play } from 'lucide-react';
 import { EcosystemMarquee } from '@/components/hero/EcosystemMarquee';
 import { HeroWebGLCanvas } from '@/components/hero/HeroWebGLCanvas';
 import { StarBorderButton } from '@/components/hero/StarBorderButton';
+import { formatReleaseSize, useLatestRelease } from '@/hooks/useLatestRelease';
 import { PORTAL_MOTTO, usePortalNavigation, usePortalTheme, type PortalLocale } from '@/types/portal';
 
 export interface HeroSectionProps {
@@ -13,6 +14,28 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
   const isZh = locale === 'zh';
   const { theme } = usePortalTheme();
   const { openDemo } = usePortalNavigation();
+  const { release, platform } = useLatestRelease();
+
+  const windowsAsset = release?.assets.windows ?? null;
+  const macAsset = release?.assets.macArm64 ?? null;
+  const recommendedAsset =
+    platform === 'windows' ? windowsAsset : platform === 'mac' ? macAsset : null;
+  const recommendedSize = recommendedAsset ? formatReleaseSize(recommendedAsset.size) : '';
+  const recommendedLabel = (() => {
+    if (platform === 'windows' && windowsAsset) {
+      return isZh
+        ? `下载 Windows 版 (.msi${recommendedSize ? ` · ${recommendedSize}` : ''})`
+        : `Download Windows (.msi${recommendedSize ? ` · ${recommendedSize}` : ''})`;
+    }
+    if (platform === 'mac' && macAsset) {
+      return isZh
+        ? `下载 macOS Apple Silicon (.dmg${recommendedSize ? ` · ${recommendedSize}` : ''})`
+        : `Download macOS Apple Silicon (.dmg${recommendedSize ? ` · ${recommendedSize}` : ''})`;
+    }
+    return isZh ? '查看全部安装包' : 'All Installers';
+  })();
+  const recommendedHref = recommendedAsset ? recommendedAsset.url : (release?.releaseUrl ?? '#quickstart');
+  const isExternalFallback = !recommendedAsset && Boolean(release?.releaseUrl);
 
   return (
     <section
@@ -24,7 +47,7 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
       <HeroWebGLCanvas theme={theme} />
 
       {/* Center Stage Typography & Primary Action */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-5 sm:px-8 lg:px-14 py-12 sm:py-16">
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-3 sm:px-5 lg:px-8 py-12 sm:py-16">
         <p className="mb-5 font-mono italic text-[16px] sm:text-[18px] tracking-[0.02em] text-[var(--signal-live-ink)]">
           &ldquo;{PORTAL_MOTTO}&rdquo;
         </p>
@@ -32,15 +55,15 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
         <h1
           id="hero-heading"
           tabIndex={-1}
-          className={`max-w-5xl text-[clamp(2rem,4.6vw,4.5rem)] tracking-[-0.025em] font-medium outline-none ${
-            isZh ? 'leading-[1.04]' : 'leading-[0.92]'
+          className={`w-full max-w-[1280px] text-[clamp(1.75rem,3.6vw,3.5rem)] tracking-[-0.025em] font-medium outline-none ${
+            isZh ? 'leading-[1.14]' : 'leading-[1.08]'
           }`}
         >
           <span className="block text-[var(--foreground)]">
-            {isZh ? '无云端离线侦察。' : 'Zero-cloud scouting.'}
+            {isZh ? '关键时刻，精准可靠。' : 'Exact when it counts.'}
           </span>
-          <span className="block mt-1.5 heading-metallic-line">
-            {isZh ? '全队终端点对点合流。' : 'Every device merges in motion.'}
+          <span className="block mt-1.5 pb-[0.08em] heading-metallic-line">
+            {isZh ? '零云端侦察，无需懂技术即刻上手。' : '0-cloud scouting with no tech skills needed.'}
           </span>
         </h1>
 
@@ -69,6 +92,47 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
           >
             <span>{isZh ? '深入核心架构' : 'Inspect architecture'}</span>
             <ArrowDownRight className="h-4 w-4 text-[var(--signal-live-ink)]" aria-hidden="true" />
+          </a>
+        </div>
+
+        {/* Compact zero-CLS latest release strip synced via Cloudflare Pages edge cache */}
+        <div className="mt-5 min-h-9 inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 rounded-full border border-[var(--sp-border)] bg-[var(--card)]/85 px-3.5 py-1.5 text-[12px] shadow-[inset_0_1px_0_var(--specular-highlight)] backdrop-blur-sm">
+          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[var(--signal-live-ink)] whitespace-nowrap">
+            <span className="relative inline-flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
+              <span className="signal-dot-ring absolute inset-0 rounded-full" />
+              <span className="signal-dot-core relative h-1.5 w-1.5 rounded-full" />
+            </span>
+            <span>
+              {release
+                ? release.tagName
+                : isZh
+                  ? '桌面主机安装包'
+                  : 'Desktop Host Installers'}
+            </span>
+          </span>
+
+          <span className="h-3 w-px bg-[var(--sp-border-strong)]" aria-hidden="true" />
+
+          <a
+            href={recommendedHref}
+            {...(isExternalFallback ? { target: '_blank', rel: 'noopener noreferrer' } : { rel: 'noopener noreferrer' })}
+            className="inline-flex items-center gap-1.5 font-medium text-[var(--foreground)] hover:text-[var(--signal-live-ink)] transition-[color] duration-[220ms] ease-out no-underline whitespace-nowrap"
+          >
+            {recommendedAsset ? (
+              <Download className="h-3.5 w-3.5 shrink-0 text-[var(--signal-live-ink)]" aria-hidden="true" />
+            ) : null}
+            <span>{recommendedLabel}</span>
+          </a>
+
+          <span className="text-[var(--muted-foreground)]" aria-hidden="true">
+            ·
+          </span>
+
+          <a
+            href="#quickstart"
+            className="font-mono text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--foreground)] transition-[color] duration-[220ms] ease-out no-underline whitespace-nowrap"
+          >
+            {isZh ? '全部平台' : 'All platforms'}
           </a>
         </div>
       </div>

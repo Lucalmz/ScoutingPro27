@@ -8,6 +8,7 @@ import {
   VERIFIED_PORTAL_LINKS,
   type QuickstartDistributionSpec,
 } from '@/data/portalContent';
+import { formatReleaseDate, formatReleaseSize, useLatestRelease } from '@/hooks/useLatestRelease';
 import { pickLocalized, usePortalTheme, type PortalSectionProps, type PortalTheme } from '@/types/portal';
 
 type DistributionId = QuickstartDistributionSpec['id'];
@@ -352,12 +353,44 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
   const isZh = locale === 'zh';
   const baseId = useId();
   const { theme } = usePortalTheme();
+  const { release, platform } = useLatestRelease();
   const [selectedDist, setSelectedDist] = useState<DistributionId>('installer');
 
   const activeDist =
     QUICKSTART_DISTRIBUTIONS.find((d) => d.id === selectedDist) ??
     QUICKSTART_DISTRIBUTIONS[0]!;
   const distIds = QUICKSTART_DISTRIBUTIONS.map((d) => d.id);
+
+  const windowsAsset = release?.assets.windows ?? null;
+  const macAsset = release?.assets.macArm64 ?? null;
+  const releaseDateText = formatReleaseDate(release?.publishedAt ?? null, locale);
+
+  const primaryCta = (() => {
+    if (release && platform === 'windows' && windowsAsset) {
+      return {
+        label: isZh
+          ? `下载 Windows ${release.tagName} (.msi)`
+          : `Download Windows ${release.tagName} (.msi)`,
+        href: windowsAsset.url,
+        direct: true,
+      };
+    }
+    if (release && platform === 'mac' && macAsset) {
+      return {
+        label: isZh
+          ? `下载 macOS ${release.tagName} (.dmg)`
+          : `Download macOS ${release.tagName} (.dmg)`,
+        href: macAsset.url,
+        direct: true,
+      };
+    }
+    const suffix = release ? ` (${release.tagName})` : '';
+    return {
+      label: isZh ? `下载桌面安装包${suffix}` : `Download Releases${suffix}`,
+      href: release?.releaseUrl ?? VERIFIED_PORTAL_LINKS.githubLatestRelease,
+      direct: false,
+    };
+  })();
 
   return (
     <section
@@ -408,13 +441,19 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
             <StarBorderButton
-              href={VERIFIED_PORTAL_LINKS.githubReleases}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={primaryCta.href}
+              {...(primaryCta.direct
+                ? { rel: 'noopener noreferrer' }
+                : { target: '_blank', rel: 'noopener noreferrer' })}
               size="md"
             >
-              <span>{isZh ? '下载桌面安装包' : 'Download Releases'}</span>
-              <ArrowUpRight className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
+              {primaryCta.direct ? (
+                <Download className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
+              ) : null}
+              <span className="tabular-nums">{primaryCta.label}</span>
+              {!primaryCta.direct ? (
+                <ArrowUpRight className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
+              ) : null}
             </StarBorderButton>
 
             <a
@@ -475,8 +514,25 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
                 })}
               </div>
 
-              <span className="mono-micro-label text-[var(--muted-foreground)]">
-                {activeDist.microBadge}
+              <span className="mono-micro-label text-[var(--muted-foreground)] tabular-nums inline-flex flex-wrap items-center gap-2">
+                {activeDist.id === 'installer' && release ? (
+                  <>
+                    <span className="text-[var(--signal-live-ink)]">
+                      {`LATEST ${release.tagName}${releaseDateText ? ` · ${releaseDateText}` : ''}`}
+                    </span>
+                    <a
+                      href={release.releaseUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 text-[var(--text-secondary)] hover:text-[var(--foreground)] transition-[color] duration-[220ms] ease-out no-underline"
+                    >
+                      <span>{isZh ? '更新日志' : 'Release notes'}</span>
+                      <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  </>
+                ) : (
+                  activeDist.microBadge
+                )}
               </span>
             </div>
 
@@ -497,42 +553,78 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                {activeDist.items.map((item) => (
-                  <article
-                    key={item.id}
-                    className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[inset_0_1px_0_var(--specular-highlight)] min-w-0"
-                  >
-                    <div>
-                      <div className="mono-micro-label text-[var(--muted-foreground)]">{item.badge}</div>
-                      <h4 className="mt-2 text-[15px] font-medium text-[var(--foreground)] m-0">
-                        {pickLocalized(item.title, locale)}
-                      </h4>
-                      <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)] m-0">
-                        {pickLocalized(item.description, locale)}
-                      </p>
-                    </div>
+                {activeDist.items.map((item) => {
+                  const isWinCard = item.id === 'win-msi';
+                  const isMacCard = item.id === 'mac-dmg-settings';
+                  const cardAsset = isWinCard ? windowsAsset : isMacCard ? macAsset : null;
+                  const cardSize = cardAsset ? formatReleaseSize(cardAsset.size) : '';
+                  const cardTitle =
+                    isWinCard && release
+                      ? `Windows (${windowsAsset?.name ?? `ScoutingPro27-windows-${release.version}.msi`})`
+                      : pickLocalized(item.title, locale);
 
-                    {item.command ? (
-                      <div className="space-y-2 min-w-0">
-                        <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 min-w-0">
-                          <code className="min-w-0 flex-1 font-mono text-[11.5px] text-[var(--foreground)] overflow-x-auto whitespace-nowrap">
-                            {item.command}
-                          </code>
-                          <CopyCommandButton
-                            value={item.command}
-                            locale={locale}
-                            compact
-                          />
-                        </div>
-                        {item.note ? (
-                          <div className="font-mono text-[11px] text-[var(--muted-foreground)] break-words">
-                            {pickLocalized(item.note, locale)}
-                          </div>
-                        ) : null}
+                  return (
+                    <article
+                      key={item.id}
+                      className="rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-[inset_0_1px_0_var(--specular-highlight)] min-w-0"
+                    >
+                      <div>
+                        <div className="mono-micro-label text-[var(--muted-foreground)]">{item.badge}</div>
+                        <h4 className="mt-2 text-[15px] font-medium text-[var(--foreground)] m-0 break-all sm:break-words">
+                          {cardTitle}
+                        </h4>
+                        <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)] m-0">
+                          {pickLocalized(item.description, locale)}
+                        </p>
                       </div>
-                    ) : null}
-                  </article>
-                ))}
+
+                      {isWinCard || isMacCard ? (
+                        <a
+                          href={cardAsset?.url ?? VERIFIED_PORTAL_LINKS.githubLatestRelease}
+                          {...(cardAsset
+                            ? { rel: 'noopener noreferrer' }
+                            : { target: '_blank', rel: 'noopener noreferrer' })}
+                          className="guide-action-btn inline-flex items-center justify-center gap-2 min-h-10 px-3.5 py-2 rounded-lg border border-[var(--sp-border-strong)] bg-[var(--card)] text-[13px] font-medium text-[var(--foreground)] hover:border-[var(--signal-live-border)] hover:text-[var(--signal-live-ink)] no-underline tabular-nums"
+                        >
+                          {cardAsset ? (
+                            <Download className="h-3.5 w-3.5 shrink-0 text-[var(--signal-live-ink)]" aria-hidden="true" />
+                          ) : (
+                            <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[var(--signal-live-ink)]" aria-hidden="true" />
+                          )}
+                          <span>
+                            {isWinCard
+                              ? isZh
+                                ? `下载 Windows .msi${cardSize ? ` · ${cardSize}` : ''}`
+                                : `Download Windows .msi${cardSize ? ` · ${cardSize}` : ''}`
+                              : isZh
+                                ? `下载 macOS .dmg${cardSize ? ` · ${cardSize}` : ''}`
+                                : `Download macOS .dmg${cardSize ? ` · ${cardSize}` : ''}`}
+                          </span>
+                        </a>
+                      ) : null}
+
+                      {item.command ? (
+                        <div className="space-y-2 min-w-0">
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--card)] px-3 py-2 min-w-0">
+                            <code className="min-w-0 flex-1 font-mono text-[11.5px] text-[var(--foreground)] overflow-x-auto whitespace-nowrap">
+                              {item.command}
+                            </code>
+                            <CopyCommandButton
+                              value={item.command}
+                              locale={locale}
+                              compact
+                            />
+                          </div>
+                          {item.note ? (
+                            <div className="font-mono text-[11px] text-[var(--muted-foreground)] break-words">
+                              {pickLocalized(item.note, locale)}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </article>
+                  );
+                })}
               </div>
             </div>
           </div>

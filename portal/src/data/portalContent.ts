@@ -12,6 +12,7 @@ import type {
 export const VERIFIED_PORTAL_LINKS = {
   githubRepo: 'https://github.com/Lucalmz/ScoutingPro27',
   githubReleases: 'https://github.com/Lucalmz/ScoutingPro27/releases',
+  githubLatestRelease: 'https://github.com/Lucalmz/ScoutingPro27/releases/latest',
   cloudPwa: 'https://lucalmz.github.io/ScoutingPro27/',
   userGuideEn: 'https://github.com/Lucalmz/ScoutingPro27/blob/master/docs/USER_GUIDE.en.md',
   userGuideZh: 'https://github.com/Lucalmz/ScoutingPro27/blob/master/docs/USER_GUIDE.zh.md',
