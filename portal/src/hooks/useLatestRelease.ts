@@ -31,7 +31,7 @@ export interface LatestReleaseData {
   readonly assets: LatestReleaseAssets;
 }
 
-export type VisitorPlatform = 'windows' | 'mac' | 'other';
+export type VisitorPlatform = 'windows' | 'mac-arm64' | 'mac-intel' | 'mac-unknown' | 'other';
 
 export interface LatestReleaseState {
   readonly status: 'loading' | 'ready' | 'fallback';
@@ -42,6 +42,9 @@ export interface LatestReleaseState {
 interface NavigatorWithUAData extends Navigator {
   readonly userAgentData?: {
     readonly platform?: string;
+    readonly getHighEntropyValues?: (
+      hints: string[],
+    ) => Promise<{ readonly architecture?: string; readonly platform?: string }>;
   };
 }
 
@@ -51,19 +54,131 @@ interface CachedReleaseEntry {
 }
 
 /**
- * Detects desktop OS while explicitly excluding mobile browsers (iOS/iPadOS/Android)
- * so phone visitors are never offered a desktop `.dmg` installer as their primary CTA.
+ * Classifies macOS CPU architecture using authoritative UA-CH `architecture` first,
+ * then WebGL unmasked renderer heuristics (for Safari / Firefox without UA-CH).
  */
-export function detectVisitorPlatform(): VisitorPlatform {
-  if (typeof navigator === 'undefined') return 'other';
-  const nav = navigator as NavigatorWithUAData;
-  const ua = nav.userAgent ?? '';
-  if (/iPhone|iPad|iPod|Android/i.test(ua)) return 'other';
+export function classifyMacArch(
+  architecture?: string | null,
+  webglRenderer?: string | null,
+): 'mac-arm64' | 'mac-intel' | 'mac-unknown' {
+  const arch = (architecture ?? '').trim();
+  if (arch) {
+    if (/^arm/i.test(arch)) return 'mac-arm64';
+    if (/^(x86|amd64|intel)/i.test(arch)) return 'mac-intel';
+  }
+  const renderer = (webglRenderer ?? '').trim();
+  if (renderer) {
+    if (/apple\s+(gpu|m[1-9])/i.test(renderer)) return 'mac-arm64';
+    if (/\b(intel|amd|radeon|nvidia)\b/i.test(renderer)) return 'mac-intel';
+  }
+  return 'mac-unknown';
+}
 
-  const platformHint = (nav.userAgentData?.platform ?? nav.platform ?? ua).toLowerCase();
-  if (platformHint.includes('mac')) return 'mac';
+function probeWebGLRenderer(): string | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = (canvas.getContext('webgl') ||
+      canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
+    if (!gl) return null;
+    try {
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      const raw = debugInfo
+        ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+        : gl.getParameter(gl.RENDERER);
+      return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+    } finally {
+      // Why: release the ephemeral probe context immediately so repeated checks never exhaust browser WebGL slots.
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  } catch {
+    return null;
+  }
+}
+
+function resolvePlatformHint(
+  ua: string,
+  platform: string,
+  uaDataPlatform: string,
+  maxTouchPoints: number,
+): 'windows' | 'mac' | 'other' {
+  if (/iPhone|iPad|iPod|Android/i.test(ua)) return 'other';
+  const platformHint = (uaDataPlatform || platform || ua).toLowerCase();
+  // Why: iPadOS desktop-mode Safari reports `MacIntel` with multi-touch support (>1); exclude it from Mac desktop CTAs.
+  if (platformHint.includes('mac')) {
+    return maxTouchPoints > 1 ? 'other' : 'mac';
+  }
   if (platformHint.includes('win')) return 'windows';
   return 'other';
+}
+
+/**
+ * Synchronously detects desktop OS (and macOS architecture via WebGL heuristic when available).
+ * Explicitly excludes mobile browsers (iOS/iPadOS/Android) so phone/tablet visitors are never
+ * offered a desktop `.dmg` installer as their primary CTA.
+ */
+export function detectVisitorPlatform(override?: {
+  readonly userAgent?: string;
+  readonly platform?: string;
+  readonly uaDataPlatform?: string;
+  readonly maxTouchPoints?: number;
+  readonly webglRenderer?: string | null;
+}): VisitorPlatform {
+  if (!override && typeof navigator === 'undefined') return 'other';
+  const nav = typeof navigator !== 'undefined' ? (navigator as NavigatorWithUAData) : undefined;
+  const ua = override?.userAgent ?? nav?.userAgent ?? '';
+  const platform = override?.platform ?? nav?.platform ?? '';
+  const uaDataPlatform = override?.uaDataPlatform ?? nav?.userAgentData?.platform ?? '';
+  const maxTouchPoints = override?.maxTouchPoints ?? nav?.maxTouchPoints ?? 0;
+
+  const base = resolvePlatformHint(ua, platform, uaDataPlatform, maxTouchPoints);
+  if (base !== 'mac') return base;
+
+  const renderer =
+    override && 'webglRenderer' in override ? override.webglRenderer : probeWebGLRenderer();
+  return classifyMacArch(null, renderer);
+}
+
+/**
+ * Asynchronously refines macOS architecture via Chromium UA Client Hints (`architecture`),
+ * falling back to WebGL renderer heuristics on Safari / Firefox or when UA-CH fails.
+ */
+export async function detectVisitorPlatformAsync(override?: {
+  readonly userAgent?: string;
+  readonly platform?: string;
+  readonly uaData?: NavigatorWithUAData['userAgentData'];
+  readonly maxTouchPoints?: number;
+  readonly webglRenderer?: string | null;
+}): Promise<VisitorPlatform> {
+  if (!override && typeof navigator === 'undefined') return 'other';
+  const nav = typeof navigator !== 'undefined' ? (navigator as NavigatorWithUAData) : undefined;
+  const ua = override?.userAgent ?? nav?.userAgent ?? '';
+  const platform = override?.platform ?? nav?.platform ?? '';
+  const uaData = override && 'uaData' in override ? override.uaData : nav?.userAgentData;
+  const uaDataPlatform = uaData?.platform ?? '';
+  const maxTouchPoints = override?.maxTouchPoints ?? nav?.maxTouchPoints ?? 0;
+
+  const base = resolvePlatformHint(ua, platform, uaDataPlatform, maxTouchPoints);
+  if (base !== 'mac') return base;
+
+  let architecture: string | null = null;
+  if (typeof uaData?.getHighEntropyValues === 'function') {
+    try {
+      const entropy = await uaData.getHighEntropyValues(['architecture']);
+      if (typeof entropy?.architecture === 'string' && entropy.architecture.trim()) {
+        architecture = entropy.architecture.trim();
+      }
+    } catch {
+      // Permission-restricted or unsupported browsers fall back to WebGL renderer detection below.
+    }
+  }
+
+  const fromArch = classifyMacArch(architecture, null);
+  if (fromArch !== 'mac-unknown') return fromArch;
+
+  const renderer =
+    override && 'webglRenderer' in override ? override.webglRenderer : probeWebGLRenderer();
+  return classifyMacArch(null, renderer);
 }
 
 export function formatReleaseSize(bytes: number): string {
@@ -220,16 +335,40 @@ async function fetchJsonWithTimeout(url: string, headers: Record<string, string>
   }
 }
 
-// Module-level shared state ensures Hero, Quickstart, and Footer trigger a single network request.
+// Module-level shared state ensures Hero, Quickstart, and Footer trigger a single network request
+// and share a single UA-CH / WebGL platform detection pass.
 let sharedState: { status: 'loading' | 'ready' | 'fallback'; release: LatestReleaseData | null } | null =
   null;
+let sharedPlatform: VisitorPlatform | null = null;
 let inFlightPromise: Promise<void> | null = null;
+let platformInFlightPromise: Promise<void> | null = null;
 const listeners = new Set<() => void>();
+const platformListeners = new Set<(next: VisitorPlatform) => void>();
 
 function notifyListeners(): void {
   for (const listener of listeners) {
     listener();
   }
+}
+
+function notifyPlatformListeners(next: VisitorPlatform): void {
+  for (const listener of platformListeners) {
+    listener(next);
+  }
+}
+
+async function resolvePlatformOnce(): Promise<void> {
+  if (platformInFlightPromise) return platformInFlightPromise;
+  platformInFlightPromise = (async () => {
+    const refined = await detectVisitorPlatformAsync();
+    if (sharedPlatform !== refined) {
+      sharedPlatform = refined;
+      notifyPlatformListeners(refined);
+    }
+  })().finally(() => {
+    platformInFlightPromise = null;
+  });
+  return platformInFlightPromise;
 }
 
 async function loadLatestReleaseOnce(): Promise<void> {
@@ -281,7 +420,12 @@ async function loadLatestReleaseOnce(): Promise<void> {
 }
 
 export function useLatestRelease(): LatestReleaseState {
-  const [platform] = useState<VisitorPlatform>(detectVisitorPlatform);
+  const [platform, setPlatform] = useState<VisitorPlatform>(() => {
+    if (sharedPlatform !== null) return sharedPlatform;
+    const initial = detectVisitorPlatform();
+    sharedPlatform = initial;
+    return initial;
+  });
   const [state, setState] = useState<{
     status: 'loading' | 'ready' | 'fallback';
     release: LatestReleaseData | null;
@@ -301,16 +445,24 @@ export function useLatestRelease(): LatestReleaseState {
         setState(sharedState);
       }
     };
+    const syncPlatform = (next: VisitorPlatform) => {
+      setPlatform(next);
+    };
     listeners.add(sync);
+    platformListeners.add(syncPlatform);
 
     if (sharedState?.status === 'ready') {
       sync();
     } else if (!sharedState || sharedState.status === 'loading') {
       void loadLatestReleaseOnce();
     }
+    if (sharedPlatform === 'mac-unknown' || (sharedPlatform && sharedPlatform.startsWith('mac-'))) {
+      void resolvePlatformOnce();
+    }
 
     return () => {
       listeners.delete(sync);
+      platformListeners.delete(syncPlatform);
     };
   }, []);
 

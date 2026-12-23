@@ -368,6 +368,7 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
   const primaryCta = (() => {
     if (release && platform === 'windows' && windowsAsset) {
       return {
+        kind: 'link' as const,
         label: isZh
           ? `下载 Windows ${release.tagName} (.msi)`
           : `Download Windows ${release.tagName} (.msi)`,
@@ -375,17 +376,27 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
         direct: true,
       };
     }
-    if (release && platform === 'mac' && macAsset) {
+    if (release && platform === 'mac-arm64' && macAsset) {
       return {
+        kind: 'link' as const,
         label: isZh
-          ? `下载 macOS ${release.tagName} (.dmg)`
-          : `Download macOS ${release.tagName} (.dmg)`,
+          ? `下载 macOS Apple Silicon ${release.tagName} (.dmg)`
+          : `Download macOS Apple Silicon ${release.tagName} (.dmg)`,
         href: macAsset.url,
         direct: true,
       };
     }
+    if (platform === 'mac-intel') {
+      return {
+        kind: 'source-tab' as const,
+        label: isZh ? 'Intel Mac：查看源码构建方式' : 'Intel Mac: Build from Source',
+        href: '#quickstart',
+        direct: false,
+      };
+    }
     const suffix = release ? ` (${release.tagName})` : '';
     return {
+      kind: 'link' as const,
       label: isZh ? `下载桌面安装包${suffix}` : `Download Releases${suffix}`,
       href: release?.releaseUrl ?? VERIFIED_PORTAL_LINKS.githubLatestRelease,
       direct: false,
@@ -440,21 +451,36 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-            <StarBorderButton
-              href={primaryCta.href}
-              {...(primaryCta.direct
-                ? { rel: 'noopener noreferrer' }
-                : { target: '_blank', rel: 'noopener noreferrer' })}
-              size="md"
-            >
-              {primaryCta.direct ? (
-                <Download className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
-              ) : null}
-              <span className="tabular-nums">{primaryCta.label}</span>
-              {!primaryCta.direct ? (
-                <ArrowUpRight className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
-              ) : null}
-            </StarBorderButton>
+            {primaryCta.kind === 'source-tab' ? (
+              <StarBorderButton
+                onClick={() => {
+                  setSelectedDist('source');
+                  const tabEl = document.getElementById(`${baseId}-dist-tab-source`);
+                  tabEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  tabEl?.focus({ preventScroll: true });
+                }}
+                size="md"
+              >
+                <Terminal className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
+                <span>{primaryCta.label}</span>
+              </StarBorderButton>
+            ) : (
+              <StarBorderButton
+                href={primaryCta.href}
+                {...(primaryCta.direct
+                  ? { rel: 'noopener noreferrer' }
+                  : { target: '_blank', rel: 'noopener noreferrer' })}
+                size="md"
+              >
+                {primaryCta.direct ? (
+                  <Download className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
+                ) : null}
+                <span className="tabular-nums">{primaryCta.label}</span>
+                {!primaryCta.direct ? (
+                  <ArrowUpRight className="h-4 w-4 text-[var(--signal-live)]" aria-hidden="true" />
+                ) : null}
+              </StarBorderButton>
+            )}
 
             <a
               href={VERIFIED_PORTAL_LINKS.cloudPwa}
@@ -597,8 +623,8 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
                                 ? `下载 Windows .msi${cardSize ? ` · ${cardSize}` : ''}`
                                 : `Download Windows .msi${cardSize ? ` · ${cardSize}` : ''}`
                               : isZh
-                                ? `下载 macOS .dmg${cardSize ? ` · ${cardSize}` : ''}`
-                                : `Download macOS .dmg${cardSize ? ` · ${cardSize}` : ''}`}
+                                ? `下载 Apple Silicon .dmg${cardSize ? ` · ${cardSize}` : ''}`
+                                : `Download Apple Silicon .dmg${cardSize ? ` · ${cardSize}` : ''}`}
                           </span>
                         </a>
                       ) : null}

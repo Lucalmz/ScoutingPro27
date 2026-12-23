@@ -53,6 +53,73 @@ function pickAsset(assets, predicate) {
 }
 
 /**
+ * Validates a single normalized release asset stored in Edge Cache.
+ *
+ * @param {unknown} raw
+ * @returns {{ name: string, url: string, size: number } | null}
+ */
+function validateNormalizedAsset(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const asset = /** @type {Record<string, unknown>} */ (raw);
+  if (
+    typeof asset.name !== 'string' ||
+    asset.name.length === 0 ||
+    typeof asset.url !== 'string' ||
+    !asset.url.startsWith(ALLOWED_DOWNLOAD_PREFIX)
+  ) {
+    return null;
+  }
+  const size = typeof asset.size === 'number' && Number.isFinite(asset.size) && asset.size >= 0
+    ? asset.size
+    : 0;
+  return {
+    name: asset.name,
+    url: asset.url,
+    size,
+  };
+}
+
+/**
+ * Validates the normalized camelCase release payload stored in Cloudflare Edge Cache
+ * (`tagName`, `version`, `publishedAt`, `releaseUrl`, `assets.{windows,macArm64,userGuideEn,userGuideZh}`).
+ *
+ * @param {unknown} raw
+ */
+export function parseNormalizedRelease(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const data = /** @type {Record<string, unknown>} */ (raw);
+  const tagName = typeof data.tagName === 'string' ? data.tagName.trim() : '';
+  const version = typeof data.version === 'string' ? data.version.trim() : '';
+  if (!tagName || !version || !data.assets || typeof data.assets !== 'object') {
+    return null;
+  }
+
+  const publishedAt =
+    typeof data.publishedAt === 'string' && data.publishedAt.trim()
+      ? data.publishedAt.trim()
+      : null;
+  const releaseUrl =
+    typeof data.releaseUrl === 'string' && data.releaseUrl.startsWith(ALLOWED_RELEASE_URL_PREFIX)
+      ? data.releaseUrl
+      : FALLBACK_RELEASES_URL;
+
+  const assets = /** @type {Record<string, unknown>} */ (data.assets);
+  return {
+    tagName,
+    version,
+    publishedAt,
+    releaseUrl,
+    assets: {
+      windows: validateNormalizedAsset(assets.windows),
+      macArm64: validateNormalizedAsset(assets.macArm64),
+      userGuideEn: validateNormalizedAsset(assets.userGuideEn),
+      userGuideZh: validateNormalizedAsset(assets.userGuideZh),
+    },
+  };
+}
+
+/**
  * Normalizes a GitHub Release API payload and enforces official repository download URLs.
  *
  * @param {unknown} raw
@@ -147,7 +214,11 @@ export async function resolveLatestRelease(env, ctx, fetchImpl = fetch) {
     try {
       const cachedResp = await edgeCache.match(cacheKey);
       if (cachedResp && cachedResp.ok) {
-        const parsedCached = parseGithubRelease(await cachedResp.json());
+        // Why: Edge Cache stores our normalized camelCase payload (`tagName`), not raw GitHub snake_case (`tag_name`).
+        // Parsing with `parseNormalizedRelease` restores cross-isolate Edge Cache hits and stale-edge fallback while
+        // still rejecting tampered URLs and tolerating raw GitHub payloads defensively.
+        const cachedJson = await cachedResp.json();
+        const parsedCached = parseNormalizedRelease(cachedJson) ?? parseGithubRelease(cachedJson);
         if (parsedCached) {
           // Use current time only if cached response lacks timestamp metadata so isolate TTL stays bounded.
           const cachedAtHeader = Number(cachedResp.headers.get('X-SP27-Fetched-At'));

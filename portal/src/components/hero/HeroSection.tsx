@@ -19,7 +19,7 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
   const windowsAsset = release?.assets.windows ?? null;
   const macAsset = release?.assets.macArm64 ?? null;
   const recommendedAsset =
-    platform === 'windows' ? windowsAsset : platform === 'mac' ? macAsset : null;
+    platform === 'windows' ? windowsAsset : platform === 'mac-arm64' ? macAsset : null;
   const recommendedSize = recommendedAsset ? formatReleaseSize(recommendedAsset.size) : '';
   const recommendedLabel = (() => {
     if (platform === 'windows' && windowsAsset) {
@@ -27,15 +27,30 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
         ? `下载 Windows 版 (.msi${recommendedSize ? ` · ${recommendedSize}` : ''})`
         : `Download Windows (.msi${recommendedSize ? ` · ${recommendedSize}` : ''})`;
     }
-    if (platform === 'mac' && macAsset) {
+    if (platform === 'mac-arm64' && macAsset) {
       return isZh
         ? `下载 macOS Apple Silicon (.dmg${recommendedSize ? ` · ${recommendedSize}` : ''})`
         : `Download macOS Apple Silicon (.dmg${recommendedSize ? ` · ${recommendedSize}` : ''})`;
     }
+    if (platform === 'mac-intel') {
+      return isZh
+        ? 'Intel Mac：请从源码构建或使用 Cloud PWA'
+        : 'Intel Mac: build from source or Cloud PWA';
+    }
+    if (platform === 'mac-unknown') {
+      return isZh
+        ? 'macOS 仅提供 Apple Silicon (.dmg) · 查看全部'
+        : 'macOS: Apple Silicon (.dmg) only · All options';
+    }
     return isZh ? '查看全部安装包' : 'All Installers';
   })();
-  const recommendedHref = recommendedAsset ? recommendedAsset.url : (release?.releaseUrl ?? '#quickstart');
-  const isExternalFallback = !recommendedAsset && Boolean(release?.releaseUrl);
+  const isMacNonArm = platform === 'mac-intel' || platform === 'mac-unknown';
+  const recommendedHref = recommendedAsset
+    ? recommendedAsset.url
+    : isMacNonArm
+      ? '#quickstart'
+      : (release?.releaseUrl ?? '#quickstart');
+  const isExternalFallback = !recommendedAsset && !isMacNonArm && Boolean(release?.releaseUrl);
 
   return (
     <section
