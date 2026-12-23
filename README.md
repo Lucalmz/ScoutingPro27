@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Season-BIOBUZZ_2026--2027-39FF14?style=for-the-badge&logoColor=black" alt="BIOBUZZ" />
   <img src="https://img.shields.io/badge/CRDT-TinyBase_10_%2B_HLC-8A2BE2?style=for-the-badge" alt="CRDT" />
   <img src="https://img.shields.io/badge/Security-Zero_Trust_%26_ECDSA-00C853?style=for-the-badge&logo=auth0&logoColor=white" alt="Security" />
-  <img src="https://img.shields.io/badge/Tests-1208_Unit_%2B_8_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-1373_Unit_%2B_10_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Vue_3_%2B_Vite_8-35495E?style=for-the-badge&logo=vue.js&logoColor=4FC08D" alt="Vue.js" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
   <img src="https://img.shields.io/badge/H2_%2B_Flyway_V11-003545?style=for-the-badge&logo=databricks&logoColor=white" alt="H2 Database" />
@@ -34,11 +34,16 @@
   <a href="docs/USER_GUIDE.zh.md"><b>中文教程</b></a> ·
   <a href="docs/PIT_HUB_GUIDE.md"><b>Pit Hub Guide</b></a> ·
   <a href="docs/README.md"><b>Docs Index</b></a> ·
-  <a href="CONTRACT.md"><b>CONTRACT.md</b></a>
+  <a href="CONTRACT.md"><b>CONTRACT.md</b></a> ·
+  <a href="https://www.npmjs.com/package/prometheus-sync"><b>prometheus-sync (npm)</b></a>
 </p>
 
 > **Independently conceived, architected, and full-stack developed by students of FIRST Tech Challenge (FTC) Team 27570 B.E.A.R.**  
-> A **Local-First + WebRTC P2P + TinyBase CRDT/HLC collaborative scouting & tactical intelligence platform** built for high-interference, offline/weak-network robotics competition arenas.
+> Right before Alliance Selection under 3,000-device venue Wi-Fi, a spreadsheet stalls or the pit laptop loses power. ScoutingPro27 stores every tap locally, merges peer-to-peer over WebRTC + TinyBase CRDT/HLC without cloud servers, and survives host failures with split-brain-proof `hostEpoch` takeover.
+>
+> **Two tracks, one repository:**
+> - **For Arena Teams (Ready-to-Run)**: Native Windows `.msi` / macOS `.dmg` Host + zero-install bleacher PWA — \$0/yr hosting.
+> - **For Developers (Reusable Kernel)**: Core P2P, HLC clock, and CRDT engine extracted as framework-agnostic [`prometheus-sync@0.2.1`](https://www.npmjs.com/package/prometheus-sync) ([source](https://github.com/Lucalmz/Prometheus-sync-core), `263` kernel tests).
 
 ---
 
@@ -51,7 +56,7 @@ Feature showcases, interactive capability slices, 4-role arena workflows, and de
 | **Official Portal Website** | **[scoutingpro27.pages.dev](https://scoutingpro27.pages.dev/)** | Bilingual (`EN` / `中文`, Dark / Light) interactive product site (Cloudflare Pages): dual-stack sync pipeline (`#architecture`), capability slices (`#capabilities`), deployment topology & 4-role playbooks (`#guide`), and release quickstart (`#quickstart`). |
 | **Interactive Live Demo** | **[scoutingpro27.pages.dev/#/demo](https://scoutingpro27.pages.dev/#/demo)** | **Zero-backend browser sandbox** running the real Vue 3 workbench against pre-seeded BIOBUZZ tournament data (`Scout`, `Pit Scout`, `Pit Hub 3D CAD & Battery Lab`, `Schedule`, `Whiteboard`, `Rankings & AST Formulas`, `Playoff Monte Carlo`, `History`, `Manage`). *Sync kernel is omitted and AI/pairing modals show safe feature overviews.* |
 | **10-Step Spotlight Guide** | **[scoutingpro27.pages.dev/#/demo?guide=1](https://scoutingpro27.pages.dev/#/demo?guide=1)** | Interactive spotlight overlay inside the Live Demo that auto-switches tabs, frames active controls, and guides first-time scouts step-by-step from TeleOp cycle logging to Playoff Monte Carlo. |
-| **Bleacher Cloud PWA** | **[lucalmz.github.io/ScoutingPro27/](https://lucalmz.github.io/ScoutingPro27/)** | **Production offline-first Web/PWA** for bleacher scouts on phones & tablets (GitHub Pages, 126 Workbox precached assets, IndexedDB storage, real TinyBase CRDT + WebRTC P2P sync with your Desktop Host). *In completely internet-free venues, scan the Desktop Host's `:8080` LAN/Hotspot QR instead.* |
+| **Bleacher Cloud PWA** | **[lucalmz.github.io/ScoutingPro27/](https://lucalmz.github.io/ScoutingPro27/)** | **Production offline-first Web/PWA** for bleacher scouts on phones & tablets (GitHub Pages, 148 Workbox precached assets, IndexedDB storage, real TinyBase CRDT + WebRTC P2P sync with your Desktop Host). *In completely internet-free venues, scan the Desktop Host's `:8080` LAN/Hotspot QR instead.* |
 
 ---
 
@@ -62,24 +67,24 @@ Feature showcases, interactive capability slices, 4-role arena workflows, and de
     <td width="50%" align="center">
       <img src="docs/promo/screenshots/10_match_scouting_cycles.jpg" alt="Match Scouting Cycles & Qual/Playoff Input" width="100%" />
       <br />
-      <sub><b>Match Scouting Cycles</b> — High-speed Auto/Teleop cycle logger supporting Qualification &amp; Playoff series</sub>
+      <sub><b>Match Scouting Cycles</b> — Release the score key and the cycle timestamp lands in local TinyBase CRDT across Qual &amp; Playoff series before replicating P2P</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/promo/screenshots/09_rankings_and_ai_copilot.jpg" alt="Rankings Ladder & Docked AI Copilot" width="100%" />
       <br />
-      <sub><b>Rankings Ladder &amp; Docked AI Copilot</b> — Rule A215 advancement status with multi-protocol Ask / Turbo / Voice copilot</sub>
+      <sub><b>Rankings Ladder &amp; Docked AI Copilot</b> — Rule A215 advancement status paired with 25 native AI tools (preflight + Undo) and Gemini Live Duplex 1 / Live 1 / OpenAI Realtime voice</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/promo/screenshots/12_pit_hub_cad_assembly.jpg" alt="Pit Hub 3D CAD Assembly & Pace Telemetry" width="100%" />
       <br />
-      <sub><b>Pit Hub 3D CAD Stage &amp; Countdown</b> — Native 3MF/GLB/FBX subassembly viewer, battery diagnostics &amp; schedule pace telemetry</sub>
+      <sub><b>Pit Hub 3D CAD Stage &amp; Countdown</b> — Local IndexedDB 3MF/GLB/FBX subassemblies (off WebRTC), 5-family battery lab &amp; Median+MAD delay forecast</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/promo/screenshots/14_tactical_whiteboard.jpg" alt="Tactical Whiteboard Multi-Step Chains & Team Intel" width="100%" />
       <br />
-      <sub><b>Tactical Whiteboard</b> — Chained trajectories with step badges, A1–F6 field grid, callout labels &amp; live 4-team alliance telemetry</sub>
+      <sub><b>Tactical Whiteboard</b> — Snap-chained trajectories on an A1–F6 grid with `0.5×/1×/2×` playback to catch mid-field collisions against live 4-team telemetry</sub>
     </td>
   </tr>
 </table>
@@ -107,8 +112,18 @@ Under 3,000-person congested venue Wi-Fi, RF restrictions, and cross-carrier NAT
 | **Blackout Resilience** | **100% Offline + Auto Anti-Entropy Merge** | Spins & fails to save | Fails outside local Wi-Fi | Works, slow manual queue | Total outage offline |
 | **Concurrent Team Edits** | **Cell-Level LWW-HLC + Derived Conflict** | Accidental row overwrites | Whole-record overwrite | Manual merge gaps | Last POST wins |
 | **Host Crash Recovery** | **`hostEpoch` Fencing + Signed Peer Relay** | Account/net lock halts | Host crash halts team | Master failure = rescan | DB outage halts team |
+| **Cross-Season Rule Rewrite** | Requires code & formula updates | **Edit columns in minutes** | Config/script edits | Template edits | **Swap JSON template** |
+| **Zero-Install Host Setup** | 1 laptop runs `.msi` / `.dmg` Host | **Open browser tab** | Dedicated server box | **Print QR sheets** | **Open browser URL** |
 | **Clock & Zero-Trust** | **3-RTT Crystal Clock + ECDH/SAS + ECDSA** | Leaked link vandalism | Plaintext / basic auth | QR easily photographed | Standard HTTPS + login |
-| **Built-In Analytics & Ops** | **SP-NP OPR + A215 + Playoff Monte Carlo + Formula AST + AI Turbo + 3D Pit Hub** | Raw number grid | External scripts needed | External Tableau needed | Basic averages / OPR |
+| **Built-In Analytics & Ops** | **SP-NP OPR + A215 + Playoff Monte Carlo + 27-Func AST + 25 Native AI Tools + 3D Pit Hub** | Raw number grid | External scripts needed | External Tableau needed | Basic averages / OPR |
+
+> ↳ **Why we intentionally lose those two rows:** Generic form builders win on 5-minute season swaps, and SaaS sites skip installing a host binary. We trade both away so a single laptop can enforce `127.0.0.1` H2 durability, run BIOBUZZ-exact Rule A215 `invErf` & Brag Index math offline, and survive sudden power loss with zero monthly server bills.
+
+### Honest Boundaries (The Last 1%)
+
+- **No-rogue-Wi-Fi & zero-WAN arenas**: FTC prohibits unauthorized local routers/hotspots in some venues. If external internet is also dead, phones cannot punch WebRTC holes directly — switch to the built-in **USB / AirDrop `.event` & `.info` folder scan and selective merge** rather than adding a paid cloud server.
+- **iOS WebKit background suspension**: When Safari is backgrounded on an iPhone, WebRTC and Wake Lock pause until the tab returns to focus; local IndexedDB writes remain intact and anti-entropy catches up on resume.
+- **macOS ad-hoc Gatekeeper prompt**: Open-source Apple Silicon `.dmg` builds are ad-hoc signed without an annual Apple Developer fee, so first launch requires one-time approval in **System Settings → Privacy & Security → Open Anyway** (or `xattr -cr`).
 
 ---
 
@@ -133,7 +148,9 @@ WebRTC hole-punching on Windows laptops commonly fails due to **Public Wi-Fi fir
 
 ### 2.3 Dual-Code Isolation & Split-Brain-Proof `hostEpoch` Failover
 
-- **Immutable `inviteCode` vs. Configurable `ftcEventCode`**: `inviteCode` is minted once on event creation from a 32-character unambiguous alphabet excluding `I/O/0/1` ($32^6 = 1,073,741,824$ combinations) and can **never be modified or reassigned** — serving as the room entry key, `SHA-256`/PBKDF2-HMAC signaling salt anchor, and temporary offline stub (`ext_<CODE>` / `evt-<CODE>`) that reparents all 12 local tables and Pit photos into the authoritative UUID on connect. `ftcEventCode` (`PUT /api/events/{id}/ftc-config`) can be freely bound or changed anytime for FTC Events API v2.0 sync without touching room identity.
+- **Dual-Code Isolation & `prometheus-sync@0.2.1` Host Guards**:
+  - `inviteCode` is minted once on event creation from a 32-character unambiguous alphabet excluding `I/O/0/1` ($32^6 = 1,073,741,824$ combinations) and can **never be modified or reassigned** — serving as the room entry key, `SHA-256`/PBKDF2-HMAC signaling salt anchor, and temporary offline stub (`ext_<CODE>` / `evt-<CODE>`) that reparents all 12 local tables and Pit photos into the authoritative UUID on connect. `ftcEventCode` (`PUT /api/events/{id}/ftc-config`) can be freely bound or changed anytime for FTC Events API v2.0 sync without touching room identity.
+  - **Fail-Closed Inbound RBAC & Graceful Shutdown Flush (`0.2.1`)**: `isInboundMessageAuthorized` rejects `CUSTOM_FIELD_UPDATE` / `ASSIGNMENT_UPDATE` on the Host whenever `senderUserId` is missing or differs from `hostId`; `window.__sp27FlushAndDisconnect` flushes dirty CRDT rows (`keepalive: false`) before JCEF tears down H2 (with a `60 KiB` UTF-8 `keepalive` byte guard for normal unloads); boot hydration reconciles higher-version relational rows without resurrecting tombstones; and `AiUrlGuard` enforces SSRF filtering across AI HTTP, WebSocket voice (`gemini-live-duplex-1`, `gemini-live-1`, `gpt-realtime`), and proxy targets.
 - **Control-Plane `hostEpoch` Decoupled from Data-Plane `HLC`**: Only desktop hosts hold `hostEpoch`; `hostEpoch` arbitrates host authority without ever overwriting cell-level HLC timestamps (`CalibratedMonotonicClock`, 3-RTT min-RTT calibration using `performance.now()` and rejecting `>300s` future skew).
 
 ```mermaid
@@ -172,11 +189,11 @@ sequenceDiagram
 
 | Layer | Core Technologies & Responsibilities |
 | :--- | :--- |
-| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9** (`2,030` bilingual keys) + **Workbox PWA** (`126` precached assets) |
-| **CRDT, Sync Kernel & Cryptography (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.1.1** kernel + `scoutingSync` adapters + **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
+| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **motion-v** + **@vueuse/core** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9** (`2,083` bilingual keys) + **Workbox PWA** (`148` precached assets) + scoped View Transitions (`>= 200ms` duration floor, zero native `<select>`) |
+| **CRDT, Sync Kernel & Cryptography (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.2.1** kernel (`263` tests in [`Prometheus-sync-core`](https://github.com/Lucalmz/Prometheus-sync-core)) + `scoutingSync` adapters + **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, `60 KiB` keepalive guard, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **Desktop Host & Container (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146** (custom frameless rounded title bar on Windows; native frame on macOS/Linux) |
-| **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`116` files / `931` tests; sync kernel tests in `prometheus-sync`), **JUnit 5** (`51` classes / `277` tests; JaCoCo `>= 76%` line coverage), **Puppeteer** (`8` E2E suites) |
+| **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM / `AiUrlGuard`** + **Offbynull PortMapper** |
+| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`131` files / `1,077` tests; sync kernel tests in `prometheus-sync`), **JUnit 5** (`53` classes / `296` tests; JaCoCo `>= 76%` line coverage), **Puppeteer** (`10` E2E suites) |
 
 ---
 
@@ -216,17 +233,17 @@ mvn package -DskipTests
 cd frontend
 npm run type-check
 
-# 2. Frontend Vitest unit & component suite (116 test files / 931 tests)
+# 2. Frontend Vitest unit & component suite (131 test files / 1,077 tests)
 npx vitest run
 
-# 3. Backend Maven JUnit 5 suite (51 test classes / 277 tests, incl. Flyway V1-V11, ECDSA & CRDT projection)
+# 3. Backend Maven JUnit 5 suite (53 test classes / 296 tests, incl. Flyway V1-V11, ECDSA, AI Voice & CRDT projection)
 cd ../Backend
 mvn test
 
-# 4. Full-stack multi-node disaster-recovery & interactive E2E suites (all 8 Puppeteer E2E suites)
+# 4. Full-stack multi-node disaster-recovery & interactive E2E suites (all 10 Puppeteer E2E suites)
 cd ../frontend
 npm run test:e2e
-# Or run targeted suites: test:e2e:multi | test:e2e:qr | test:e2e:inbox | test:e2e:interactive | test:e2e:resilience | test:e2e:playoff | test:e2e:pitbox | test:e2e:workflows
+# Or run targeted suites: test:e2e:multi | test:e2e:qr | test:e2e:inbox | test:e2e:interactive | test:e2e:resilience | test:e2e:playoff | test:e2e:pitbox | test:e2e:workflows | test:e2e:devlog | test:e2e:stability
 ```
 
 ---

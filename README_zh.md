@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Season-BIOBUZZ_2026--2027-39FF14?style=for-the-badge&logoColor=black" alt="BIOBUZZ" />
   <img src="https://img.shields.io/badge/CRDT-TinyBase_10_%2B_HLC-8A2BE2?style=for-the-badge" alt="CRDT" />
   <img src="https://img.shields.io/badge/Security-Zero_Trust_%26_ECDSA-00C853?style=for-the-badge&logo=auth0&logoColor=white" alt="Security" />
-  <img src="https://img.shields.io/badge/Tests-1208_Unit_%2B_8_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-1373_Unit_%2B_10_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Vue_3_%2B_Vite_8-35495E?style=for-the-badge&logo=vue.js&logoColor=4FC08D" alt="Vue.js" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
   <img src="https://img.shields.io/badge/H2_%2B_Flyway_V11-003545?style=for-the-badge&logo=databricks&logoColor=white" alt="H2 Database" />
@@ -34,11 +34,16 @@
   <a href="docs/USER_GUIDE.en.md"><b>English Guide</b></a> ·
   <a href="docs/PIT_HUB_GUIDE.md"><b>Pit Hub 指南</b></a> ·
   <a href="docs/README.md"><b>完整文档索引</b></a> ·
-  <a href="CONTRACT.md"><b>CONTRACT.md</b></a>
+  <a href="CONTRACT.md"><b>CONTRACT.md</b></a> ·
+  <a href="https://www.npmjs.com/package/prometheus-sync"><b>prometheus-sync (npm)</b></a>
 </p>
 
 > **由 FIRST Tech Challenge (FTC) Team 27570 B.E.A.R. 独立构思、架构并全栈开发。**  
-> 专为高干扰、弱网/断网机器人赛场打造的 **本地优先（Local-First）+ WebRTC P2P + TinyBase CRDT/HLC 协同侦察与战术决策平台**。
+> 联队选拔前网络拥塞导致表格卡死、主控电脑突发断电让全天记录归零——ScoutingPro27 在每台设备本地零延迟读写，经 WebRTC + TinyBase CRDT/HLC 点对点无云合并，主机宕机后由 `hostEpoch` 围栏防脑裂接管。
+>
+> **双轨定位，一套仓库：**
+> - **面向赛队（「授人以鱼」，开箱即用）**：Windows `.msi` / macOS `.dmg` 桌面主机 + 看台零安装离线 PWA，年云端成本 **0 元**。
+> - **面向开发者（「授人以渔」，低成本复用）**：核心 P2P、HLC 晶振时钟与 CRDT 引擎已抽离为零框架依赖的 [`prometheus-sync@0.2.1`](https://www.npmjs.com/package/prometheus-sync)（[源码仓库](https://github.com/Lucalmz/Prometheus-sync-core)，`263` 项内核单测）。
 
 ---
 
@@ -51,7 +56,7 @@
 | **ScoutingPro27 官方网站** | **[scoutingpro27.pages.dev](https://scoutingpro27.pages.dev/)** | 中英双语 / 深浅色主题交互式项目门户（Cloudflare Pages 托管）：包含双栈同步流水线（`#architecture`）、四大核心能力切片（`#capabilities`）、部署拓扑与四角色工作流（`#guide`）以及安装启动速查（`#quickstart`）。 |
 | **全功能单机交互 Demo** | **[scoutingpro27.pages.dev/#/demo](https://scoutingpro27.pages.dev/#/demo)** | **免安装、免登录的浏览器沙盒**：直接运行原版 Vue 3 工作台与预置 BIOBUZZ 模拟赛事数据，可完整体验正赛采集、Pit 侦察、Pit Hub 3D CAD 与电池防虚电实验、赛程排班、A1–F6 战术白板、SP-NP OPR 排名、淘汰赛蒙特卡洛与 AST 自定义公式。*（Demo 剥离了真实 P2P 同步内核，AI/配对弹窗替换为功能说明。）* |
 | **10 步高光引导体验** | **[scoutingpro27.pages.dev/#/demo?guide=1](https://scoutingpro27.pages.dev/#/demo?guide=1)** | 在原版工作台上启用 **10 步聚光灯引导条**：自动切换页签、框选核心按钮并提示下一步操作，适合首次接触的新队员 3 分钟上手全部模块。 |
-| **看台正式版 Cloud PWA** | **[lucalmz.github.io/ScoutingPro27/](https://lucalmz.github.io/ScoutingPro27/)** | **正式赛场使用的零安装离线 PWA**（GitHub Pages 托管，Workbox 预缓存 126 项静态资源）：支持手机本地 IndexedDB 秒存与真实 TinyBase CRDT + WebRTC P2P 组网同步。*（若场馆完全无外网，手机直接扫码连接电脑主机 `:8080` 热点即可离线拉取。）* |
+| **看台正式版 Cloud PWA** | **[lucalmz.github.io/ScoutingPro27/](https://lucalmz.github.io/ScoutingPro27/)** | **正式赛场使用的零安装离线 PWA**（GitHub Pages 托管，Workbox 预缓存 148 项静态资源）：支持手机本地 IndexedDB 秒存与真实 TinyBase CRDT + WebRTC P2P 组网同步。*（若场馆完全无外网，手机直接扫码连接电脑主机 `:8080` 热点即可离线拉取。）* |
 
 ---
 
@@ -62,24 +67,24 @@
     <td width="50%" align="center">
       <img src="docs/promo/screenshots/10_match_scouting_cycles.jpg" alt="正赛节奏循环采集与资格/淘汰赛切换" width="100%" />
       <br />
-      <sub><b>正赛循环采集器</b> — 支持资格赛与淘汰赛系列赛的自动/手动高速循环计时录入</sub>
+      <sub><b>正赛循环采集器</b> — 松开计分键，资格/淘汰赛循环时间戳即刻写入本地 TinyBase CRDT 并点对点同步</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/promo/screenshots/09_rankings_and_ai_copilot.jpg" alt="天梯排行与侧边 AI 战术副驾驶" width="100%" />
       <br />
-      <sub><b>天梯排行与 AI 战术副驾驶</b> — Rule A215 晋级状态与 Ask / Turbo / 实时语音多协议工作台</sub>
+      <sub><b>天梯排行与 AI 战术副驾驶</b> — Rule A215 晋级状态，内置 25 个原生工具（预检 + 一键回滚）与 Gemini Live Duplex 1 / Live 1 / OpenAI Realtime 语音</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/promo/screenshots/12_pit_hub_cad_assembly.jpg" alt="Pit Hub 备战展台 3D 装配体与赛程遥测" width="100%" />
       <br />
-      <sub><b>Pit Hub 3D 备战展台与倒计时</b> — 原生 3MF/GLB/FBX 子装配体透视、电池台账与赛程延误节奏遥测</sub>
+      <sub><b>Pit Hub 3D 备战展台与倒计时</b> — 模型存本地 IndexedDB（不占 WebRTC 带宽），集成 5 大模型电池诊断与 Median+MAD 延误预测</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/promo/screenshots/14_tactical_whiteboard.jpg" alt="战术白板多步连接路线与四队实时情报" width="100%" />
       <br />
-      <sub><b>战术白板推演工作室</b> — 带序号的多步连续箭头链、A1–F6 场地坐标网格、文字标注与右侧四队实时战力预测</sub>
+      <sub><b>战术白板推演工作室</b> — A1–F6 磁吸序号轨迹链支持 `0.5×/1×/2×` 回放排查撞车，右侧联动四队实时战力预测</sub>
     </td>
   </tr>
 </table>
@@ -107,8 +112,18 @@
 | **断网 / 弱网可用性** | **100% 离线秒存，恢复信号自动反熵合并** | 断网即卡死无法写入 | 脱离同局域网即断联 | 可用，但人工排队扫码慢 | 断网彻底不可用 |
 | **多人并发改同一战队** | **单元格级 LWW-HLC 无损合并 + 双录冲突派生** | 极易滑错行覆盖他人数据 | 粗粒度整行覆盖 | 人工合并易漏单 | 后提交直接覆盖先提交 |
 | **主电脑死机容灾** | **`hostEpoch` 防脑裂接管 + 队友手机签名代传** | 账号或网络异常即停摆 | 主机死机全员停摆 | 汇总机故障需重扫全部码 | 数据库掉线全员停摆 |
+| **跨赛季赛规换代** | 需改代码与公式适配新规则 | **几分钟改表头即用** | 需改配置脚本 | 替换模板 | **改份 JSON 即可沿用** |
+| **主机零安装启动** | 需 1 台电脑装 `.msi` / `.dmg` | **浏览器直接打开** | 需部署专用局域网机 | **打印二维码即用** | **打开网页即用** |
 | **时钟防篡改与零信任** | **3-RTT 晶振单调钟 + ECDH/SAS + ECDSA 签名** | 链接泄露即可被涂改 | 明文或基础口令 | 二维码易被截拍伪造 | 普通 HTTPS + 账密 |
-| **内置赛场决策与备战** | **SP-NP OPR + A215 + 淘汰赛蒙特卡洛 + 公式引擎 + AI Turbo + 3D 备战展台** | 原始数字堆砌不直观 | 需导出外部工具分析 | 需导出 Tableau 二次计算 | 仅基础均分/OPR |
+| **内置赛场决策与备战** | **SP-NP OPR + A215 + 淘汰赛蒙特卡洛 + 27 函数 AST + 25 原生 AI 工具 + 3D 备战展台** | 原始数字堆砌不直观 | 需导出外部工具分析 | 需导出 Tableau 二次计算 | 仅基础均分/OPR |
+
+> ↳ **为什么我们愿意“输”在这两行：** 通用表单赢在换季省事，SaaS 网站省去了装一台主机。我们主动舍弃这两项，换来单机 `127.0.0.1` H2 落盘可靠性、针对 BIOBUZZ 深度内置的 Rule A215 `invErf` 与 Brag 吹牛指数计算，以及整年零云端账单。
+
+### 诚实边界（最后 1% 与物理兜底）
+
+- **禁私建热点且无外网的极端场馆**：部分 FTC 赛场严禁私建局域网；若外网同时彻底断绝，手机无法完成 WebRTC 打洞直连。为此专设**离线文件夹自动扫描与 `.event` / `.info` 按需勾选合并**——宁可保留这一步人工交接，也不引入收费云端。
+- **iOS WebKit 后台挂起**：iPhone 上 Safari 切到后台会暂停 WebRTC 与屏幕常亮，恢复前台后本地 IndexedDB 记录无损且反熵自动补齐。
+- **macOS ad-hoc 签名首次放行**：开源包未购置苹果年费签名证书，首次启动需在 **系统设置 → 隐私与安全性 → 仍要打开** 放行一次（或执行 `xattr -cr`）。
 
 ---
 
@@ -133,7 +148,9 @@
 
 ### 2.3 双码隔离与 `hostEpoch` 防脑裂容灾机制
 
-- **终身不可变 `inviteCode` vs 自由绑定 `ftcEventCode`**：`inviteCode` 在建赛时由剔除 `I/O/0/1` 的 32 字符集生成 6 位大写码（$32^6 = 1,073,741,824$），**全局任何人（含 Host）不可修改或解绑**，同时充当入房口令、`SHA-256`/PBKDF2-HMAC 信令盐值锚点以及离线存根（`ext_<CODE>` / `evt-<CODE>`）原子过户至权威 UUID 的凭证；`ftcEventCode`（`PUT /api/events/{id}/ftc-config`）可随时绑定或清空，仅用于同步 FTC Events API v2.0 官方赛程与 Rule A215 积分。
+- **双码隔离与 `prometheus-sync@0.2.1` 主机加固**：
+  - `inviteCode` 在建赛时由剔除 `I/O/0/1` 的 32 字符集生成 6 位大写码（$32^6 = 1,073,741,824$），**全局任何人（含 Host）不可修改或解绑**，同时充当入房口令、`SHA-256`/PBKDF2-HMAC 信令盐值锚点以及离线存根（`ext_<CODE>` / `evt-<CODE>`）原子过户至权威 UUID 的凭证；`ftcEventCode`（`PUT /api/events/{id}/ftc-config`）可随时绑定或清空，仅用于同步 FTC Events API v2.0 官方赛程与 Rule A215 积分。
+  - **Fail-Closed 入站鉴权与关机刷盘（`0.2.1`）**：`isInboundMessageAuthorized` 在 Host 端拒绝未绑定 `senderUserId` 或非 `hostId` 发出的 `CUSTOM_FIELD_UPDATE` / `ASSIGNMENT_UPDATE`；`window.__sp27FlushAndDisconnect` 在 JCEF 销毁 H2 前以 `keepalive: false` 强制刷盘脏行（常规卸载路径带 `60 KiB` UTF-8 字节守卫）；启动水合对账高版本关系表记录而不复活墓碑；`AiUrlGuard` 对 AI HTTP、实时语音 WebSocket（`gemini-live-duplex-1` / `gemini-live-1` / `gpt-realtime`）及代理主机执行统一 SSRF 拦截。
 - **控制面纪元与数据面 HLC 严格解耦**：仅桌面端允许担任 Host；`hostEpoch` 只裁决唯一合法主机，绝不覆盖单元格级 `HLC` 时间戳（`CalibratedMonotonicClock` 经 3 轮 min-RTT 标定后完全停用 `Date.now()`，仅依赖 `performance.now()` 推进并拒收 `>300s` 未来偏移包）。
 
 ```mermaid
@@ -172,11 +189,11 @@ sequenceDiagram
 
 | 层级 | 核心技术与模块职责 |
 | :--- | :--- |
-| **前端与离线 PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9**（`2,030` 项中英双语全量对齐）+ **Workbox PWA**（`126` 项预缓存） |
-| **CRDT、同步内核与密码学层 (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.1.1** 内核 + `scoutingSync` 适配层 + **TinyBase 10.1** 10 表 `MergeableStore`、`CalibratedMonotonicClock`、WebRTC 分片同步器、Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
+| **前端与离线 PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **motion-v** + **@vueuse/core** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9**（`2,083` 项中英双语全量对齐）+ **Workbox PWA**（`148` 项预缓存）+ 局部 View Transitions（`>= 200ms` 动效下限扫描，零原生 `<select>`） |
+| **CRDT、同步内核与密码学层 (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.2.1** 内核（[`Prometheus-sync-core`](https://github.com/Lucalmz/Prometheus-sync-core) 含 `263` 项单测）+ `scoutingSync` 适配层 + **TinyBase 10.1** 10 表 `MergeableStore`、`CalibratedMonotonicClock`、`60 KiB` keepalive 守卫、WebRTC 分片同步器、Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **主机后端与桌面壳 (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146**（Windows 自定义圆角无边框标题栏 / macOS & Linux 原生窗口） |
-| **存储与网络穿透 (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM** + **Offbynull PortMapper** |
-| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest**（`116` 文件 / `931` 单测；纯同步内核单测迁入 `prometheus-sync`）、**JUnit 5**（`51` 类 / `277` 单测；JaCoCo `>= 76%` 行覆盖率门禁）、**Puppeteer**（`8` 套多节点与交互 E2E） |
+| **存储与网络穿透 (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM / `AiUrlGuard`** + **Offbynull PortMapper** |
+| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest**（`131` 文件 / `1,077` 单测；纯同步内核单测迁入 `prometheus-sync`）、**JUnit 5**（`53` 类 / `296` 单测；JaCoCo `>= 76%` 行覆盖率门禁）、**Puppeteer**（`10` 套多节点与交互 E2E） |
 
 ---
 
@@ -216,17 +233,17 @@ mvn package -DskipTests
 cd frontend
 npm run type-check
 
-# 2. 前端 Vitest 单元测试套件（116 个测试文件 / 931 项单测）
+# 2. 前端 Vitest 单元测试套件（131 个测试文件 / 1,077 项单测）
 npx vitest run
 
-# 3. 后端 Maven JUnit 5 测试套件（51 个测试类 / 277 项单测，覆盖 Flyway V1-V11、零信任验签与 CRDT 脏行投影）
+# 3. 后端 Maven JUnit 5 测试套件（53 个测试类 / 296 项单测，覆盖 Flyway V1-V11、零信任验签、AI 实时语音与 CRDT 脏行投影）
 cd ../Backend
 mvn test
 
-# 4. 全栈多实例容灾与交互 E2E 套件（依次运行全部 8 套 Puppeteer E2E）
+# 4. 全栈多实例容灾与交互 E2E 套件（依次运行全部 10 套 Puppeteer E2E）
 cd ../frontend
 npm run test:e2e
-# 也可按需单独执行：test:e2e:multi | test:e2e:qr | test:e2e:inbox | test:e2e:interactive | test:e2e:resilience | test:e2e:playoff | test:e2e:pitbox | test:e2e:workflows
+# 也可按需单独执行：test:e2e:multi | test:e2e:qr | test:e2e:inbox | test:e2e:interactive | test:e2e:resilience | test:e2e:playoff | test:e2e:pitbox | test:e2e:workflows | test:e2e:devlog | test:e2e:stability
 ```
 
 ---
