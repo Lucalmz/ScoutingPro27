@@ -4,6 +4,9 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { DRAWER_RIGHT } from '@/utils/motion'
 import { detectCadFormatFromName, usePitBoxStore } from '@/stores/pitBox'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useToastStore } from '@/stores/toast'
@@ -1490,13 +1493,21 @@ defineExpose({
         </div>
       </div>
 
-      <CadKinematicsPanel
-        v-if="showDrawer && !fullscreenMode && webglAvailable && pitBoxStore.loadedAssetData"
-        :pick-pivot-active="pickPivotActive"
-        :last-picked-pivot-local="lastPickedPivotLocal"
-        @play-preset="playPosePreset"
-        @toggle-pick-pivot="pickPivotActive = !pickPivotActive"
-      />
+      <MotionPresence>
+        <motion.div
+          v-if="showDrawer && !fullscreenMode && webglAvailable && pitBoxStore.loadedAssetData"
+          key="cad-kinematics-drawer"
+          class="cad-drawer-shell"
+          v-bind="DRAWER_RIGHT"
+        >
+          <CadKinematicsPanel
+            :pick-pivot-active="pickPivotActive"
+            :last-picked-pivot-local="lastPickedPivotLocal"
+            @play-preset="playPosePreset"
+            @toggle-pick-pivot="pickPivotActive = !pickPivotActive"
+          />
+        </motion.div>
+      </MotionPresence>
     </div>
 
     <div v-if="pitBoxStore.localConfig.assetMeta && !fullscreenMode" class="cad-footer-bar">

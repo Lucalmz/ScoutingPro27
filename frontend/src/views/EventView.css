@@ -74,11 +74,6 @@
   white-space: nowrap;
 }
 
-.user-tag-btn.is-profile-open {
-  opacity: 0;
-  pointer-events: none;
-}
-
 .topbar-unread-badge {
   background: var(--status-error-bg);
   color: var(--status-error);
@@ -192,10 +187,10 @@
   transform: scale(1.05);
 }
 
-/* Tab Bar */
+/* Tab Bar (Restored full-width bottom highlight bar, single GPU transform layer) */
 .tab-bar {
   display: flex;
-  background: color-mix(in srgb, var(--g-900) 80%, transparent);
+  background: var(--g-900);
   border-bottom: 1px solid var(--g-750);
   position: relative;
 }
@@ -204,22 +199,22 @@
   position: absolute;
   bottom: -1px;
   left: 0;
-  width: var(--indicator-width, 33.333%);
+  width: calc(100% / var(--tab-count, 1));
   height: 2px;
   background: var(--primary);
-  transition: transform var(--motion-duration-moderate) var(--motion-ease-out);
-  /* Must sit above .tab-btn (z-index: 2): otherwise the hovered tab's dark background paints
-     over the lower half of the highlight bar like a black box. */
-  z-index: 3;
+  transform: translate3d(calc(var(--tab-index, 0) * 100%), 0, 0);
+  transition: transform var(--motion-liquid-tab, 540ms) var(--motion-ease-spring-smooth);
   pointer-events: none;
+  z-index: 3;
+  will-change: transform;
 }
 
 .tab-btn {
+  position: relative;
   flex: 1;
-  padding: 14px 0;
+  padding: 13px 0;
   background: none;
   border: none;
-  border-radius: 0;
   color: var(--muted-foreground);
   font-family: inherit;
   font-size: 13px;
@@ -227,7 +222,13 @@
   letter-spacing: 0.03em;
   cursor: pointer;
   z-index: 2;
-  transition: color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.tab-btn:active {
+  transform: scale(0.97);
 }
 
 .tab-btn:hover {
@@ -249,8 +250,7 @@
   flex-direction: column;
   transform-origin: center top;
   transition:
-    transform 420ms var(--motion-profile-ease-flight),
-    border-radius 420ms var(--motion-profile-ease-flight);
+    transform 580ms var(--motion-ease-spring-smooth);
 }
 
 .event-stage-shell.is-detail-open {
@@ -282,10 +282,13 @@
 }
 
 .tab-content {
+  position: relative;
   flex: 1;
   min-height: 0;
   padding: 24px;
   overflow-y: auto;
+  overflow-x: clip;
+  contain: layout style;
 }
 
 @media (min-width: 769px) {
@@ -304,6 +307,10 @@
   border: 1px solid var(--border);
   background: var(--surface-recessed);
   overflow: hidden;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .copilot-topbar-group.active {
@@ -322,6 +329,9 @@
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .copilot-topbar-group.active .copilot-topbar-btn {
@@ -342,6 +352,19 @@
   border-left: 1px solid var(--border-subtle);
   color: var(--muted-foreground);
   cursor: pointer;
+  transition:
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.copilot-settings-btn .material-icons {
+  transition: transform 240ms var(--motion-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .copilot-settings-btn:hover .material-icons {
+    transform: rotate(30deg);
+  }
 }
 
 .copilot-settings-btn:hover {
@@ -349,12 +372,12 @@
   background: var(--surface-hover);
 }
 
+/* Why: 遵循无高饱和发光外晕基线，同时避免 scale 动画期间每帧重栅格化阴影。 */
 .copilot-stream-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--status-ai);
-  box-shadow: 0 0 6px var(--status-ai);
   animation: copilotPulse 1.2s ease-in-out infinite;
 }
 
@@ -671,20 +694,124 @@
   }
 }
 
-/* Tab brush-in transition (smooth, coherent cascade like HistoryList) */
-.tab-brush-enter-active,
-.tab-brush-leave-active {
-  transition: opacity var(--motion-duration-fast) var(--motion-ease-out),
-              transform var(--motion-duration-fast) var(--motion-ease-out);
+/* Desktop T2: Oversized horizontal workbench panning (left pans off, right glides in) */
+.tab-t2-forward-enter-active,
+.tab-t2-back-enter-active {
+  position: relative;
+  z-index: 2;
+  transition:
+    transform 600ms var(--motion-ease-spring-smooth),
+    opacity 380ms var(--motion-ease-out);
+  will-change: transform, opacity;
 }
 
-.tab-brush-enter-from {
-  opacity: 0;
-  transform: translateY(12px);
+.tab-t2-forward-leave-active,
+.tab-t2-back-leave-active {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  right: 24px;
+  z-index: 1;
+  pointer-events: none;
+  contain: layout style;
+  transition:
+    transform 600ms var(--motion-ease-spring-smooth),
+    opacity 460ms var(--motion-ease-out);
+  will-change: transform, opacity;
 }
 
-.tab-brush-leave-to {
+.tab-t2-forward-enter-from {
+  opacity: 0.25;
+  transform: translate3d(100%, 0, 0);
+}
+.tab-t2-forward-leave-to {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translate3d(-100%, 0, 0);
+}
+
+.tab-t2-back-enter-from {
+  opacity: 0.25;
+  transform: translate3d(-100%, 0, 0);
+}
+.tab-t2-back-leave-to {
+  opacity: 0;
+  transform: translate3d(100%, 0, 0);
+}
+
+/* Mobile Native Flow: horizontal slot-order workbench glides for bottom bar + bottom-up rise for More-sheet sub-tabs */
+.tab-mob-forward-enter-active,
+.tab-mob-back-enter-active,
+.tab-mob-rise-enter-active {
+  position: relative;
+  z-index: 2;
+  transition:
+    transform 580ms var(--motion-ease-spring-smooth),
+    opacity 380ms var(--motion-ease-out);
+  will-change: transform, opacity;
+}
+
+.tab-mob-forward-leave-active,
+.tab-mob-back-leave-active,
+.tab-mob-rise-leave-active {
+  position: absolute;
+  top: max(40px, calc(env(safe-area-inset-top, 0px) + 36px));
+  left: 10px;
+  right: 10px;
+  z-index: 1;
+  pointer-events: none;
+  contain: layout style;
+  transition:
+    transform 580ms var(--motion-ease-spring-smooth),
+    opacity 440ms var(--motion-ease-out);
+  will-change: transform, opacity;
+}
+
+.tab-mob-forward-enter-from {
+  opacity: 0.25;
+  transform: translate3d(100%, 0, 0);
+}
+.tab-mob-forward-leave-to {
+  opacity: 0;
+  transform: translate3d(-100%, 0, 0);
+}
+
+.tab-mob-back-enter-from {
+  opacity: 0.25;
+  transform: translate3d(-100%, 0, 0);
+}
+.tab-mob-back-leave-to {
+  opacity: 0;
+  transform: translate3d(100%, 0, 0);
+}
+
+.tab-mob-rise-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 24px, 0);
+}
+.tab-mob-rise-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -14px, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-indicator,
+  .tab-t2-forward-enter-active,
+  .tab-t2-forward-leave-active,
+  .tab-t2-back-enter-active,
+  .tab-t2-back-leave-active,
+  .tab-mob-forward-enter-active,
+  .tab-mob-forward-leave-active,
+  .tab-mob-back-enter-active,
+  .tab-mob-back-leave-active,
+  .tab-mob-rise-enter-active,
+  .tab-mob-rise-leave-active {
+    transition: none !important;
+  }
+}
+
+.stage-flight-placeholder {
+  min-height: 60vh;
+  width: 100%;
+  pointer-events: none;
 }
 

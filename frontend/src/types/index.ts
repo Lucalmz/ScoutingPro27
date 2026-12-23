@@ -291,6 +291,42 @@ export type ScoutingBusinessMessage =
   | WebRtcPitPhotoUpload
   | WebRtcPitPhotoChunk
   | WebRtcPitPhotoAck
+  | WebRtcDevLogConfig
+  | WebRtcDevLogBatch
+  | WebRtcDevLogAck
+
+export interface DevLogEntry {
+  seq: number
+  ts: string
+  level: 'log' | 'info' | 'warn' | 'error'
+  tag?: string
+  msg: string
+}
+
+export interface WebRtcDevLogConfig {
+  type: 'DEV_LOG_CONFIG'
+  enabled: boolean
+  hostSessionId?: string
+  leaseTtlMs?: number
+  authCode?: string
+}
+
+export interface WebRtcDevLogBatch {
+  type: 'DEV_LOG_BATCH'
+  batchId: string
+  deviceId?: string
+  scoutName?: string
+  entries: DevLogEntry[]
+  authCode?: string
+}
+
+export interface WebRtcDevLogAck {
+  type: 'DEV_LOG_ACK'
+  batchId: string
+  ackedUpToSeq: number
+  success: boolean
+  authCode?: string
+}
 
 export type WebRtcMessage = SyncProtocolMessage<ScoutingEvent, ScoutingRecord> | ScoutingBusinessMessage
 
@@ -609,16 +645,84 @@ export interface RankingRow {
 export type AiProtocol = 'OPENAI' | 'GEMINI' | 'ANTHROPIC'
 export type AiThinkingMode = 'off' | 'low' | 'medium' | 'high'
 export type AiAssistantMode = 'ask' | 'turbo'
+export type AiToolRiskTier = 'read' | 'sandbox' | 'low_write' | 'confirm_required'
+
+export interface AiToolDefinition {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+}
+
+export interface AiWireToolCall {
+  id: string
+  name: string
+  arguments: string
+  thoughtSignature?: string
+  malformed?: boolean
+  parseError?: string
+}
+
+export interface AiChatMessageInput {
+  role: 'user' | 'assistant' | 'system' | 'tool'
+  content?: string | null
+  reasoning?: string
+  thinkingSignature?: string
+  toolCalls?: AiWireToolCall[]
+  toolCallId?: string
+  toolName?: string
+}
 
 export interface AiTurboActionResult {
   id: string
+  callId?: string
   type: string
-  status: 'pending' | 'success' | 'error'
+  status: 'pending' | 'awaiting_confirmation' | 'confirmed' | 'rejected' | 'success' | 'error' | 'rolled_back'
+  riskTier?: AiToolRiskTier
   summary: string
   detail?: string
   error?: string
   actedAsUsername?: string
   executedAt?: string
+}
+
+export interface AiPendingToolConfirmationAction {
+  callId: string
+  name: string
+  arguments: Record<string, unknown>
+  summary: string
+  riskTier: AiToolRiskTier
+}
+
+export interface AiPendingToolConfirmation {
+  id: string
+  reason: 'destructive' | 'bulk'
+  actions: AiPendingToolConfirmationAction[]
+  status: 'pending' | 'confirmed' | 'rejected'
+  reactStep: number
+  assistantToolCalls: AiWireToolCall[]
+  toolResultsBeforePause?: Array<{ callId: string; name: string; result: unknown }>
+  createdAt: string
+  resolvedAt?: string
+}
+
+export type AiUndoEntry =
+  | { kind: 'match_record_create'; recordId: string }
+  | { kind: 'match_record_restore'; record: ScoutingRecord }
+  | { kind: 'pit_record_delete'; eventId: string; teamNumber: number }
+  | { kind: 'pit_record_restore'; record: PitScoutingRecord }
+  | { kind: 'tag_add'; eventId: string; teamNumber: number; tag: string; color: TeamTagItem['color']; isPreset: boolean }
+  | { kind: 'tag_remove'; eventId: string; teamNumber: number; tag: string }
+  | { kind: 'ban_team'; eventId: string; teamNumber: number; wasBanned: boolean }
+  | { kind: 'assign_scout'; eventId: string; matchNumber: number; station: StationType; tournamentLevel: string; series: number; prevScoutId: string | null; prevScoutName: string | null }
+  | { kind: 'set_my_team'; eventId: string; prevTeamNumber: number | null }
+  | { kind: 'custom_field_delete'; eventId: string; fieldId: string }
+  | { kind: 'custom_field_restore'; eventId: string; field: CustomFieldDefinition; existed: boolean }
+  | { kind: 'playoff_snapshot'; eventId: string; snapshot: Record<string, unknown> }
+
+export interface AiTurnUndoSnapshot {
+  eventId: string
+  capturedAt: string
+  entries: AiUndoEntry[]
 }
 
 export interface AiSettings {
@@ -662,6 +766,8 @@ export interface AiTokenUsage {
   completionTokens?: number
   totalTokens?: number
   thoughtsTokens?: number
+  cachedTokens?: number
+  cacheCreationTokens?: number
 }
 
 export interface AiChatMessage {
@@ -669,6 +775,7 @@ export interface AiChatMessage {
   role: 'user' | 'assistant'
   content: string
   reasoning?: string
+  thinkingSignature?: string
   reasoningDurationMs?: number
   createdAt?: string
   modelName?: string
@@ -680,7 +787,12 @@ export interface AiChatMessage {
   stopped?: boolean
   error?: string
   aiMode?: AiAssistantMode
+  toolCalls?: AiWireToolCall[]
   turboActions?: AiTurboActionResult[]
+  pendingConfirmation?: AiPendingToolConfirmation
+  undoAvailable?: boolean
+  undone?: boolean
+  undoSnapshot?: AiTurnUndoSnapshot
 }
 
 export interface AiContextSections {
@@ -726,6 +838,8 @@ export interface AiChatThread {
   pinned: boolean
   messages: AiChatMessage[]
   contextConfig: AiContextConfig
+  compactedSummary?: string
+  compactedUpToMessageId?: string
   createdAt?: string
   updatedAt?: string
 }

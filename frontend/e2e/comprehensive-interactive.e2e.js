@@ -459,16 +459,34 @@ async function run() {
     )
 
     // Assign Match 5 Red1 (#12345) to current logged-in Host user so nextPendingAssignment shows in ScoutingForm
-    const assignedOk = await hostAPage.evaluate((myUid) => {
+    await hostAPage.evaluate(() => {
       const m5Row = document.querySelector('.schedule-table tr[data-match-num="5"]')
-      if (!m5Row) return false
-      const sel = m5Row.querySelector('.td-alliance.red-zone select.scout-select')
-      if (!sel) return false
-      sel.value = myUid
-      sel.dispatchEvent(new Event('change', { bubbles: true }))
-      return sel.value === myUid
+      const trigger = m5Row?.querySelector('.td-alliance.red-zone button.scout-select')
+      if (trigger) {
+        trigger.scrollIntoView({ block: 'center' })
+        trigger.click()
+      }
+    })
+    await hostAPage.waitForSelector(`[role="listbox"] [role="option"][data-value="${hostSession.id}"]`, {
+      visible: true,
+      timeout: 4000,
+    })
+    const assignedOk = await hostAPage.evaluate((myUid) => {
+      const opt = document.querySelector(`[role="listbox"] [role="option"][data-value="${myUid}"]`)
+      if (!opt) return false
+      opt.click()
+      return true
     }, hostSession.id)
     assert.equal(assignedOk, true, 'Failed to assign Match 5 Red1 to self in ScheduleManager')
+    await waitForCondition(
+      () =>
+        hostAPage.evaluate((myUid) => {
+          const m5Row = document.querySelector('.schedule-table tr[data-match-num="5"]')
+          const trigger = m5Row?.querySelector('.td-alliance.red-zone button.scout-select')
+          return trigger?.getAttribute('data-value') === myUid
+        }, hostSession.id),
+      { timeoutMs: 4000, label: 'Match 5 Red1 LiquidSelect value updated' }
+    )
 
     await switchToTab(hostAPage, 'scout')
     await hostAPage.waitForSelector('.scouting-form .assigned-task-banner:not(.draft-restored-banner)', {

@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
 import { useInboxStore } from '@/stores/inbox'
 import { useConnectionStore } from '@/stores/connection'
 import { useToastStore } from '@/stores/toast'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidModal from '@/components/common/LiquidModal.vue'
+import { INLINE_REVEAL } from '@/utils/motion'
 
 const props = defineProps<{
   visible: boolean
@@ -25,7 +29,6 @@ const toastStore = useToastStore()
 const messageBody = ref('')
 const isSending = ref(false)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
-const modalOverlayRef = ref<HTMLDivElement | null>(null)
 
 watch(
   () => props.visible,
@@ -42,26 +45,6 @@ function handleClose() {
   if (isSending.value) return
   emit('update:visible', false)
 }
-
-function handleOverlayClick(event: MouseEvent) {
-  if (event.target === modalOverlayRef.value) {
-    handleClose()
-  }
-}
-
-function onGlobalKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.visible) {
-    handleClose()
-  }
-}
-
-onMounted(() => {
-  if (typeof window !== 'undefined') window.addEventListener('keydown', onGlobalKeyDown)
-})
-
-onUnmounted(() => {
-  if (typeof window !== 'undefined') window.removeEventListener('keydown', onGlobalKeyDown)
-})
 
 async function handleSend() {
   const content = messageBody.value.trim()
@@ -109,18 +92,21 @@ function handleKeyDown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="msg-modal-fade">
-      <div
-        v-if="visible"
-        ref="modalOverlayRef"
-        class="send-msg-overlay"
-        @click="handleOverlayClick"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="send-msg-modal-title"
-      >
-        <div class="send-msg-card" role="document">
+  <LiquidModal
+    :open="visible"
+    size="small"
+    overlay-class="send-msg-overlay"
+    card-class="send-msg-card"
+    max-width="480px"
+    :z-index="10000"
+    padding="24px"
+    gap="16px"
+    border-radius="18px"
+    aria-labelledby="send-msg-modal-title"
+    :close-on-backdrop="!isSending"
+    :close-on-esc="!isSending"
+    @close="handleClose"
+  >
           <div class="send-msg-header">
             <div class="header-left">
               <div class="header-icon">
@@ -152,12 +138,19 @@ function handleKeyDown(e: KeyboardEvent) {
             </button>
           </div>
 
-          <div v-if="!connStore.rtcService" class="send-msg-notice">
-            <span class="material-icons notice-icon">wifi_off</span>
-            <span class="notice-text">
-              {{ t('event.msg_queued_notice') || '实时通讯未建立，消息将存入离线发件箱并在连接后自动送达。' }}
-            </span>
-          </div>
+          <MotionPresence>
+            <motion.div
+              v-if="!connStore.rtcService"
+              key="send-msg-notice"
+              class="send-msg-notice"
+              v-bind="INLINE_REVEAL"
+            >
+              <span class="material-icons notice-icon">wifi_off</span>
+              <span class="notice-text">
+                {{ t('event.msg_queued_notice') || '实时通讯未建立，消息将存入离线发件箱并在连接后自动送达。' }}
+              </span>
+            </motion.div>
+          </MotionPresence>
 
           <div class="send-msg-body">
             <label for="direct-msg-content" class="body-label">
@@ -204,18 +197,14 @@ function handleKeyDown(e: KeyboardEvent) {
               <span>{{ isSending ? (t('event.msg_sending') || '发送中...') : (t('event.msg_send_btn') || '发送') }}</span>
             </button>
           </div>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+  </LiquidModal>
 </template>
 
 <style scoped>
 .send-msg-overlay {
   position: fixed;
   inset: 0;
-  background: color-mix(in srgb, var(--g-950) 76%, transparent);
-  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--g-950) 84%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -251,7 +240,7 @@ function handleKeyDown(e: KeyboardEvent) {
 .recipient-label { color: var(--muted-foreground); }
 .recipient-name { color: var(--foreground); font-weight: 600; }
 .status-indicator-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.dot-online { background: var(--primary); box-shadow: var(--glow-online); }
+.dot-online { background: var(--primary); box-shadow: 0 0 0 1px var(--g-900); }
 .dot-offline { background: var(--g-500); }
 .btn-close {
   background: transparent; border: none; color: var(--muted-foreground); cursor: pointer; padding: 6px; border-radius: 6px;
@@ -287,8 +276,4 @@ function handleKeyDown(e: KeyboardEvent) {
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .spinning { animation: spin 1s linear infinite; }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-.msg-modal-fade-enter-active, .msg-modal-fade-leave-active { transition: opacity var(--motion-duration-normal) var(--motion-ease-out); }
-.msg-modal-fade-enter-from, .msg-modal-fade-leave-to { opacity: 0; }
-.msg-modal-fade-enter-active .send-msg-card, .msg-modal-fade-leave-active .send-msg-card { transition: transform var(--motion-duration-normal) var(--motion-ease-out), opacity var(--motion-duration-normal) var(--motion-ease-out); }
-.msg-modal-fade-enter-from .send-msg-card, .msg-modal-fade-leave-to .send-msg-card { opacity: 0; transform: scale(0.96) translateY(6px); }
 </style>

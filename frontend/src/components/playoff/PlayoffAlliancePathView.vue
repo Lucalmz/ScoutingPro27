@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { EASE_BLOOM, LIQUID_MS, isReducedMotionPreferred } from '@/utils/motion'
 import type {
   BracketSize,
   MatchProjection,
@@ -35,6 +36,48 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const rootRef = ref<HTMLElement | null>(null)
+let staggerAnims: Animation[] = []
+const STAGGER_ITEM_DURATION_MS = 280
+
+function cancelStaggerAnims(): void {
+  for (const anim of staggerAnims) {
+    if (anim && typeof anim.cancel === 'function') {
+      anim.cancel()
+    }
+  }
+  staggerAnims = []
+}
+
+onMounted(() => {
+  void nextTick(() => {
+    if (isReducedMotionPreferred() || !rootRef.value) return
+    const items = rootRef.value.querySelectorAll<HTMLElement>('[data-path-stagger]')
+    const easing = `cubic-bezier(${EASE_BLOOM.join(', ')})`
+    items.forEach((item, index) => {
+      if (typeof item.animate !== 'function') return
+      const delay = Math.min(index, LIQUID_MS.listStaggerMax - 1) * LIQUID_MS.listStagger
+      const anim = item.animate(
+        [
+          { opacity: 0, transform: 'translateY(10px)' },
+          { opacity: 1, transform: 'translateY(0)' }
+        ],
+        {
+          duration: STAGGER_ITEM_DURATION_MS,
+          delay,
+          easing,
+          fill: 'backwards'
+        }
+      )
+      if (anim) staggerAnims.push(anim)
+    })
+  })
+})
+
+onUnmounted(() => {
+  cancelStaggerAnims()
+})
 
 const focusAlliance = computed<number>(() => {
   if (
@@ -155,7 +198,7 @@ function h2hWinPct(rowNum: number, colNum: number): string {
 </script>
 
 <template>
-  <div class="po-stage-view" data-testid="playoff-alliance-path-view" style="display: flex; flex-direction: column; gap: 16px;">
+  <div ref="rootRef" class="po-stage-view" data-testid="playoff-alliance-path-view" style="display: flex; flex-direction: column; gap: 16px;">
     <div class="po-topbar-row">
       <h3 class="po-section-title">
         <span class="material-icons" aria-hidden="true">alt_route</span>
@@ -182,7 +225,7 @@ function h2hWinPct(rowNum: number, colNum: number): string {
 
     <!-- Win / Lose Branching -->
     <section>
-      <div v-if="nextMatchForTarget" class="po-path-card" style="margin-bottom: 10px;">
+      <div v-if="nextMatchForTarget" class="po-path-card" data-path-stagger style="margin-bottom: 10px;">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
           <span class="po-match-id">
             {{ t('playoff.next_match_label') }}: {{ nextMatchForTarget.matchId }} · {{ nextMatchForTarget.node.roundLabel }}
@@ -211,7 +254,7 @@ function h2hWinPct(rowNum: number, colNum: number): string {
       </div>
 
       <div v-if="winBranch && loseBranch" class="po-path-grid">
-        <div class="po-path-card is-win" data-testid="path-win-branch">
+        <div class="po-path-card is-win" data-path-stagger data-testid="path-win-branch">
           <span class="po-state-badge is-official" style="align-self: flex-start;">
             {{ t('playoff.win_path_title') }}
           </span>
@@ -219,7 +262,7 @@ function h2hWinPct(rowNum: number, colNum: number): string {
           <span class="po-hint-text">{{ winBranch.detail }}</span>
         </div>
 
-        <div class="po-path-card is-lose" data-testid="path-lose-branch">
+        <div class="po-path-card is-lose" data-path-stagger data-testid="path-lose-branch">
           <span class="po-state-badge is-manual" style="align-self: flex-start;">
             {{ t('playoff.lose_path_title') }}
           </span>
@@ -230,7 +273,7 @@ function h2hWinPct(rowNum: number, colNum: number): string {
     </section>
 
     <!-- Swing Matches -->
-    <section>
+    <section data-path-stagger>
       <h4 class="po-section-title" style="font-size: 13px; margin-bottom: 8px;">
         <span class="material-icons" aria-hidden="true">bolt</span>
         <span>{{ t('playoff.swing_title') }}</span>
@@ -273,7 +316,7 @@ function h2hWinPct(rowNum: number, colNum: number): string {
     </section>
 
     <!-- 1v1 Expected Win Probability Matrix -->
-    <section>
+    <section data-path-stagger>
       <h4 class="po-section-title" style="font-size: 13px; margin-bottom: 8px;">
         <span class="material-icons" aria-hidden="true">compare_arrows</span>
         <span>{{ t('playoff.h2h_matrix_title') }}</span>

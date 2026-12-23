@@ -5,6 +5,7 @@ import com.bear27570.app.routes.ApiRoutes;
 import com.bear27570.app.routes.ai.AiUrlGuard;
 import com.bear27570.app.util.AESUtil;
 import com.bear27570.app.util.JwtUtil;
+import com.bear27570.app.util.ai.GeminiLiveInteractionsRelaySession;
 import com.bear27570.app.util.ai.GeminiLiveRelaySession;
 import com.bear27570.app.util.ai.OpenAiRealtimeRelaySession;
 import com.google.gson.JsonArray;
@@ -119,6 +120,10 @@ public class AiVoiceRoutesTest {
                 .isEqualTo("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent");
         assertThat(GeminiLiveRelaySession.resolveWebSocketUrl("https://proxy.example.com/v1alpha/"))
                 .isEqualTo("wss://proxy.example.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent");
+        assertThat(GeminiLiveInteractionsRelaySession.resolveWebSocketUrl(null))
+                .isEqualTo("wss://generativelanguage.googleapis.com/v1beta/interactions/live");
+        assertThat(GeminiLiveInteractionsRelaySession.resolveWebSocketUrl("https://proxy.example.com/v1beta/"))
+                .isEqualTo("wss://proxy.example.com/v1beta/interactions/live");
 
         assertThat(OpenAiRealtimeRelaySession.resolveWebSocketUrl(null, "gpt-realtime"))
                 .isEqualTo("wss://api.openai.com/v1/realtime?model=gpt-realtime");
@@ -316,7 +321,7 @@ public class AiVoiceRoutesTest {
     }
 
     @Test
-    void testGemini4LiveDefaultModelThinkingResumptionAndContextUpdate() throws Exception {
+    void testGeminiLive1DefaultModelThinkingResumptionAndContextUpdate() throws Exception {
         List<JsonObject> upstreamReceived = new CopyOnWriteArrayList<>();
 
         mockUpstream = Javalin.create(cfg -> {
@@ -328,7 +333,7 @@ public class AiVoiceRoutesTest {
                     if (obj.has("setup")) {
                         ctx.send(ByteBuffer.wrap("{\"setupComplete\":{}}".getBytes(StandardCharsets.UTF_8)));
                         ctx.send(ByteBuffer.wrap(
-                                "{\"sessionResumptionUpdate\":{\"newHandle\":\"gem4-handle-abc\",\"resumable\":true}}"
+                                "{\"sessionResumptionUpdate\":{\"newHandle\":\"gem-live1-handle-abc\",\"resumable\":true}}"
                                         .getBytes(StandardCharsets.UTF_8)));
                     } else if (obj.has("contextUpdate")) {
                         String reply = "{"
@@ -345,15 +350,15 @@ public class AiVoiceRoutesTest {
             });
         }).start(0);
 
-        String[] auth = registerUser("gemini4_user", "secret123");
+        String[] auth = registerUser("gemini_live1_user", "secret123");
         String userId = auth[0];
         String token = auth[1];
-        String profileId = createProfile(userId, token, "Gemini 4 Live Profile", "GEMINI",
-                "AIzaSyTestGem4Key1234567890", "http://localhost:" + mockUpstream.port() + "/v1beta", "gemini-flash-latest");
+        String profileId = createProfile(userId, token, "Gemini Live 1 Profile", "GEMINI",
+                "AIzaSyTestGemLive1Key1234567890", "http://localhost:" + mockUpstream.port() + "/v1beta", "gemini-flash-latest");
 
         HttpClient http = HttpClient.newHttpClient();
 
-        // Session 1: omit model -> defaults to gemini-4-live, thinkingLevel=high, verify context_update + reasoning + session_resumption
+        // Session 1: omit model -> defaults to gemini-live-1, thinkingLevel=high, verify context_update + reasoning + session_resumption
         BlockingQueue<String> msgs1 = new LinkedBlockingQueue<>();
         WebSocket ws1 = http.newWebSocketBuilder()
                 .buildAsync(URI.create("ws://localhost:" + app.port() + "/ws/ai/voice"), new QueueListener(msgs1))
@@ -384,17 +389,17 @@ public class AiVoiceRoutesTest {
             if ("ready".equals(evtType)) {
                 ready1 = evt;
             } else if ("session_resumption".equals(evtType)) {
-                sawResumption = "gem4-handle-abc".equals(evt.get("handle").getAsString());
+                sawResumption = "gem-live1-handle-abc".equals(evt.get("handle").getAsString());
             }
         }
         assertThat(ready1).isNotNull();
-        assertThat(ready1.get("model").getAsString()).isEqualTo("gemini-4-live");
+        assertThat(ready1.get("model").getAsString()).isEqualTo("gemini-live-1");
 
         JsonObject setup1 = upstreamReceived.get(0).getAsJsonObject("setup");
-        assertThat(setup1.get("model").getAsString()).isEqualTo("models/gemini-4-live");
-        assertThat(setup1.getAsJsonObject("generationConfig")
-                .getAsJsonObject("thinkingConfig")
-                .get("thinkingLevel").getAsString()).isEqualTo("HIGH");
+        assertThat(setup1.get("model").getAsString()).isEqualTo("models/gemini-live-1");
+        JsonObject thinkingCfg1 = setup1.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig");
+        assertThat(thinkingCfg1.get("thinkingLevel").getAsString()).isEqualTo("HIGH");
+        assertThat(thinkingCfg1.get("includeThoughts").getAsBoolean()).isTrue();
 
         ws1.sendText("{\"type\":\"context_update\",\"systemPrompt\":\"Focus purely on Endgame hang\"}", true).join();
 
@@ -407,7 +412,7 @@ public class AiVoiceRoutesTest {
             JsonObject evt = JsonParser.parseString(raw).getAsJsonObject();
             switch (evt.get("type").getAsString()) {
                 case "session_resumption" -> {
-                    sawResumption = "gem4-handle-abc".equals(evt.get("handle").getAsString());
+                    sawResumption = "gem-live1-handle-abc".equals(evt.get("handle").getAsString());
                 }
                 case "reasoning" -> {
                     sawReasoning = "Analyzing alliance synergy for #27570".equals(evt.get("text").getAsString());
@@ -453,10 +458,10 @@ public class AiVoiceRoutesTest {
         start2.addProperty("type", "start");
         start2.addProperty("token", token);
         start2.addProperty("profileId", profileId);
-        start2.addProperty("model", "gemini-4-live");
+        start2.addProperty("model", "gemini-live-1");
         start2.addProperty("voice", "Orus");
         start2.addProperty("thinkingLevel", "minimal");
-        start2.addProperty("resumptionHandle", "gem4-handle-abc");
+        start2.addProperty("resumptionHandle", "gem-live1-handle-abc");
         start2.add("history", history);
         ws2.sendText(start2.toString(), true).join();
 
@@ -470,17 +475,115 @@ public class AiVoiceRoutesTest {
             }
         }
         assertThat(ready2).isNotNull();
-        assertThat(ready2.get("model").getAsString()).isEqualTo("gemini-4-live");
+        assertThat(ready2.get("model").getAsString()).isEqualTo("gemini-live-1");
         Thread.sleep(60);
 
         JsonObject setup2 = upstreamReceived.get(0).getAsJsonObject("setup");
         assertThat(setup2.getAsJsonObject("generationConfig").has("thinkingConfig")).isFalse();
         assertThat(setup2.getAsJsonObject("sessionResumption").get("handle").getAsString())
-                .isEqualTo("gem4-handle-abc");
+                .isEqualTo("gem-live1-handle-abc");
         assertThat(upstreamReceived).noneMatch(f -> f.has("clientContent"));
 
         ws2.sendText("{\"type\":\"stop\"}", true).join();
         ws2.abort();
+    }
+
+    @Test
+    void testGeminiLiveDuplex1RoutesToLiveInteractionsEndpointRoundtrip() throws Exception {
+        AtomicReference<String> capturedApiKeyHeader = new AtomicReference<>();
+        List<JsonObject> upstreamReceived = new CopyOnWriteArrayList<>();
+
+        mockUpstream = Javalin.create(cfg -> {
+            cfg.jetty.modifyWebSocketServletFactory(f -> f.setMaxTextMessageSize(2 * 1024 * 1024));
+            cfg.routes.ws("/v1beta/interactions/live", ws -> {
+                ws.onConnect(ctx -> capturedApiKeyHeader.set(ctx.header("x-goog-api-key")));
+                ws.onMessage(ctx -> {
+                    JsonObject obj = JsonParser.parseString(ctx.message()).getAsJsonObject();
+                    upstreamReceived.add(obj);
+                    String evtType = obj.get("event_type").getAsString();
+                    if ("interaction.create".equals(evtType)) {
+                        ctx.send("{\"event_type\":\"interaction.created\",\"id\":\"duplex-int-99\"}");
+                    } else if ("input.audio.append".equals(evtType)) {
+                        String pcmOut = Base64.getEncoder().encodeToString(new byte[]{7, 8, 9, 10});
+                        ctx.send("{\"event_type\":\"output.transcript.start\",\"transcript_id\":\"t-m1\",\"source\":\"model\",\"transcription_type\":\"final\"}");
+                        ctx.send("{\"event_type\":\"step.delta\",\"delta\":{\"type\":\"audio\",\"data\":\"" + pcmOut + "\",\"mime_type\":\"audio/pcm;rate=24000\"}}");
+                        ctx.send("{\"event_type\":\"output.transcript.delta\",\"transcript_id\":\"t-m1\",\"text\":\"Simultaneous reply for #27570.\"}");
+                        ctx.send("{\"event_type\":\"output.transcript.stop\",\"transcript_id\":\"t-m1\"}");
+                    }
+                });
+            });
+        }).start(0);
+
+        String[] auth = registerUser("gemini_duplex_user", "secret123");
+        String userId = auth[0];
+        String token = auth[1];
+        String profileId = createProfile(userId, token, "Gemini Duplex Profile", "GEMINI",
+                "AIzaSyDuplexKey1234567890", "http://localhost:" + mockUpstream.port() + "/v1beta", "gemini-live-duplex-1");
+
+        HttpClient http = HttpClient.newHttpClient();
+        BlockingQueue<String> msgs = new LinkedBlockingQueue<>();
+        WebSocket clientWs = http.newWebSocketBuilder()
+                .buildAsync(URI.create("ws://localhost:" + app.port() + "/ws/ai/voice"), new QueueListener(msgs))
+                .get(5, TimeUnit.SECONDS);
+
+        JsonObject start = new JsonObject();
+        start.addProperty("type", "start");
+        start.addProperty("token", token);
+        start.addProperty("profileId", profileId);
+        start.addProperty("systemPrompt", "Full duplex tactical coach");
+        clientWs.sendText(start.toString(), true).join();
+
+        JsonObject ready = null;
+        boolean sawResume = false;
+        for (int i = 0; i < 4 && ready == null; i++) {
+            String raw = msgs.poll(5, TimeUnit.SECONDS);
+            assertThat(raw).isNotNull();
+            JsonObject evt = JsonParser.parseString(raw).getAsJsonObject();
+            if ("ready".equals(evt.get("type").getAsString())) {
+                ready = evt;
+            } else if ("session_resumption".equals(evt.get("type").getAsString())) {
+                sawResume = "duplex-int-99".equals(evt.get("handle").getAsString());
+            }
+        }
+        assertThat(ready).isNotNull();
+        assertThat(ready.get("model").getAsString()).isEqualTo("gemini-live-duplex-1");
+        assertThat(ready.get("duplex").getAsBoolean()).isTrue();
+        assertThat(ready.get("voice").getAsString()).isEqualTo("Fola");
+        assertThat(capturedApiKeyHeader.get()).isEqualTo("AIzaSyDuplexKey1234567890");
+        assertThat(sawResume).isTrue();
+
+        JsonObject createFrame = upstreamReceived.get(0);
+        assertThat(createFrame.get("event_type").getAsString()).isEqualTo("interaction.create");
+        assertThat(createFrame.get("store").getAsBoolean()).isFalse();
+
+        String pcmIn = Base64.getEncoder().encodeToString(new byte[]{1, 2, 3, 4});
+        clientWs.sendText("{\"type\":\"audio\",\"data\":\"" + pcmIn + "\"}", true).join();
+
+        boolean sawAudio = false;
+        boolean sawTranscript = false;
+        boolean sawTurnComplete = false;
+        for (int i = 0; i < 6; i++) {
+            String raw = msgs.poll(5, TimeUnit.SECONDS);
+            assertThat(raw).isNotNull();
+            JsonObject evt = JsonParser.parseString(raw).getAsJsonObject();
+            switch (evt.get("type").getAsString()) {
+                case "audio" -> sawAudio = true;
+                case "transcript" -> {
+                    if ("assistant".equals(evt.get("role").getAsString())
+                            && evt.get("text").getAsString().contains("27570")) {
+                        sawTranscript = true;
+                    }
+                }
+                case "turn_complete" -> sawTurnComplete = true;
+            }
+            if (sawAudio && sawTranscript && sawTurnComplete) break;
+        }
+        assertThat(sawAudio).isTrue();
+        assertThat(sawTranscript).isTrue();
+        assertThat(sawTurnComplete).isTrue();
+
+        clientWs.sendText("{\"type\":\"stop\"}", true).join();
+        clientWs.abort();
     }
 
     @Test
@@ -773,6 +876,94 @@ public class AiVoiceRoutesTest {
         HttpResponse<String> errRes = postJson(http, baseUrl + "/api/ai/audio/transcribe", token,
                 "{\"profileId\":\"" + openaiProfId + "\",\"audioBase64\":\"" + dummyAudio + "\"}");
         assertThat(errRes.statusCode()).isEqualTo(502);
+    }
+
+    @Test
+    void testWsVoiceEndToEndToolCallsAndToolResultRoundtrip() throws Exception {
+        List<JsonObject> upstreamReceived = new CopyOnWriteArrayList<>();
+        CountDownLatch sessionUpdateArrived = new CountDownLatch(1);
+        CountDownLatch responseCreateAfterToolResult = new CountDownLatch(1);
+
+        mockUpstream = Javalin.create(cfg -> cfg.routes.ws("/v1/realtime", ws -> {
+            ws.onConnect(ctx -> ctx.send("{\"type\":\"session.created\",\"session\":{\"id\":\"sess_tools\"}}"));
+            ws.onMessage(ctx -> {
+                JsonObject obj = JsonParser.parseString(ctx.message()).getAsJsonObject();
+                upstreamReceived.add(obj);
+                String t = obj.get("type").getAsString();
+                if ("session.update".equals(t)) {
+                    sessionUpdateArrived.countDown();
+                } else if ("input_audio_buffer.append".equals(t)) {
+                    ctx.send("{\"type\":\"response.function_call_arguments.done\",\"call_id\":\"vc_1\",\"name\":\"get_team_profile\",\"arguments\":\"{\\\"teamNumber\\\":27570}\"}");
+                    ctx.send("{\"type\":\"response.done\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":4,\"total_tokens\":9}}}");
+                } else if ("response.create".equals(t)) {
+                    responseCreateAfterToolResult.countDown();
+                    ctx.send("{\"type\":\"response.output_audio_transcript.delta\",\"delta\":\"Team 27570 has 150 EPA.\"}");
+                    ctx.send("{\"type\":\"response.done\"}");
+                }
+            });
+        })).start(0);
+
+        String[] auth = registerUser("voice_tools_e2e", "secret123");
+        String userId = auth[0];
+        String token = auth[1];
+        String profileId = createProfile(userId, token, "OpenAI Voice Tools", "OPENAI",
+                "sk-proj-voice-tools-1234", "http://localhost:" + mockUpstream.port() + "/v1", "gpt-realtime");
+
+        HttpClient http = HttpClient.newHttpClient();
+        BlockingQueue<String> clientMsgs = new LinkedBlockingQueue<>();
+        WebSocket clientWs = http.newWebSocketBuilder()
+                .buildAsync(URI.create("ws://localhost:" + app.port() + "/ws/ai/voice"), new QueueListener(clientMsgs))
+                .get(5, TimeUnit.SECONDS);
+
+        String startFrame = "{"
+                + "\"type\":\"start\","
+                + "\"token\":\"" + token + "\","
+                + "\"profileId\":\"" + profileId + "\","
+                + "\"tools\":[{\"name\":\"get_team_profile\",\"description\":\"Get team profile\",\"parameters\":{\"type\":\"object\",\"properties\":{\"teamNumber\":{\"type\":\"number\"}}}}]"
+                + "}";
+        clientWs.sendText(startFrame, true).join();
+        assertThat(JsonParser.parseString(clientMsgs.poll(5, TimeUnit.SECONDS)).getAsJsonObject().get("type").getAsString()).isEqualTo("ready");
+        assertThat(sessionUpdateArrived.await(5, TimeUnit.SECONDS)).isTrue();
+
+        String pcmIn = Base64.getEncoder().encodeToString(new byte[]{1, 2, 3, 4});
+        clientWs.sendText("{\"type\":\"audio\",\"data\":\"" + pcmIn + "\"}", true).join();
+
+        String msg1 = clientMsgs.poll(5, TimeUnit.SECONDS);
+        String msg2 = clientMsgs.poll(5, TimeUnit.SECONDS);
+        JsonObject e1 = JsonParser.parseString(msg1).getAsJsonObject();
+        JsonObject e2 = JsonParser.parseString(msg2).getAsJsonObject();
+        JsonObject toolCallsFrame = "tool_calls".equals(e1.get("type").getAsString()) ? e1 : e2;
+        assertThat(toolCallsFrame.get("type").getAsString()).isEqualTo("tool_calls");
+        assertThat(toolCallsFrame.getAsJsonArray("calls").get(0).getAsJsonObject().get("callId").getAsString()).isEqualTo("vc_1");
+        // No premature turn_complete before tool_result
+        assertThat(clientMsgs.poll(120, TimeUnit.MILLISECONDS)).isNull();
+
+        // Missing callId -> BAD_MESSAGE
+        clientWs.sendText("{\"type\":\"tool_result\",\"name\":\"get_team_profile\",\"result\":{}}", true).join();
+        assertThat(JsonParser.parseString(clientMsgs.poll(5, TimeUnit.SECONDS)).getAsJsonObject().get("code").getAsString())
+                .isEqualTo("BAD_MESSAGE");
+
+        // Valid tool_result -> upstream receives function_call_output + response.create -> final turn_complete
+        clientWs.sendText("{\"type\":\"tool_result\",\"callId\":\"vc_1\",\"name\":\"get_team_profile\",\"result\":{\"epa\":150}}", true).join();
+        assertThat(responseCreateAfterToolResult.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(upstreamReceived).anyMatch(f -> "conversation.item.create".equals(f.get("type").getAsString())
+                && "vc_1".equals(f.getAsJsonObject("item").get("call_id").getAsString()));
+
+        boolean sawTranscript = false;
+        boolean sawDone = false;
+        for (int i = 0; i < 4; i++) {
+            String raw = clientMsgs.poll(5, TimeUnit.SECONDS);
+            assertThat(raw).isNotNull();
+            JsonObject evt = JsonParser.parseString(raw).getAsJsonObject();
+            if ("transcript".equals(evt.get("type").getAsString())) sawTranscript = true;
+            if ("turn_complete".equals(evt.get("type").getAsString())) sawDone = true;
+            if (sawTranscript && sawDone) break;
+        }
+        assertThat(sawTranscript).isTrue();
+        assertThat(sawDone).isTrue();
+
+        clientWs.sendText("{\"type\":\"stop\"}", true).join();
+        clientWs.abort();
     }
 
     private String[] registerUser(String username, String password) throws Exception {

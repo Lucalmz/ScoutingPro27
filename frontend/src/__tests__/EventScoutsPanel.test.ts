@@ -1,5 +1,8 @@
 import { setActivePinia, createPinia } from 'pinia'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import EventScoutsPanel from '../components/scouting/EventScoutsPanel.vue'
 import SendMessageModal from '../components/scouting/SendMessageModal.vue'
@@ -614,5 +617,61 @@ describe('EventScoutsPanel.vue', () => {
 
     expect(api.updateEventTurnConfig).not.toHaveBeenCalled()
     expect(toastStore.toasts.some(t => t.type === 'error' && t.message === 'event.turn_invalid_url')).toBe(true)
+
+    // Verify password input is wrapped inside a <form> element to avoid Chromium [DOM] warnings
+    const credInput = wrapper.find('[data-testid="turn-credential-input"]')
+    expect(credInput.exists()).toBe(true)
+    expect(credInput.element.closest('form')).not.toBeNull()
+  })
+
+  it('swaps live online badge without remounting scout row and removes --glow-online halo', async () => {
+    vi.mocked(api.fetchEventMembers).mockResolvedValue([
+      { id: 'u_alice', username: 'Alice', host: true },
+      { id: 'u_bob', username: 'Bob', host: false }
+    ])
+
+    const connStore = useConnectionStore()
+    const wrapper = track(
+      mount(EventScoutsPanel, {
+        props: {
+          event: {
+            id: 'event-test-1',
+            name: 'Test Regional',
+            inviteCode: 'TEST01',
+            creatorId: 'u_alice',
+            createdAt: '',
+            updatedAt: ''
+          }
+        }
+      })
+    )
+    await flushPromises()
+
+    // Positive precondition: 2 rows rendered, Bob starts offline
+    const rowsBefore = wrapper.findAll('.scout-item')
+    expect(rowsBefore).toHaveLength(2)
+    const bobRowEl = rowsBefore[1]!.element
+    expect(rowsBefore[1]!.find('.dot-offline').exists()).toBe(true)
+
+    connStore.addConnectedScout('u_bob', 'Bob', {
+      type: 'lan_p2p',
+      localCandidateType: 'host',
+      remoteCandidateType: 'host',
+      localAddress: '192.168.1.2',
+      remoteAddress: '192.168.1.3',
+      protocol: 'UDP',
+      rttMs: 12
+    })
+    await flushPromises()
+
+    const rowsAfter = wrapper.findAll('.scout-item')
+    expect(rowsAfter[1]!.element).toBe(bobRowEl)
+    expect(rowsAfter[1]!.find('.dot-online').exists()).toBe(true)
+    expect(rowsAfter[1]!.find('.scout-transport-pill').exists()).toBe(true)
+
+    const dir = path.dirname(fileURLToPath(import.meta.url))
+    const src = fs.readFileSync(path.resolve(dir, '../components/scouting/EventScoutsPanel.vue'), 'utf-8')
+    expect(src).not.toContain('var(--glow-online)')
+    expect(src).toContain('0 0 0 1px var(--g-900)')
   })
 })

@@ -748,9 +748,19 @@ async function run() {
     )
 
     // Valid upload in 'as_scenario' mode
-    const beforeScenarioCount = await page.evaluate(
-      () => document.querySelectorAll('[data-testid="scenario-select"] option[value]:not([value=""])').length
+    const scenarioDisabledBefore = await page.$eval(
+      '[data-testid="scenario-select"]',
+      (el) => Boolean(el.disabled)
     )
+    let beforeScenarioCount = 0
+    if (!scenarioDisabledBefore) {
+      await page.click('[data-testid="scenario-select"]')
+      await page.waitForSelector('[role="listbox"] [role="option"]', { visible: true, timeout: 4000 })
+      beforeScenarioCount = await page.evaluate(
+        () => document.querySelectorAll('[role="listbox"] [role="option"][data-value]:not([data-value=""])').length
+      )
+      await page.keyboard.press('Escape')
+    }
     await page.evaluate((el) => {
       el.value = ''
     }, fileInput)
@@ -768,14 +778,27 @@ async function run() {
     await page.click('[data-testid="import-confirm-btn"]')
     await waitForCondition(
       () =>
-        page.evaluate((prevCount) => {
+        page.evaluate(() => {
           const dlg = document.querySelector('[data-testid="playoff-import-modal"]')
           const isClosed = !dlg || (!dlg.open && !dlg.hasAttribute('open'))
-          const opts = Array.from(document.querySelectorAll('[data-testid="scenario-select"] option[value]:not([value=""])'))
-          return isClosed && opts.length === prevCount + 1 && opts.some((o) => (o.textContent || '').includes('Imported E2E Scenario'))
-        }, beforeScenarioCount),
-      { timeoutMs: 8000, label: 'Scenario imported in as_scenario mode' }
+          const trigger = document.querySelector('[data-testid="scenario-select"]')
+          return Boolean(isClosed && trigger && !trigger.disabled)
+        }),
+      { timeoutMs: 8000, label: 'Import modal closed and scenario selector enabled' }
     )
+    await page.click('[data-testid="scenario-select"]')
+    await page.waitForSelector('[role="listbox"] [role="option"]', { visible: true, timeout: 4000 })
+    const importedScenarios = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('[role="listbox"] [role="option"][data-value]:not([data-value=""])')).map(
+        (o) => o.textContent || ''
+      )
+    )
+    assert.equal(importedScenarios.length, beforeScenarioCount + 1, 'Expected scenario count +1 after as_scenario import')
+    assert.ok(
+      importedScenarios.some((txt) => txt.includes('Imported E2E Scenario')),
+      'Expected Imported E2E Scenario option in LiquidSelect listbox'
+    )
+    await page.keyboard.press('Escape')
 
     // Mutate current state (add What-If override on M1 & clear A4 slot 1), then import with 'replace'
     await page.click('[data-testid="match-blue-row-M1"]')
@@ -859,13 +882,27 @@ async function run() {
     // Turbo sp27-action switches Playoff view to 'matrix' and saves 'Turbo AI Plan' scenario
     await page.waitForSelector('[data-testid="playoff-probability-matrix"]', { visible: true, timeout: 12000 })
     await waitForCondition(
-      () =>
-        page.evaluate(() => {
+      async () => {
+        const ready = await page.evaluate(() => {
           const matrixTabActive = document.querySelector('[data-testid="playoff-view-tab-matrix"]')?.classList.contains('active')
-          const opts = Array.from(document.querySelectorAll('[data-testid="scenario-select"] option'))
-          const hasTurboPlan = opts.some((o) => (o.textContent || '').includes('Turbo AI Plan'))
-          return Boolean(matrixTabActive && hasTurboPlan)
-        }),
+          const trigger = document.querySelector('[data-testid="scenario-select"]')
+          return Boolean(matrixTabActive && trigger && !trigger.disabled)
+        })
+        if (!ready) return false
+        await page.click('[data-testid="scenario-select"]')
+        try {
+          await page.waitForSelector('[role="listbox"] [role="option"]', { visible: true, timeout: 1500 })
+        } catch {
+          return false
+        }
+        const hasTurboPlan = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('[role="listbox"] [role="option"]')).some((o) =>
+            (o.textContent || '').includes('Turbo AI Plan')
+          )
+        )
+        await page.keyboard.press('Escape')
+        return hasTurboPlan
+      },
       { timeoutMs: 12000, label: 'Turbo playoff_switch_view & playoff_save_scenario applied to UI' }
     )
     assert.ok(capturedAiRequests.length >= 1, 'Expected intercepted POST /api/ai/chat/stream request')

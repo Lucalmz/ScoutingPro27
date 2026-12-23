@@ -19,21 +19,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * HTTP routes for multi-thread event Copilot sessions and legacy `/ai-chat` history migration/compatibility.
  */
 public final class AiThreadRoutes {
-    private static final Pattern TURBO_CLOSED_BLOCK = Pattern.compile("```sp27-action[ \\t]*(?:\\r?\\n)?[\\s\\S]*?```", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TURBO_OPEN_BLOCK = Pattern.compile("```sp27-action[\\s\\S]*$", Pattern.CASE_INSENSITIVE);
-
-    private static String stripTurboActionBlocks(String content) {
-        if (content == null || content.isEmpty()) return "";
-        String cleaned = TURBO_CLOSED_BLOCK.matcher(content).replaceAll("");
-        cleaned = TURBO_OPEN_BLOCK.matcher(cleaned).replaceAll("");
-        return cleaned.trim();
-    }
     private final Jdbi jdbi;
     private final Gson gson;
 
@@ -388,10 +378,10 @@ public final class AiThreadRoutes {
                 if (count > 0 && arr.get(count - 1).isJsonObject()) {
                     JsonObject last = arr.get(count - 1).getAsJsonObject();
                     if (last.has("content") && !last.get("content").isJsonNull()) {
-                        String stripped = stripTurboActionBlocks(last.get("content").getAsString())
+                        String normalized = last.get("content").getAsString()
                                 .replaceAll("\\s+", " ")
                                 .trim();
-                        preview = stripped.length() > 80 ? stripped.substring(0, 80) + "..." : stripped;
+                        preview = normalized.length() > 80 ? normalized.substring(0, 80) + "..." : normalized;
                     }
                     if (preview.isEmpty() && last.has("turboActions") && last.get("turboActions").isJsonArray()) {
                         JsonArray actions = last.getAsJsonArray("turboActions");

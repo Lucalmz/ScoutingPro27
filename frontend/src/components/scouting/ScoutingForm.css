@@ -3,13 +3,32 @@
   --cockpit-accent-fg: var(--on-primary);
   --cockpit-surface-tint: var(--card);
   position: relative;
-  transition: box-shadow var(--motion-duration-normal) var(--motion-ease-out), border-color var(--motion-duration-normal) var(--motion-ease-out), background-color var(--motion-duration-normal) var(--motion-ease-out);
+  transition: border-color var(--motion-duration-normal) var(--motion-ease-out), background-color var(--motion-duration-normal) var(--motion-ease-out);
   border-radius: 16px;
   padding: 24px;
   background: var(--card);
   border: 1px solid var(--border);
   z-index: 1;
-  animation: tactical-stagger-rise var(--motion-duration-slow) var(--motion-ease-out) both;
+}
+
+.scouting-wrapper::before,
+.scouting-wrapper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity var(--motion-duration-normal) var(--motion-ease-liquid);
+}
+
+.scouting-wrapper::before {
+  background: color-mix(in srgb, var(--alliance-red) 7%, transparent);
+}
+
+.scouting-wrapper::after {
+  background: color-mix(in srgb, var(--alliance-blue) 7%, transparent);
 }
 
 /* Pit Wall Tactical Cockpit Alliance Themes */
@@ -27,7 +46,11 @@
   background: var(--card);
   border: 1px solid var(--alliance-red-border);
   border-top: 3px solid var(--alliance-red);
-  box-shadow: 0 12px 44px rgba(255, 93, 82, 0.16), var(--shadow-2);
+  box-shadow: var(--shadow-2);
+}
+
+.scouting-wrapper.color-red:not(.status-success):not(.status-error)::before {
+  opacity: 1;
 }
 
 /* Blue Alliance */
@@ -38,7 +61,11 @@
   background: var(--card);
   border: 1px solid var(--alliance-blue-border);
   border-top: 3px solid var(--alliance-blue);
-  box-shadow: 0 12px 44px rgba(79, 163, 255, 0.16), var(--shadow-2);
+  box-shadow: var(--shadow-2);
+}
+
+.scouting-wrapper.color-blue:not(.status-success):not(.status-error)::after {
+  opacity: 1;
 }
 
 .scouting-wrapper.status-success {
@@ -64,6 +91,8 @@
 }
 
 .scouting-form {
+  position: relative;
+  z-index: 1;
   width: 100%;
 }
 
@@ -97,6 +126,7 @@
 }
 
 .segmented-control button {
+  position: relative;
   flex: 1;
   padding: 8px;
   border: none;
@@ -105,13 +135,80 @@
   color: var(--muted-foreground);
   font-weight: 700;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .segmented-control button.active {
-  background: var(--cockpit-accent, var(--primary));
+  background: transparent;
   color: var(--cockpit-accent-fg, var(--on-primary));
   box-shadow: none;
+}
+
+.scout-top-controls {
+  max-width: 812px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.mode-segmented-control {
+  position: relative;
+}
+
+.mode-pill-slider {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 3px);
+  border-radius: 8px;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 440ms var(--motion-ease-spring-card),
+    background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.mode-pill-slider.is-alliance {
+  transform: translate3d(calc(100% + 2px), 0, 0);
+}
+
+.seg-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--cockpit-accent, var(--primary));
+  pointer-events: none;
+  z-index: 0;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.seg-active-bg.is-squishing-a {
+  animation: seg-pill-squish-a 440ms var(--motion-ease-spring-card);
+}
+
+.seg-active-bg.is-squishing-b {
+  animation: seg-pill-squish-b 440ms var(--motion-ease-spring-card);
+}
+
+@keyframes seg-pill-squish-a {
+  0% { scale: 1 1; }
+  45% { scale: 1.07 0.93; }
+  100% { scale: 1 1; }
+}
+
+@keyframes seg-pill-squish-b {
+  0% { scale: 1 1; }
+  45% { scale: 1.07 0.93; }
+  100% { scale: 1 1; }
+}
+
+.seg-active-bg.is-playoff {
+  background: color-mix(in srgb, var(--status-ai) 86%, var(--primary));
+}
+
+.seg-label {
+  display: inline-block;
+  position: relative;
+  z-index: 1;
 }
 
 .segmented-control button:disabled {
@@ -129,27 +226,55 @@
   border-radius: 10px;
   display: flex;
   align-items: center;
+  overflow: hidden;
 }
 
 .spdt-thumb {
   position: absolute;
   top: 3px;
   bottom: 3px;
+  left: 3px;
   width: calc(50% - 4px);
   border-radius: 7px;
   background: var(--g-200);
-  transition: left var(--motion-duration-normal) var(--motion-ease-out), background-color var(--motion-duration-normal) var(--motion-ease-out);
+  transform: translate3d(0, 0, 0);
+  /* GPU compositor translate replaces layout-triggering left property */
+  transition:
+    transform 460ms var(--motion-ease-spring-card),
+    background-color var(--motion-duration-normal) var(--motion-ease-out);
   z-index: 1;
 }
 
+.spdt-thumb.stretch-to-red {
+  transform-origin: right center;
+  animation: spdt-stretch-red 460ms var(--motion-ease-spring-card);
+}
+
+.spdt-thumb.stretch-to-blue {
+  transform-origin: left center;
+  animation: spdt-stretch-blue 460ms var(--motion-ease-spring-card);
+}
+
+@keyframes spdt-stretch-red {
+  0% { scale: 1 1; }
+  42% { scale: 1.24 0.94; }
+  100% { scale: 1 1; }
+}
+
+@keyframes spdt-stretch-blue {
+  0% { scale: 1 1; }
+  42% { scale: 1.24 0.94; }
+  100% { scale: 1 1; }
+}
+
 .spdt-switch.pos-red .spdt-thumb {
-  left: 3px;
+  transform: translate3d(0, 0, 0);
   background: var(--alliance-red);
   box-shadow: var(--shadow-1);
 }
 
 .spdt-switch.pos-blue .spdt-thumb {
-  left: calc(50% + 1px);
+  transform: translate3d(calc(100% + 2px), 0, 0);
   background: var(--alliance-blue);
   box-shadow: var(--shadow-1);
 }
@@ -179,6 +304,7 @@
 }
 
 .teams-grid {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr;
   gap: 20px;
@@ -190,16 +316,34 @@
   }
 }
 
-.team-header {
-  font-size: 18px;
-  margin: 0 0 12px;
-  text-align: center;
-  color: var(--cockpit-accent, var(--primary));
+.team-field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
 }
 
-.team-header-num {
+.team-field-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.team-slot-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cockpit-accent, var(--primary)) 14%, var(--surface-recessed));
+  border: 1px solid color-mix(in srgb, var(--cockpit-accent, var(--primary)) 40%, var(--border));
+  color: var(--cockpit-accent, var(--primary));
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .team-column {
@@ -214,7 +358,15 @@
   border-radius: 12px;
   padding: 20px;
   margin-bottom: 16px;
-  transition: background-color var(--motion-duration-moderate) var(--motion-ease-out), border-color var(--motion-duration-moderate) var(--motion-ease-out);
+  transition: background-color 320ms var(--motion-ease-liquid), border-color 320ms var(--motion-ease-liquid);
+}
+
+.scouting-wrapper.color-red .form-section {
+  background: color-mix(in srgb, var(--card) 96%, var(--alliance-red) 4%);
+}
+
+.scouting-wrapper.color-blue .form-section {
+  background: color-mix(in srgb, var(--card) 96%, var(--alliance-blue) 4%);
 }
 
 .form-section.phase-auto {
@@ -459,7 +611,9 @@ input.invalid-field {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 20px;
+  max-width: 812px;
+  width: 100%;
+  margin: 20px auto 0;
 }
 
 .submit-status-msg {
@@ -474,6 +628,8 @@ input.invalid-field {
 }
 
 .btn-submit {
+  position: relative;
+  overflow: hidden;
   padding: 14px 28px;
   background: var(--primary);
   color: var(--primary-foreground);
@@ -486,6 +642,35 @@ input.invalid-field {
   box-shadow: none;
   display: flex;
   align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-submit-liquid-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--s-300);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  clip-path: circle(0px at 50% 50%);
+}
+
+.btn-submit.is-submit-success .btn-submit-liquid-fill {
+  opacity: 1;
+}
+
+.btn-submit.btn-edit-mode .btn-submit-liquid-fill {
+  background: var(--status-success);
+}
+
+.btn-submit-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
 }
 
@@ -666,8 +851,16 @@ input.invalid-field {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn-action-new-cycle.is-tapping {
-    animation: none !important;
+  .btn-action-new-cycle.is-tapping,
+  .toggle-card.is-active .check-icon,
+  .spdt-thumb,
+  .seg-active-bg {
+    animation: none;
+  }
+  .scouting-wrapper::before,
+  .scouting-wrapper::after,
+  .spdt-thumb {
+    transition: none;
   }
 }
 
@@ -761,8 +954,15 @@ input.invalid-field {
   border: 1px solid var(--border);
   border-radius: 10px;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out);
   user-select: none;
+}
+
+.toggle-card:active {
+  transform: scale(0.98);
 }
 
 .toggle-card input[type="checkbox"] {
@@ -784,11 +984,20 @@ input.invalid-field {
 .toggle-card .check-icon {
   font-size: 20px;
   color: var(--muted-foreground);
-  transition: color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-spring);
 }
 
 .toggle-card.is-active .check-icon {
   color: var(--cockpit-accent, var(--primary));
+  animation: toggle-check-pop var(--motion-duration-moderate) var(--motion-ease-spring) both;
+}
+
+@keyframes toggle-check-pop {
+  0% { transform: scale(0.84); }
+  55% { transform: scale(1.16); }
+  100% { transform: scale(1); }
 }
 
 .toggle-info {

@@ -46,6 +46,8 @@ jobs:
 
       - name: Build PWA
         working-directory: frontend
+        env:
+          VITE_DISABLE_HOST_DEV_LOG: 'true'
         run: npm run build:pwa
 
       - name: Setup Pages

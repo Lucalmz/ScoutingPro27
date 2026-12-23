@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { ref, computed, defineComponent, toRef, h, nextTick, watch } from 'vue'
+import {
+  ref,
+  computed,
+  defineComponent,
+  toRef,
+  h,
+  nextTick,
+  watch
+} from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
 import type { RankingRow, BragInfo } from '@/types'
 import { useEventStore } from '@/stores/events'
 import { useRecordStore } from '@/stores/records'
@@ -16,13 +26,22 @@ import { useConfirm } from '@/composables/useConfirm'
 import { calculateBragIndex } from '@/utils/bragIndex'
 import RankingsTableToolbar from './RankingsTableToolbar.vue'
 import { useRankingsCustomColumns } from './useRankingsCustomColumns'
+import { useRightSlideCascade } from '@/composables/useRightSlideCascade'
+import {
+  ICON_SWAP,
+  SPRING_PAGE,
+  isReducedMotionPreferred
+} from '@/utils/motion'
+
+defineOptions({ name: 'RankingsTable' })
 
 // Inline component for animated numbers
 const AnimatedNumber = defineComponent({
   props: { value: { type: Number, default: 0 } },
   setup(props) {
     const valRef = computed(() => Number.isFinite(props.value) ? props.value : 0)
-    const tweened = useTween(valRef, 800)
+    /* motion-exempt: real-time data tween */
+    const tweened = useTween(valRef, 360)
     return () => h('span', tweened.value.toFixed(1))
   }
 })
@@ -54,6 +73,36 @@ const props = defineProps<{
 type SortKey = keyof RankingRow | string
 const sortKey = ref<SortKey>('advancementPoints')
 const sortDir = ref<'asc' | 'desc'>('desc')
+const sortTriggerSeq = ref(0)
+
+const SortArrow = defineComponent({
+  props: { colKey: { type: String, required: true } },
+  setup(arrowProps) {
+    return () => {
+      const isActive = sortKey.value === arrowProps.colKey
+      const iconKey = isActive ? sortDir.value : 'idle'
+      const glyph = isActive && sortDir.value === 'asc' ? 'arrow_drop_up' : 'arrow_drop_down'
+      return h('span', { class: 'sort-icon-slot' }, [
+        h(
+          MotionPresence,
+          { mode: 'popLayout' },
+          {
+            default: () =>
+              h(
+                motion.span as any,
+                {
+                  key: iconKey,
+                  class: ['material-icons', 'sort-icon', { 'is-active': isActive }],
+                  ...ICON_SWAP
+                },
+                () => glyph
+              )
+          }
+        )
+      ])
+    }
+  }
+})
 
 // 标签筛选
 const selectedTagFilter = ref<string | null>(null)
@@ -94,6 +143,7 @@ const {
 
 function setSort(key: SortKey) {
   hapticLight()
+  sortTriggerSeq.value++
   if (sortKey.value === key) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
@@ -376,42 +426,56 @@ function onListLeave() {
 }
 
 const highlightStyle = computed(() => ({
-  top: `${highlightTop.value}px`,
+  transform: `translate3d(0, ${highlightTop.value}px, 0)`,
   height: `${highlightHeight.value}px`,
   opacity: highlightVisible.value ? 1 : 0
 }))
 
-watch([sortKey, sortDir, selectedTagFilter], () => {
-  highlightVisible.value = false
+// Staggered Right-Slide Entrance on initial load and KeepAlive tab activation (fixed step cadence)
+const tableContainerRef = ref<HTMLElement | null>(null)
+const { cancelCascade } = useRightSlideCascade({
+  containerRef: tableContainerRef,
+  itemSelector: 'tbody tr.ranking-row',
+  isLoading: () => props.loading,
+  itemCount: () => sorted.value.length
 })
 
-// Staggered Entrance Handlers
-function beforeEnter(el: Element) {
-  const htmlEl = el as HTMLElement
-  htmlEl.style.opacity = '0'
-  htmlEl.style.transform = 'translateY(20px)'
-}
+const rankDeltaByTeam = ref<Map<number, number>>(new Map())
+const sortedOrderKey = computed(() => sorted.value.slice(0, 40).map((r) => r.teamNumber).join(','))
+let prevRankByTeam = new Map<number, number>()
 
-function enter(el: Element, done: () => void) {
-  const htmlEl = el as HTMLElement
-  const index = parseInt(htmlEl.dataset.index || '0', 10)
-  const delay = Math.min(index, 10) * 40
+watch([sortKey, sortDir, selectedTagFilter], () => {
+  cancelCascade()
+  highlightVisible.value = false
+  rankDeltaByTeam.value = new Map()
+  prevRankByTeam = new Map(sorted.value.map((r, i) => [r.teamNumber, i + 1]))
+})
 
-  requestAnimationFrame(() => {
-    setTimeout(() => {
-      htmlEl.style.setProperty('transition', 'all var(--motion-duration-normal) var(--motion-ease-out)', 'important')
-      htmlEl.style.opacity = '1'
-      htmlEl.style.transform = 'translateY(0)'
+watch(
+  sortedOrderKey,
+  () => {
+    const nextMap = new Map<number, number>()
+    const nextDeltas = new Map<number, number>()
+    let orderChanged = false
 
-      setTimeout(() => {
-        htmlEl.style.removeProperty('transition')
-        htmlEl.style.removeProperty('opacity')
-        htmlEl.style.removeProperty('transform')
-        done()
-      }, 360)
-    }, delay)
-  })
-}
+    sorted.value.forEach((row, idx) => {
+      const rank = idx + 1
+      nextMap.set(row.teamNumber, rank)
+      const prevRank = prevRankByTeam.get(row.teamNumber)
+      if (prevRank !== undefined && prevRank !== rank) {
+        orderChanged = true
+        nextDeltas.set(row.teamNumber, prevRank - rank)
+      }
+    })
+
+    if (prevRankByTeam.size > 0 && orderChanged) {
+      cancelCascade()
+      rankDeltaByTeam.value = nextDeltas
+    }
+    prevRankByTeam = nextMap
+  },
+  { immediate: true, flush: 'post' }
+)
 </script>
 
 <template>
@@ -433,64 +497,64 @@ function enter(el: Element, done: () => void) {
         @clear-all-custom-cols="clearAllCustomCols"
       />
 
-      <div class="table-container" style="position: relative;" @mouseleave="onListLeave">
+      <div ref="tableContainerRef" class="table-container" style="position: relative;" @mouseleave="onListLeave">
         <div class="hover-highlight" :style="highlightStyle" key="highlight-bg"></div>
         <table>
           <thead @mouseenter="onListLeave">
             <tr>
               <th @click="setSort('advancementPoints')" class="sortable advancement-col-th" :title="t('rankings.advancement_points_desc')">
-                {{ t('rankings.advancement_points') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'advancementPoints', 'is-asc': sortKey === 'advancementPoints' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.advancement_points') }}<SortArrow col-key="advancementPoints" />
               </th>
               <th @click="setSort('teamNumber')" class="sortable team-col-th">
-                {{ t('rankings.team') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'teamNumber', 'is-asc': sortKey === 'teamNumber' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.team') }}<SortArrow col-key="teamNumber" />
               </th>
               <th @click="setSort('matchCount')" class="sortable">
-                {{ t('rankings.matches') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'matchCount', 'is-asc': sortKey === 'matchCount' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.matches') }}<SortArrow col-key="matchCount" />
               </th>
               <th @click="setSort('brokenCount')" class="sortable">
-                {{ t('rankings.breakdown') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'brokenCount', 'is-asc': sortKey === 'brokenCount' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.breakdown') }}<SortArrow col-key="brokenCount" />
               </th>
               <th @click="setSort('avgAutoScore')" class="sortable">
-                {{ t('rankings.avg_auto') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'avgAutoScore', 'is-asc': sortKey === 'avgAutoScore' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.avg_auto') }}<SortArrow col-key="avgAutoScore" />
               </th>
               <th @click="setSort('avgTeleopScore')" class="sortable">
-                {{ t('rankings.avg_tele') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'avgTeleopScore', 'is-asc': sortKey === 'avgTeleopScore' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.avg_tele') }}<SortArrow col-key="avgTeleopScore" />
               </th>
               <th @click="setSort('avgEndgameScore')" class="sortable">
-                {{ t('rankings.avg_endgame') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'avgEndgameScore', 'is-asc': sortKey === 'avgEndgameScore' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.avg_endgame') }}<SortArrow col-key="avgEndgameScore" />
               </th>
               <th @click="setSort('avgMobilityRpPts')" class="sortable" :title="t('rankings.avg_mobility_rp_pts_desc')">
-                {{ t('rankings.avg_mobility_rp_pts') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'avgMobilityRpPts', 'is-asc': sortKey === 'avgMobilityRpPts' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.avg_mobility_rp_pts') }}<SortArrow col-key="avgMobilityRpPts" />
               </th>
               <th @click="setSort('teleopParkRate')" class="sortable" :title="t('rankings.teleop_park_rate_desc')">
-                {{ t('rankings.teleop_park_rate') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'teleopParkRate', 'is-asc': sortKey === 'teleopParkRate' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.teleop_park_rate') }}<SortArrow col-key="teleopParkRate" />
               </th>
               <th @click="setSort('avgFlowerNectars')" class="sortable">
-                {{ t('rankings.avg_flower_nectars') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'avgFlowerNectars', 'is-asc': sortKey === 'avgFlowerNectars' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.avg_flower_nectars') }}<SortArrow col-key="avgFlowerNectars" />
               </th>
               <th @click="setSort('autoCycleTime')" class="sortable" :title="t('rankings.auto_cycle_time_desc')">
-                {{ t('rankings.auto_cycle_time') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'autoCycleTime', 'is-asc': sortKey === 'autoCycleTime' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.auto_cycle_time') }}<SortArrow col-key="autoCycleTime" />
               </th>
               <th @click="setSort('predictCycleTime')" class="sortable" :title="t('rankings.predict_cycle_time_desc')">
-                {{ t('rankings.predict_cycle_time') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'predictCycleTime', 'is-asc': sortKey === 'predictCycleTime' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.predict_cycle_time') }}<SortArrow col-key="predictCycleTime" />
               </th>
               <th @click="setSort('minCycles')" class="sortable" :title="t('rankings.min_cycles_desc')">
-                {{ t('rankings.min_cycles') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'minCycles', 'is-asc': sortKey === 'minCycles' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.min_cycles') }}<SortArrow col-key="minCycles" />
               </th>
               <th @click="setSort('cycleVariance')" class="sortable" :title="t('rankings.cycle_variance_desc')">
-                {{ t('rankings.cycle_variance') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'cycleVariance', 'is-asc': sortKey === 'cycleVariance' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.cycle_variance') }}<SortArrow col-key="cycleVariance" />
               </th>
               <th @click="setSort('avgTipsPerMatch')" class="sortable" :title="t('rankings.avg_tips_desc')">
-                {{ t('rankings.avg_tips') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'avgTipsPerMatch', 'is-asc': sortKey === 'avgTipsPerMatch' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.avg_tips') }}<SortArrow col-key="avgTipsPerMatch" />
               </th>
               <th @click="setSort('maxScore')" class="sortable">
-                {{ t('rankings.max') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'maxScore', 'is-asc': sortKey === 'maxScore' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.max') }}<SortArrow col-key="maxScore" />
               </th>
               <th @click="setSort('avgRating')" class="sortable">
-                {{ t('rankings.rating') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'avgRating', 'is-asc': sortKey === 'avgRating' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.rating') }}<SortArrow col-key="avgRating" />
               </th>
               <th @click="setSort('spNpOpr')" class="sortable" :title="t('rankings.sp_np_opr_desc')">
-                {{ t('rankings.sp_np_opr') }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'spNpOpr', 'is-asc': sortKey === 'spNpOpr' && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ t('rankings.sp_np_opr') }}<SortArrow col-key="spNpOpr" />
               </th>
               <th :title="t('rankings.brag_index_desc')">
                 {{ t('rankings.brag_index') }}
@@ -502,27 +566,22 @@ function enter(el: Element, done: () => void) {
                 @click="setSort('cf_' + f.fieldKey)"
                 :title="f.unit ? `${f.name} (${f.unit})` : f.name"
               >
-                {{ f.name }}<span class="material-icons sort-icon" :class="{ 'is-active': sortKey === 'cf_' + f.fieldKey, 'is-asc': sortKey === 'cf_' + f.fieldKey && sortDir === 'asc' }">arrow_drop_down</span>
+                {{ f.name }}<SortArrow :col-key="'cf_' + f.fieldKey" />
               </th>
               <th>{{ t('rankings.trend') }}</th>
               <th>{{ t('rankings.details') }}</th>
               <th v-if="eventStore.isHost">{{ t('rankings.actions') }}</th>
             </tr>
           </thead>
-          <transition-group 
-            tag="tbody" 
-            appear 
-            :css="false"
-            @before-enter="beforeEnter" 
-            @enter="enter" 
-            @before-appear="beforeEnter"
-            @appear="enter"
-          >
-            <tr 
+          <tbody class="rankings-tbody">
+            <motion.tr 
               v-for="(row, index) in sorted" 
               :key="row.teamNumber" 
               :data-index="index"
               :data-team-row="row.teamNumber"
+              :layout="!isReducedMotionPreferred() && index < 40 ? 'position' : false"
+              :layout-dependency="`${sortTriggerSeq}-${sortedOrderKey}`"
+              :transition="SPRING_PAGE"
               class="ranking-row"
               @mouseenter="onRowEnter"
             >
@@ -554,6 +613,11 @@ function enter(el: Element, done: () => void) {
                       }"
                     >{{ index + 1 }}</span>
                     <span class="team-num">{{ row.teamNumber }}</span>
+                    <span
+                      v-if="rankDeltaByTeam.get(row.teamNumber)"
+                      class="rank-delta-pill"
+                      :class="rankDeltaByTeam.get(row.teamNumber)! > 0 ? 'is-up' : 'is-down'"
+                    >{{ rankDeltaByTeam.get(row.teamNumber)! > 0 ? `▲${rankDeltaByTeam.get(row.teamNumber)}` : `▼${Math.abs(rankDeltaByTeam.get(row.teamNumber)!)}` }}</span>
                     <span v-if="recordStore.bannedTeams.includes(row.teamNumber)" class="banned-badge">{{ t('rankings.banned_badge') }}</span>
                   </div>
                 </div>
@@ -563,25 +627,25 @@ function enter(el: Element, done: () => void) {
               <td>
                 <div class="telemetry-cell">
                   <AnimatedNumber :value="row.avgAutoScore ?? 0" />
-                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-cyan" :style="{ width: barPct(row.avgAutoScore, maxMetrics.auto) }"></div></div>
+                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-cyan" :style="{ transform: `scaleX(${parseFloat(barPct(row.avgAutoScore, maxMetrics.auto)) / 100})` }"></div></div>
                 </div>
               </td>
               <td>
                 <div class="telemetry-cell">
                   <AnimatedNumber :value="row.avgTeleopScore ?? 0" />
-                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-green" :style="{ width: barPct(row.avgTeleopScore, maxMetrics.tele) }"></div></div>
+                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-green" :style="{ transform: `scaleX(${parseFloat(barPct(row.avgTeleopScore, maxMetrics.tele)) / 100})` }"></div></div>
                 </div>
               </td>
               <td>
                 <div class="telemetry-cell">
                   <AnimatedNumber :value="row.avgEndgameScore ?? 0" />
-                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-amber" :style="{ width: barPct(row.avgEndgameScore, maxMetrics.end) }"></div></div>
+                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-amber" :style="{ transform: `scaleX(${parseFloat(barPct(row.avgEndgameScore, maxMetrics.end)) / 100})` }"></div></div>
                 </div>
               </td>
               <td>
                 <div class="telemetry-cell">
                   <AnimatedNumber :value="row.avgMobilityRpPts ?? 0" />
-                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-cyan" :style="{ width: barPct(row.avgMobilityRpPts ?? 0, 13) }"></div></div>
+                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-cyan" :style="{ transform: `scaleX(${parseFloat(barPct(row.avgMobilityRpPts ?? 0, 13)) / 100})` }"></div></div>
                 </div>
               </td>
               <td>{{ Math.round((row.teleopParkRate ?? 0) * 100) }}%</td>
@@ -628,7 +692,7 @@ function enter(el: Element, done: () => void) {
               <td class="total-cell">
                 <div class="telemetry-cell">
                   <AnimatedNumber :value="row.avgRating ?? 0" />
-                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-primary" :style="{ width: barPct(row.avgRating, maxMetrics.rating) }"></div></div>
+                  <div class="telemetry-bar-track"><div class="telemetry-bar-fill bar-primary" :style="{ transform: `scaleX(${parseFloat(barPct(row.avgRating, maxMetrics.rating)) / 100})` }"></div></div>
                 </div>
               </td>
               <td :title="getNpOprTooltip(row)">
@@ -720,8 +784,8 @@ function enter(el: Element, done: () => void) {
                   {{ t('rankings.ban_team') }}
                 </button>
               </td>
-            </tr>
-          </transition-group>
+            </motion.tr>
+          </tbody>
         </table>
       </div>
     </div>
@@ -737,12 +801,14 @@ function enter(el: Element, done: () => void) {
 
 .hover-highlight {
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
   background: color-mix(in srgb, var(--g-50) 4%, transparent);
   border: 1px solid color-mix(in srgb, var(--g-50) 8%, transparent);
   pointer-events: none;
-  transition: top var(--motion-duration-moderate) var(--motion-ease-out), height var(--motion-duration-moderate) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+  /* Why: GPU transform avoids per-frame layout recalculations when sliding row highlight */
+  transition: transform var(--motion-duration-moderate) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
   z-index: 5;
   border-radius: 6px;
 }
@@ -758,6 +824,26 @@ function enter(el: Element, done: () => void) {
   text-align: center;
   padding: 48px;
   color: var(--muted-foreground);
+}
+
+.loading-msg {
+  animation: rankings-loading-breath 1.2s var(--motion-ease-liquid) infinite;
+}
+
+@keyframes rankings-loading-breath {
+  0%, 100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-msg {
+    animation: none;
+    opacity: 1;
+  }
 }
 
 .table-wrapper {
@@ -837,23 +923,28 @@ th.sortable:hover {
   color: var(--foreground);
 }
 
+.sort-icon-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+
 .sort-icon {
   font-size: 18px;
-  vertical-align: middle;
   display: inline-block;
   opacity: 0.25;
-  transition: transform var(--motion-duration-moderate) var(--motion-ease-out),
-              opacity var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .sort-icon.is-active {
   opacity: 1;
   color: var(--primary);
-}
-
-.sort-icon.is-asc {
-  transform: rotate(180deg);
 }
 
 tbody td {
@@ -972,6 +1063,29 @@ tbody td {
   color: color-mix(in srgb, var(--status-warning) 65%, var(--red-400));
 }
 
+.rank-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-family: var(--font-numeric);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.rank-delta-pill.is-up {
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success);
+}
+
+.rank-delta-pill.is-down {
+  background: var(--status-error-bg);
+  border: 1px solid var(--status-error-border);
+  color: var(--status-error);
+}
+
 .telemetry-cell {
   display: flex;
   flex-direction: column;
@@ -991,9 +1105,11 @@ tbody td {
 }
 
 .telemetry-bar-fill {
+  width: 100%;
   height: 100%;
   border-radius: 2px;
-  transition: width var(--motion-duration-slow) var(--motion-ease-out);
+  transform-origin: left center;
+  transition: transform var(--motion-duration-slow) var(--motion-ease-out);
 }
 
 .telemetry-bar-fill.bar-cyan { background: var(--phase-auto); }
@@ -1068,7 +1184,8 @@ td.custom-col-td {
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .details-btn:hover {
@@ -1096,7 +1213,8 @@ td.custom-col-td {
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .ban-btn:hover {
@@ -1114,7 +1232,8 @@ td.custom-col-td {
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .unban-btn:hover {

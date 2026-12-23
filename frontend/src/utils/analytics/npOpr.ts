@@ -97,6 +97,8 @@ export function solveLinearSystem(matrix: number[][], rhs: number[]): number[] |
   return x
 }
 
+// 为什么在矩阵求解前只读临时去重而非合并源记录：同场同队多人记录有意并存供人工对账消解（见 records.ts），
+// 若不去重直接入矩阵会导致该场次被重复计数、扭曲 OPR 最小二乘解。
 function deduplicateRecords(records: ScoutingRecord[]): Map<string, ScoutingRecord> {
   const uniqueRecords = new Map<string, ScoutingRecord>()
   for (const record of records) {

@@ -12,6 +12,7 @@ import {
   customFieldRowId,
   pitPhotoKeyRowId,
   pitRowId,
+  readScoutingRecordsFromCrdt,
   scheduleRowId,
   scoutingRecordRowId,
   setPitPhotoKeyActive,
@@ -194,6 +195,117 @@ function seedLegacyRowsIfAbsent(
   return seeded
 }
 
+// 为什么在 h2Res.loaded === true 时只对版本化表（scouting_records、pit_records）执行反向对账，
+// 而跳过 team_tags / custom_fields / schedules / assignments 等无版本号表：
+// 这些无版本表在 CRDT 墓碑投影到 H2 时会被物理硬删，若启动水合时从本地缓存重新补种缺失行，
+// 会把已经删除的标签、字段或排班“死灰复燃”。
+async function reconcileVersionedRowsWithCrdt(
+  handle: EventCrdtHandle,
+  eventId: string,
+  stores: CrdtBoundStores,
+  userId?: string,
+  eventHostId?: string
+): Promise<boolean> {
+  const store = handle.store
+  let reconciled = false
+
+  // 1. Reconcile newer relational scouting_records (e.g. REST write before 1.5s CRDT flush,
+  //    or server-side rename/merge/migrate that bumped version) without resurrecting tombstones.
+  for (const rec of stores.recordStore.records ?? []) {
+    if (!rec || !rec.id || !rec.matchNumber || !rec.teamNumber) continue
+    if (rec.eventId && rec.eventId !== eventId) continue
+    const rId = scoutingRecordRowId(rec.id)
+    const existingRow = store.getRow(CRDT_TABLES.SCOUTING_RECORDS, rId)
+    const hasExisting = Object.keys(existingRow).length > 0
+    const incomingVer = Math.max(1, Number(rec.version || 1))
+    const crdtVer = hasExisting ? Math.max(1, Number(existingRow.version || 1)) : 0
+    const shouldWrite = (!hasExisting && !rec.isDeleted) || (hasExisting && incomingVer > crdtVer)
+    if (!shouldWrite) continue
+
+    const normalizedRec = { ...rec, eventId: rec.eventId || eventId }
+    if (
+      !normalizedRec.authorSig &&
+      userId &&
+      (normalizedRec.scoutId === userId || (eventHostId && userId === eventHostId))
+    ) {
+      try {
+        const res = await signScoutingRecordWithDeviceKey(normalizedRec)
+        if (res.signed) {
+          normalizedRec.authorPubKey = res.authorPubKey
+          normalizedRec.authorSig = res.authorSig
+          rec.authorPubKey = res.authorPubKey
+          rec.authorSig = res.authorSig
+        }
+      } catch {}
+    }
+
+    withLocalCrdtWrite(eventId, () => {
+      writeScoutingRecordToCrdt(store, normalizedRec)
+    })
+    reconciled = true
+  }
+
+  // 2. Re-sign scouting_records whose ECDSA signature was cleared after scoutId merge/migration/reparent
+  //    when the current authenticated user is the owner or authoritative host.
+  if (userId) {
+    const crdtRecords = readScoutingRecordsFromCrdt(store, eventId)
+    for (const crdtRec of crdtRecords) {
+      if (crdtRec.authorSig) continue
+      if (crdtRec.scoutId !== userId && !(eventHostId && userId === eventHostId)) continue
+      try {
+        const res = await signScoutingRecordWithDeviceKey({ ...crdtRec, eventId: crdtRec.eventId || eventId })
+        if (res.signed) {
+          withLocalCrdtWrite(eventId, () => {
+            writeScoutingRecordToCrdt(store, {
+              ...crdtRec,
+              eventId: crdtRec.eventId || eventId,
+              authorPubKey: res.authorPubKey,
+              authorSig: res.authorSig
+            })
+          })
+          reconciled = true
+        }
+      } catch {}
+    }
+  }
+
+  // 3. Reconcile newer relational pit_records (strict `version > crdtVersion` or absent non-deleted row)
+  for (const rec of stores.pitStore.records ?? []) {
+    if (!rec || !rec.teamNumber) continue
+    if (rec.eventId && rec.eventId !== eventId) continue
+    const rId = pitRowId(rec.teamNumber)
+    const existingRow = store.getRow(CRDT_TABLES.PIT_RECORDS, rId)
+    const hasExisting = Object.keys(existingRow).length > 0
+    const incomingVer = Math.max(1, Number(rec.version || 1))
+    const crdtVer = hasExisting ? Math.max(1, Number(existingRow.version || 1)) : 0
+    const shouldWrite = (!hasExisting && !rec.isDeleted) || (hasExisting && incomingVer > crdtVer)
+    if (!shouldWrite) continue
+
+    withLocalCrdtWrite(eventId, () => {
+      store.transaction(() => {
+        writePitRecordToCrdt(
+          store,
+          { ...rec, eventId: rec.eventId || eventId },
+          { syncPhotoKeys: false }
+        )
+        if (Array.isArray(rec.photoKeys)) {
+          for (const rawKey of rec.photoKeys) {
+            const key = (rawKey || '').trim()
+            if (!key) continue
+            const pRowId = pitPhotoKeyRowId(rec.teamNumber, key)
+            if (!store.hasRow(CRDT_TABLES.PIT_PHOTO_KEYS, pRowId)) {
+              setPitPhotoKeyActive(store, rec.teamNumber, key, true, rec.scoutId || '')
+            }
+          }
+        }
+      })
+    })
+    reconciled = true
+  }
+
+  return reconciled
+}
+
 /**
  * Hydrates the per-event MergeableStore from IndexedDB + Host H2, safely seeds any
  * legacy unmigrated rows without resurrecting local tombstones, registers device ECDSA
@@ -242,6 +354,7 @@ export async function hydrateAndBindEventCrdt(params: HydrateAndBindParams): Pro
   }
 
   let didSeed = false
+  let didReconcile = false
   if (!h2Res.loaded) {
     if (stores.recordStore.records?.length && userId) {
       for (const rec of stores.recordStore.records) {
@@ -261,6 +374,10 @@ export async function hydrateAndBindEventCrdt(params: HydrateAndBindParams): Pro
       }
     }
     didSeed = seedLegacyRowsIfAbsent(handle, cleanId, stores)
+  } else {
+    // 仅版本化表在严格更高 version 时反向合入 CRDT，并补签因 scoutId 迁入/合并清空签名的本人记录；
+    // 无版本表以 H2 CRDT 快照与墓碑为唯一权威，严禁本地缓存回灌复活已删除项。
+    didReconcile = await reconcileVersionedRowsWithCrdt(handle, cleanId, stores, userId, eventHostId)
   }
 
   if (hasAnyRowInTable(handle, CRDT_TABLES.PIT_RECORDS) || hasAnyRowInTable(handle, CRDT_TABLES.PIT_PHOTO_KEYS)) {
@@ -282,7 +399,7 @@ export async function hydrateAndBindEventCrdt(params: HydrateAndBindParams): Pro
     stores.pitBoxStore?.syncFromCrdt(cleanId)
   }
 
-  if (isDesktopHost && (didSeed || h2Res.hasLocalDiff || (!h2Res.loaded && hadIdbData))) {
+  if (isDesktopHost && (didSeed || didReconcile || h2Res.hasLocalDiff || (!h2Res.loaded && hadIdbData))) {
     handle.persistence.markAllRowsDirty()
     handle.persistence.scheduleFlush()
   }

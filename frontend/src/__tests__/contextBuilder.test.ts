@@ -896,3 +896,132 @@ describe('buildEventDataContext v2 enhancements', () => {
     expect(context).toContain('Tactical OPR Index: 86.2')
   })
 })
+
+describe('contextBuilder R2 model windows, numeric token estimation, total budgeting & history compaction', () => {
+  it('resolves model context windows across provider-prefixed and small local models and tunes numeric table token estimation', async () => {
+    const {
+      resolveModelContextWindow,
+      resolvePromptContextBudgets,
+      estimateTokenCount
+    } = await import('../components/ai/contextBuilder')
+
+    expect(resolveModelContextWindow('anthropic/claude-sonnet-4-20250514')).toBe(200_000)
+    expect(resolveModelContextWindow('gemini-2.5-pro')).toBe(1_000_000)
+    expect(resolveModelContextWindow('openai/gpt-5-mini')).toBe(200_000)
+    expect(resolveModelContextWindow('deepseek-reasoner')).toBe(64_000)
+    expect(resolveModelContextWindow('ollama/llama3-8b')).toBe(8_192)
+    expect(resolveModelContextWindow('custom-unknown-model')).toBe(16_000)
+
+    const smallBudgets = resolvePromptContextBudgets({ modelName: 'llama3-8b', maxOutputTokens: 2048 })
+    const largeBudgets = resolvePromptContextBudgets({ modelName: 'claude-sonnet-4', maxOutputTokens: 4096 })
+    expect(smallBudgets.dataCharsBudget).toBeLessThan(largeBudgets.dataCharsBudget)
+
+    // Explicit maxCharsBudget overrides model-derived budget
+    const overridden = resolvePromptContextBudgets({ modelName: 'llama3-8b', maxCharsBudget: 12345 })
+    expect(overridden.dataCharsBudget).toBe(12345)
+
+    // Numeric Markdown tables yield higher token counts than naive chars / 3.4
+    const numericTable = [
+      'Team | Auto | TeleOp | Endgame | SP-NP OPR | Cycle',
+      '---|---|---|---|---|---',
+      '27570 | 32.5 | 98.4 | 24.0 | 81.2 | 6.4',
+      '19600 | 28.0 | 84.1 | 19.5 | 72.8 | 7.1',
+      '24068 | 21.3 | 66.7 | 15.0 | 59.4 | 8.3'
+    ].join('\n')
+    expect(estimateTokenCount(numericTable)).toBeGreaterThan(Math.ceil(numericTable.length / 3.4))
+  })
+
+  it('enforces total maxCharsBudget across rankings, pit, and customMetrics sections with clean truncation markers', async () => {
+    const { buildContextPreviewStats } = await import('../components/ai/contextBuilder')
+
+    const manyRankings: RankingRow[] = Array.from({ length: 60 }, (_, idx) => ({
+      teamNumber: 10000 + idx,
+      matchCount: 6,
+      avgAutoScore: 25,
+      avgTeleopScore: 60,
+      avgEndgameScore: 15,
+      maxScore: 120,
+      avgRating: 100 - idx,
+      brokenCount: 0,
+      trend: 'stable'
+    }))
+
+    const manyPits: PitScoutingRecord[] = Array.from({ length: 40 }, (_, idx) => ({
+      id: `pit-${idx}`,
+      eventId: 'evt-budget',
+      teamNumber: 10000 + idx,
+      scoutId: 's1',
+      scoutName: 'Scout',
+      drivetrainType: 'swerve',
+      weightLbs: 36,
+      chassisSize: '18x18',
+      ballCompatibility: 'universal',
+      launcherType: 'dual_flywheel_high_speed',
+      flowerMechanism: 'cascade_elevator',
+      hasColorSensor: true,
+      odometryType: 'pinpoint',
+      claimedAutoStrategy: 'Leave + 3 balls + park',
+      claimedAutoScore: 30,
+      claimedTeleopCycles: 8,
+      claimedTeleopScore: 70,
+      claimedEndgameScore: 20,
+      claimedTotalScore: 120,
+      version: 1
+    }))
+
+    const stats = buildContextPreviewStats({
+      event: { id: 'evt-budget', name: 'Budget Event', inviteCode: 'BUDG', hostId: 'h1' },
+      rankings: manyRankings,
+      records: [],
+      pitRecords: manyPits,
+      modelName: 'llama3-8b',
+      maxCharsBudget: 2200
+    })
+
+    expect(stats.chars).toBeLessThanOrEqual(2200)
+    expect(stats.text).toContain('[Teams Overall Rankings')
+    expect(stats.text).toContain('omitted to fit context budget')
+    expect(stats.text).toContain('=== END OF EVENT DATA ===')
+  })
+
+  it('compacts older conversation history into a leading user summary without splitting assistant(toolCalls) from tool results', async () => {
+    const { compactConversationHistory } = await import('../components/ai/contextBuilder')
+
+    const res = compactConversationHistory({
+      maxContextMsgs: 4,
+      historyTokenBudget: 400,
+      messages: [
+        { role: 'user', content: 'Analyze #27570 and #19600 auto scoring.' },
+        { role: 'assistant', content: 'Team #27570 averages 28 auto pts; #19600 averages 18 pts.' },
+        { role: 'user', content: 'Check #24068 too.' },
+        { role: 'assistant', content: '#24068 averages 22 auto pts.' },
+        {
+          role: 'assistant',
+          content: null,
+          toolCalls: [{ id: 'tc_1', name: 'get_team_profile', arguments: '{"teamNumber":27570}' }]
+        },
+        {
+          role: 'tool',
+          toolCallId: 'tc_1',
+          toolName: 'get_team_profile',
+          content: '{"ok":true,"data":{"teamNumber":27570}}'
+        },
+        { role: 'user', content: 'Should we pick #27570?' }
+      ]
+    })
+
+    expect(res.wasCompacted).toBe(true)
+    expect(res.messages[0]?.role).toBe('user')
+    expect(res.messages[0]?.content).toContain('[Conversation History Summary]')
+    expect(res.messages[0]?.content).toContain('#27570')
+    expect(res.messages[0]?.content).toContain('#19600')
+
+    // Recent messages must never start with an orphan 'tool' message
+    const recentAfterSummary = res.messages.slice(1)
+    expect(recentAfterSummary[0]?.role).not.toBe('tool')
+    const tcIdx = recentAfterSummary.findIndex(m => m.role === 'assistant' && m.toolCalls?.length)
+    expect(tcIdx).toBeGreaterThanOrEqual(0)
+    expect(recentAfterSummary[tcIdx + 1]?.role).toBe('tool')
+    expect(recentAfterSummary[tcIdx + 1]?.toolCallId).toBe('tc_1')
+  })
+})

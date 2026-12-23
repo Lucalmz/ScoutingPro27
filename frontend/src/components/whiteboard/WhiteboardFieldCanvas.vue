@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { INLINE_REVEAL, POPOVER_RISE, isReducedMotionPreferred } from '@/utils/motion'
 import type { StationType } from '@/types'
 import {
   fieldToViewCoords,
@@ -312,6 +315,7 @@ function animateRobotTransition() {
 }
 
 function spawnRipple(fx: number, fy: number, color = readCssToken('--primary', 'rgb(57, 255, 20)')) {
+  if (isReducedMotionPreferred()) return
   ripples.value.push({ fx, fy, color, bornAt: performance.now() })
   if (rippleRafId === null && typeof requestAnimationFrame !== 'undefined') {
     const tickRipples = () => {
@@ -2181,179 +2185,203 @@ onUnmounted(() => {
       ></canvas>
 
       <!-- 战术轨迹推演回放 HUD 状态条（含可拖拽进度条、暂停/倍速/停止控制，符合 WCAG 2.2.2） -->
-      <div v-if="isSimulating" class="wb-sim-hud" data-testid="wb-sim-hud">
-        <span class="wb-sim-dot" :class="{ paused: isSimPaused }" aria-hidden="true"></span>
-        <button
-          type="button"
-          class="wb-sim-ctrl-btn"
-          :title="isSimPaused ? t('whiteboard.btn_resume_sim') : t('whiteboard.btn_pause_sim')"
-          :aria-label="isSimPaused ? t('whiteboard.btn_resume_sim') : t('whiteboard.btn_pause_sim')"
-          @click="togglePauseSimulation"
+      <MotionPresence>
+        <motion.div
+          v-if="isSimulating"
+          key="wb-sim-hud"
+          class="wb-sim-hud"
+          data-testid="wb-sim-hud"
+          v-bind="INLINE_REVEAL"
         >
-          <span class="material-icons" aria-hidden="true" style="font-size: 14px;">{{ isSimPaused ? 'play_arrow' : 'pause' }}</span>
-        </button>
-        <input
-          type="range"
-          min="0"
-          max="100"
-          class="wb-sim-scrubber"
-          :value="Math.round(simProgress * 100)"
-          :aria-label="t('whiteboard.sim_playing_badge')"
-          @input="setSimProgress(Number(($event.target as HTMLInputElement).value) / 100)"
-        />
-        <span class="wb-sim-text">{{ Math.round(simProgress * 100) }}%</span>
-        <button
-          type="button"
-          class="wb-sim-speed-btn"
-          :title="t('whiteboard.sim_speed_label')"
-          @click="cycleSimSpeed"
-        >
-          {{ simSpeed }}×
-        </button>
-        <button
-          type="button"
-          class="wb-sim-stop-btn"
-          :title="t('whiteboard.btn_stop_sim')"
-          :aria-label="t('whiteboard.btn_stop_sim')"
-          @click="stopSimulation"
-        >
-          <span class="material-icons" aria-hidden="true" style="font-size: 14px;">stop</span>
-        </button>
-      </div>
+          <span class="wb-sim-dot" :class="{ paused: isSimPaused }" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="wb-sim-ctrl-btn"
+            :title="isSimPaused ? t('whiteboard.btn_resume_sim') : t('whiteboard.btn_pause_sim')"
+            :aria-label="isSimPaused ? t('whiteboard.btn_resume_sim') : t('whiteboard.btn_pause_sim')"
+            @click="togglePauseSimulation"
+          >
+            <span class="material-icons" aria-hidden="true" style="font-size: 14px;">{{ isSimPaused ? 'play_arrow' : 'pause' }}</span>
+          </button>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            class="wb-sim-scrubber"
+            :value="Math.round(simProgress * 100)"
+            :aria-label="t('whiteboard.sim_playing_badge')"
+            @input="setSimProgress(Number(($event.target as HTMLInputElement).value) / 100)"
+          />
+          <span class="wb-sim-text">{{ Math.round(simProgress * 100) }}%</span>
+          <button
+            type="button"
+            class="wb-sim-speed-btn"
+            :title="t('whiteboard.sim_speed_label')"
+            @click="cycleSimSpeed"
+          >
+            {{ simSpeed }}×
+          </button>
+          <button
+            type="button"
+            class="wb-sim-stop-btn"
+            :title="t('whiteboard.btn_stop_sim')"
+            :aria-label="t('whiteboard.btn_stop_sim')"
+            @click="stopSimulation"
+          >
+            <span class="material-icons" aria-hidden="true" style="font-size: 14px;">stop</span>
+          </button>
+        </motion.div>
+      </MotionPresence>
 
       <!-- 选中笔画微工具栏（仅在 Select 模式选中某一笔画且未打开文本编辑时浮动呈现） -->
-      <div
-        v-if="tool === 'select' && selectedStroke && !inlineTextState.visible && selectedStrokeBarStyle"
-        class="wb-selection-bar"
-        data-testid="wb-selection-bar"
-        :style="selectedStrokeBarStyle"
-        @pointerdown.stop
-      >
-        <span v-if="selectedStrokeBadge?.isChained" class="wb-sel-step" data-testid="wb-sel-step">
-          #{{ selectedStrokeBadge.step }}/{{ selectedStrokeBadge.total }}
-        </span>
-        <template v-if="selectedStrokeBadge?.isChained">
-          <button
-            type="button"
-            class="wb-sel-btn"
-            :disabled="selectedStrokeBadge.step <= 1"
-            :title="t('whiteboard.sel_step_up')"
-            :aria-label="t('whiteboard.sel_step_up')"
-            @click="emit('reorderStroke', { strokeId: selectedStroke.id, delta: -1 })"
+      <MotionPresence>
+        <div
+          v-if="tool === 'select' && selectedStroke && !inlineTextState.visible && selectedStrokeBarStyle"
+          key="wb-selection-anchor"
+          class="wb-selection-anchor"
+          :style="selectedStrokeBarStyle"
+        >
+          <motion.div
+            class="wb-selection-bar"
+            data-testid="wb-selection-bar"
+            v-bind="POPOVER_RISE"
+            @pointerdown.stop
           >
-            <span class="material-icons" aria-hidden="true">arrow_upward</span>
-          </button>
-          <button
-            type="button"
-            class="wb-sel-btn"
-            :disabled="selectedStrokeBadge.step >= selectedStrokeBadge.total"
-            :title="t('whiteboard.sel_step_down')"
-            :aria-label="t('whiteboard.sel_step_down')"
-            @click="emit('reorderStroke', { strokeId: selectedStroke.id, delta: 1 })"
-          >
-            <span class="material-icons" aria-hidden="true">arrow_downward</span>
-          </button>
-        </template>
-        <button
-          v-if="isPathStroke(selectedStroke)"
-          type="button"
-          class="wb-sel-btn"
-          data-testid="wb-sel-reverse"
-          :title="t('whiteboard.sel_reverse')"
-          :aria-label="t('whiteboard.sel_reverse')"
-          @click="emit('reverseStroke', selectedStroke.id)"
-        >
-          <span class="material-icons" aria-hidden="true">swap_horiz</span>
-        </button>
-        <button
-          v-if="selectedStrokeBadge?.isChained"
-          type="button"
-          class="wb-sel-btn"
-          data-testid="wb-sel-unlink"
-          :title="t('whiteboard.sel_unlink')"
-          :aria-label="t('whiteboard.sel_unlink')"
-          @click="emit('unlinkStroke', selectedStroke.id)"
-        >
-          <span class="material-icons" aria-hidden="true">link_off</span>
-        </button>
-        <button
-          v-if="selectedStroke.type === 'text'"
-          type="button"
-          class="wb-sel-btn"
-          data-testid="wb-sel-edit-text"
-          :title="t('whiteboard.sel_edit_text')"
-          :aria-label="t('whiteboard.sel_edit_text')"
-          @click="openInlineTextEditorForStroke(selectedStroke)"
-        >
-          <span class="material-icons" aria-hidden="true">edit</span>
-        </button>
-        <button
-          type="button"
-          class="wb-sel-btn danger"
-          data-testid="wb-sel-delete"
-          :title="t('whiteboard.sel_delete')"
-          :aria-label="t('whiteboard.sel_delete')"
-          @click="emit('deleteStroke', selectedStroke.id)"
-        >
-          <span class="material-icons" aria-hidden="true">delete</span>
-        </button>
-      </div>
+            <span v-if="selectedStrokeBadge?.isChained" class="wb-sel-step" data-testid="wb-sel-step">
+              #{{ selectedStrokeBadge.step }}/{{ selectedStrokeBadge.total }}
+            </span>
+            <template v-if="selectedStrokeBadge?.isChained">
+              <button
+                type="button"
+                class="wb-sel-btn"
+                :disabled="selectedStrokeBadge.step <= 1"
+                :title="t('whiteboard.sel_step_up')"
+                :aria-label="t('whiteboard.sel_step_up')"
+                @click="emit('reorderStroke', { strokeId: selectedStroke.id, delta: -1 })"
+              >
+                <span class="material-icons" aria-hidden="true">arrow_upward</span>
+              </button>
+              <button
+                type="button"
+                class="wb-sel-btn"
+                :disabled="selectedStrokeBadge.step >= selectedStrokeBadge.total"
+                :title="t('whiteboard.sel_step_down')"
+                :aria-label="t('whiteboard.sel_step_down')"
+                @click="emit('reorderStroke', { strokeId: selectedStroke.id, delta: 1 })"
+              >
+                <span class="material-icons" aria-hidden="true">arrow_downward</span>
+              </button>
+            </template>
+            <button
+              v-if="isPathStroke(selectedStroke)"
+              type="button"
+              class="wb-sel-btn"
+              data-testid="wb-sel-reverse"
+              :title="t('whiteboard.sel_reverse')"
+              :aria-label="t('whiteboard.sel_reverse')"
+              @click="emit('reverseStroke', selectedStroke.id)"
+            >
+              <span class="material-icons" aria-hidden="true">swap_horiz</span>
+            </button>
+            <button
+              v-if="selectedStrokeBadge?.isChained"
+              type="button"
+              class="wb-sel-btn"
+              data-testid="wb-sel-unlink"
+              :title="t('whiteboard.sel_unlink')"
+              :aria-label="t('whiteboard.sel_unlink')"
+              @click="emit('unlinkStroke', selectedStroke.id)"
+            >
+              <span class="material-icons" aria-hidden="true">link_off</span>
+            </button>
+            <button
+              v-if="selectedStroke.type === 'text'"
+              type="button"
+              class="wb-sel-btn"
+              data-testid="wb-sel-edit-text"
+              :title="t('whiteboard.sel_edit_text')"
+              :aria-label="t('whiteboard.sel_edit_text')"
+              @click="openInlineTextEditorForStroke(selectedStroke)"
+            >
+              <span class="material-icons" aria-hidden="true">edit</span>
+            </button>
+            <button
+              type="button"
+              class="wb-sel-btn danger"
+              data-testid="wb-sel-delete"
+              :title="t('whiteboard.sel_delete')"
+              :aria-label="t('whiteboard.sel_delete')"
+              @click="emit('deleteStroke', selectedStroke.id)"
+            >
+              <span class="material-icons" aria-hidden="true">delete</span>
+            </button>
+          </motion.div>
+        </div>
+      </MotionPresence>
 
       <!-- 直接在画板上原地打字的透明玻璃内联编辑器 -->
-      <div
-        v-if="inlineTextState.visible"
-        class="wb-inline-text-editor"
-        data-testid="wb-inline-text-editor"
-        :style="{
-          left: `${Math.min(90, Math.max(10, inlineTextState.viewPt.x * 100))}%`,
-          top: `${Math.min(88, Math.max(12, inlineTextState.viewPt.y * 100))}%`,
-          '--inline-text-color': inlineTextState.color
-        }"
-        @pointerdown.stop
-      >
-        <label for="wb-inline-text-input" class="sr-only">{{ t('whiteboard.tool_text') }}</label>
-        <textarea
-          id="wb-inline-text-input"
-          ref="textInputRef"
-          v-model="inlineTextState.text"
-          rows="1"
-          maxlength="120"
-          data-testid="wb-inline-text-input"
-          class="wb-inline-textarea"
+      <MotionPresence>
+        <div
+          v-if="inlineTextState.visible"
+          key="wb-inline-text-anchor"
+          class="wb-inline-text-anchor"
           :style="{
-            fontSize: `${inlineTextState.width >= 8 ? 18 : inlineTextState.width <= 3 ? 12 : 15}px`
+            left: `${Math.min(90, Math.max(10, inlineTextState.viewPt.x * 100))}%`,
+            top: `${Math.min(88, Math.max(12, inlineTextState.viewPt.y * 100))}%`
           }"
-          :placeholder="t('whiteboard.text_prompt_placeholder')"
-          @input="syncInlineTextareaSize"
-          @compositionend="onInlineCompositionEnd"
-          @keydown="onInlineTextKeyDown"
-          @blur="onInlineTextBlur"
-        ></textarea>
-        <div class="wb-inline-actions">
-          <button
-            type="button"
-            class="wb-inline-btn confirm"
-            data-testid="wb-inline-text-confirm"
-            :title="t('whiteboard.text_confirm')"
-            :aria-label="t('whiteboard.text_confirm')"
-            @pointerdown.prevent="markSuppressBlurCommit"
-            @click="commitInlineText"
+        >
+          <motion.div
+            class="wb-inline-text-editor"
+            data-testid="wb-inline-text-editor"
+            :style="{ '--inline-text-color': inlineTextState.color }"
+            v-bind="INLINE_REVEAL"
+            @pointerdown.stop
           >
-            <span class="material-icons" aria-hidden="true">check</span>
-          </button>
-          <button
-            type="button"
-            class="wb-inline-btn cancel"
-            data-testid="wb-inline-text-cancel"
-            :title="t('dashboard.btn_cancel')"
-            :aria-label="t('dashboard.btn_cancel')"
-            @pointerdown.prevent="markSuppressBlurCommit"
-            @click="cancelInlineText"
-          >
-            <span class="material-icons" aria-hidden="true">close</span>
-          </button>
+            <label for="wb-inline-text-input" class="sr-only">{{ t('whiteboard.tool_text') }}</label>
+            <textarea
+              id="wb-inline-text-input"
+              ref="textInputRef"
+              v-model="inlineTextState.text"
+              rows="1"
+              maxlength="120"
+              data-testid="wb-inline-text-input"
+              class="wb-inline-textarea"
+              :style="{
+                fontSize: `${inlineTextState.width >= 8 ? 18 : inlineTextState.width <= 3 ? 12 : 15}px`
+              }"
+              :placeholder="t('whiteboard.text_prompt_placeholder')"
+              @input="syncInlineTextareaSize"
+              @compositionend="onInlineCompositionEnd"
+              @keydown="onInlineTextKeyDown"
+              @blur="onInlineTextBlur"
+            ></textarea>
+            <div class="wb-inline-actions">
+              <button
+                type="button"
+                class="wb-inline-btn confirm"
+                data-testid="wb-inline-text-confirm"
+                :title="t('whiteboard.text_confirm')"
+                :aria-label="t('whiteboard.text_confirm')"
+                @pointerdown.prevent="markSuppressBlurCommit"
+                @click="commitInlineText"
+              >
+                <span class="material-icons" aria-hidden="true">check</span>
+              </button>
+              <button
+                type="button"
+                class="wb-inline-btn cancel"
+                data-testid="wb-inline-text-cancel"
+                :title="t('dashboard.btn_cancel')"
+                :aria-label="t('dashboard.btn_cancel')"
+                @pointerdown.prevent="markSuppressBlurCommit"
+                @click="cancelInlineText"
+              >
+                <span class="material-icons" aria-hidden="true">close</span>
+              </button>
+            </div>
+          </motion.div>
         </div>
-      </div>
+      </MotionPresence>
 
       <!-- 底部轻量状态微胶囊：格网坐标 + 上下文提示 -->
       <div class="wb-canvas-status" data-testid="wb-canvas-status">
@@ -2500,9 +2528,14 @@ onUnmounted(() => {
   color: var(--g-950);
 }
 
-.wb-selection-bar {
+.wb-selection-anchor {
   position: absolute;
   transform: translate(-50%, -100%);
+  z-index: 18;
+}
+
+.wb-selection-bar {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -2511,7 +2544,6 @@ onUnmounted(() => {
   background: var(--popover);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-2);
-  z-index: 18;
 }
 
 .wb-sel-step {
@@ -2555,20 +2587,24 @@ onUnmounted(() => {
   color: var(--status-error);
 }
 
-.wb-inline-text-editor {
+.wb-inline-text-anchor {
   position: absolute;
   transform: translate(-50%, -50%);
+  z-index: 22;
+}
+
+.wb-inline-text-editor {
+  position: relative;
   transform-origin: center center;
   display: inline-flex;
   align-items: flex-start;
   gap: 4px;
   padding: 4px 6px;
-  background: rgb(11 14 16 / 0.86);
-  backdrop-filter: blur(6px);
+  /* Why: Avoid backdrop-filter blur over interactive 2D/canvas field stage */
+  background: rgb(11 14 16 / 0.94);
   border: 1.5px solid var(--inline-text-color, var(--primary));
   border-radius: 8px;
   box-shadow: var(--shadow-2);
-  z-index: 22;
 }
 
 .sr-only {

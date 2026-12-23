@@ -174,4 +174,117 @@ describe('ImagePreviewModal', () => {
       URL.createObjectURL = originalCreateObjectURL
     }
   })
+
+  it('orchestrates shared-element image-zoom VT on open (600ms) and close (360ms), and falls back cleanly when VT is unsupported', async () => {
+    const docAny = document as Document & { startViewTransition?: any }
+    const origStartVT = docAny.startViewTransition
+    const origDocAnimate = document.documentElement.animate
+    const thumbEl = document.createElement('img')
+    thumbEl.src = 'https://example.com/thumb.jpg'
+    document.body.appendChild(thumbEl)
+
+    const vtAnimateCalls: Array<{ keyframes: Keyframe[]; options: any }> = []
+    document.documentElement.animate = vi.fn((keyframes: any, options?: any) => {
+      vtAnimateCalls.push({ keyframes, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }) as any
+
+    const deferredVts: Array<{ resolveFinished: () => void }> = []
+    docAny.startViewTransition = vi.fn((cb: () => Promise<void> | void) => {
+      let resolveReady!: () => void
+      let resolveFinished!: () => void
+      const ready = new Promise<void>((r) => { resolveReady = r })
+      const finished = new Promise<void>((r) => { resolveFinished = r })
+      const updateCallbackDone = Promise.resolve(cb()).then(() => {
+        resolveReady()
+      })
+      deferredVts.push({ resolveFinished })
+      return {
+        ready,
+        updateCallbackDone,
+        finished,
+        skipTransition: vi.fn()
+      }
+    })
+
+    let isOpen = false
+    const wrapper = track(mount(ImagePreviewModal, {
+      props: {
+        modelValue: false,
+        imageUrl: 'https://example.com/thumb.jpg',
+        'onUpdate:modelValue': (val: boolean) => {
+          isOpen = val
+          void wrapper.setProps({ modelValue: val })
+        }
+      },
+      attachTo: document.body
+    }))
+
+    try {
+      const vm = wrapper.vm as unknown as {
+        openWithZoom: (el: HTMLElement, id: string, cb: () => void) => Promise<void>
+      }
+      await vm.openWithZoom(thumbEl, 'team-27570', () => {
+        isOpen = true
+        void wrapper.setProps({ modelValue: true })
+      })
+      await nextTick()
+
+      expect(isOpen).toBe(true)
+      expect(docAny.startViewTransition).toHaveBeenCalledTimes(1)
+      expect(document.documentElement.dataset.transitionType).toBe('image-zoom')
+      expect(document.documentElement.dataset.vtScope).toBe('local')
+
+      const modalImg = document.body.querySelector('.preview-image') as HTMLElement
+      expect(modalImg.style.viewTransitionName).toBe('image-zoom-team-27570')
+      expect(thumbEl.style.viewTransitionName).toBe('')
+
+      expect(vtAnimateCalls[0]!.options.pseudoElement).toBe('::view-transition-group(image-zoom-team-27570)')
+      expect(vtAnimateCalls[0]!.options.duration).toBe(600)
+      expect(vtAnimateCalls[0]!.keyframes).toEqual([
+        { borderRadius: '12px' },
+        { borderRadius: '0px' }
+      ])
+      expect(vtAnimateCalls[1]!.options.pseudoElement).toBe('::view-transition-new(image-zoom-backdrop)')
+      expect(vtAnimateCalls[1]!.options.duration).toBe(360)
+
+      deferredVts[0]!.resolveFinished()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(document.documentElement.getAttribute('data-transition-type')).toBeNull()
+
+      // Close triggers reverse 360ms zoom + 260ms backdrop fade
+      vtAnimateCalls.length = 0
+      const closeBtn = document.body.querySelector('.close-btn') as HTMLButtonElement
+      closeBtn.click()
+      await nextTick()
+      await new Promise((r) => setTimeout(r, 0))
+
+      expect(docAny.startViewTransition).toHaveBeenCalledTimes(2)
+      expect(vtAnimateCalls[0]!.options.pseudoElement).toBe('::view-transition-group(image-zoom-team-27570)')
+      expect(vtAnimateCalls[0]!.options.duration).toBe(360)
+      expect(vtAnimateCalls[0]!.keyframes).toEqual([
+        { borderRadius: '0px' },
+        { borderRadius: '12px' }
+      ])
+      expect(vtAnimateCalls[1]!.options.pseudoElement).toBe('::view-transition-old(image-zoom-backdrop)')
+      expect(vtAnimateCalls[1]!.options.duration).toBe(260)
+
+      deferredVts[1]!.resolveFinished()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(thumbEl.style.viewTransitionName).toBe('')
+
+      // Fallback when VT is unavailable
+      delete docAny.startViewTransition
+      await vm.openWithZoom(thumbEl, 'team-27570', () => {
+        isOpen = true
+        void wrapper.setProps({ modelValue: true })
+      })
+      expect(isOpen).toBe(true)
+    } finally {
+      if (origStartVT === undefined) delete docAny.startViewTransition
+      else docAny.startViewTransition = origStartVT
+      document.documentElement.animate = origDocAnimate
+      thumbEl.remove()
+    }
+  })
 })

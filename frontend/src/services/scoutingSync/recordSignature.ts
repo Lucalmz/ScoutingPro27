@@ -236,11 +236,50 @@ export interface SanitizeCrdtSyncParams {
   body: unknown
 }
 
+export interface RejectedTableMutationNotice {
+  tableId: string
+  rowId?: string
+  reason: string
+}
+
 export interface SanitizeCrdtSyncResult {
   msgBody: unknown
   rejectedRecords: RejectedRecordNotice[]
   rejectedIdentities: RejectedIdentityNotice[]
+  rejectedTableMutations?: RejectedTableMutationNotice[]
   acceptedPeerIdentities: MemberIdentityEntry[]
+}
+
+// 为什么必须在 Host WebRTC 入站侧镜像拦截 HOST_ONLY_CRDT_TABLES 与越权标签/Pit 软删：
+// 后端 CrdtProjectionService 的权限守卫只保护 H2 持久化；若不在 P2P 入口提前剥离越权行，
+// 恶意/异常端的数据仍会污染 Host 本地 MergeableStore 并被广播转发给全场其他侦察员。
+// 此外 scouting_records 故意按独立 record.id 行存放而非按 (match, team) 合并，防止跨作者破坏 ECDSA 签名。
+const HOST_ONLY_CRDT_TABLES: readonly string[] = [
+  CRDT_TABLES.CUSTOM_FIELDS,
+  CRDT_TABLES.SCHEDULES,
+  CRDT_TABLES.ASSIGNMENTS
+]
+
+const EVENT_SCOPED_COLLAB_TABLES: readonly string[] = [
+  CRDT_TABLES.PIT_RECORDS,
+  CRDT_TABLES.TEAM_TAGS,
+  CRDT_TABLES.PIT_BATTERIES,
+  CRDT_TABLES.PIT_OPS_STATE
+]
+
+const MAX_TAGS_PER_TEAM = 15
+const VALID_TEAM_TAG_REGEX = /^[\p{L}\p{N} _#-]+$/u
+
+function isPlaceholderLikeEventId(id: string): boolean {
+  const upper = id.trim().toUpperCase()
+  return upper.startsWith('EVT-') || upper.startsWith('EXT_')
+}
+
+function isValidTeamTagNameForSync(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (trimmed.length < 1 || trimmed.length > 30) return false
+  if (trimmed.includes('.')) return false
+  return VALID_TEAM_TAG_REGEX.test(trimmed)
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -318,15 +357,29 @@ export async function sanitizeIncomingCrdtSyncBody(
   const recTableStampRaw = rawTablesMap[CRDT_TABLES.SCOUTING_RECORDS]
   const hasIdRows = Array.isArray(idTableStampRaw) && isPlainObject(idTableStampRaw[0]) && Object.keys(idTableStampRaw[0]).length > 0
   const hasRecRows = Array.isArray(recTableStampRaw) && isPlainObject(recTableStampRaw[0]) && Object.keys(recTableStampRaw[0]).length > 0
+  const isNonHostSenderOnHost = isHostMode && (!eventHostId || !boundSenderUserId || boundSenderUserId !== eventHostId)
+  const hasGuardedTableRows =
+    isNonHostSenderOnHost &&
+    [...HOST_ONLY_CRDT_TABLES, ...EVENT_SCOPED_COLLAB_TABLES].some((tid) => {
+      const tStamp = rawTablesMap[tid]
+      return Array.isArray(tStamp) && isPlainObject(tStamp[0]) && Object.keys(tStamp[0]).length > 0
+    })
 
-  if (!hasIdRows && !hasRecRows) {
-    return { msgBody: body, rejectedRecords: [], rejectedIdentities: [], acceptedPeerIdentities: [] }
+  if (!hasIdRows && !hasRecRows && !hasGuardedTableRows) {
+    return {
+      msgBody: body,
+      rejectedRecords: [],
+      rejectedIdentities: [],
+      rejectedTableMutations: [],
+      acceptedPeerIdentities: []
+    }
   }
 
-  // Deep-clone only when we have member_identities or scouting_records rows to validate
+  // Deep-clone only when we have rows to validate or strip
   const clonedBody = JSON.parse(JSON.stringify(body))
   const clonedTarget = resolveTablesMapTarget(message, clonedBody)!
   const clonedTablesMap = clonedTarget.tablesStamp[0] as Record<string, unknown>
+  const rejectedTableMutations: RejectedTableMutationNotice[] = []
   let mutatedTables = false
 
   const localEntries = readMemberIdentitiesFromCrdt(store, eventId)
@@ -525,6 +578,135 @@ export async function sanitizeIncomingCrdtSyncBody(
     }
   }
 
+  // Step B.5: Enforce Host-side table permissions, ownership rules, and eventId isolation for non-Host peers
+  // (mirroring CrdtProjectionService so unauthorized P2P mutations are never laundered via Host JWT).
+  if (isNonHostSenderOnHost) {
+    for (const tableId of HOST_ONLY_CRDT_TABLES) {
+      const tStamp = clonedTablesMap[tableId]
+      if (Array.isArray(tStamp) && isPlainObject(tStamp[0]) && Object.keys(tStamp[0]).length > 0) {
+        delete clonedTablesMap[tableId]
+        mutatedTables = true
+        rejectedTableMutations.push({ tableId, reason: 'host_only_table' })
+      }
+    }
+
+    // Cross-event eventId guard on collaborative tables
+    for (const tableId of EVENT_SCOPED_COLLAB_TABLES) {
+      const tStamp = clonedTablesMap[tableId]
+      if (!Array.isArray(tStamp) || !isPlainObject(tStamp[0])) continue
+      const rowsMap = tStamp[0] as Record<string, unknown>
+      let tableMutated = false
+      for (const [rowId, rowStamp] of Object.entries(rowsMap)) {
+        const incomingCells = extractIncomingCells(rowStamp) ?? {}
+        const incomingEventId = typeof incomingCells.eventId === 'string' ? incomingCells.eventId.trim() : ''
+        if (incomingEventId && incomingEventId !== eventId && !isPlaceholderLikeEventId(incomingEventId)) {
+          delete rowsMap[rowId]
+          tableMutated = true
+          mutatedTables = true
+          rejectedTableMutations.push({ tableId, rowId, reason: 'cross_event_row' })
+        }
+      }
+      if (tableMutated) {
+        clonedTablesMap[tableId] = tStamp.slice(0, 2)
+      }
+    }
+
+    // Collaborative `pit_records`: allow field edits & additions, block non-Host soft-deletion of other scouts' records
+    const pitStamp = clonedTablesMap[CRDT_TABLES.PIT_RECORDS]
+    if (Array.isArray(pitStamp) && isPlainObject(pitStamp[0])) {
+      const pitRowsMap = pitStamp[0] as Record<string, unknown>
+      let pitMutated = false
+      for (const [rowId, rowStamp] of Object.entries(pitRowsMap)) {
+        const incomingCells = extractIncomingCells(rowStamp) ?? {}
+        if (incomingCells.isDeleted === true) {
+          const existingRow = store.getRow(CRDT_TABLES.PIT_RECORDS, rowId)
+          const existingScoutId = typeof existingRow.scoutId === 'string' ? existingRow.scoutId.trim() : ''
+          if (existingScoutId && existingScoutId !== boundSenderUserId) {
+            delete pitRowsMap[rowId]
+            pitMutated = true
+            mutatedTables = true
+            rejectedTableMutations.push({
+              tableId: CRDT_TABLES.PIT_RECORDS,
+              rowId,
+              reason: 'unauthorized_pit_delete'
+            })
+          }
+        }
+      }
+      if (pitMutated) {
+        clonedTablesMap[CRDT_TABLES.PIT_RECORDS] = pitStamp.slice(0, 2)
+      }
+    }
+
+    // Collaborative `team_tags`: enforce creator-only delete/mutate, disallow isPreset spoofing,
+    // disallow creator spoofing, validate tag characters, and cap active tags per team at 15.
+    const tagStamp = clonedTablesMap[CRDT_TABLES.TEAM_TAGS]
+    if (Array.isArray(tagStamp) && isPlainObject(tagStamp[0])) {
+      const tagRowsMap = tagStamp[0] as Record<string, unknown>
+      const existingTags = store.getTable(CRDT_TABLES.TEAM_TAGS)
+      const activeCountByTeam = new Map<number, Set<string>>()
+      for (const [exRowId, exRow] of Object.entries(existingTags)) {
+        if (exRow.active !== true) continue
+        const tn = Number(exRow.teamNumber || 0)
+        if (tn <= 0) continue
+        let set = activeCountByTeam.get(tn)
+        if (!set) {
+          set = new Set<string>()
+          activeCountByTeam.set(tn, set)
+        }
+        set.add(exRowId)
+      }
+
+      let tagMutated = false
+      for (const [rowId, rowStamp] of Object.entries(tagRowsMap)) {
+        const existingRow = store.getRow(CRDT_TABLES.TEAM_TAGS, rowId)
+        const hasExisting = Object.keys(existingRow).length > 0
+        const incomingCells = extractIncomingCells(rowStamp) ?? {}
+        const merged = { ...existingRow, ...incomingCells }
+        const existingCreator = typeof existingRow.createdBy === 'string' ? existingRow.createdBy.trim() : ''
+        const nextCreator = typeof merged.createdBy === 'string' ? merged.createdBy.trim() : ''
+        const rawTag = typeof merged.tag === 'string' ? merged.tag : ''
+        const teamNumber = Number(merged.teamNumber || 0)
+        const nextActive = merged.active !== false
+
+        let rejectReason: string | null = null
+        if (merged.isPreset === true && existingRow.isPreset !== true) {
+          rejectReason = 'preset_tag_spoof'
+        } else if (hasExisting && existingCreator && existingCreator !== boundSenderUserId) {
+          if (incomingCells.active === false || (typeof incomingCells.createdBy === 'string' && incomingCells.createdBy.trim() !== existingCreator)) {
+            rejectReason = 'unauthorized_tag_mutation'
+          }
+        } else if (!hasExisting && boundSenderUserId && nextCreator && nextCreator !== boundSenderUserId) {
+          rejectReason = 'tag_creator_spoof'
+        } else if (!isValidTeamTagNameForSync(rawTag)) {
+          rejectReason = 'invalid_tag_name'
+        } else if (nextActive && teamNumber > 0) {
+          const teamSet = activeCountByTeam.get(teamNumber) ?? new Set<string>()
+          if (!teamSet.has(rowId) && teamSet.size >= MAX_TAGS_PER_TEAM) {
+            rejectReason = 'team_tag_limit_exceeded'
+          } else {
+            teamSet.add(rowId)
+            activeCountByTeam.set(teamNumber, teamSet)
+          }
+        }
+
+        if (rejectReason) {
+          delete tagRowsMap[rowId]
+          tagMutated = true
+          mutatedTables = true
+          rejectedTableMutations.push({
+            tableId: CRDT_TABLES.TEAM_TAGS,
+            rowId,
+            reason: rejectReason
+          })
+        }
+      }
+      if (tagMutated) {
+        clonedTablesMap[CRDT_TABLES.TEAM_TAGS] = tagStamp.slice(0, 2)
+      }
+    }
+  }
+
   // Step C: On Host, countersign accepted unsigned peer identities & persist BEFORE MergeableStore merges this payload.
   // Stripping the un-countersigned rows from the cloned inbound payload guarantees Host emits the complete countersigned
   // `member_identities` delta to all attached peers strictly before fanning out this peer's `scouting_records`.
@@ -578,6 +760,7 @@ export async function sanitizeIncomingCrdtSyncBody(
       msgBody: clonedBody,
       rejectedRecords,
       rejectedIdentities,
+      rejectedTableMutations,
       acceptedPeerIdentities
     }
   }
@@ -586,6 +769,7 @@ export async function sanitizeIncomingCrdtSyncBody(
     msgBody: body,
     rejectedRecords,
     rejectedIdentities,
+    rejectedTableMutations,
     acceptedPeerIdentities
   }
 }

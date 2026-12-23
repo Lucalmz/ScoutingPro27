@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -113,5 +116,48 @@ describe('InboxWidget.vue', () => {
     await wrapper.find('.clear-all-btn').trigger('click')
     expect(inboxStore.messages).toHaveLength(0)
     expect(wrapper.find('.empty').exists()).toBe(true)
+  })
+
+  it('uses shared --motion-morph-* tokens for direct circular-to-panel CSS morph without motion-v LayoutGroup or blur crossfade', async () => {
+    const testDir = path.dirname(fileURLToPath(import.meta.url))
+    const vueSrc = fs.readFileSync(path.resolve(testDir, '../components/common/InboxWidget.vue'), 'utf-8')
+    const mainCss = fs.readFileSync(path.resolve(testDir, '../assets/main.css'), 'utf-8')
+
+    // Shared box-morph CSS variables in main.css match InboxWidget's original bloom timing
+    expect(mainCss).toContain('--motion-morph-duration: 480ms')
+    expect(mainCss).toContain('--motion-morph-ease: var(--motion-ease-bloom)')
+
+    // Direct CSS morph rules consume shared tokens without spring overshoot
+    expect(vueSrc).toContain('width var(--motion-morph-duration) var(--motion-morph-ease)')
+    expect(vueSrc).toContain('height var(--motion-morph-duration) var(--motion-morph-ease)')
+    expect(vueSrc).toContain('border-radius var(--motion-morph-duration) var(--motion-morph-ease)')
+    expect(vueSrc).not.toContain('--motion-ease-spring-card')
+    expect(vueSrc).not.toContain('LIQUID_BUD')
+    expect(vueSrc).not.toContain('ICON_SWAP')
+    expect(vueSrc).toContain('<transition name="fade">')
+    expect(vueSrc).toContain('<transition name="fade-delay">')
+    // True retirement of LayoutGroup / layout-morph / blur crossfade on outer morph container
+    expect(vueSrc).not.toContain('LayoutGroup')
+    expect(vueSrc).not.toContain('BLUR_CROSSFADE')
+    expect(vueSrc).not.toMatch(/<motion\.div[^>]*inbox-morph-container/)
+
+    const userStore = useUserStore()
+    userStore.user = { id: 'u1', username: 'Alice', token: 'tok' }
+    const inboxStore = useInboxStore()
+    inboxStore.addMessage({ id: 'm1', title: 'Msg', body: 'Hello', type: 'direct' })
+
+    const wrapper = track(mount(InboxWidget))
+    const root = wrapper.find('.inbox-widget')
+    const morphBox = wrapper.find('.inbox-morph-container')
+    expect(root.exists()).toBe(true)
+    expect(morphBox.exists()).toBe(true)
+    expect(root.classes()).not.toContain('is-open')
+
+    await morphBox.trigger('click')
+    expect(root.classes()).toContain('is-open')
+    expect(wrapper.find('.inbox-dropdown-content').exists()).toBe(true)
+
+    await wrapper.find('.close-btn').trigger('click')
+    expect(root.classes()).not.toContain('is-open')
   })
 })

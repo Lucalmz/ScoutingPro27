@@ -7,6 +7,10 @@ import { useEventStore } from '@/stores/events'
 import { useToastStore } from '@/stores/toast'
 import { useI18n } from 'vue-i18n'
 import { formatUserFriendlyError } from '@/utils/errorHelper'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidModal from '@/components/common/LiquidModal.vue'
+import { EASE_BLOOM, INLINE_REVEAL } from '@/utils/motion'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -130,11 +134,22 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="modal">
-      <div v-if="conflictData" class="modal-overlay">
-        <div class="modal-card">
-          <div class="modal-header">
+  <LiquidModal
+    :open="Boolean(conflictData)"
+    size="large"
+    overlay-class="modal-overlay"
+    card-class="modal-card"
+    tone="warning"
+    max-width="520px"
+    :z-index="100000"
+    padding="1.75rem"
+    border-radius="14px"
+    :scrollable="true"
+    :close-on-backdrop="false"
+    :close-on-esc="false"
+  >
+    <template v-if="conflictData">
+      <div class="modal-header" data-bloom-item>
             <div class="header-icon" :class="{ 'warning-icon': isDuplicateName }">
               <span class="icon">{{ isDuplicateName ? 'badge' : 'warning' }}</span>
             </div>
@@ -146,20 +161,34 @@ onUnmounted(() => {
             </button>
           </div>
 
-      <p class="modal-desc">
+      <p class="modal-desc" data-bloom-item>
         {{ isDuplicateName ? t('conflict.duplicate_name_desc', { name: conflictData.conflictingUsername }) : t('conflict.description', { name: conflictData.conflictingUsername }) }}
       </p>
 
-      <div v-if="conflictData.rejected" class="alert-banner error">
-        <span class="icon">error</span>
-        <span>{{ t('conflict.rejected_hint') }}</span>
-      </div>
+      <MotionPresence>
+        <motion.div
+          v-if="conflictData.rejected"
+          :initial="INLINE_REVEAL.initial"
+          :animate="INLINE_REVEAL.animate"
+          :exit="INLINE_REVEAL.exit"
+          :transition="INLINE_REVEAL.transition"
+          class="alert-banner error"
+        >
+          <span class="icon">error</span>
+          <span>{{ t('conflict.rejected_hint') }}</span>
+        </motion.div>
+      </MotionPresence>
 
       <div class="options-container">
         <!-- Mode A: DUPLICATE_NAME Conflict -> Choose Rename OR Merge -->
         <template v-if="isDuplicateName">
           <!-- Option 1: Different Person (Rename) -->
-          <div class="option-block">
+          <motion.div
+            :initial="{ opacity: 0, x: -16 }"
+            :animate="{ opacity: 1, x: 0 }"
+            :transition="{ duration: 0.28, delay: 0.22, ease: EASE_BLOOM }"
+            class="option-block"
+          >
             <h4 class="option-title">
               {{ t('conflict.option_duplicate_rename_title') }}
             </h4>
@@ -184,14 +213,19 @@ onUnmounted(() => {
                 {{ renaming ? t('user.btn_saving') : t('conflict.btn_confirm_rename') }}
               </button>
             </div>
-          </div>
+          </motion.div>
 
           <div class="divider">
             <span>{{ t('conflict.or') }}</span>
           </div>
 
           <!-- Option 2: Same Person (Merge into Primary Account) -->
-          <div class="option-block merge-block">
+          <motion.div
+            :initial="{ opacity: 0, x: 16 }"
+            :animate="{ opacity: 1, x: 0 }"
+            :transition="{ duration: 0.28, delay: 0.3, ease: EASE_BLOOM }"
+            class="option-block merge-block"
+          >
             <h4 class="option-title">
               {{ t('conflict.option_duplicate_merge_title') }}
             </h4>
@@ -199,21 +233,33 @@ onUnmounted(() => {
               {{ t('conflict.option_duplicate_merge_hint') }}
             </p>
 
-            <div v-if="mergeErrorMsg" class="alert-banner error compact">
-              <span class="icon">error_outline</span>
-              <span>{{ mergeErrorMsg }}</span>
-            </div>
+            <MotionPresence>
+              <motion.div
+                v-if="mergeErrorMsg"
+                :initial="INLINE_REVEAL.initial"
+                :animate="INLINE_REVEAL.animate"
+                :exit="INLINE_REVEAL.exit"
+                :transition="INLINE_REVEAL.transition"
+                class="alert-banner error compact"
+              >
+                <span class="icon">error_outline</span>
+                <span>{{ mergeErrorMsg }}</span>
+              </motion.div>
+            </MotionPresence>
 
-            <div class="input-row">
+            <!-- 原因：包裹 <form> 消除 Chromium Password field is not contained in a form 警告 -->
+            <form class="input-row" @submit.prevent="handleMergeAccount">
               <input
                 v-model="targetPassword"
                 type="password"
                 class="form-input"
+                autocomplete="current-password"
                 :placeholder="t('conflict.target_password_placeholder')"
                 :disabled="renaming || merging"
                 @keydown.enter="handleMergeAccount"
               />
               <button
+                type="button"
                 class="btn btn-accent"
                 :disabled="!targetPassword || renaming || merging"
                 @click="handleMergeAccount"
@@ -221,14 +267,19 @@ onUnmounted(() => {
                 <span v-if="merging" class="spinner-small" style="margin-right: 4px;"></span>
                 {{ merging ? t('conflict.btn_merging') : t('conflict.btn_confirm_merge') }}
               </button>
-            </div>
-          </div>
+            </form>
+          </motion.div>
         </template>
 
         <!-- Mode B: SAME_USER Session Conflict (multi-tab / session takeover) -->
         <template v-else>
           <!-- Option 1: Rename (Temporary Nickname) -->
-          <div class="option-block">
+          <motion.div
+            :initial="{ opacity: 0, x: -16 }"
+            :animate="{ opacity: 1, x: 0 }"
+            :transition="{ duration: 0.28, delay: 0.22, ease: EASE_BLOOM }"
+            class="option-block"
+          >
             <h4 class="option-title">{{ t('conflict.option_rename') }}</h4>
             <p class="option-hint">{{ t('conflict.rename_hint') }}</p>
             <div class="input-row">
@@ -249,14 +300,19 @@ onUnmounted(() => {
                 {{ renaming ? (t('user.btn_saving') || '保存中...') : t('conflict.btn_rename') }}
               </button>
             </div>
-          </div>
+          </motion.div>
 
           <div class="divider">
             <span>{{ t('conflict.or') }}</span>
           </div>
 
           <!-- Option 2: Takeover -->
-          <div class="option-block">
+          <motion.div
+            :initial="{ opacity: 0, x: 16 }"
+            :animate="{ opacity: 1, x: 0 }"
+            :transition="{ duration: 0.28, delay: 0.3, ease: EASE_BLOOM }"
+            class="option-block"
+          >
             <h4 class="option-title">{{ t('conflict.option_takeover') }}</h4>
             <p class="option-hint">{{ t('conflict.takeover_hint') }}</p>
             <div class="takeover-action">
@@ -272,25 +328,32 @@ onUnmounted(() => {
                   {{ t('conflict.btn_takeover') }}
                 </span>
               </button>
-              <div v-if="isTakeoverRequested && cooldownSeconds > 15" class="waiting-indicator">
-                <span class="spinner"></span>
-                <span>{{ t('conflict.takeover_requested') }}</span>
-              </div>
+              <MotionPresence>
+                <motion.div
+                  v-if="isTakeoverRequested && cooldownSeconds > 15"
+                  :initial="INLINE_REVEAL.initial"
+                  :animate="INLINE_REVEAL.animate"
+                  :exit="INLINE_REVEAL.exit"
+                  :transition="INLINE_REVEAL.transition"
+                  class="waiting-indicator"
+                >
+                  <span class="spinner"></span>
+                  <span>{{ t('conflict.takeover_requested') }}</span>
+                </motion.div>
+              </MotionPresence>
             </div>
-          </div>
+          </motion.div>
         </template>
       </div>
 
-      <div class="modal-footer-actions">
+      <div class="modal-footer-actions" data-bloom-item>
         <button class="btn btn-secondary-exit" @click="handleExitEvent">
           <span class="material-icons">exit_to_app</span>
           {{ t('conflict.btn_exit', '离开赛事 / 返回大厅') }}
         </button>
       </div>
-    </div>
-  </div>
-  </Transition>
-</Teleport>
+    </template>
+  </LiquidModal>
 </template>
 
 <style scoped>

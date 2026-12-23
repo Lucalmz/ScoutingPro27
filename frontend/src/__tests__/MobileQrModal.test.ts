@@ -209,4 +209,40 @@ describe('MobileQrModal.vue', () => {
     const urlInput = document.body.querySelector('.url-input') as HTMLInputElement
     expect(urlInput.value).toBe('http://192.168.137.1:8080/#/?join=LAN999&b=lan')
   })
+
+  it('uses large liquid bloom and reveals qr-matte-frame via 340ms circle aperture after 140ms delay', async () => {
+    const animateCalls: Array<{ el: Element; keyframes: Keyframe[]; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = function (keyframes: any, options?: any) {
+      animateCalls.push({ el: this, keyframes, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }
+
+    try {
+      track(mount(MobileQrModal, {
+        props: {
+          modelValue: true,
+          inviteCode: 'BLOOM1'
+        },
+        attachTo: document.body
+      }))
+
+      await flushPromises()
+
+      const dialogCall = animateCalls.find((c) => c.el.classList.contains('qr-modal-dialog'))
+      expect(dialogCall?.options?.duration).toBe(700)
+      expect(document.body.querySelectorAll('[data-bloom-item]').length).toBeGreaterThanOrEqual(4)
+
+      const frameCall = animateCalls.find((c) => c.el.classList.contains('qr-matte-frame'))
+      expect(frameCall).toBeDefined()
+      expect(frameCall!.options?.duration).toBe(340)
+      expect(frameCall!.options?.delay).toBe(140)
+      expect(frameCall!.keyframes).toEqual([
+        { clipPath: 'circle(0% at 50% 50%)' },
+        { clipPath: 'circle(75% at 50% 50%)' }
+      ])
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
+  })
 })

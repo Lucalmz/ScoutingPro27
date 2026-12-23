@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, toRef, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
 import { useScheduleStore } from '@/stores/schedule'
 import { useRecordStore } from '@/stores/records'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useToastStore } from '@/stores/toast'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
+import { SPRING_SNAPPY } from '@/utils/motion'
 import WhiteboardFieldCanvas from './WhiteboardFieldCanvas.vue'
 import WhiteboardSidebar from './WhiteboardSidebar.vue'
 import {
@@ -56,6 +61,14 @@ const customTeamInputs = ref({
 function handleToggleSimulation() {
   canvasCompRef.value?.toggleSimulation()
 }
+
+const matchSelectOptions = computed<LiquidSelectOption<string>[]>(() => [
+  ...wb.filteredMatches.value.map((m) => ({
+    value: wb.getMatchPlanKey(m.matchNumber, m.tournamentLevel, m.series),
+    label: formatMatchOptionLabel(m)
+  })),
+  { value: 'CUSTOM', label: t('whiteboard.custom_match_option') }
+])
 
 function openCustomTeamsEditor() {
   const cur = wb.currentTeams.value
@@ -359,22 +372,14 @@ onUnmounted(() => {
           <span class="material-icons" aria-hidden="true">chevron_left</span>
         </button>
 
-        <select
+        <LiquidSelect
           class="wb-match-select"
           data-testid="wb-match-select"
           :aria-label="t('whiteboard.match_selector_label')"
-          :value="wb.selectedMatchKey.value"
-          @change="wb.selectMatch(($event.target as HTMLSelectElement).value)"
-        >
-          <option
-            v-for="m in wb.filteredMatches.value"
-            :key="getMatchCompositeKey(m.matchNumber, m.tournamentLevel, m.series)"
-            :value="wb.getMatchPlanKey(m.matchNumber, m.tournamentLevel, m.series)"
-          >
-            {{ formatMatchOptionLabel(m) }}
-          </option>
-          <option value="CUSTOM">{{ t('whiteboard.custom_match_option') }}</option>
-        </select>
+          :model-value="wb.selectedMatchKey.value"
+          :options="matchSelectOptions"
+          @change="wb.selectMatch(String($event))"
+        />
 
         <button
           type="button"
@@ -443,22 +448,31 @@ onUnmounted(() => {
 
       <!-- 右侧：阶段切换与窗口操作 -->
       <div class="wb-window-actions">
-        <div class="wb-phase-tabs" role="tablist">
-          <button
-            v-for="ph in phasesList"
-            :key="ph.key"
-            type="button"
-            role="tab"
-            :data-testid="`wb-phase-${ph.key}`"
-            :aria-selected="wb.activePhase.value === ph.key"
-            class="wb-phase-btn"
-            :class="{ active: wb.activePhase.value === ph.key }"
-            @click="wb.activePhase.value = ph.key"
-          >
-            <span>{{ ph.label }}</span>
-            <span v-if="ph.count > 0" class="wb-phase-count">{{ ph.count }}</span>
-          </button>
-        </div>
+        <LayoutGroup id="wb-phase-tabs">
+          <div class="wb-phase-tabs" role="tablist">
+            <button
+              v-for="ph in phasesList"
+              :key="ph.key"
+              type="button"
+              role="tab"
+              :data-testid="`wb-phase-${ph.key}`"
+              :aria-selected="wb.activePhase.value === ph.key"
+              class="wb-phase-btn"
+              :class="{ active: wb.activePhase.value === ph.key }"
+              @click="wb.activePhase.value = ph.key"
+            >
+              <motion.span
+                v-if="wb.activePhase.value === ph.key"
+                layout-id="wb-phase-active-bg"
+                :transition="SPRING_SNAPPY"
+                class="wb-phase-active-bg"
+                aria-hidden="true"
+              />
+              <span class="wb-phase-label">{{ ph.label }}</span>
+              <span v-if="ph.count > 0" class="wb-phase-count">{{ ph.count }}</span>
+            </button>
+          </div>
+        </LayoutGroup>
 
         <button
           type="button"
@@ -489,121 +503,140 @@ onUnmounted(() => {
     </header>
 
     <!-- 可展开：手动配置四支队伍输入栏 -->
-    <div v-if="showCustomTeamsEditor" class="wb-custom-teams-bar" data-testid="wb-custom-teams-editor">
-      <span class="wb-custom-title">{{ t('whiteboard.custom_teams_title') }}:</span>
-      <div class="wb-custom-inputs">
-        <label class="wb-st-input red">
-          <span>R1</span>
-          <input
-            v-model="customTeamInputs.red1"
-            type="number"
-            list="wb-roster-datalist"
-            placeholder="Team #"
-            data-testid="wb-input-red1"
-          />
-        </label>
-        <label class="wb-st-input red">
-          <span>R2</span>
-          <input
-            v-model="customTeamInputs.red2"
-            type="number"
-            list="wb-roster-datalist"
-            placeholder="Team #"
-            data-testid="wb-input-red2"
-          />
-        </label>
-        <label class="wb-st-input blue">
-          <span>B1</span>
-          <input
-            v-model="customTeamInputs.blue1"
-            type="number"
-            list="wb-roster-datalist"
-            placeholder="Team #"
-            data-testid="wb-input-blue1"
-          />
-        </label>
-        <label class="wb-st-input blue">
-          <span>B2</span>
-          <input
-            v-model="customTeamInputs.blue2"
-            type="number"
-            list="wb-roster-datalist"
-            placeholder="Team #"
-            data-testid="wb-input-blue2"
-          />
-        </label>
-        <datalist id="wb-roster-datalist">
-          <option v-for="rt in pitStore.allRosterTeams" :key="rt.teamNumber" :value="rt.teamNumber">
-            #{{ rt.teamNumber }} {{ rt.name }}
-          </option>
-        </datalist>
-        <button
-          type="button"
-          class="wb-btn-primary"
-          data-testid="wb-apply-custom-teams"
-          @click="applyCustomTeams"
-        >
-          {{ t('whiteboard.apply_teams') }}
-        </button>
+    <MotionCollapse :open="showCustomTeamsEditor">
+      <div
+        class="wb-custom-teams-bar"
+        data-testid="wb-custom-teams-editor"
+      >
+        <span class="wb-custom-title">{{ t('whiteboard.custom_teams_title') }}:</span>
+        <div class="wb-custom-inputs">
+          <label class="wb-st-input red">
+            <span>R1</span>
+            <input
+              v-model="customTeamInputs.red1"
+              type="number"
+              list="wb-roster-datalist"
+              placeholder="Team #"
+              data-testid="wb-input-red1"
+            />
+          </label>
+          <label class="wb-st-input red">
+            <span>R2</span>
+            <input
+              v-model="customTeamInputs.red2"
+              type="number"
+              list="wb-roster-datalist"
+              placeholder="Team #"
+              data-testid="wb-input-red2"
+            />
+          </label>
+          <label class="wb-st-input blue">
+            <span>B1</span>
+            <input
+              v-model="customTeamInputs.blue1"
+              type="number"
+              list="wb-roster-datalist"
+              placeholder="Team #"
+              data-testid="wb-input-blue1"
+            />
+          </label>
+          <label class="wb-st-input blue">
+            <span>B2</span>
+            <input
+              v-model="customTeamInputs.blue2"
+              type="number"
+              list="wb-roster-datalist"
+              placeholder="Team #"
+              data-testid="wb-input-blue2"
+            />
+          </label>
+          <datalist id="wb-roster-datalist">
+            <option v-for="rt in pitStore.allRosterTeams" :key="rt.teamNumber" :value="rt.teamNumber">
+              #{{ rt.teamNumber }} {{ rt.name }}
+            </option>
+          </datalist>
+          <button
+            type="button"
+            class="wb-btn-primary"
+            data-testid="wb-apply-custom-teams"
+            @click="applyCustomTeams"
+          >
+            {{ t('whiteboard.apply_teams') }}
+          </button>
+        </div>
       </div>
-    </div>
+    </MotionCollapse>
 
     <!-- 可展开：快捷键与手势高阶指南浮层 -->
-    <div v-if="showShortcutsHelp" class="wb-shortcuts-panel" data-testid="wb-shortcuts-panel">
-      <div class="wb-shortcuts-hdr">
-        <span class="material-icons" aria-hidden="true" style="font-size: 16px; color: var(--primary);">bolt</span>
-        <strong>{{ t('whiteboard.shortcuts_title') }}</strong>
-        <button type="button" class="wb-clear-filter-btn" style="position: static; margin-left: auto;" @click="showShortcutsHelp = false">
-          <span class="material-icons" aria-hidden="true" style="font-size: 16px;">close</span>
-        </button>
+    <MotionCollapse :open="showShortcutsHelp">
+      <div
+        class="wb-shortcuts-panel"
+        data-testid="wb-shortcuts-panel"
+      >
+        <div class="wb-shortcuts-hdr">
+          <span class="material-icons" aria-hidden="true" style="font-size: 16px; color: var(--primary);">bolt</span>
+          <strong>{{ t('whiteboard.shortcuts_title') }}</strong>
+          <button type="button" class="wb-clear-filter-btn" style="position: static; margin-left: auto;" @click="showShortcutsHelp = false">
+            <span class="material-icons" aria-hidden="true" style="font-size: 16px;">close</span>
+          </button>
+        </div>
+        <div class="wb-shortcuts-grid">
+          <div class="wb-sc-item">{{ t('whiteboard.shortcut_tools') }}</div>
+          <div class="wb-sc-item">{{ t('whiteboard.shortcut_chain') }}</div>
+          <div class="wb-sc-item">{{ t('whiteboard.shortcut_direct_text') }}</div>
+          <div class="wb-sc-item">{{ t('whiteboard.shortcut_sim') }}</div>
+          <div class="wb-sc-item">{{ t('whiteboard.shortcut_undo') }}</div>
+          <div class="wb-sc-item">{{ t('whiteboard.shortcut_snap') }}</div>
+          <div class="wb-sc-item">{{ t('whiteboard.shortcut_stroke_drag') }}</div>
+          <div class="wb-sc-item">{{ t('whiteboard.shortcut_rotate') }}</div>
+        </div>
       </div>
-      <div class="wb-shortcuts-grid">
-        <div class="wb-sc-item">{{ t('whiteboard.shortcut_tools') }}</div>
-        <div class="wb-sc-item">{{ t('whiteboard.shortcut_chain') }}</div>
-        <div class="wb-sc-item">{{ t('whiteboard.shortcut_direct_text') }}</div>
-        <div class="wb-sc-item">{{ t('whiteboard.shortcut_sim') }}</div>
-        <div class="wb-sc-item">{{ t('whiteboard.shortcut_undo') }}</div>
-        <div class="wb-sc-item">{{ t('whiteboard.shortcut_snap') }}</div>
-        <div class="wb-sc-item">{{ t('whiteboard.shortcut_stroke_drag') }}</div>
-        <div class="wb-sc-item">{{ t('whiteboard.shortcut_rotate') }}</div>
-      </div>
-    </div>
+    </MotionCollapse>
 
     <!-- 主工作区：左侧分组工具轨 + 中部紧凑画布工作室 + 右侧四队情报侧栏 -->
     <div class="wb-workspace">
-      <nav
-        ref="toolRailRef"
-        class="wb-tool-rail"
-        role="toolbar"
-        aria-orientation="vertical"
-        focusgroup="toolbar wrap block"
-        :aria-label="t('whiteboard.title')"
-      >
-        <template v-for="(grp, gIdx) in toolGroups" :key="grp.id">
-          <span
-            v-if="gIdx > 0"
-            role="separator"
-            aria-orientation="horizontal"
-            class="wb-rail-sep"
-          ></span>
-          <div role="group" :aria-label="grp.label" class="wb-rail-group">
-            <button
-              v-for="tl in grp.tools"
-              :key="tl.key"
-              type="button"
-              :data-testid="`wb-tool-${tl.key}`"
-              class="wb-tool-btn"
-              :class="{ active: wb.activeTool.value === tl.key }"
-              :aria-pressed="wb.activeTool.value === tl.key"
-              :title="tl.label"
-              :aria-label="tl.label"
-              @click="wb.activeTool.value = tl.key"
-            >
-              <span class="material-icons" aria-hidden="true">{{ tl.icon }}</span>
-            </button>
-          </div>
-        </template>
-      </nav>
+      <LayoutGroup id="wb-tool-rail">
+        <nav
+          ref="toolRailRef"
+          class="wb-tool-rail"
+          role="toolbar"
+          aria-orientation="vertical"
+          focusgroup="toolbar wrap block"
+          :aria-label="t('whiteboard.title')"
+        >
+          <template v-for="(grp, gIdx) in toolGroups" :key="grp.id">
+            <span
+              v-if="gIdx > 0"
+              role="separator"
+              aria-orientation="horizontal"
+              class="wb-rail-sep"
+            ></span>
+            <div role="group" :aria-label="grp.label" class="wb-rail-group">
+              <button
+                v-for="tl in grp.tools"
+                :key="tl.key"
+                type="button"
+                :data-testid="`wb-tool-${tl.key}`"
+                class="wb-tool-btn"
+                :class="{ active: wb.activeTool.value === tl.key }"
+                :aria-pressed="wb.activeTool.value === tl.key"
+                :title="tl.label"
+                :aria-label="tl.label"
+                @click="wb.activeTool.value = tl.key"
+              >
+                <motion.span
+                  v-if="wb.activeTool.value === tl.key"
+                  layout-id="wb-tool-active-bg"
+                  :transition="SPRING_SNAPPY"
+                  class="wb-tool-active-bg"
+                  aria-hidden="true"
+                />
+                <span class="material-icons wb-tool-icon" aria-hidden="true">{{ tl.icon }}</span>
+              </button>
+            </div>
+          </template>
+        </nav>
+      </LayoutGroup>
 
       <div class="wb-canvas-column">
         <!-- 紧凑画布控制条：颜色、线宽、多笔连接、撤销重做、推演回放与场地控制 -->
@@ -624,19 +657,28 @@ onUnmounted(() => {
             ></button>
           </div>
 
-          <div class="wb-width-group" role="group" :aria-label="t('whiteboard.width_group_label')">
-            <button
-              v-for="w in ([{ val: 3, lbl: t('whiteboard.stroke_size_sm') }, { val: 5, lbl: t('whiteboard.stroke_size_md') }, { val: 8, lbl: t('whiteboard.stroke_size_lg') }])"
-              :key="w.val"
-              type="button"
-              class="wb-width-btn"
-              :class="{ active: wb.activeStrokeWidth.value === w.val }"
-              :aria-pressed="wb.activeStrokeWidth.value === w.val"
-              @click="wb.activeStrokeWidth.value = w.val"
-            >
-              {{ w.lbl }}
-            </button>
-          </div>
+          <LayoutGroup id="wb-width-group">
+            <div class="wb-width-group" role="group" :aria-label="t('whiteboard.width_group_label')">
+              <button
+                v-for="w in ([{ val: 3, lbl: t('whiteboard.stroke_size_sm') }, { val: 5, lbl: t('whiteboard.stroke_size_md') }, { val: 8, lbl: t('whiteboard.stroke_size_lg') }])"
+                :key="w.val"
+                type="button"
+                class="wb-width-btn"
+                :class="{ active: wb.activeStrokeWidth.value === w.val }"
+                :aria-pressed="wb.activeStrokeWidth.value === w.val"
+                @click="wb.activeStrokeWidth.value = w.val"
+              >
+                <motion.span
+                  v-if="wb.activeStrokeWidth.value === w.val"
+                  layout-id="wb-width-active-bg"
+                  :transition="SPRING_SNAPPY"
+                  class="wb-width-active-bg"
+                  aria-hidden="true"
+                />
+                <span class="wb-width-label">{{ w.lbl }}</span>
+              </button>
+            </div>
+          </LayoutGroup>
 
           <span role="separator" aria-orientation="vertical" class="wb-divider"></span>
 
@@ -1000,7 +1042,11 @@ onUnmounted(() => {
   gap: 5px;
   font-size: 12px;
   cursor: pointer;
-  transition: all var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .wb-strip-pill.red1,
@@ -1045,6 +1091,7 @@ onUnmounted(() => {
 }
 
 .wb-phase-btn {
+  position: relative;
   min-block-size: var(--target-size);
   padding: 4px 10px;
   border: none;
@@ -1057,11 +1104,29 @@ onUnmounted(() => {
   align-items: center;
   gap: 5px;
   cursor: pointer;
+  transition:
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .wb-phase-btn.active {
-  background: var(--surface-elevated);
+  background: transparent;
   color: var(--primary);
+}
+
+.wb-phase-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface-elevated);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.wb-phase-label,
+.wb-phase-count {
+  position: relative;
+  z-index: 1;
 }
 
 .wb-phase-count {
@@ -1171,6 +1236,7 @@ onUnmounted(() => {
 }
 
 .wb-tool-btn {
+  position: relative;
   min-inline-size: var(--target-size);
   min-block-size: var(--target-size);
   padding: 5px;
@@ -1182,18 +1248,37 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition:
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .wb-tool-btn .material-icons {
+  position: relative;
+  z-index: 1;
   font-size: 18px;
 }
 
+/* Why: active indicator pill glides via layout-id; keep outer button border transparent so only the pill moves */
 .wb-tool-btn.active,
 .wb-tool-btn[aria-pressed='true'] {
-  background: var(--status-success-bg);
+  background: var(--surface-elevated);
   color: var(--primary);
-  border-color: var(--status-success-border);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.wb-tool-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
   box-shadow: inset 0 0 0 1px var(--primary);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .wb-chain-group {
@@ -1215,6 +1300,12 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px;
   cursor: pointer;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .wb-pill-toggle .material-icons {
@@ -1241,13 +1332,24 @@ onUnmounted(() => {
   background: var(--swatch-color);
   border: 2px solid var(--border-strong);
   cursor: pointer;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.wb-color-swatch:active:not(:disabled) {
+  transform: scale(0.92);
 }
 
 .wb-color-swatch.active {
   transform: scale(1.22);
   border-color: var(--g-50);
   box-shadow: 0 0 0 2px var(--swatch-color);
+}
+
+.wb-color-swatch.active:active:not(:disabled) {
+  transform: scale(1.12);
 }
 
 .wb-width-group {
@@ -1259,6 +1361,7 @@ onUnmounted(() => {
 }
 
 .wb-width-btn {
+  position: relative;
   min-block-size: 24px;
   padding: 2px 8px;
   border: none;
@@ -1268,11 +1371,28 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  transition:
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .wb-width-btn.active {
-  background: var(--surface-hover);
+  background: transparent;
   color: var(--foreground);
+}
+
+.wb-width-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface-hover);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.wb-width-label {
+  position: relative;
+  z-index: 1;
 }
 
 .wb-action-group {
@@ -1299,6 +1419,12 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .wb-icon-btn:disabled {
@@ -1326,6 +1452,12 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px;
   cursor: pointer;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .wb-btn-primary {
@@ -1338,12 +1470,19 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
+/* Why: unify press feedback on transform rather than mixing CSS scale and transform properties */
 :where(.wb-root button) {
   transition:
     box-shadow var(--motion-duration-fast) var(--motion-ease-out),
-    scale var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out),
     border-color var(--motion-duration-fast) var(--motion-ease-out),
     background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
@@ -1353,7 +1492,7 @@ onUnmounted(() => {
 }
 
 :where(.wb-root button:not(:disabled)):active {
-  scale: 0.96;
+  transform: scale(0.96);
 }
 
 :where(.wb-root button, .wb-root input, .wb-root select):focus-visible {
@@ -1370,28 +1509,6 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 8px;
   transform-origin: top right;
-  animation: wb-panel-fade var(--motion-duration-fast) var(--motion-ease-out) both;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .wb-shortcuts-panel,
-  .wb-custom-teams-bar {
-    animation:
-      wb-panel-grow var(--motion-duration-normal) linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1) both,
-      wb-panel-fade var(--motion-duration-fast) var(--motion-ease-out) both;
-  }
-}
-
-@keyframes wb-panel-grow {
-  from {
-    scale: 0.95;
-  }
-}
-
-@keyframes wb-panel-fade {
-  from {
-    opacity: 0;
-  }
 }
 
 .wb-shortcuts-hdr {

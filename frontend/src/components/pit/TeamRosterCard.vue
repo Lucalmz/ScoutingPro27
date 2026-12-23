@@ -20,6 +20,8 @@ const { t, te } = useI18n()
 const photoUrl = ref<string | null>(null)
 const allPhotoUrls = ref<string[]>([])
 const isPreviewOpen = ref(false)
+const thumbImgRef = ref<HTMLElement | null>(null)
+const previewModalRef = ref<InstanceType<typeof ImagePreviewModal> | null>(null)
 const photoCount = computed(() => props.team.pitRecord?.photoKeys?.length ?? 0)
 let coverLoadSeq = 0
 let previewLoadSeq = 0
@@ -42,17 +44,29 @@ async function loadPhoto() {
 }
 
 async function openPreview() {
-  isPreviewOpen.value = true
   const keys = props.team.pitRecord?.photoKeys
   const eventId = props.team.pitRecord?.eventId || ''
+  if (photoUrl.value) {
+    allPhotoUrls.value = [photoUrl.value]
+  } else {
+    allPhotoUrls.value = []
+  }
+
+  const openModal = () => {
+    isPreviewOpen.value = true
+  }
+
+  if (previewModalRef.value?.openWithZoom) {
+    void previewModalRef.value.openWithZoom(thumbImgRef.value, `team-${props.team.teamNumber}`, openModal)
+  } else {
+    openModal()
+  }
+
   if (!keys || keys.length === 0) {
     allPhotoUrls.value = []
     return
   }
   const seq = ++previewLoadSeq
-  if (photoUrl.value) {
-    allPhotoUrls.value = [photoUrl.value]
-  }
   const urls: string[] = []
   for (const key of keys) {
     const u = await getPhotoUrl(key, eventId)
@@ -271,7 +285,7 @@ const bragLabel = computed(() => {
       @click.stop="openPreview"
       :title="t('pit_scout.view_robot_photo')"
     >
-      <img :src="photoUrl" alt="Robot Photo" loading="lazy" />
+      <img ref="thumbImgRef" :src="photoUrl" alt="Robot Photo" loading="lazy" />
       <div class="thumbnail-overlay">
         <span class="material-icons zoom-icon">zoom_in</span>
         <span v-if="photoCount > 1" class="photo-count-badge">{{ t('pit_scout.photo_count_badge', { count: photoCount }) }}</span>
@@ -287,9 +301,11 @@ const bragLabel = computed(() => {
 
     <!-- 全屏大图查看弹窗 -->
     <ImagePreviewModal
+      ref="previewModalRef"
       v-model="isPreviewOpen"
       :images="allPhotoUrls"
       :image-url="photoUrl"
+      :zoom-id="`team-${team.teamNumber}`"
       :title="team.teamNumber ? t('pit_scout.robot_photo_title', { teamNumber: team.teamNumber, teamName: team.name ? team.name + ' ' : '' }) : ''"
     />
   </div>
@@ -307,16 +323,16 @@ const bragLabel = computed(() => {
   cursor: pointer;
   transition: background-color var(--motion-duration-moderate) var(--motion-ease-out),
               border-color var(--motion-duration-moderate) var(--motion-ease-out),
-              transform var(--motion-duration-moderate) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out),
               box-shadow var(--motion-duration-moderate) var(--motion-ease-out);
   position: relative;
   animation: card-cascade-in var(--motion-duration-moderate) var(--motion-ease-out) both;
-  animation-delay: min(calc(var(--card-index, 0) * 30ms), 240ms);
+  animation-delay: min(calc(var(--card-index, 0) * 40ms), 320ms);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .team-roster-card {
-    animation: none !important;
+    animation: none;
   }
 }
 
@@ -350,11 +366,17 @@ const bragLabel = computed(() => {
   margin-right: 3px;
 }
 
-.team-roster-card:hover {
-  background: var(--surface-elevated);
-  border-color: var(--primary);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-2);
+@media (hover: hover) and (pointer: fine) {
+  .team-roster-card:hover {
+    background: var(--surface-elevated);
+    border-color: var(--border-strong);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-2);
+  }
+}
+
+.team-roster-card:active {
+  transform: scale(0.985);
 }
 
 .team-roster-card.is-scouted {
@@ -572,8 +594,13 @@ const bragLabel = computed(() => {
   transition: transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.card-thumbnail:hover img {
-  transform: scale(1.04);
+@media (hover: hover) and (pointer: fine) {
+  .card-thumbnail:hover img {
+    transform: scale(1.04);
+  }
+  .card-thumbnail:hover .thumbnail-overlay {
+    opacity: 1;
+  }
 }
 
 .thumbnail-overlay {
@@ -589,10 +616,6 @@ const bragLabel = computed(() => {
   justify-content: center;
   transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
   pointer-events: none;
-}
-
-.card-thumbnail:hover .thumbnail-overlay {
-  opacity: 1;
 }
 
 .zoom-icon {
@@ -632,9 +655,11 @@ const bragLabel = computed(() => {
               color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.team-roster-card:hover .action-btn {
-  background: var(--primary);
-  color: var(--primary-foreground);
+@media (hover: hover) and (pointer: fine) {
+  .team-roster-card:hover .action-btn {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
 }
 </style>
 

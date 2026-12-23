@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventStore } from '@/stores/events'
 import { useUserStore } from '@/stores/user'
 import { useInboxStore } from '@/stores/inbox'
 import { hapticLight, hapticMedium } from '@/utils/haptics'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import {
+  EASE_BLOOM,
+  EASE_LIQUID,
+  LIQUID_MS,
+  MODAL_BACKDROP,
+  SHEET_BOTTOM,
+  SPRING_LINEAR_SMOOTH,
+  isReducedMotionPreferred
+} from '@/utils/motion'
 import type { EventTab } from '@/stores/navigation'
 
 const props = defineProps<{
@@ -25,6 +36,113 @@ const eventStore = useEventStore()
 const userStore = useUserStore()
 const inboxStore = useInboxStore()
 const showMoreSheet = ref(false)
+const navElRef = ref<HTMLElement | null>(null)
+const moreSheetSurfaceRef = ref<HTMLElement | null>(null)
+let activeDotAnim: Animation | null = null
+let activeSheetAnims: Animation[] = []
+
+function cancelDotAnim() {
+  if (activeDotAnim && typeof activeDotAnim.cancel === 'function') {
+    activeDotAnim.cancel()
+  }
+  activeDotAnim = null
+}
+
+function cancelSheetAnims() {
+  for (const anim of activeSheetAnims) {
+    if (anim && typeof anim.cancel === 'function') {
+      anim.cancel()
+    }
+  }
+  activeSheetAnims = []
+}
+
+onBeforeUnmount(() => {
+  cancelDotAnim()
+  cancelSheetAnims()
+})
+
+watch(
+  () => props.activeTab,
+  async (nextTab, prevTab) => {
+    if (!prevTab || nextTab === prevTab || showMoreSheet.value || isReducedMotionPreferred()) {
+      return
+    }
+    await nextTick()
+    const dotCore = navElRef.value?.querySelector('.nav-active-dot-core') as HTMLElement | null
+    if (!dotCore || typeof dotCore.animate !== 'function') return
+    cancelDotAnim()
+    activeDotAnim = dotCore.animate(
+      [
+        { transform: 'scaleX(1) scaleY(1)', offset: 0 },
+        { transform: 'scaleX(2.6) scaleY(0.85)', offset: 0.4 },
+        { transform: 'scaleX(1) scaleY(1)', offset: 1 }
+      ],
+      {
+        duration: 360,
+        easing: `cubic-bezier(${EASE_LIQUID.join(', ')})`,
+        fill: 'none'
+      }
+    )
+  }
+)
+
+watch(showMoreSheet, async (isOpen) => {
+  cancelSheetAnims()
+  if (!isOpen || isReducedMotionPreferred()) return
+  await nextTick()
+  const surface = moreSheetSurfaceRef.value
+  if (!surface) return
+  const bloomEasing = `cubic-bezier(${EASE_BLOOM.join(', ')})`
+  if (typeof surface.animate === 'function') {
+    surface.style.transformOrigin = 'bottom center'
+    surface.style.willChange = 'transform, opacity'
+    const sheetAnim = surface.animate(
+      [
+        {
+          transform: 'translate3d(0, 18px, 0) scaleY(1.02)',
+          opacity: 0.88
+        },
+        {
+          transform: 'translate3d(0, 0px, 0) scaleY(1)',
+          opacity: 1
+        }
+      ],
+      {
+        duration: LIQUID_MS.sheet,
+        easing: SPRING_LINEAR_SMOOTH,
+        fill: 'none'
+      }
+    )
+    if (sheetAnim) {
+      activeSheetAnims.push(sheetAnim)
+      void Promise.resolve(sheetAnim.finished).catch(() => {}).finally(() => surface.style.removeProperty('will-change'))
+    }
+  }
+
+  const items = Array.from(
+    surface.querySelectorAll<HTMLElement>(
+      '.sheet-user-card, .sheet-item-btn, .sheet-tool-row, .btn-sheet-exit'
+    )
+  )
+  items.forEach((item, index) => {
+    if (typeof item.animate !== 'function') return
+    const delay = Math.min(index, LIQUID_MS.listStaggerMax) * LIQUID_MS.listStagger
+    const itemAnim = item.animate(
+      [
+        { opacity: 0, transform: 'translateY(8px)' },
+        { opacity: 1, transform: 'translateY(0px)' }
+      ],
+      {
+        duration: 280,
+        delay,
+        easing: bloomEasing,
+        fill: 'both'
+      }
+    )
+    if (itemAnim) activeSheetAnims.push(itemAnim)
+  })
+})
 
 interface NavItem {
   key: EventTab | 'more'
@@ -85,6 +203,22 @@ const isFifthActive = computed(() => {
   return ['pitbox', 'whiteboard', 'playoff', 'history', 'ai', 'scouts'].includes(props.activeTab)
 })
 
+const activeSlotIndex = computed(() => {
+  if (showMoreSheet.value) return 4
+  switch (props.activeTab) {
+    case 'scout':
+      return 0
+    case 'pit':
+      return 1
+    case 'schedule':
+      return 2
+    case 'rankings':
+      return 3
+    default:
+      return 4
+  }
+})
+
 function handleSelect(key: EventTab | 'more') {
   hapticLight()
   if (key === 'more') {
@@ -140,17 +274,31 @@ function handleExit() {
 <template>
   <Teleport to="body">
     <!-- More Actions Sheet Backdrop -->
-    <Transition name="sheet-fade">
-      <div
+    <MotionPresence>
+      <motion.div
         v-if="showMoreSheet"
+        :initial="MODAL_BACKDROP.initial"
+        :animate="MODAL_BACKDROP.animate"
+        :exit="MODAL_BACKDROP.exit"
+        :transition="MODAL_BACKDROP.transition"
         class="more-sheet-backdrop"
         @click="showMoreSheet = false"
       />
-    </Transition>
+    </MotionPresence>
 
     <!-- More Actions Bottom Sheet -->
-    <Transition name="sheet-slide">
-      <div v-if="showMoreSheet" class="more-sheet" role="dialog" aria-modal="true">
+    <MotionPresence>
+      <motion.div
+        v-if="showMoreSheet"
+        :initial="SHEET_BOTTOM.initial"
+        :animate="SHEET_BOTTOM.animate"
+        :exit="SHEET_BOTTOM.exit"
+        :transition="SHEET_BOTTOM.transition"
+        class="more-sheet"
+        role="dialog"
+        aria-modal="true"
+      >
+        <div ref="moreSheetSurfaceRef" class="more-sheet-surface">
         <div class="sheet-header">
           <div class="sheet-handle"></div>
           <span class="sheet-title">{{ t('bottom_nav.more') }}</span>
@@ -220,12 +368,21 @@ function handleExit() {
             <span>{{ t('event.back') }} / {{ t('dashboard.title') || 'Dashboard' }}</span>
           </button>
         </div>
-      </div>
-    </Transition>
+        </div>
+      </motion.div>
+    </MotionPresence>
 
-    <!-- Bottom Navigation Bar -->
-    <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <!-- Bottom Navigation Bar (Native Floating Dock Pill) -->
+    <nav ref="navElRef" class="mobile-bottom-nav" aria-label="Mobile Navigation">
       <div class="mobile-bottom-nav-inner">
+        <div
+          class="nav-dock-pill"
+          :class="{ 'is-more': showMoreSheet }"
+          :style="{ '--nav-index': String(activeSlotIndex) }"
+          aria-hidden="true"
+        >
+          <div class="nav-dock-pill-surface" />
+        </div>
         <button
           v-for="(item, idx) in navItems"
           :key="item.key + '-' + idx"
@@ -238,7 +395,12 @@ function handleExit() {
         >
           <div class="nav-icon-wrap">
             <span class="material-icons nav-icon">{{ item.icon }}</span>
-            <span v-if="(idx === 4 ? isFifthActive : activeTab === item.key) && !showMoreSheet" class="nav-active-dot"></span>
+            <span
+              v-if="(idx === 4 ? isFifthActive : activeTab === item.key) && !showMoreSheet"
+              class="nav-active-dot"
+            >
+              <span class="nav-active-dot-core" />
+            </span>
           </div>
           <span class="nav-label">{{ item.label }}</span>
         </button>
@@ -271,6 +433,7 @@ function handleExit() {
 }
 
 .mobile-bottom-nav-inner {
+  position: relative;
   height: 56px;
   display: flex;
   align-items: center;
@@ -278,7 +441,31 @@ function handleExit() {
   width: 100%;
 }
 
+.nav-dock-pill {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  width: 20%;
+  padding: 0 6px;
+  box-sizing: border-box;
+  transform: translate3d(calc(var(--nav-index, 0) * 100%), 0, 0);
+  transition: transform 260ms var(--motion-profile-ease-flight);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.nav-dock-pill-surface {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface-elevated));
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, transparent);
+}
+
 .nav-item-btn {
+  position: relative;
+  z-index: 1;
   flex: 1;
   height: 100%;
   display: flex;
@@ -313,20 +500,18 @@ function handleExit() {
   bottom: -3px;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
-  background: var(--primary);
-  animation: dot-pop var(--motion-duration-moderate) var(--motion-ease-spring) both;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
 }
 
-@keyframes dot-pop {
-  from {
-    opacity: 0;
-    transform: scale(0);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+.nav-active-dot-core {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
 }
 
 .nav-item-btn.is-active {
@@ -334,20 +519,16 @@ function handleExit() {
   font-weight: 600;
 }
 
-.nav-item-btn.is-active .nav-icon {
-  animation: nav-pop var(--motion-duration-moderate) var(--motion-ease-spring) both;
+.nav-item-btn .nav-icon {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-@keyframes nav-pop {
-  0% {
-    transform: scale(0.92);
-  }
-  40% {
-    transform: scale(1.22);
-  }
-  100% {
-    transform: scale(1);
-  }
+.nav-item-btn.is-active .nav-icon {
+  transform: translateY(-1px);
+}
+
+.nav-item-btn:active .nav-icon {
+  transform: scale(0.9);
 }
 
 .nav-item-btn.is-more-opened {
@@ -379,6 +560,10 @@ function handleExit() {
   right: 0;
   margin: 0 auto;
   max-width: 540px;
+  z-index: 845;
+}
+
+.more-sheet-surface {
   background: var(--popover);
   border-top-left-radius: 20px;
   border-top-right-radius: 20px;
@@ -386,8 +571,8 @@ function handleExit() {
   border-bottom: none;
   padding: 12px 16px 20px;
   box-sizing: border-box;
-  z-index: 845;
   box-shadow: 0 -12px 36px color-mix(in srgb, var(--g-950) 78%, transparent);
+  transform-origin: bottom;
 }
 
 .sheet-header {
@@ -456,45 +641,7 @@ function handleExit() {
   text-align: center;
 }
 
-/* Animations */
-.sheet-fade-enter-active,
-.sheet-fade-leave-active {
-  transition: opacity var(--motion-duration-moderate) var(--motion-ease-out);
-}
-.sheet-fade-enter-from,
-.sheet-fade-leave-to {
-  opacity: 0;
-}
-
-.sheet-slide-enter-active {
-  transition: transform var(--motion-duration-normal) var(--motion-ease-spring), opacity var(--motion-duration-moderate) var(--motion-ease-out);
-}
-.sheet-slide-leave-active {
-  transition: transform var(--motion-duration-moderate) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
-}
-.sheet-slide-enter-from,
-.sheet-slide-leave-to {
-  transform: translateY(100%);
-  opacity: 0;
-}
-
-.sheet-slide-enter-active .sheet-item-btn {
-  animation: sheet-item-pop var(--motion-duration-normal) var(--motion-ease-out) both;
-}
-.sheet-slide-enter-active .sheet-item-btn:nth-child(1) { animation-delay: 30ms; }
-.sheet-slide-enter-active .sheet-item-btn:nth-child(2) { animation-delay: 60ms; }
-.sheet-slide-enter-active .sheet-item-btn:nth-child(3) { animation-delay: 90ms; }
-
-@keyframes sheet-item-pop {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
+/* Sheet backdrop & spring slide handled by MotionPresence + SHEET_BOTTOM */
 
 /* User Profile Card in Drawer */
 .sheet-user-card {
@@ -507,10 +654,11 @@ function handleExit() {
   border-radius: 12px;
   margin-bottom: 14px;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .sheet-user-card:active {
+  transform: scale(0.985);
   background: var(--surface-hover);
 }
 
@@ -537,7 +685,7 @@ function handleExit() {
 }
 
 .sheet-user-role {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 
@@ -554,7 +702,7 @@ function handleExit() {
 }
 
 .sheet-section-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted-foreground);
   text-transform: uppercase;
@@ -582,11 +730,12 @@ function handleExit() {
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
   min-height: 46px;
 }
 
 .sheet-tool-row:active {
+  transform: scale(0.985);
   background: var(--surface-hover);
 }
 
@@ -640,6 +789,7 @@ function handleExit() {
 }
 
 .btn-sheet-exit:active {
+  transform: scale(0.98);
   background: color-mix(in srgb, var(--status-error) 20%, transparent);
 }
 </style>

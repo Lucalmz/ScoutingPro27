@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import { SPRING_SNAPPY } from '@/utils/motion'
 import { hapticSelection } from '@/utils/haptics'
 import type { MobileTeamScoutData } from './useMobileWizardForm'
 
@@ -72,16 +75,18 @@ function selectLevel(level: string) {
 <template>
   <section class="step-pane step-pre-match">
     <!-- Draft Restored Banner -->
-    <div v-if="isDraftRestored" class="draft-restored-banner">
-      <div class="draft-restored-content">
-        <span class="material-icons" style="font-size: 16px;">restore</span>
-        <span>{{ t('scouting.draft_restored') }}</span>
+    <MotionCollapse :open="isDraftRestored">
+      <div class="draft-restored-banner">
+        <div class="draft-restored-content">
+          <span class="material-icons" style="font-size: 16px;">restore</span>
+          <span>{{ t('scouting.draft_restored') }}</span>
+        </div>
+        <button type="button" class="btn-clear-draft" @click="emit('clearDraft')">
+          <span class="material-icons" style="font-size: 14px;">close</span>
+          <span>{{ t('wizard.dismiss_draft') }}</span>
+        </button>
       </div>
-      <button type="button" class="btn-clear-draft" @click="emit('clearDraft')">
-        <span class="material-icons" style="font-size: 14px;">close</span>
-        <span>{{ t('wizard.dismiss_draft') }}</span>
-      </button>
-    </div>
+    </MotionCollapse>
 
     <div class="pane-header">
       <h2 class="pane-title">{{ t('wizard.pre_match') }}</h2>
@@ -89,21 +94,23 @@ function selectLevel(level: string) {
     </div>
 
     <!-- Assigned Task Card (if available) -->
-    <div v-if="nextPendingAssignment" class="assigned-task-card" @click="emit('applyTask', nextPendingAssignment)">
-      <div class="task-card-icon">
-        <span class="material-icons" style="color: var(--primary);">assignment_ind</span>
-      </div>
-      <div class="task-card-content">
-        <div class="task-card-badge">{{ t('wizard.assigned_task') }}</div>
-        <div class="task-card-title">
-          Match #{{ nextPendingAssignment.matchNumber }} • Team #{{ nextPendingAssignment.teamNumber }}
-          <span :class="nextPendingAssignment.allianceColor === 'red' ? 'text-red' : 'text-blue'">
-            ({{ nextPendingAssignment.allianceColor === 'red' ? t('scouting.red') : t('scouting.blue') }})
-          </span>
+    <MotionCollapse :open="Boolean(nextPendingAssignment)">
+      <div v-if="nextPendingAssignment" class="assigned-task-card" @click="emit('applyTask', nextPendingAssignment)">
+        <div class="task-card-icon">
+          <span class="material-icons" style="color: var(--primary);">assignment_ind</span>
         </div>
+        <div class="task-card-content">
+          <div class="task-card-badge">{{ t('wizard.assigned_task') }}</div>
+          <div class="task-card-title">
+            Match #{{ nextPendingAssignment.matchNumber }} • Team #{{ nextPendingAssignment.teamNumber }}
+            <span :class="nextPendingAssignment.allianceColor === 'red' ? 'text-red' : 'text-blue'">
+              ({{ nextPendingAssignment.allianceColor === 'red' ? t('scouting.red') : t('scouting.blue') }})
+            </span>
+          </div>
+        </div>
+        <button type="button" class="btn-task-apply">{{ t('wizard.apply_task') }}</button>
       </div>
-      <button type="button" class="btn-task-apply">{{ t('wizard.apply_task') }}</button>
-    </div>
+    </MotionCollapse>
 
     <!-- Alliance Color Huge Selection Cards -->
     <div class="input-block">
@@ -142,40 +149,58 @@ function selectLevel(level: string) {
     <!-- Tournament Level Switcher (Qual / Playoff) -->
     <div class="input-block">
       <label class="field-label">{{ t('wizard.tournament_level') }}</label>
-      <div class="segmented-level-grid">
-        <button
-          type="button"
-          class="btn-level-seg"
-          :class="{ 'is-active': currentTournamentLevel === 'QUALIFICATION' }"
-          @click="selectLevel('QUALIFICATION')"
-        >
-          {{ t('wizard.level_qual') }}
-        </button>
-        <button
-          type="button"
-          class="btn-level-seg"
-          :class="{ 'is-active': currentTournamentLevel === 'PLAYOFF' }"
-          @click="selectLevel('PLAYOFF')"
-        >
-          {{ t('wizard.level_playoff') }}
-        </button>
-      </div>
+      <LayoutGroup id="mobile-prematch-level">
+        <div class="segmented-level-grid">
+          <button
+            type="button"
+            class="btn-level-seg"
+            :class="{ 'is-active': currentTournamentLevel === 'QUALIFICATION' }"
+            @click="selectLevel('QUALIFICATION')"
+          >
+            <motion.span
+              v-if="currentTournamentLevel === 'QUALIFICATION'"
+              layout-id="mobile-prematch-level-pill"
+              :transition="SPRING_SNAPPY"
+              class="seg-level-active-bg"
+              aria-hidden="true"
+            />
+            <span class="seg-level-label">{{ t('wizard.level_qual') }}</span>
+          </button>
+          <button
+            type="button"
+            class="btn-level-seg"
+            :class="{ 'is-active': currentTournamentLevel === 'PLAYOFF' }"
+            @click="selectLevel('PLAYOFF')"
+          >
+            <motion.span
+              v-if="currentTournamentLevel === 'PLAYOFF'"
+              layout-id="mobile-prematch-level-pill"
+              :transition="SPRING_SNAPPY"
+              class="seg-level-active-bg is-playoff"
+              aria-hidden="true"
+            />
+            <span class="seg-level-label">{{ t('wizard.level_playoff') }}</span>
+          </button>
+        </div>
+      </LayoutGroup>
     </div>
 
-    <div v-if="currentTournamentLevel === 'PLAYOFF'" class="input-block">
-      <label class="field-label">{{ t('scouting.match_series') }}</label>
-      <div class="number-input-wrap">
-        <input
-          type="number"
-          min="0"
-          inputmode="numeric"
-          :value="matchSeries ?? '0'"
-          @input="emit('update:matchSeries', ($event.target as HTMLInputElement).value)"
-          class="giant-num-input"
-          placeholder="0"
-        />
+    <MotionCollapse :open="currentTournamentLevel === 'PLAYOFF'">
+      <div class="input-block">
+        <label class="field-label">{{ t('scouting.match_series') }}</label>
+        <div class="number-input-wrap">
+          <input
+            type="number"
+            min="0"
+            inputmode="numeric"
+            :value="matchSeries ?? '0'"
+            @input="emit('update:matchSeries', ($event.target as HTMLInputElement).value)"
+            class="giant-num-input"
+            placeholder="0"
+          />
+        </div>
       </div>
-    </div>
+    </MotionCollapse>
 
     <!-- Match & Team Number Inputs -->
     <div class="input-row-grid">
@@ -219,24 +244,28 @@ function selectLevel(level: string) {
     </div>
 
     <!-- Banned Team Warning (Weak Team) -->
-    <div v-if="bannedTeams.includes(parseInt(team.teamNumber))" class="banned-warning-card">
-      <span class="material-icons" style="font-size: 16px; color: var(--status-error);">warning</span>
-      <span>{{ t('scouting.banned_warning') }}</span>
-    </div>
+    <MotionCollapse :open="bannedTeams.includes(parseInt(team.teamNumber))">
+      <div class="banned-warning-card">
+        <span class="material-icons" style="font-size: 16px; color: var(--status-error);">warning</span>
+        <span>{{ t('scouting.banned_warning') }}</span>
+      </div>
+    </MotionCollapse>
 
     <!-- Pit Scout Preview Pill (if available) -->
-    <div v-if="pitSummary" class="pit-scout-pill">
-      <span class="material-icons" style="font-size: 16px; color: var(--primary);">inventory_2</span>
-      <span>
-        {{ t('wizard.pit_preview') }}:
-        {{ t('wizard.drivetrain') }} <strong>{{ pitSummary.drivetrain }}</strong>
-        <template v-if="pitSummary.chassisSize"> • <strong>{{ formatChassisSize(pitSummary.chassisSize) }}</strong></template>
-        <template v-if="pitSummary.flowerMechanism"> • {{ t('wizard.flower_mech') }} <strong>{{ formatFlowerMech(pitSummary.flowerMechanism) }}</strong></template>
-        • {{ t('wizard.claimed_auto') }} <strong>{{ pitSummary.autoScore }}</strong> {{ t('wizard.pts_unit') }}
-        • {{ t('wizard.claimed_teleop') }} <strong>{{ pitSummary.teleopCycles }}</strong> {{ t('wizard.cycles_unit') }}
-        <template v-if="pitSummary.claimedEndgameScore !== undefined"> • {{ t('wizard.claimed_endgame') }} <strong>{{ pitSummary.claimedEndgameScore }}</strong> {{ t('wizard.pts_unit') }}</template>
-      </span>
-    </div>
+    <MotionCollapse :open="Boolean(pitSummary)">
+      <div v-if="pitSummary" class="pit-scout-pill">
+        <span class="material-icons" style="font-size: 16px; color: var(--primary);">inventory_2</span>
+        <span>
+          {{ t('wizard.pit_preview') }}:
+          {{ t('wizard.drivetrain') }} <strong>{{ pitSummary.drivetrain }}</strong>
+          <template v-if="pitSummary.chassisSize"> • <strong>{{ formatChassisSize(pitSummary.chassisSize) }}</strong></template>
+          <template v-if="pitSummary.flowerMechanism"> • {{ t('wizard.flower_mech') }} <strong>{{ formatFlowerMech(pitSummary.flowerMechanism) }}</strong></template>
+          • {{ t('wizard.claimed_auto') }} <strong>{{ pitSummary.autoScore }}</strong> {{ t('wizard.pts_unit') }}
+          • {{ t('wizard.claimed_teleop') }} <strong>{{ pitSummary.teleopCycles }}</strong> {{ t('wizard.cycles_unit') }}
+          <template v-if="pitSummary.claimedEndgameScore !== undefined"> • {{ t('wizard.claimed_endgame') }} <strong>{{ pitSummary.claimedEndgameScore }}</strong> {{ t('wizard.pts_unit') }}</template>
+        </span>
+      </div>
+    </MotionCollapse>
   </section>
 </template>
 
@@ -245,12 +274,6 @@ function selectLevel(level: string) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: pane-fade var(--motion-duration-moderate) var(--motion-ease-out);
-}
-
-@keyframes pane-fade {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .pane-header {
@@ -371,7 +394,7 @@ function selectLevel(level: string) {
   background: var(--card);
   cursor: pointer;
   position: relative;
-  transition: background-color var(--motion-duration-moderate) var(--motion-ease-out), border-color var(--motion-duration-moderate) var(--motion-ease-out), color var(--motion-duration-moderate) var(--motion-ease-out);
+  transition: background-color var(--motion-duration-moderate) var(--motion-ease-out), border-color var(--motion-duration-moderate) var(--motion-ease-out), color var(--motion-duration-moderate) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .alliance-tag {
@@ -395,6 +418,7 @@ function selectLevel(level: string) {
   border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .alliance-dot.red {
@@ -451,6 +475,7 @@ function selectLevel(level: string) {
 }
 
 .btn-level-seg {
+  position: relative;
   height: 40px;
   border-radius: 10px;
   background: var(--card);
@@ -459,14 +484,33 @@ function selectLevel(level: string) {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-level-seg.is-active {
-  background: var(--status-success-bg);
+  background: transparent;
   border-color: var(--primary);
   color: var(--primary);
   font-weight: 700;
+}
+
+.seg-level-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--status-success-bg);
+  pointer-events: none;
+  z-index: 0;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.seg-level-active-bg.is-playoff {
+  background: color-mix(in srgb, var(--status-ai) 18%, transparent);
+}
+
+.seg-level-label {
+  position: relative;
+  z-index: 1;
 }
 
 /* Stepper Input Wrap */
@@ -490,6 +534,7 @@ function selectLevel(level: string) {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-stepper:active {

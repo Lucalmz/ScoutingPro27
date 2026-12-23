@@ -9,12 +9,14 @@ import com.bear27570.app.util.KeyDecryptionException;
 import com.bear27570.app.util.ai.AiProxyResolver;
 import com.bear27570.app.util.ai.AiStreamSupport;
 import com.bear27570.app.util.ai.AiVoiceRelaySession;
+import com.bear27570.app.util.ai.GeminiLiveInteractionsRelaySession;
 import com.bear27570.app.util.ai.GeminiLiveRelaySession;
 import com.bear27570.app.util.ai.GeminiProtocolAdapter;
 import com.bear27570.app.util.ai.OpenAiRealtimeRelaySession;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.javalin.config.RoutesConfig;
@@ -174,6 +176,17 @@ public final class AiVoiceRoutes {
                             if (!requireStarted(state)) return;
                             state.relay.interrupt();
                         }
+                        case "tool_result" -> {
+                            if (!requireStarted(state)) return;
+                            String callId = AiUrlGuard.getOptionalString(msg, "callId");
+                            if (callId == null || callId.isBlank()) {
+                                state.sendError("BAD_MESSAGE", "tool_result requires non-empty callId");
+                                return;
+                            }
+                            String name = AiUrlGuard.getOptionalString(msg, "name");
+                            JsonElement result = msg.has("result") ? msg.get("result") : JsonNull.INSTANCE;
+                            state.relay.sendToolResult(callId.trim(), name != null ? name.trim() : "", result);
+                        }
                         case "stop" -> state.closeAll(WsCloseStatus.NORMAL_CLOSURE, "Stopped by client");
                         default -> state.sendError("UNKNOWN_TYPE", "Unsupported message type: " + type);
                     }
@@ -274,6 +287,7 @@ public final class AiVoiceRoutes {
         String resumptionHandle;
         String systemPrompt;
         List<Map<String, String>> history;
+        List<JsonObject> tools;
         try {
             requestedModel = AiUrlGuard.getOptionalString(msg, "model");
             requestedVoice = AiUrlGuard.getOptionalString(msg, "voice");
@@ -284,6 +298,7 @@ public final class AiVoiceRoutes {
                     ? AiUrlGuard.getOptionalString(msg, "systemPrompt")
                     : profile.getSystemPrompt();
             history = parseHistoryArray(msg);
+            tools = AiUrlGuard.parseToolsArray(msg);
         } catch (IllegalArgumentException e) {
             state.sendErrorAndClose("BAD_MESSAGE", e.getMessage(), WsCloseStatus.POLICY_VIOLATION);
             return;
@@ -311,17 +326,34 @@ public final class AiVoiceRoutes {
 
         AiVoiceRelaySession relay;
         if ("GEMINI".equals(protocol)) {
-            String wsUrl = GeminiLiveRelaySession.resolveWebSocketUrl(baseUrl);
-            if (!AiUrlGuard.isSafeWebSocketUrl(wsUrl)) {
-                state.sendErrorAndClose("FORBIDDEN_URL", "Forbidden WebSocket URL: SSRF protection blocked access", WsCloseStatus.POLICY_VIOLATION);
-                return;
-            }
             String effectiveModel = resolveEffectiveLiveModel(requestedModel, profile.getModelName(), GeminiLiveRelaySession.DEFAULT_LIVE_MODEL, true);
-            String effectiveVoice = (requestedVoice != null && !requestedVoice.isBlank()) ? requestedVoice.trim() : GeminiLiveRelaySession.DEFAULT_VOICE;
-            relay = new GeminiLiveRelaySession(
-                    baseUrl, rawKey, effectiveModel, effectiveVoice, systemPrompt, history,
-                    thinkingLevel, resumptionHandle, profile.getProxyHost(), profile.getProxyPort(), listener
-            );
+            if (GeminiLiveInteractionsRelaySession.isLiveInteractionsRequiredModel(effectiveModel)) {
+                String wsUrl = GeminiLiveInteractionsRelaySession.resolveWebSocketUrl(baseUrl);
+                if (!AiUrlGuard.isSafeWebSocketUrl(wsUrl)) {
+                    state.sendErrorAndClose("FORBIDDEN_URL", "Forbidden WebSocket URL: SSRF protection blocked access", WsCloseStatus.POLICY_VIOLATION);
+                    return;
+                }
+                String effectiveVoice = (requestedVoice != null && !requestedVoice.isBlank())
+                        ? requestedVoice.trim()
+                        : GeminiLiveInteractionsRelaySession.DEFAULT_DUPLEX_VOICE;
+                relay = new GeminiLiveInteractionsRelaySession(
+                        baseUrl, rawKey, effectiveModel, effectiveVoice, systemPrompt, history,
+                        thinkingLevel, resumptionHandle, tools, profile.getProxyHost(), profile.getProxyPort(), listener
+                );
+            } else {
+                String wsUrl = GeminiLiveRelaySession.resolveWebSocketUrl(baseUrl);
+                if (!AiUrlGuard.isSafeWebSocketUrl(wsUrl)) {
+                    state.sendErrorAndClose("FORBIDDEN_URL", "Forbidden WebSocket URL: SSRF protection blocked access", WsCloseStatus.POLICY_VIOLATION);
+                    return;
+                }
+                String effectiveVoice = (requestedVoice != null && !requestedVoice.isBlank())
+                        ? requestedVoice.trim()
+                        : GeminiLiveRelaySession.DEFAULT_VOICE;
+                relay = new GeminiLiveRelaySession(
+                        baseUrl, rawKey, effectiveModel, effectiveVoice, systemPrompt, history,
+                        thinkingLevel, resumptionHandle, tools, profile.getProxyHost(), profile.getProxyPort(), listener
+                );
+            }
         } else if ("OPENAI".equals(protocol)) {
             String effectiveModel = resolveEffectiveLiveModel(requestedModel, profile.getModelName(), OpenAiRealtimeRelaySession.DEFAULT_REALTIME_MODEL, false);
             String wsUrl = OpenAiRealtimeRelaySession.resolveWebSocketUrl(baseUrl, effectiveModel);
@@ -332,7 +364,7 @@ public final class AiVoiceRoutes {
             String effectiveVoice = (requestedVoice != null && !requestedVoice.isBlank()) ? requestedVoice.trim() : OpenAiRealtimeRelaySession.DEFAULT_VOICE;
             relay = new OpenAiRealtimeRelaySession(
                     baseUrl, rawKey, effectiveModel, effectiveVoice, systemPrompt, history, inputMode,
-                    profile.getProxyHost(), profile.getProxyPort(), listener
+                    tools, profile.getProxyHost(), profile.getProxyPort(), listener
             );
         } else {
             state.sendErrorAndClose(
@@ -379,7 +411,7 @@ public final class AiVoiceRoutes {
     /**
      * Resolves the effective realtime voice model in priority order:
      * 1) Explicit `start.model` override, 2) `profile.modelName` if it is already a live/realtime model,
-     * 3) Protocol default (`gemini-4-live` or `gpt-realtime`).
+     * 3) Protocol default (`gemini-live-1` or `gpt-realtime`).
      */
     private static String resolveEffectiveLiveModel(String requestedModel, String profileModel, String defaultLiveModel, boolean isGemini) {
         if (requestedModel != null && !requestedModel.isBlank()) {

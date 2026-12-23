@@ -16,6 +16,8 @@ import {
 import { fetchEventMatches, fetchEventAdvancement } from '@/services/ftcApi'
 import { useInboxStore } from '@/stores/inbox'
 import { useToastStore } from '@/stores/toast'
+import { useUserStore } from '@/stores/user'
+import { useEventStore } from '@/stores/events'
 import type { ScoutingRecord, RankingRow, OfficialMatch, TeamTagItem, AdvancementDetail } from '@/types'
 import { calculateScoutReliability, calculateRankings } from '@/utils/analytics/rankings'
 import { buildAdvancementMap } from '@/utils/analytics/advancement'
@@ -53,6 +55,17 @@ const ACTIVE_RECORDS_EVENT_KEY = 'sp27_records_active_event_id'
 const officialMatchesStorageKey = (eid: string) => `sp27_official_matches_${eid}`
 const advancementStorageKey = (eid: string) => `sp27_advancement_${eid}`
 const bannedTeamsStorageKey = (eid: string) => `sp27_banned_teams_${eid}`
+
+export interface DerivedConflictCoord {
+  key: string
+  eventId: string
+  level: string
+  matchNumber: number
+  teamNumber: number
+  scoutIds: string[]
+  recordIds: string[]
+  isMultiScout: boolean
+}
 
 export const useRecordStore = defineStore('records', () => {
   const records = ref<ScoutingRecord[]>(loadFromStorage('scoutingpro_records', []))
@@ -320,6 +333,8 @@ export const useRecordStore = defineStore('records', () => {
       records.value = [...otherPendingRecords, ...Array.from(mergedMap.values())]
 
       purgeExpiredTombstones()
+      const loadedConflicts = refreshDerivedConflictsLocal(eventId)
+      emitInboxAlertsForConflictCoords(loadedConflicts)
 
       if (unpersistedToSync.length > 0) {
         syncRecords(unpersistedToSync).catch(err => {
@@ -372,7 +387,14 @@ export const useRecordStore = defineStore('records', () => {
     }
   }
 
-  const notifiedConflictCoords = new Set<string>()
+  // 为什么多人同场同队记录故意不强行合并、且 isConflict 仅在内存纯派生：
+  // 1. 每条记录使用独立 UUID id 并各自附带 ECDSA 签名（SP27_REC_V1）；若跨作者按字段/LWW 合并，
+  //    既会撕裂签名，也会在一方输错场号或队号时抹掉正确侦察员的原始观测。
+  // 2. isConflict 绝不写入被冲突记录的 version/updatedAt 或重新广播，避免修改他人已签名记录或引发同步风暴。
+  // 3. 统计口径（rankings.ts / npOpr.ts）仅在读取时临时按最新 updatedAt 去重，避免人工消解前重复计分。
+  // 4. 用 coord -> sortedRecordIds 签名替代单纯 Set<coord>，保证冲突集合变化时能重新提醒，
+  //    且仅在实际满足接收条件（涉事作者或赛事 Host）时写入已通知签名。
+  const notifiedConflictSignatureByCoord = new Map<string, string>()
 
   function formatConflictLevelToken(r: ScoutingRecord): string {
     const lvl = getRecordTournamentLevel(r)
@@ -381,20 +403,17 @@ export const useRecordStore = defineStore('records', () => {
   }
 
   const conflictCoords = computed<Set<string>>(() => {
-    const map = new Map<string, Set<string>>()
+    const counts = new Map<string, number>()
     for (const r of records.value) {
       if (r.isDeleted) continue
       const key = `${r.eventId || ''}:${formatConflictLevelToken(r)}:${r.matchNumber}:${r.teamNumber}`
-      let scouts = map.get(key)
-      if (!scouts) {
-        scouts = new Set<string>()
-        map.set(key, scouts)
-      }
-      scouts.add(r.scoutId || '')
+      counts.set(key, (counts.get(key) ?? 0) + 1)
     }
     const out = new Set<string>()
-    for (const [k, scouts] of map.entries()) {
-      if (scouts.size > 1) out.add(k)
+    for (const [k, cnt] of counts.entries()) {
+      // Why: flag records.length > 1 (not just scouts.size > 1) so same-scout duplicates from
+      // offline multi-device submissions or account merges are surfaced for cleanup too.
+      if (cnt > 1) out.add(k)
     }
     return out
   })
@@ -402,56 +421,137 @@ export const useRecordStore = defineStore('records', () => {
   /**
    * Pure derived conflict evaluation: updates in-memory display `isConflict` flags without
    * mutating untouched records' `version`, `updatedAt`, `syncStatus`, or broadcasting them.
-   * Returns newly conflicted coordinate keys not yet alerted in Inbox.
+   * Returns conflicted coordinates whose active record-ID signature has not yet been alerted.
    */
-  function refreshDerivedConflictsLocal(targetEventId?: string): string[] {
-    const coordScouts = new Map<string, Set<string>>()
+  function refreshDerivedConflictsLocal(targetEventId?: string): DerivedConflictCoord[] {
+    const groups = new Map<
+      string,
+      {
+        eventId: string
+        level: string
+        matchNumber: number
+        teamNumber: number
+        records: ScoutingRecord[]
+        scouts: Set<string>
+      }
+    >()
     for (const r of records.value) {
       if (r.isDeleted) continue
       if (targetEventId && r.eventId !== targetEventId) continue
-      const key = `${r.eventId || ''}:${formatConflictLevelToken(r)}:${r.matchNumber}:${r.teamNumber}`
-      let set = coordScouts.get(key)
-      if (!set) {
-        set = new Set<string>()
-        coordScouts.set(key, set)
+      const level = formatConflictLevelToken(r)
+      const key = `${r.eventId || ''}:${level}:${r.matchNumber}:${r.teamNumber}`
+      let grp = groups.get(key)
+      if (!grp) {
+        grp = {
+          eventId: r.eventId || '',
+          level,
+          matchNumber: r.matchNumber,
+          teamNumber: r.teamNumber,
+          records: [],
+          scouts: new Set<string>()
+        }
+        groups.set(key, grp)
       }
-      set.add(r.scoutId || '')
+      grp.records.push(r)
+      grp.scouts.add(r.scoutId || '')
     }
 
-    const newlyConflicted = new Set<string>()
+    const newlyConflicted = new Map<string, DerivedConflictCoord>()
     for (const r of records.value) {
       if (targetEventId && r.eventId !== targetEventId) continue
       const key = `${r.eventId || ''}:${formatConflictLevelToken(r)}:${r.matchNumber}:${r.teamNumber}`
-      const isMultiScout = !r.isDeleted && (coordScouts.get(key)?.size ?? 0) > 1
-      if (Boolean(r.isConflict) !== isMultiScout) {
-        r.isConflict = isMultiScout
+      const grp = groups.get(key)
+      const isConflicted = !r.isDeleted && Boolean(grp && grp.records.length > 1)
+      if (Boolean(r.isConflict) !== isConflicted) {
+        r.isConflict = isConflicted
       }
-      if (isMultiScout && !notifiedConflictCoords.has(key)) {
-        notifiedConflictCoords.add(key)
-        newlyConflicted.add(key)
-      } else if (!isMultiScout && notifiedConflictCoords.has(key)) {
-        notifiedConflictCoords.delete(key)
+      if (isConflicted && grp) {
+        const recordIds = grp.records.map(x => x.id).sort()
+        const signature = recordIds.join(',')
+        if (notifiedConflictSignatureByCoord.get(key) !== signature && !newlyConflicted.has(key)) {
+          newlyConflicted.set(key, {
+            key,
+            eventId: grp.eventId,
+            level: grp.level,
+            matchNumber: grp.matchNumber,
+            teamNumber: grp.teamNumber,
+            scoutIds: Array.from(grp.scouts).filter(Boolean),
+            recordIds,
+            isMultiScout: grp.scouts.size > 1
+          })
+        }
+      } else if (!isConflicted && notifiedConflictSignatureByCoord.has(key)) {
+        notifiedConflictSignatureByCoord.delete(key)
       }
     }
-    return Array.from(newlyConflicted)
+    return Array.from(newlyConflicted.values())
   }
 
-  function emitInboxAlertsForConflictCoords(coordKeys: string[]): void {
-    for (const key of coordKeys) {
-      const parts = key.split(':')
-      const evId = parts[0] || ''
-      const level = parts[1] || 'QUALIFICATION'
-      const matchStr = parts[2] || '0'
-      const teamStr = parts[3] || '0'
+  function resolveCurrentUserIdForAlerts(): string {
+    try {
+      const uid = useUserStore().userId
+      if (uid) return uid
+    } catch {}
+    if (typeof localStorage !== 'undefined') {
       try {
+        const raw = localStorage.getItem('scoutingpro-user')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (typeof parsed?.id === 'string' && parsed.id) return parsed.id
+        }
+      } catch {}
+    }
+    return ''
+  }
+
+  function isCurrentUserHostForEvent(evId: string, currentUserId: string): boolean {
+    try {
+      const eventStore = useEventStore()
+      if (eventStore.isHost && (!evId || !eventStore.currentEvent?.id || eventStore.currentEvent.id === evId)) {
+        return true
+      }
+      if (currentUserId && evId && eventStore.events.some(e => e.id === evId && e.hostId === currentUserId)) {
+        return true
+      }
+    } catch {}
+    return false
+  }
+
+  function emitInboxAlertsForConflictCoords(alerts: DerivedConflictCoord[]): void {
+    if (alerts.length === 0) return
+    const currentUserId = resolveCurrentUserIdForAlerts()
+    for (const alert of alerts) {
+      // Why: alert only involved authors and the event Host so bystander scouts never get
+      // Inbox spam for matches they did not scout; when unauthenticated (lightweight unit tests)
+      // allow alerting so conflict logic stays directly testable.
+      if (
+        currentUserId &&
+        !alert.scoutIds.includes(currentUserId) &&
+        !isCurrentUserHostForEvent(alert.eventId, currentUserId)
+      ) {
+        continue
+      }
+      const signature = alert.recordIds.join(',')
+      if (notifiedConflictSignatureByCoord.get(alert.key) === signature) {
+        continue
+      }
+      notifiedConflictSignatureByCoord.set(alert.key, signature)
+      try {
+        // Why: deterministic ID deduplicates repeated fetchRecords/reload cycles in InboxStore.
         useInboxStore().addMessage({
-          title: i18n.global.t('toast.conflict_detected_title', { match: matchStr, team: teamStr }),
-          body: i18n.global.t('toast.conflict_detected_body'),
+          id: `conflict:${alert.key}:${signature}`,
+          title: i18n.global.t('toast.conflict_detected_title', {
+            match: String(alert.matchNumber),
+            team: String(alert.teamNumber)
+          }),
+          body: alert.isMultiScout
+            ? i18n.global.t('toast.conflict_detected_body')
+            : i18n.global.t('toast.duplicate_self_detected_body'),
           type: 'conflict',
-          conflictMatchNumber: Number(matchStr),
-          conflictTeamNumber: Number(teamStr),
-          conflictTournamentLevel: level,
-          eventId: evId
+          conflictMatchNumber: alert.matchNumber,
+          conflictTeamNumber: alert.teamNumber,
+          conflictTournamentLevel: alert.level,
+          eventId: alert.eventId
         })
       } catch (e) {
         console.warn('[RecordStore] Failed to post conflict message to inbox:', e)
@@ -474,7 +574,10 @@ export const useRecordStore = defineStore('records', () => {
       records.value.push(record)
     }
 
-    refreshDerivedConflictsLocal(record.eventId)
+    // Why: online second submitter must also receive the conflict Inbox alert immediately
+    // rather than discarding refreshDerivedConflictsLocal()'s return value.
+    const newConflictCoords = refreshDerivedConflictsLocal(record.eventId)
+    emitInboxAlertsForConflictCoords(newConflictCoords)
     const recordsToPush: ScoutingRecord[] = [record]
 
     await signScoutingRecordWithDeviceKey(record)
@@ -924,7 +1027,8 @@ export const useRecordStore = defineStore('records', () => {
       return r
     })
 
-    refreshDerivedConflictsLocal()
+    const migratedConflicts = refreshDerivedConflictsLocal()
+    emitInboxAlertsForConflictCoords(migratedConflicts)
     if (changed) {
       flushStorage()
       void (async () => {
@@ -985,7 +1089,8 @@ export const useRecordStore = defineStore('records', () => {
         localStorage.setItem(ACTIVE_RECORDS_EVENT_KEY, newId)
       }
     } catch {}
-    refreshDerivedConflictsLocal(newId)
+    const eventConflicts = refreshDerivedConflictsLocal(newId)
+    emitInboxAlertsForConflictCoords(eventConflicts)
     if (changed) {
       flushStorage()
       void reSignEventAuthorRecords(newId, migratedRecIds)
@@ -1047,7 +1152,7 @@ export const useRecordStore = defineStore('records', () => {
       officialAdvancement.value = []
       bannedTeams.value = []
       teamTags.value = []
-      notifiedConflictCoords.clear()
+      notifiedConflictSignatureByCoord.clear()
       currentEventId.value = null
       error.value = null
     } finally {
@@ -1069,7 +1174,7 @@ export const useRecordStore = defineStore('records', () => {
       officialAdvancement.value = []
       bannedTeams.value = []
       teamTags.value = []
-      notifiedConflictCoords.clear()
+      notifiedConflictSignatureByCoord.clear()
       currentEventId.value = null
       error.value = null
     } finally {

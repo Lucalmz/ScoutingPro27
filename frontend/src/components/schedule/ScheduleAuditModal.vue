@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import LiquidModal from '@/components/common/LiquidModal.vue'
 import { useRecordStore } from '@/stores/records'
 import type { MatchDiscrepancy } from '@/utils/analytics/audit'
 import { formatMatchBadge, getMatchCompositeKey, normalizeMatchSeries, normalizeTournamentLevel } from '@/utils/tournament'
@@ -51,11 +52,19 @@ function isFocusedItem(item: MatchDiscrepancy): boolean {
 </script>
 
 <template>
-  <Transition name="modal">
-    <div v-if="visible" class="audit-modal-backdrop" @click.self="handleClose">
-      <div class="audit-modal">
+  <LiquidModal
+    :open="visible"
+    size="large"
+    overlay-class="audit-modal-backdrop"
+    card-class="audit-modal"
+    max-width="680px"
+    :z-index="999"
+    border-radius="14px"
+    :disable-teleport-in-test="true"
+    @close="handleClose"
+  >
         <!-- 弹窗头部 -->
-        <header class="modal-header">
+        <header class="modal-header" data-bloom-item>
           <div class="header-title">
             <span class="material-icons header-icon">fact_check</span>
             <div>
@@ -69,7 +78,7 @@ function isFocusedItem(item: MatchDiscrepancy): boolean {
         </header>
 
         <!-- 汇总指示卡 -->
-        <div v-if="top5List.length > 0" class="audit-overview-bar">
+        <div v-if="top5List.length > 0" class="audit-overview-bar" data-bloom-item>
           <div class="overview-stat">
             <span class="stat-num text-danger">{{ top5List.length }}</span>
             <span class="stat-label">{{ t('audit.stat_top_matches') }}</span>
@@ -86,7 +95,7 @@ function isFocusedItem(item: MatchDiscrepancy): boolean {
         </div>
 
         <!-- 列表内容区 -->
-        <div class="modal-body">
+        <div class="modal-body" data-bloom-item>
           <div v-if="top5List.length === 0" class="empty-audit-card">
             <span class="material-icons ok-icon">verified</span>
             <h4>{{ t('audit.empty_title') }}</h4>
@@ -186,14 +195,12 @@ function isFocusedItem(item: MatchDiscrepancy): boolean {
           </div>
         </div>
 
-        <footer class="modal-footer">
+        <footer class="modal-footer" data-bloom-item>
           <button class="btn-primary" @click="handleClose">
             {{ t('common.confirm') }}
           </button>
         </footer>
-      </div>
-    </div>
-  </Transition>
+  </LiquidModal>
 </template>
 
 <style scoped src="./ScheduleAuditModal.css"></style>

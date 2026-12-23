@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { ScoutingRecord } from '@/types'
@@ -8,6 +8,7 @@ import { useUserStore } from '@/stores/user'
 import { useConnectionStore } from '@/stores/connection'
 import { useEventStore } from '@/stores/events'
 import { useToastStore } from '@/stores/toast'
+import { useConfirm } from '@/composables/useConfirm'
 import { hapticLight, hapticSuccess, hapticWarning } from '@/utils/haptics'
 import { formatMatchBadge, getRecordTournamentLevel, sortRecordsChronologically } from '@/utils/tournament'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
@@ -18,6 +19,16 @@ import {
   withLocalCrdtWrite,
   writeScoutingRecordToCrdt
 } from '@/services/scoutingSync'
+import { useRightSlideCascade } from '@/composables/useRightSlideCascade'
+import {
+  EASE_BLOOM,
+  EASE_LIQUID,
+  LIQUID_BUD,
+  LIQUID_MS,
+  isReducedMotionPreferred
+} from '@/utils/motion'
+
+defineOptions({ name: 'HistoryList' })
 
 const { t } = useI18n()
 const recordStore = useRecordStore()
@@ -25,6 +36,7 @@ const userStore = useUserStore()
 const connStore = useConnectionStore()
 const eventStore = useEventStore()
 const toastStore = useToastStore()
+const { showConfirm } = useConfirm()
 
 const props = defineProps<{
   records: ScoutingRecord[]
@@ -33,6 +45,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'editRecord', record: ScoutingRecord): void
+  (e: 'deleteRecord', record: ScoutingRecord): void
 }>()
 
 const route = useRoute()
@@ -123,6 +136,41 @@ function canEditRecord(rec: ScoutingRecord): boolean {
 function startEdit(record: ScoutingRecord) {
   if (!canEditRecord(record)) return
   emit('editRecord', record)
+}
+
+// Why: delete shares the exact ownership boundary as edit (Host can delete any record;
+// regular scouts can only soft-delete their own record to resolve duplicate conflicts).
+function canDeleteRecord(rec: ScoutingRecord): boolean {
+  return canEditRecord(rec)
+}
+
+const deletingIds = ref<Set<string>>(new Set())
+
+async function confirmDeleteRecord(rec: ScoutingRecord) {
+  if (!canDeleteRecord(rec) || deletingIds.value.has(rec.id)) return
+  hapticWarning()
+  const confirmed = await showConfirm({
+    title: t('history.delete_confirm_title'),
+    message: t('history.delete_confirm_msg', {
+      match: formatMatchBadge(rec),
+      team: rec.teamNumber
+    }),
+    confirmText: t('history.btn_delete'),
+    cancelText: t('history.btn_cancel'),
+    type: 'danger'
+  })
+  if (!confirmed) return
+  deletingIds.value.add(rec.id)
+  try {
+    const res = await recordStore.deleteRecord(rec.id)
+    if (res?.success) {
+      hapticSuccess()
+      emit('deleteRecord', rec)
+      toastStore.showToast(t('history.delete_success'), 'success')
+    }
+  } finally {
+    deletingIds.value.delete(rec.id)
+  }
 }
 
 function canShowResync(rec: ScoutingRecord): boolean {
@@ -224,42 +272,212 @@ function onListLeave() {
 }
 
 const highlightStyle = computed(() => ({
-  top: `${highlightTop.value}px`,
+  transform: `translate3d(0, ${highlightTop.value}px, 0)`,
   height: `${highlightHeight.value}px`,
   opacity: highlightVisible.value ? 1 : 0
 }))
 
-// Staggered Entrance Handlers
+// Staggered Right-Slide Entrance on initial load/KeepAlive tab activation + Local Add/Delete (CRDT sync NEVER animates)
+const historyPanelRef = ref<HTMLElement | null>(null)
+useRightSlideCascade({
+  containerRef: historyPanelRef,
+  itemSelector: '.history-list .history-card',
+  isLoading: () => props.loading,
+  itemCount: () => sortedRecords.value.length
+})
+
+const allowLocalReflow = ref(false)
+const pendingLocalAddedIds = new Set<string>()
+const pendingLocalDeletedIds = new Set<string>()
+const leaveRectCache = new WeakMap<HTMLElement, { left: number; top: number; width: number }>()
+let reflowResetTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleReflowReset() {
+  if (reflowResetTimer) clearTimeout(reflowResetTimer)
+  reflowResetTimer = setTimeout(() => {
+    allowLocalReflow.value = false
+    reflowResetTimer = null
+  }, 450)
+}
+
+const stopRecordActionListener = recordStore.$onAction(({ name, args }) => {
+  if (name === 'deleteRecord') {
+    const recordId = typeof args[0] === 'string' ? args[0] : ''
+    if (recordId) {
+      pendingLocalDeletedIds.add(recordId)
+      allowLocalReflow.value = true
+      scheduleReflowReset()
+    }
+  } else if (name === 'addRecord' || name === 'updateRecord') {
+    const rec = args[0] as Partial<ScoutingRecord> | undefined
+    if (rec?.id && name === 'addRecord') {
+      pendingLocalAddedIds.add(rec.id)
+      allowLocalReflow.value = true
+      scheduleReflowReset()
+    }
+  } else if (name === 'syncRecordsFromCrdt' || name === 'bulkSync' || name === 'fetchRecords') {
+    if (reflowResetTimer) {
+      clearTimeout(reflowResetTimer)
+      reflowResetTimer = null
+    }
+    allowLocalReflow.value = false
+  }
+})
+
+onUnmounted(() => {
+  stopRecordActionListener()
+  if (reflowResetTimer) {
+    clearTimeout(reflowResetTimer)
+    reflowResetTimer = null
+  }
+})
+
 function beforeEnter(el: Element) {
   const htmlEl = el as HTMLElement
-  htmlEl.style.opacity = '0'
-  htmlEl.style.transform = 'translateY(20px)'
+  if (!htmlEl.classList.contains('history-card') || isReducedMotionPreferred()) return
+  const recordId = htmlEl.dataset.recordId || ''
+  if (recordId && pendingLocalAddedIds.has(recordId)) {
+    htmlEl.style.opacity = String(LIQUID_BUD.initial.opacity)
+    htmlEl.style.transform = `translateX(${LIQUID_BUD.initial.x}px) scale(${LIQUID_BUD.initial.scaleX}, ${LIQUID_BUD.initial.scaleY})`
+  }
 }
 
 function enter(el: Element, done: () => void) {
   const htmlEl = el as HTMLElement
-  const index = parseInt(htmlEl.dataset.index || '0', 10)
-  const delay = Math.min(index, 10) * 40
+  const clearInline = () => {
+    htmlEl.style.removeProperty('transition')
+    htmlEl.style.removeProperty('opacity')
+    htmlEl.style.removeProperty('transform')
+    done()
+  }
 
-  requestAnimationFrame(() => {
-    setTimeout(() => {
-      htmlEl.style.setProperty('transition', 'all var(--motion-duration-normal) var(--motion-ease-out)', 'important')
-      htmlEl.style.opacity = '1'
-      htmlEl.style.transform = 'translateY(0)'
+  if (!htmlEl.classList.contains('history-card') || isReducedMotionPreferred()) {
+    clearInline()
+    return
+  }
 
-      setTimeout(() => {
-        htmlEl.style.removeProperty('transition')
-        htmlEl.style.removeProperty('opacity')
-        htmlEl.style.removeProperty('transform')
-        done()
-      }, 360)
-    }, delay)
+  const recordId = htmlEl.dataset.recordId || ''
+  if (recordId && pendingLocalAddedIds.has(recordId)) {
+    pendingLocalAddedIds.delete(recordId)
+    if (typeof htmlEl.animate === 'function') {
+      htmlEl.style.removeProperty('opacity')
+      htmlEl.style.removeProperty('transform')
+      const anim = htmlEl.animate(
+        [
+          {
+            opacity: LIQUID_BUD.initial.opacity,
+            transform: `translateX(${LIQUID_BUD.initial.x}px) scale(${LIQUID_BUD.initial.scaleX}, ${LIQUID_BUD.initial.scaleY})`,
+            clipPath: 'inset(0 100% 0 0 round 24px)'
+          },
+          {
+            opacity: LIQUID_BUD.animate.opacity,
+            transform: 'translateX(0px) scale(1, 1)',
+            clipPath: 'inset(0 0% 0 0 round 12px)'
+          }
+        ],
+        {
+          duration: 340,
+          easing: `cubic-bezier(${EASE_BLOOM.join(', ')})`,
+          fill: 'none'
+        }
+      )
+      if (anim) {
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          clearInline()
+        }
+        anim.onfinish = finish
+        anim.oncancel = finish
+        setTimeout(finish, 360)
+        return
+      }
+    }
+    htmlEl.style.transition =
+      'opacity 260ms var(--motion-ease-bloom), transform 280ms var(--motion-ease-bloom)'
+    htmlEl.style.opacity = '1'
+    htmlEl.style.transform = 'translateX(0) scale(1, 1)'
+    setTimeout(clearInline, 300)
+    return
+  }
+
+  // CRDT sync refresh: zero enter animation
+  clearInline()
+}
+
+function beforeLeave(el: Element) {
+  const htmlEl = el as HTMLElement
+  if (!htmlEl.classList.contains('history-card') || isReducedMotionPreferred()) return
+  const recordId = htmlEl.dataset.recordId || ''
+  if (!recordId || !pendingLocalDeletedIds.has(recordId)) return
+  leaveRectCache.set(htmlEl, {
+    left: htmlEl.offsetLeft,
+    top: htmlEl.offsetTop,
+    width: htmlEl.offsetWidth
   })
+}
+
+function leave(el: Element, done: () => void) {
+  const htmlEl = el as HTMLElement
+  const recordId = htmlEl.dataset.recordId || ''
+  if (!htmlEl.classList.contains('history-card') || isReducedMotionPreferred() || !recordId || !pendingLocalDeletedIds.has(recordId)) {
+    done()
+    return
+  }
+  pendingLocalDeletedIds.delete(recordId)
+  const rect = leaveRectCache.get(htmlEl)
+  if (rect) {
+    htmlEl.style.position = 'absolute'
+    htmlEl.style.left = `${rect.left}px`
+    htmlEl.style.top = `${rect.top}px`
+    htmlEl.style.width = `${rect.width}px`
+  }
+  htmlEl.style.pointerEvents = 'none'
+
+  if (typeof htmlEl.animate === 'function') {
+    const anim = htmlEl.animate(
+      [
+        {
+          opacity: 1,
+          transform: 'translateX(0px) scale(1, 1)',
+          clipPath: 'inset(0 0% 0 0 round 12px)'
+        },
+        {
+          opacity: LIQUID_BUD.exit.opacity,
+          transform: `translateX(${LIQUID_BUD.exit.x}px) scale(${LIQUID_BUD.exit.scaleX}, ${LIQUID_BUD.exit.scaleY})`,
+          clipPath: LIQUID_BUD.exit.clipPath
+        }
+      ],
+      {
+        duration: LIQUID_MS.exit,
+        easing: `cubic-bezier(${EASE_LIQUID.join(', ')})`,
+        fill: 'both'
+      }
+    )
+    if (anim) {
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        done()
+      }
+      anim.onfinish = finish
+      anim.oncancel = finish
+      setTimeout(finish, LIQUID_MS.exit + 30)
+      return
+    }
+  }
+
+  htmlEl.style.transition = `opacity ${LIQUID_MS.exit}ms var(--motion-ease-liquid), transform ${LIQUID_MS.exit}ms var(--motion-ease-liquid)`
+  htmlEl.style.opacity = String(LIQUID_BUD.exit.opacity)
+  htmlEl.style.transform = `translateX(${LIQUID_BUD.exit.x}px) scale(${LIQUID_BUD.exit.scaleX}, ${LIQUID_BUD.exit.scaleY})`
+  setTimeout(done, LIQUID_MS.exit + 20)
 }
 </script>
 
 <template>
-  <div class="history-panel">
+  <div ref="historyPanelRef" class="history-panel">
     <div v-if="loading" class="loading-msg">{{ t('history.loading') }}</div>
     <div v-else-if="sortedRecords.length === 0" class="empty-state">
       <p>{{ t('history.no_data') }}</p>
@@ -268,12 +486,12 @@ function enter(el: Element, done: () => void) {
       v-else 
       class="history-list" 
       tag="div" 
-      appear 
       :css="false"
+      :move-class="allowLocalReflow && !isReducedMotionPreferred() ? 'history-move' : ''"
       @before-enter="beforeEnter" 
       @enter="enter" 
-      @before-appear="beforeEnter"
-      @appear="enter"
+      @before-leave="beforeLeave"
+      @leave="leave"
       style="position: relative;" 
       @mouseleave="onListLeave"
     >
@@ -282,6 +500,7 @@ function enter(el: Element, done: () => void) {
         v-for="(rec, index) in sortedRecords"
         :key="rec.id"
         :data-index="index"
+        :data-record-id="rec.id"
         :data-scout-id="rec.scoutId"
         :id="'history-card-' + rec.id"
         class="history-card"
@@ -359,8 +578,8 @@ function enter(el: Element, done: () => void) {
           </span>
         </div>
 
-        <!-- Edit & Resync buttons -->
-        <div v-if="canEditRecord(rec) || canShowResync(rec)" class="card-actions">
+        <!-- Edit, Delete & Resync buttons -->
+        <div v-if="canEditRecord(rec) || canDeleteRecord(rec) || canShowResync(rec)" class="card-actions">
           <button
             v-if="canEditRecord(rec)"
             class="btn-edit"
@@ -368,6 +587,16 @@ function enter(el: Element, done: () => void) {
             @click="startEdit(rec)"
           >
             <span class="material-icons" style="font-size: 16px; margin-right: 4px;">edit</span> {{ t('history.btn_edit') }}
+          </button>
+
+          <button
+            v-if="canDeleteRecord(rec)"
+            type="button"
+            class="btn-delete"
+            :disabled="deletingIds.has(rec.id)"
+            @click="confirmDeleteRecord(rec)"
+          >
+            <span class="material-icons" style="font-size: 16px; margin-right: 4px;">delete_outline</span> {{ t('history.btn_delete') }}
           </button>
 
           <button
@@ -398,6 +627,33 @@ function enter(el: Element, done: () => void) {
   color: var(--muted-foreground);
 }
 
+.loading-msg {
+  animation: history-loading-breath 1.2s var(--motion-ease-liquid) infinite;
+}
+
+@keyframes history-loading-breath {
+  0%, 100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.history-move {
+  transition: transform 340ms var(--motion-ease-liquid);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-msg {
+    animation: none;
+    opacity: 1;
+  }
+  .history-move {
+    transition: none;
+  }
+}
+
 .history-list {
   display: flex;
   flex-direction: column;
@@ -405,20 +661,32 @@ function enter(el: Element, done: () => void) {
 }
 
 .history-card {
+  contain: layout style;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px 20px;
+  transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
+/* Why: Guard subtle card lift behind fine-pointer hover so touch taps never stick lifted; CSS transform does not alter offsetTop/offsetHeight used by .hover-highlight below. */
+@media (hover: hover) and (pointer: fine) {
+  .history-card:hover {
+    transform: translateY(-1px);
+  }
+}
+
+/* Why: Slide .hover-highlight via compositor translate3d(0, y, 0) instead of animating top/height to eliminate hover layout thrash. */
 .hover-highlight {
   position: absolute;
+  top: 0;
   left: -4px;
   right: -4px;
   background: color-mix(in srgb, var(--g-50) 4%, transparent);
   border: 1px solid var(--border-subtle);
   pointer-events: none;
-  transition: top var(--motion-duration-moderate) var(--motion-ease-out), height var(--motion-duration-moderate) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+  transition: transform var(--motion-duration-moderate) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
   z-index: 10;
   border-radius: 14px;
 }
@@ -435,6 +703,13 @@ function enter(el: Element, done: () => void) {
 @keyframes pulse-conflict {
   0%, 100% { opacity: 1; border-color: var(--status-error); }
   50% { opacity: 0.85; border-color: var(--status-error-border); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .history-card.highlight-conflict,
+  .history-card.is-conflict-card {
+    animation: none;
+  }
 }
 
 .conflict-badge {
@@ -555,8 +830,11 @@ function enter(el: Element, done: () => void) {
 }
 
 .btn-edit,
+.btn-delete,
 .btn-save,
 .btn-cancel {
+  display: inline-flex;
+  align-items: center;
   padding: 6px 14px;
   border-radius: 8px;
   font-size: 12px;
@@ -565,7 +843,8 @@ function enter(el: Element, done: () => void) {
   border: 1px solid transparent;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-edit {
@@ -577,6 +856,22 @@ function enter(el: Element, done: () => void) {
 .btn-edit:hover {
   background: var(--surface-hover);
   border-color: var(--g-500);
+}
+
+.btn-delete {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--status-error) 45%, transparent);
+  color: var(--status-error);
+}
+
+.btn-delete:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-error) 14%, transparent);
+  border-color: var(--status-error);
+}
+
+.btn-delete:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .btn-save {

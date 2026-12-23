@@ -133,4 +133,33 @@ describe('QrScannerModal.vue', () => {
     expect(sessionStorage.getItem('sp27-active-broker')).toBe('wss://broker.emqx.io:8084/mqtt')
     expect(stopSpy).toHaveBeenCalled()
   })
+
+  it('applies large v-liquid-bloom (700ms) and data-bloom-item stagger on QrScannerModal', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: undefined,
+      configurable: true
+    })
+
+    const animateCalls: Array<{ el: Element; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = function (_keyframes: any, options?: any) {
+      animateCalls.push({ el: this, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }
+
+    try {
+      track(
+        mount(QrScannerModal, {
+          props: { modelValue: true },
+          global: { plugins: [i18n] }
+        })
+      )
+      await flushPromises()
+
+      expect(animateCalls.some((c) => c.el.classList.contains('scanner-modal-dialog') && c.options?.duration === 700)).toBe(true)
+      expect(document.body.querySelectorAll('[data-bloom-item]').length).toBe(3)
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
+  })
 })

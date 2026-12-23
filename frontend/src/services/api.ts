@@ -158,6 +158,9 @@ function handleStaticHostFallback<T>(method: string, path: string, body?: unknow
   if (path.includes('/pit/photos') && method === 'POST') {
     return Promise.reject(new Error('Static cloud host does not support direct HTTP photo upload; falling back to WebRTC DataChannel'))
   }
+  if (path.startsWith('/system/log')) {
+    return Promise.reject(new Error('Static cloud host does not support direct HTTP log upload'))
+  }
 
   return Promise.resolve([] as unknown as T)
 }
@@ -621,6 +624,7 @@ export async function getNetworkInfo(): Promise<{
   firewallCommand?: string
   macFirewallCommand?: string
   firewallAllowed?: boolean
+  devLogEnabled?: boolean
 } | null> {
   if (isStaticCloudHost()) return null
   try {
@@ -628,6 +632,19 @@ export async function getNetworkInfo(): Promise<{
   } catch {
     return null
   }
+}
+
+export async function uploadDevLogBatch(
+  source: string,
+  entries: string[]
+): Promise<{ success: boolean; written: number }> {
+  if (isStaticCloudHost() || entries.length === 0) {
+    return { success: false, written: 0 }
+  }
+  return await request<{ success: boolean; written: number }>('POST', '/system/log-batch', {
+    source,
+    entries
+  })
 }
 
 

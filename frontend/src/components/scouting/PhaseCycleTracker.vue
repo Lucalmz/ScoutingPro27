@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
+import { SPRING_SNAPPY } from '@/utils/motion'
 import PhaseCycleHistoryList from './PhaseCycleHistoryList.vue'
 import {
   usePhaseCycleTracker,
@@ -114,7 +116,7 @@ defineExpose({
           class="btn-toggle-expand"
           @click="toggleExpand"
         >
-          <span class="material-icons icon-toggle">{{ isExpanded ? 'expand_less' : 'expand_more' }}</span>
+          <span class="material-icons icon-toggle" :class="{ rotated: isExpanded }">expand_more</span>
           <span>{{ isExpanded ? t('scouting.collapse_cycles') : t('scouting.expand_cycles', { count: cycles.length }) }}</span>
         </button>
       </div>
@@ -182,18 +184,27 @@ defineExpose({
         </div>
 
         <!-- 0-4 球直选预设矩阵 -->
-        <div class="chips-group">
-          <button
-            v-for="val in [0, 1, 2, 3, 4]"
-            :key="val"
-            type="button"
-            class="chip-ball-btn quick-ball-btn"
-            :class="{ 'is-selected': cycles.length > 0 && currentCycleBalls === val }"
-            @click="setPresetBalls(val)"
-          >
-            {{ val }}
-          </button>
-        </div>
+        <LayoutGroup :id="`cycle-chips-${props.phase}`">
+          <div class="chips-group">
+            <button
+              v-for="val in [0, 1, 2, 3, 4]"
+              :key="val"
+              type="button"
+              class="chip-ball-btn quick-ball-btn"
+              :class="{ 'is-selected': cycles.length > 0 && currentCycleBalls === val }"
+              @click="setPresetBalls(val)"
+            >
+              <motion.span
+                v-if="cycles.length > 0 && currentCycleBalls === val"
+                layout-id="cycle-chip-active-bg"
+                :transition="SPRING_SNAPPY"
+                class="chip-active-bg"
+                aria-hidden="true"
+              />
+              <span class="chip-ball-label">{{ val }}</span>
+            </button>
+          </div>
+        </LayoutGroup>
       </div>
 
       <!-- Row 2: 🎮 主副双靶区战术触发器 (左主 HIT 进球 / 右副 MISS 未进) -->
@@ -394,6 +405,11 @@ defineExpose({
 
 .icon-toggle {
   font-size: 16px;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.icon-toggle.rotated {
+  transform: rotate(180deg);
 }
 
 /* KPI 卡片看板 */
@@ -513,17 +529,35 @@ defineExpose({
   border-radius: 50%;
   background: var(--g-750);
   border: 1px solid var(--border-strong);
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
+  opacity: 0.72;
+  transform: scale(0.88);
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-spring),
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .chamber-dot.is-hit {
   background: var(--primary);
   border-color: var(--primary);
+  opacity: 1;
+  transform: scale(1);
+  animation: chamber-dot-pop 200ms var(--motion-ease-spring) both;
 }
 
 .chamber-dot.is-miss {
   background: var(--status-error);
   border-color: var(--status-error);
+  opacity: 1;
+  transform: scale(1);
+  animation: chamber-dot-pop 200ms var(--motion-ease-spring) both;
+}
+
+@keyframes chamber-dot-pop {
+  0% { transform: scale(0.75); opacity: 0.65; }
+  60% { transform: scale(1.22); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 .active-cycle-attempts-hint {
@@ -588,7 +622,12 @@ defineExpose({
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   overflow: hidden;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-spring), background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+  /* Why: >=200ms aesthetic floor with --motion-ease-out delivers ~90% travel within ~60ms for responsive live-match taps; omit box-shadow transition to avoid per-frame shadow rasterization */
+  transition:
+    transform 200ms var(--motion-ease-out),
+    background-color 200ms var(--motion-ease-out),
+    border-color 200ms var(--motion-ease-out),
+    color 200ms var(--motion-ease-out);
 }
 
 .pad-action-btn::before {
@@ -875,6 +914,7 @@ defineExpose({
 }
 
 .chip-ball-btn {
+  position: relative;
   min-width: 32px;
   height: 30px;
   border-radius: 6px;
@@ -889,7 +929,11 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
   user-select: none;
 }
 
@@ -898,11 +942,29 @@ defineExpose({
   color: var(--foreground);
 }
 
+.chip-ball-btn:active {
+  transform: scale(0.95);
+}
+
 .chip-ball-btn.is-selected {
-  background: var(--primary);
+  background: transparent;
   color: var(--on-primary);
   border-color: var(--primary);
   box-shadow: none;
+}
+
+.chip-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--primary);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.chip-ball-label {
+  position: relative;
+  z-index: 1;
 }
 
 /* 开启新轮次按钮区 */
@@ -929,7 +991,7 @@ defineExpose({
   cursor: pointer;
   user-select: none;
   box-shadow: var(--shadow-1);
-  transition: transform var(--motion-duration-fast) var(--motion-ease-spring), box-shadow var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: transform var(--motion-duration-fast) var(--motion-ease-spring), background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -967,14 +1029,11 @@ defineExpose({
 
 @keyframes pulse-cycle-suggest {
   0%, 100% {
-    background: var(--primary);
-    box-shadow: var(--shadow-1);
+    opacity: 1;
     transform: scale(1);
   }
   50% {
-    background: var(--s-300);
-    border-color: var(--s-200);
-    box-shadow: var(--shadow-2);
+    opacity: 0.86;
     transform: scale(1.02);
   }
 }
@@ -982,18 +1041,24 @@ defineExpose({
 @keyframes cycle-btn-bloom {
   0% {
     transform: scale(0.96);
-    filter: brightness(1);
-    box-shadow: var(--shadow-1);
+    opacity: 0.9;
   }
-  30% {
+  40% {
     transform: scale(1.03);
-    filter: brightness(1.15);
-    box-shadow: var(--shadow-2);
+    opacity: 1;
   }
   100% {
     transform: scale(1);
-    filter: brightness(1);
-    box-shadow: var(--shadow-1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-new-cycle.is-suggested,
+  .btn-new-cycle.btn-tapping,
+  .chamber-dot.is-hit,
+  .chamber-dot.is-miss {
+    animation: none;
   }
 }
 

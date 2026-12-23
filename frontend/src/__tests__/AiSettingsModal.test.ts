@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import AiSettingsModal from '@/components/ai/AiSettingsModal.vue'
+import { installLiquidOriginTracker, resetLiquidOriginTracker } from '@/utils/liquidOrigin'
 import { i18n } from '@/i18n'
 import { useUserStore } from '@/stores/user'
 import { useAiStore } from '@/stores/ai'
@@ -396,5 +400,77 @@ describe('AiSettingsModal.vue', () => {
     await wrapper.find('.btn-primary-save').trigger('click')
     await flushPromises()
     expect(aiStore.settingsModalOpen).toBe(true)
+  })
+
+  it('mounts .dialog-shell with v-liquid-bloom="large" inside native <dialog> and eliminates backdrop-filter', async () => {
+    const origAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origGetRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect')
+    const origMatchMedia = window.matchMedia
+    const animateCalls: Array<{ el: HTMLElement; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+
+    installLiquidOriginTracker()
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: false,
+      media: q,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: () => ({ x: 100, y: 80, left: 100, top: 80, width: 700, height: 500, right: 800, bottom: 580, toJSON: () => ({}) } as DOMRect)
+    })
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        animateCalls.push({ el: this, keyframes, options })
+        return { cancel: vi.fn() } as unknown as Animation
+      }
+    })
+
+    try {
+      const EvtCtor = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent
+      document.dispatchEvent(new EvtCtor('pointerdown', { bubbles: true, clientX: 160, clientY: 120 }))
+
+      const aiStore = useAiStore()
+      const wrapper = track(mount(AiSettingsModal, { global: { plugins: [i18n] } }))
+      aiStore.openSettingsModal()
+      await flushPromises()
+      await nextTick()
+
+      // Positive precondition: native <dialog> and .dialog-shell are mounted and open
+      const dialog = wrapper.find('dialog.ai-settings-dialog')
+      const shell = wrapper.find('.dialog-shell')
+      expect(dialog.exists()).toBe(true)
+      expect(dialog.attributes('open')).toBeDefined()
+      expect(shell.exists()).toBe(true)
+
+      const shellCall = animateCalls.find((c) => c.el === shell.element)
+      expect(shellCall).toBeDefined()
+      expect(shellCall!.options.duration).toBe(700)
+      expect(String(shellCall!.keyframes[0]?.transform)).toContain('translate3d(')
+      expect(String(shellCall!.keyframes[0]?.transform)).toContain('scale(0.88)')
+
+      const bloomItems = shell.findAll('[data-bloom-item]')
+      expect(bloomItems.length).toBe(6)
+      expect(animateCalls.filter((c) => c.el.hasAttribute('data-bloom-item'))).toHaveLength(6)
+
+      const dir = path.dirname(fileURLToPath(import.meta.url))
+      const css = fs.readFileSync(path.resolve(dir, '../components/ai/AiSettingsModal.css'), 'utf-8')
+      expect(css).not.toContain('backdrop-filter')
+      expect(css).not.toMatch(/\.ai-settings-dialog(?:\[open\])?\s*\{[^}]*transform\s*:/)
+    } finally {
+      resetLiquidOriginTracker()
+      if (origAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', origAnimate)
+      else delete (HTMLElement.prototype as { animate?: unknown }).animate
+      if (origGetRect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', origGetRect)
+      else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
+      window.matchMedia = origMatchMedia
+    }
   })
 })

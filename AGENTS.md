@@ -27,6 +27,27 @@
 - **Windows ACL / 文件锁**：涉及 Windows 权限、路径或文件锁的代码，必须在真实环境创建文件并实测读写，确认无自我反锁或权限缺失。
 - **Flyway 迁移**：新增迁移前必须先扫描现有版本号，严格递增且无冲突，严禁修改已执行脚本或事后改名。
 
+## 5. 动效审美（Motion）
+- **时长下限**：任何可见动画或过渡的时长不得小于 `200ms`（`0.2s`）。适用范围包括 CSS `transition` / `animation`、`motion-v` 的 `duration` / `visualDuration`、WAAPI（`Element.animate`）、View Transition 伪元素，以及 `requestAnimationFrame` 补间动画。
+- **豁免清单**（除第 1、3 条外，必须在代码旁写 `motion-exempt: <原因>` 注释）：
+  1. `@media (prefers-reduced-motion: reduce)` 块内的降级时长；
+  2. `delay` / `stagger` 延迟不算在动画时长内；
+  3. `0ms` 的瞬时离散切换（如 `z-index 0ms step-start`），无可见插值；
+  4. 直接操控或实时数据跟随（如拖拽跟随、语音音量 orb `--orb-scale`、CAD rAF 关节驱动）；
+  5. 被 View Transition 伪元素遮盖期间的 `motion-v` 瞬时状态切换（如 `duration: 0`）。
+- **视觉与物理基线**：
+  - 仅动画化合成层属性：`transform`、`opacity`、`clip-path`，以及 ≤ 3px 的微弱 `blur`。
+  - 页面与抽屉使用零回弹（`bounce: 0`）或极低回弹（`≤ 0.04`）弹簧，小胶囊/标签回弹 `≤ 0.14`。
+  - 深色冷灰底，信号绿 `#39FF14` 仅作状态点缀，不使用高饱和发光外晕。
+  - 必须尊重 `prefers-reduced-motion: reduce`（CSS 降级 + JS/VT 跳过）。
+- **View Transitions API 准则**：
+  - 离散的布局、Tab、展开/收起切换优先使用 `frontend/src/utils/viewTransition.ts`。
+  - 局部转场必须通过 `data-vt-scope="local"` 隔离页面级 `view-transition-name`，严禁误抓整页快照冻结界面。
+  - VT 进行期间整页不可交互，连续高频交互（计分板连击、拖拽）严禁使用 VT。
+- **液体分裂 / 合并准则**：
+  - 分裂、合并优先采用 VT 种子矩形变或 `LIQUID_BUD` / `LIQUID_PUSH` 预设。
+  - 严禁使用 SVG `goo` 滤镜（会模糊文字边缘且增加重绘开销）。
+
 ---
 
 > 详细交付规范与脚本见 Skill：`rigorous-verification-delivery`。

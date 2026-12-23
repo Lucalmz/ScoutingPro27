@@ -560,4 +560,35 @@ describe('MobilePhaseWizardForm.vue', () => {
       vi.useRealTimers()
     }
   })
+
+  it('activates stepper ring stretch class on step navigation and clears on animationend', async () => {
+    const wrapper = track(mount(MobilePhaseWizardForm, {
+      props: {
+        eventId: 'evt_1',
+        scoutId: 'scout_1',
+        scoutName: 'Alice'
+      }
+    }))
+
+    await wrapper.find('.red-btn').trigger('click')
+    await wrapper.findAll('.giant-num-input')[1].setValue('27570')
+
+    const initialRing = wrapper.find('.step-active-ring')
+    expect(initialRing.exists()).toBe(true)
+    expect(initialRing.classes()).not.toContain('is-stretching-a')
+    expect(initialRing.classes()).not.toContain('is-stretching-b')
+
+    await wrapper.find('.btn-wizard-primary').trigger('click')
+    expect(wrapper.find('.step-auto').exists()).toBe(true)
+    const step1Ring = wrapper.find('.step-active-ring')
+    expect(step1Ring.exists()).toBe(true)
+    expect(step1Ring.classes()).toContain('is-stretching-a')
+
+    await step1Ring.trigger('animationend')
+    expect(step1Ring.classes()).not.toContain('is-stretching-a')
+
+    await wrapper.find('.btn-wizard-prev').trigger('click')
+    expect(wrapper.find('.step-pre-match').exists()).toBe(true)
+    expect(wrapper.find('.step-active-ring').classes()).toContain('is-stretching-a')
+  })
 })

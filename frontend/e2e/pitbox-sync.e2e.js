@@ -164,9 +164,14 @@ async function addBatteryViaUi(page, { label, chemistry, tagColor, voltageV, irM
   if (notes) {
     await clearAndType(page, textInputs[1], notes);
   }
-  const selects = await page.$$('.add-bat-form select');
-  await selects[0].select(chemistry);
-  await selects[1].select(tagColor);
+  const triggers = await page.$$('.add-bat-form button.liquid-select-trigger');
+  assert(triggers.length >= 2, 'Expected LiquidSelect triggers for chemistry and tagColor');
+  await triggers[0].click();
+  await page.waitForSelector(`[role="listbox"] [role="option"][data-value="${chemistry}"]`, { visible: true, timeout: 4000 });
+  await page.$eval(`[role="listbox"] [role="option"][data-value="${chemistry}"]`, (el) => el.click());
+  await triggers[1].click();
+  await page.waitForSelector(`[role="listbox"] [role="option"][data-value="${tagColor}"]`, { visible: true, timeout: 4000 });
+  await page.$eval(`[role="listbox"] [role="option"][data-value="${tagColor}"]`, (el) => el.click());
 
   const numInputs = await page.$$('.add-bat-form input[type="number"]');
   await clearAndType(page, numInputs[0], voltageV);

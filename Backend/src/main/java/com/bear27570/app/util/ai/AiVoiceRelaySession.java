@@ -1,5 +1,6 @@
 package com.bear27570.app.util.ai;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 /**
@@ -45,6 +46,9 @@ public interface AiVoiceRelaySession {
 
     /** Interrupts active model generation/playback (barge-in). */
     void interrupt();
+
+    /** Forwards a tool execution result back to the upstream realtime session. */
+    default void sendToolResult(String callId, String name, JsonElement result) {}
 
     /** Closes the upstream WebSocket session and releases transport executors idempotently. */
     void close();

@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidModal from '@/components/common/LiquidModal.vue'
+import {
+  BLUR_CROSSFADE,
+  EASE_LIQUID,
+  INLINE_REVEAL,
+  SPRING_LIQUID,
+  isReducedMotionPreferred
+} from '@/utils/motion'
 import { useUserStore } from '@/stores/user'
 import { useEventStore } from '@/stores/events'
 import { useRecordStore } from '@/stores/records'
@@ -131,6 +141,40 @@ const importError = ref<string | null>(null)
 
 const scanResult = ref<BatchScanResult | null>(null)
 const selectedSourceLabel = ref<string>('')
+const importProgress = ref(0)
+const showProgressBar = ref(false)
+const syncProgressTrackRef = ref<HTMLElement | null>(null)
+let progressBounceAnim: Animation | null = null
+
+function cancelProgressBounce() {
+  if (progressBounceAnim && typeof progressBounceAnim.cancel === 'function') {
+    progressBounceAnim.cancel()
+  }
+  progressBounceAnim = null
+}
+
+function triggerProgressCompleteBounce() {
+  cancelProgressBounce()
+  if (isReducedMotionPreferred()) return
+  const track = syncProgressTrackRef.value
+  if (!track || typeof track.animate !== 'function') return
+  progressBounceAnim = track.animate(
+    [
+      { transform: 'scaleY(1)' },
+      { transform: 'scaleY(1.6)' },
+      { transform: 'scaleY(1)' }
+    ],
+    {
+      duration: 320,
+      easing: `cubic-bezier(${EASE_LIQUID.join(', ')})`,
+      fill: 'none'
+    }
+  )
+}
+
+onUnmounted(() => {
+  cancelProgressBounce()
+})
 
 watch(
   () => props.visible,
@@ -148,6 +192,9 @@ function resetImport() {
   importError.value = null
   isScanning.value = false
   isApplying.value = false
+  importProgress.value = 0
+  showProgressBar.value = false
+  cancelProgressBounce()
   if (fileInputRef.value) fileInputRef.value.value = ''
   if (folderInputRef.value) folderInputRef.value.value = ''
 }
@@ -248,10 +295,17 @@ async function onDrop(e: DragEvent) {
 async function processFiles(files: File[]) {
   importError.value = null
   isScanning.value = true
+  showProgressBar.value = true
+  importProgress.value = Math.min(0.45, Math.max(0.2, files.length > 0 ? 1 / (files.length + 1) : 0.25))
   try {
     const res = await scanFilesAndFolders(files, currentEvent.value?.id)
     scanResult.value = res
+    importProgress.value = 1
+    await nextTick()
+    triggerProgressCompleteBounce()
   } catch (err: any) {
+    importProgress.value = 0
+    showProgressBar.value = false
     importError.value = err.message || t('offline_sync.err_parse_failed')
   } finally {
     isScanning.value = false
@@ -261,6 +315,8 @@ async function processFiles(files: File[]) {
 async function applyImport() {
   if (!scanResult.value) return
   isApplying.value = true
+  showProgressBar.value = true
+  importProgress.value = 0.25
   importError.value = null
 
   try {
@@ -294,6 +350,7 @@ async function applyImport() {
         existingRecordOwners,
         bulkSync: recordStore.bulkSync,
         persistRecordsToDb: async (recs) => {
+          importProgress.value = 0.7
           await syncRecords(recs)
         },
         markSynced: recordStore.markSynced,
@@ -350,6 +407,8 @@ async function applyImport() {
       emit('eventImported', res.importedEventId)
     }
 
+    importProgress.value = 1
+    triggerProgressCompleteBounce()
     resetImport()
     handleClose()
   } catch (err: any) {
@@ -362,10 +421,18 @@ async function applyImport() {
 </script>
 
 <template>
-  <Transition name="modal">
-    <div v-if="visible" class="offline-sync-backdrop" @click.self="handleClose">
-      <div class="offline-sync-modal">
-      <header class="modal-header">
+  <LiquidModal
+    :open="visible"
+    size="large"
+    overlay-class="offline-sync-backdrop"
+    card-class="offline-sync-modal"
+    max-width="540px"
+    :z-index="1200"
+    border-radius="18px"
+    :disable-teleport-in-test="true"
+    @close="handleClose"
+  >
+      <header class="modal-header" data-bloom-item>
         <div class="header-title-group">
           <span class="material-icons modal-icon">usb</span>
           <div>
@@ -379,31 +446,54 @@ async function applyImport() {
       </header>
 
       <!-- Tab Switcher -->
-      <div class="modal-tabs">
-        <button
-          class="tab-btn"
-          :class="{ active: currentTab === 'export' }"
-          @click="currentTab = 'export'"
-        >
-          <span class="material-icons">upload</span>
-          {{ t('offline_sync.tab_export') }}
-        </button>
-        <button
-          class="tab-btn"
-          :class="{ active: currentTab === 'import' }"
-          @click="currentTab = 'import'"
-        >
-          <span class="material-icons">download</span>
-          {{ t('offline_sync.tab_import') }}
-        </button>
-      </div>
+      <LayoutGroup id="offline-sync-tabs">
+        <div class="modal-tabs" data-bloom-item>
+          <button
+            class="tab-btn"
+            :class="{ active: currentTab === 'export' }"
+            @click="currentTab = 'export'"
+          >
+            <span class="material-icons">upload</span>
+            {{ t('offline_sync.tab_export') }}
+            <motion.div
+              v-if="currentTab === 'export'"
+              layout-id="offline-sync-tab-indicator"
+              :transition="SPRING_LIQUID"
+              class="modal-tab-indicator"
+            />
+          </button>
+          <button
+            class="tab-btn"
+            :class="{ active: currentTab === 'import' }"
+            @click="currentTab = 'import'"
+          >
+            <span class="material-icons">download</span>
+            {{ t('offline_sync.tab_import') }}
+            <motion.div
+              v-if="currentTab === 'import'"
+              layout-id="offline-sync-tab-indicator"
+              :transition="SPRING_LIQUID"
+              class="modal-tab-indicator"
+            />
+          </button>
+        </div>
+      </LayoutGroup>
 
-      <!-- Tab 1: Export -->
-      <div v-if="currentTab === 'export'" class="tab-body">
+      <MotionPresence mode="popLayout">
+        <!-- Tab 1: Export -->
+        <motion.div
+          v-if="currentTab === 'export'"
+          key="export"
+          :initial="BLUR_CROSSFADE.initial"
+          :animate="BLUR_CROSSFADE.animate"
+          :exit="BLUR_CROSSFADE.exit"
+          :transition="BLUR_CROSSFADE.transition"
+          class="tab-body"
+        >
         <!-- Host Export Section -->
         <template v-if="isHost">
           <!-- Event Package Export -->
-          <div class="export-card">
+          <div class="export-card" data-bloom-item>
             <h4>{{ t('offline_sync.export_event_title') }}</h4>
             <p class="card-desc">{{ t('offline_sync.export_event_desc') }}</p>
             <button class="btn-action secondary" @click="handleExportEvent">
@@ -413,7 +503,7 @@ async function applyImport() {
           </div>
 
           <!-- Incremental Info Package Export -->
-          <div class="export-card">
+          <div class="export-card" data-bloom-item>
             <h4>{{ t('offline_sync.export_info_title') }}</h4>
             <p class="card-desc">{{ t('offline_sync.export_info_host_desc') }}</p>
 
@@ -431,14 +521,23 @@ async function applyImport() {
               </div>
             </div>
 
-            <div v-if="hostTargetType === 'SPECIFIC'" class="form-row">
-              <input
-                type="text"
-                v-model="hostSpecificTarget"
-                :placeholder="t('offline_sync.scout_names_placeholder')"
-                class="text-input"
-              />
-            </div>
+            <MotionPresence>
+              <motion.div
+                v-if="hostTargetType === 'SPECIFIC'"
+                :initial="INLINE_REVEAL.initial"
+                :animate="INLINE_REVEAL.animate"
+                :exit="INLINE_REVEAL.exit"
+                :transition="INLINE_REVEAL.transition"
+                class="form-row"
+              >
+                <input
+                  type="text"
+                  v-model="hostSpecificTarget"
+                  :placeholder="t('offline_sync.scout_names_placeholder')"
+                  class="text-input"
+                />
+              </motion.div>
+            </MotionPresence>
 
             <div class="export-summary">
               <div>{{ t('offline_sync.records_to_export') }}: <strong>{{ hostFilteredRecords.length }}</strong></div>
@@ -462,7 +561,7 @@ async function applyImport() {
 
         <!-- Client (Scout) Export Section -->
         <template v-else>
-          <div class="export-card">
+          <div class="export-card" data-bloom-item>
             <h4>{{ t('offline_sync.export_info_title') }}</h4>
             <p class="card-desc">{{ t('offline_sync.export_info_scout_desc') }}</p>
 
@@ -491,10 +590,18 @@ async function applyImport() {
             </div>
           </div>
         </template>
-      </div>
+        </motion.div>
 
-      <!-- Tab 2: Import -->
-      <div v-else class="tab-body">
+        <!-- Tab 2: Import -->
+        <motion.div
+          v-else
+          key="import"
+          :initial="BLUR_CROSSFADE.initial"
+          :animate="BLUR_CROSSFADE.animate"
+          :exit="BLUR_CROSSFADE.exit"
+          :transition="BLUR_CROSSFADE.transition"
+          class="tab-body"
+        >
         <input
           ref="fileInputRef"
           type="file"
@@ -536,35 +643,76 @@ async function applyImport() {
           <small class="drop-hint">{{ t('offline_sync.import_hint') }}</small>
         </div>
 
-        <div v-if="isScanning" class="scanning-indicator">
-          <div class="scanning-spinner"></div>
-          <span>{{ t('offline_sync.scanning_hint') }}</span>
+        <div v-if="showProgressBar" class="sync-progress-wrap">
+          <div ref="syncProgressTrackRef" class="sync-progress-track">
+            <!-- motion-exempt: real-time progress follow -->
+            <div
+              class="sync-progress-fill"
+              :class="{ 'is-complete': importProgress >= 1 }"
+              :style="{ transform: `scaleX(${importProgress})` }"
+            ></div>
+          </div>
+          <span class="sync-progress-pct">{{ Math.round(importProgress * 100) }}%</span>
         </div>
 
-        <div v-if="importError" class="import-error-banner">
-          <span class="material-icons">error_outline</span>
-          <span>{{ importError }}</span>
-        </div>
+        <MotionPresence>
+          <motion.div
+            v-if="isScanning"
+            :initial="INLINE_REVEAL.initial"
+            :animate="INLINE_REVEAL.animate"
+            :exit="INLINE_REVEAL.exit"
+            :transition="INLINE_REVEAL.transition"
+            class="scanning-indicator"
+          >
+            <div class="scanning-spinner"></div>
+            <span>{{ t('offline_sync.scanning_hint') }}</span>
+          </motion.div>
+        </MotionPresence>
+
+        <MotionPresence>
+          <motion.div
+            v-if="importError"
+            :initial="INLINE_REVEAL.initial"
+            :animate="INLINE_REVEAL.animate"
+            :exit="INLINE_REVEAL.exit"
+            :transition="INLINE_REVEAL.transition"
+            class="import-error-banner"
+          >
+            <span class="material-icons">error_outline</span>
+            <span>{{ importError }}</span>
+          </motion.div>
+        </MotionPresence>
 
         <!-- Empty Scan Result Banner -->
-        <div
-          v-if="scanResult && !isScanning && scanResult.matchedEventFiles.length === 0 && scanResult.matchedSyncFiles.length === 0"
-          class="empty-scan-banner"
-        >
-          <span class="material-icons">info</span>
-          <div>
-            <strong>{{ t('offline_sync.no_files_matched') }}</strong>
-            <div style="font-size: 0.76rem; opacity: 0.85; margin-top: 2px;">
-              {{ t('offline_sync.scanned_total', { count: scanResult.totalScannedFiles }) }} · {{ t('offline_sync.scanned_ignored', { count: scanResult.ignoredFiles }) }}
+        <MotionPresence>
+          <motion.div
+            v-if="scanResult && !isScanning && scanResult.matchedEventFiles.length === 0 && scanResult.matchedSyncFiles.length === 0"
+            :initial="INLINE_REVEAL.initial"
+            :animate="INLINE_REVEAL.animate"
+            :exit="INLINE_REVEAL.exit"
+            :transition="INLINE_REVEAL.transition"
+            class="empty-scan-banner"
+          >
+            <span class="material-icons">info</span>
+            <div>
+              <strong>{{ t('offline_sync.no_files_matched') }}</strong>
+              <div style="font-size: 0.76rem; opacity: 0.85; margin-top: 2px;">
+                {{ t('offline_sync.scanned_total', { count: scanResult.totalScannedFiles }) }} · {{ t('offline_sync.scanned_ignored', { count: scanResult.ignoredFiles }) }}
+              </div>
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </MotionPresence>
 
         <!-- Matched Scan Preview Card -->
-        <div
-          v-if="scanResult && !isScanning && (scanResult.matchedEventFiles.length > 0 || scanResult.matchedSyncFiles.length > 0)"
-          class="preview-card"
-        >
+        <MotionPresence>
+          <motion.div
+            v-if="scanResult && !isScanning && (scanResult.matchedEventFiles.length > 0 || scanResult.matchedSyncFiles.length > 0)"
+            :initial="INLINE_REVEAL.initial"
+            :animate="INLINE_REVEAL.animate"
+            :exit="INLINE_REVEAL.exit"
+            :transition="INLINE_REVEAL.transition"
+            class="preview-card"
+          >
           <h4>{{ t('offline_sync.scan_summary_title') }}</h4>
           <div class="stat-pills-row">
             <span class="stat-pill muted">
@@ -616,11 +764,11 @@ async function applyImport() {
             <span class="material-icons">sync</span>
             {{ isApplying ? t('offline_sync.btn_processing') : `${t('offline_sync.btn_apply_import')} (${t('offline_sync.files_count', { count: scanResult.matchedEventFiles.length + scanResult.matchedSyncFiles.length })} / ${t('offline_sync.records_count', { count: scanResult.totalRecords })})` }}
           </button>
-        </div>
-      </div>
-    </div>
-    </div>
-  </Transition>
+          </motion.div>
+        </MotionPresence>
+        </motion.div>
+      </MotionPresence>
+  </LiquidModal>
 </template>
 
 <style scoped src="./OfflineSyncModal.css"></style>

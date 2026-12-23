@@ -14,6 +14,7 @@ import {
   type FormulaContextValue
 } from '@/utils/formula'
 import { hapticSelection, hapticMedium, hapticLight } from '@/utils/haptics'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
 
 let t = (key: string, values?: any): string => {
   const fallbackMap: Record<string, string> = {
@@ -434,10 +435,23 @@ function selectOption(field: CustomFieldDefinition, val: string) {
   }
 }
 
-function onSelectDropdownChange(field: CustomFieldDefinition, event: Event) {
-  const target = event.target as HTMLSelectElement
+function getSelectDropdownOptions(field: CustomFieldDefinition): LiquidSelectOption<string>[] {
+  return [
+    { value: '', label: t('custom_fields.renderer.select_placeholder') },
+    ...getOptions(field).map((opt) => ({
+      value: opt.value,
+      label:
+        opt.numericValue !== null && opt.numericValue !== undefined
+          ? `${opt.label} (${opt.numericValue})`
+          : opt.label
+    }))
+  ]
+}
+
+function onSelectDropdownChange(field: CustomFieldDefinition, value: string | number) {
   hapticSelection()
-  setValue(field.fieldKey, target.value || null)
+  const str = String(value ?? '')
+  setValue(field.fieldKey, str || null)
 }
 
 // MULTI_SELECT 多选标签交互
@@ -874,20 +888,15 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
       <!-- 4. SELECT 单选胶囊 / 下拉框 -->
       <template v-else-if="field.fieldType === 'select'">
         <div v-if="getConfig(field).selectStyle === 'dropdown'" class="select-dropdown-container">
-          <select
+          <LiquidSelect
             class="dynamic-select-dropdown"
-            :value="getValue(field.fieldKey, field.defaultVal) ?? ''"
+            block
+            size="md"
+            :model-value="String(getValue(field.fieldKey, field.defaultVal) ?? '')"
+            :options="getSelectDropdownOptions(field)"
+            :aria-label="field.name"
             @change="onSelectDropdownChange(field, $event)"
-          >
-            <option value="">{{ t('custom_fields.renderer.select_placeholder') }}</option>
-            <option
-              v-for="opt in getOptions(field)"
-              :key="opt.value"
-              :value="opt.value"
-            >
-              {{ opt.label }}{{ opt.numericValue !== null && opt.numericValue !== undefined ? ` (${opt.numericValue})` : '' }}
-            </option>
-          </select>
+          />
         </div>
         <div v-else class="select-chips-container">
           <button
@@ -1066,7 +1075,7 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
 }
 
 .boolean-toggle-card:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .boolean-toggle-card.is-active {
@@ -1110,6 +1119,14 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.tristate-btn:active {
+  transform: scale(0.96);
 }
 
 .tristate-btn.is-active {
@@ -1159,12 +1176,14 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
   justify-content: center;
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .stepper-btn:active {
   background: color-mix(in srgb, var(--primary) 20%, transparent);
   color: var(--primary);
+  transform: scale(0.96);
 }
 
 .stepper-display {
@@ -1208,6 +1227,14 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.quick-step-btn:active {
+  transform: scale(0.96);
 }
 
 .quick-step-btn.is-inc {
@@ -1275,6 +1302,14 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
   justify-content: center;
   gap: 6px;
   cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.counter-plus-btn:active {
+  transform: scale(0.97);
 }
 
 .counter-value-box {
@@ -1310,6 +1345,14 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
   align-items: center;
   gap: 4px;
   cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.counter-undo-btn:active {
+  transform: scale(0.96);
 }
 
 .number-direct-container {
@@ -1374,6 +1417,14 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.timer-tweak-btn:active {
+  transform: scale(0.96);
 }
 
 .timer-controls-row {
@@ -1395,6 +1446,14 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
   justify-content: center;
   gap: 4px;
   cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.timer-btn:active {
+  transform: scale(0.96);
 }
 
 .timer-btn .material-icons {
@@ -1457,7 +1516,7 @@ function formatFormulaValue(val: number | null, field: CustomFieldDefinition): F
 }
 
 .level-tick-btn:active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
 .tick-num {

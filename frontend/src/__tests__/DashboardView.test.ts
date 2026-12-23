@@ -1,8 +1,12 @@
 import { mount, flushPromises, VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import DashboardView from '../views/DashboardView.vue'
+import { installLiquidOriginTracker, resetLiquidOriginTracker } from '@/utils/liquidOrigin'
 import { useUserStore } from '../stores/user'
 import { useEventStore } from '../stores/events'
 import { useToastStore } from '../stores/toast'
@@ -430,5 +434,103 @@ describe('DashboardView.vue & desktopShell', () => {
     expect(wrapper.find('.brand-logo').exists()).toBe(true)
     expect(wrapper.find('.brand').text()).toContain('ScoutingPro 27')
     expect(wrapper.find('.page-heading').exists()).toBe(false)
+  })
+
+  it('applies v-liquid-bloom and [data-bloom-item] stagger to Create & Join modals and retires mouse spotlight glow', async () => {
+    const origAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origGetRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect')
+    const origMatchMedia = window.matchMedia
+    const animateCalls: Array<{ el: HTMLElement; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+
+    installLiquidOriginTracker()
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: false,
+      media: q,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: () => ({ x: 100, y: 100, left: 100, top: 100, width: 400, height: 260, right: 500, bottom: 360, toJSON: () => ({}) } as DOMRect)
+    })
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        animateCalls.push({ el: this, keyframes, options })
+        return { cancel: vi.fn() } as unknown as Animation
+      }
+    })
+
+    try {
+      const userStore = useUserStore()
+      userStore.user = { id: 'u1', username: 'HostUser', token: 'token' }
+      const eventStore = useEventStore()
+      eventStore.events = [{ id: 'evt-1', name: 'Event 1', inviteCode: 'CODE01', hostId: 'u1' }]
+      vi.spyOn(eventStore, 'fetchEvents').mockResolvedValue(undefined)
+
+      const wrapper = track(mount(DashboardView, { attachTo: document.body }))
+      await flushPromises()
+
+      // Positive precondition: event card renders cleanly
+      expect(wrapper.find('.event-card').exists()).toBe(true)
+
+      // Open Create Event modal after pointerdown
+      const EvtCtor = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent
+      document.dispatchEvent(new EvtCtor('pointerdown', { bubbles: true, clientX: 120, clientY: 80 }))
+      const createBtn = wrapper.findAll('.action-btn').find((b) => b.text().includes('dashboard.create_event'))
+      expect(createBtn).toBeDefined()
+      await createBtn!.trigger('click')
+      await flushPromises()
+
+      const createModalCard = wrapper.find('.modal-card')
+      expect(createModalCard.exists()).toBe(true)
+      expect(createModalCard.findAll('[data-bloom-item]').length).toBe(3)
+
+      const createCardCall = animateCalls.find((c) => c.el === createModalCard.element)
+      expect(createCardCall).toBeDefined()
+      expect(createCardCall!.options.duration).toBe(700)
+      expect(String(createCardCall!.keyframes[0]?.transform)).toContain('translate3d(')
+
+      const itemCalls = animateCalls.filter((c) => c.el.hasAttribute('data-bloom-item'))
+      expect(itemCalls).toHaveLength(3)
+      expect(itemCalls[0]!.options.delay).toBe(140)
+      expect(itemCalls[1]!.options.delay).toBe(195)
+      expect(itemCalls[2]!.options.delay).toBe(250)
+
+      // Switch to Join Event modal and verify bloom applies there too
+      await wrapper.find('.btn-cancel').trigger('click')
+      await flushPromises()
+      animateCalls.length = 0
+
+      document.dispatchEvent(new EvtCtor('pointerdown', { bubbles: true, clientX: 250, clientY: 200 }))
+      const joinBtn = wrapper.findAll('.action-btn').find((b) => b.text().includes('dashboard.join_event'))
+      await joinBtn!.trigger('click')
+      await flushPromises()
+
+      const joinModalCard = wrapper.find('.modal-card')
+      expect(joinModalCard.exists()).toBe(true)
+      expect(joinModalCard.findAll('[data-bloom-item]').length).toBe(3)
+      expect(animateCalls.find((c) => c.el === joinModalCard.element)?.options.duration).toBe(700)
+
+      // Polish #1: retired mouse-follow spotlight glow in DashboardView.css, uses opacity breath on loading
+      const dir = path.dirname(fileURLToPath(import.meta.url))
+      const css = fs.readFileSync(path.resolve(dir, '../views/DashboardView.css'), 'utf-8')
+      expect(css).not.toContain('.event-card::before')
+      expect(css).not.toContain('--mouse-x')
+      expect(css).toContain('sp-loading-breath 1.2s')
+    } finally {
+      resetLiquidOriginTracker()
+      if (origAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', origAnimate)
+      else delete (HTMLElement.prototype as { animate?: unknown }).animate
+      if (origGetRect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', origGetRect)
+      else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
+      window.matchMedia = origMatchMedia
+    }
   })
 })

@@ -268,4 +268,35 @@ describe('SendMessageModal.vue', () => {
 
     wrapper.unmount()
   })
+
+  it('uses small v-liquid-bloom (520ms) and has no backdrop-filter blur in SendMessageModal.vue', async () => {
+    const animateCalls: Array<{ el: Element; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = function (_keyframes: any, options?: any) {
+      animateCalls.push({ el: this, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }
+
+    try {
+      track(mount(SendMessageModal, {
+        props: {
+          visible: true,
+          targetScoutId: 'scout-123',
+          targetScoutName: 'Bob'
+        }
+      }))
+      await flushPromises()
+
+      const cardCall = animateCalls.find((c) => c.el.classList.contains('send-msg-card'))
+      expect(cardCall?.options?.duration).toBe(520)
+      expect(document.body.querySelectorAll('[data-bloom-item]')).toHaveLength(0)
+
+      const fs = await import('node:fs')
+      const path = await import('node:path')
+      const src = fs.readFileSync(path.resolve(process.cwd(), 'src/components/scouting/SendMessageModal.vue'), 'utf8')
+      expect(src).not.toContain('backdrop-filter')
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
+  })
 })

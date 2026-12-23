@@ -4,7 +4,6 @@ import { i18n } from '@/i18n'
 import type { AiChatThread, AiContextConfig, AiContextFocusMatch, AiThreadSummary } from '@/types'
 import { DEFAULT_PERSONA_ID } from '@/components/ai/personas'
 import { aiFetch } from '@/components/ai/constants'
-import { stripTurboActionBlocks } from '@/components/ai/turboAgent'
 
 export interface PendingAutoSendRequest {
   prompt: string
@@ -187,7 +186,7 @@ export function createAiThreadsModule(
     const list = [...(threadsByEvent.value[thread.eventId] || [])]
     const lastMsg = thread.messages[thread.messages.length - 1]
     const cleanLast = lastMsg?.content
-      ? stripTurboActionBlocks(lastMsg.content).displayContent.replace(/\s+/g, ' ').trim()
+      ? lastMsg.content.replace(/\s+/g, ' ').trim()
       : ''
     const fallbackAction =
       !cleanLast && lastMsg?.turboActions && lastMsg.turboActions.length > 0

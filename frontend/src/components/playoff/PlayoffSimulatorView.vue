@@ -2,6 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
+import { EASE_BLOOM, EASE_LIQUID, SPRING_LIQUID, createDirectionalSwap } from '@/utils/motion'
 import { usePlayoffStore } from '@/stores/playoff'
 import { useEventStore } from '@/stores/events'
 import { useAiStore } from '@/stores/ai'
@@ -48,12 +52,20 @@ const importFileInputRef = ref<HTMLInputElement | null>(null)
 const importDialogRef = ref<HTMLDialogElement | null>(null)
 const isImportModalOpen = ref<boolean>(false)
 const isImportClosing = ref<boolean>(false)
+const importOpenSeq = ref<number>(0)
 const importFileName = ref<string>('')
 const importRawJson = ref<string>('')
 const importMode = ref<'replace' | 'as_scenario'>('replace')
 const importScenarioName = ref<string>('')
 const importError = ref<string | null>(null)
 let importCloseTimer: ReturnType<typeof setTimeout> | null = null
+
+const scenarioOptions = computed<LiquidSelectOption<string>[]>(() =>
+  playoffStore.scenarios.map((scn) => ({
+    value: scn.id,
+    label: `${scn.name} (${scn.bracketSize}A / ${scn.allianceSize}R)`
+  }))
+)
 
 const currentEvent = computed(() => {
   if (eventStore.currentEvent?.id === props.eventId) {
@@ -184,6 +196,35 @@ const viewTabs: ReadonlyArray<{ key: PlayoffViewMode; labelKey: string; icon: st
   { key: 'path', labelKey: 'playoff.view_path', icon: 'alt_route' }
 ]
 
+const subTabDirection = ref<1 | -1>(1)
+const hasSwitchedSubTab = ref<boolean>(false)
+const subTabIndicatorTransition = {
+  layout: SPRING_LIQUID,
+  scaleX: { duration: 0.32, ease: EASE_LIQUID },
+  scaleY: { duration: 0.32, ease: EASE_LIQUID }
+}
+
+watch(
+  () => playoffStore.viewMode,
+  (nextMode, prevMode) => {
+    if (!prevMode || nextMode === prevMode) return
+    hasSwitchedSubTab.value = true
+    const prevIdx = viewTabs.findIndex((tb) => tb.key === prevMode)
+    const nextIdx = viewTabs.findIndex((tb) => tb.key === nextMode)
+    if (prevIdx !== -1 && nextIdx !== -1) {
+      subTabDirection.value = nextIdx >= prevIdx ? 1 : -1
+    }
+  }
+)
+
+const subTabSwapMotion = computed(() => {
+  const base = createDirectionalSwap(subTabDirection.value, 18)
+  return {
+    ...base,
+    transition: { duration: 0.32, ease: EASE_BLOOM }
+  }
+})
+
 const bracketSizes: readonly BracketSize[] = [4, 6, 8]
 const allianceSizes: readonly AllianceSize[] = [2, 3]
 
@@ -274,9 +315,11 @@ async function handleImportFileSelected(event: Event): Promise<void> {
     importCloseTimer = null
   }
   isImportClosing.value = false
+  importOpenSeq.value += 1
+  // Open native <dialog> before mounting .po-dialog-inner so v-liquid-bloom measures non-zero bounds.
+  syncImportDialogState(true)
   isImportModalOpen.value = true
   await nextTick()
-  syncImportDialogState(true)
 }
 
 function closeImportModal(): void {
@@ -513,27 +556,38 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
         </div>
 
         <!-- 4 View Mode Tabs -->
-        <div
-          class="po-segmented"
-          role="tablist"
-          :aria-label="t('playoff.title')"
-        >
-          <button
-            v-for="tab in viewTabs"
-            :key="tab.key"
-            :id="`po-tab-${tab.key}`"
-            type="button"
-            role="tab"
-            class="po-seg-btn"
-            :class="{ active: playoffStore.viewMode === tab.key }"
-            :aria-selected="playoffStore.viewMode === tab.key"
-            :data-testid="`playoff-view-tab-${tab.key}`"
-            @click="playoffStore.setViewMode(tab.key)"
+        <LayoutGroup id="playoff-stage-tabs">
+          <div
+            class="po-segmented"
+            role="tablist"
+            :aria-label="t('playoff.title')"
           >
-            <span class="material-icons" style="font-size: 15px;" aria-hidden="true">{{ tab.icon }}</span>
-            <span>{{ t(tab.labelKey) }}</span>
-          </button>
-        </div>
+            <button
+              v-for="tab in viewTabs"
+              :key="tab.key"
+              :id="`po-tab-${tab.key}`"
+              type="button"
+              role="tab"
+              class="po-seg-btn"
+              :class="{ active: playoffStore.viewMode === tab.key }"
+              :aria-selected="playoffStore.viewMode === tab.key"
+              :data-testid="`playoff-view-tab-${tab.key}`"
+              @click="playoffStore.setViewMode(tab.key)"
+            >
+              <span class="material-icons po-seg-content" style="font-size: 15px;" aria-hidden="true">{{ tab.icon }}</span>
+              <span class="po-seg-content">{{ t(tab.labelKey) }}</span>
+              <motion.span
+                v-if="playoffStore.viewMode === tab.key"
+                layout-id="playoff-tab-indicator"
+                :initial="hasSwitchedSubTab ? { scaleX: 1, scaleY: 1 } : false"
+                :animate="{ scaleX: [1, 1.08, 1], scaleY: [1, 0.85, 1] }"
+                :transition="subTabIndicatorTransition"
+                class="po-seg-indicator"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </LayoutGroup>
       </div>
 
       <!-- Secondary Actions: Scenarios, Export/Import, Overrides, AI -->
@@ -556,20 +610,15 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
             <span>{{ t('playoff.save_scenario') }}</span>
           </button>
 
-          <select
+          <LiquidSelect
             v-model="selectedScenarioId"
+            :options="scenarioOptions"
+            :placeholder="t('playoff.no_scenarios')"
             class="po-select-sm"
             :aria-label="t('playoff.scenarios_label')"
             :disabled="playoffStore.scenarios.length === 0"
             data-testid="scenario-select"
-          >
-            <option v-if="playoffStore.scenarios.length === 0" value="">
-              {{ t('playoff.no_scenarios') }}
-            </option>
-            <option v-for="scn in playoffStore.scenarios" :key="scn.id" :value="scn.id">
-              {{ scn.name }} ({{ scn.bracketSize }}A / {{ scn.allianceSize }}R)
-            </option>
-          </select>
+          />
 
           <button
             type="button"
@@ -669,8 +718,8 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
           <span class="material-icons" aria-hidden="true">groups</span>
           <span>{{ t('playoff.editor_drawer_toggle') }} ({{ playoffStore.bracketSize }} × {{ playoffStore.allianceSize }})</span>
         </span>
-        <span class="material-icons" aria-hidden="true">
-          {{ isMobileEditorOpen ? 'expand_less' : 'expand_more' }}
+        <span class="material-icons po-drawer-chevron" :class="{ 'is-open': isMobileEditorOpen }" aria-hidden="true">
+          expand_more
         </span>
       </button>
     </div>
@@ -681,18 +730,20 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
         class="po-editor-aside"
         :class="{ 'is-collapsed-mobile': !isMobileEditorOpen }"
       >
-        <PlayoffAllianceEditor
-          :event-id="eventId"
-          :alliances="playoffStore.alliances"
-          :alliance-size="playoffStore.allianceSize"
-          :team-strength-map="playoffStore.teamStrengthMap"
-          :duplicate-teams="playoffStore.duplicateTeams"
-          :banned-teams="playoffStore.bannedTeamsInRoster"
-          :highlighted-alliance="playoffStore.highlightedAlliance"
-          @set-team="(aNum, sIdx, tNum) => playoffStore.setAllianceTeam(aNum, sIdx, tNum)"
-          @set-starters="(aNum, pair) => playoffStore.setAllianceStarters(aNum, pair)"
-          @toggle-highlight="(aNum) => playoffStore.setHighlightedAlliance(playoffStore.highlightedAlliance === aNum ? null : aNum)"
-        />
+        <div class="po-editor-aside-inner">
+          <PlayoffAllianceEditor
+            :event-id="eventId"
+            :alliances="playoffStore.alliances"
+            :alliance-size="playoffStore.allianceSize"
+            :team-strength-map="playoffStore.teamStrengthMap"
+            :duplicate-teams="playoffStore.duplicateTeams"
+            :banned-teams="playoffStore.bannedTeamsInRoster"
+            :highlighted-alliance="playoffStore.highlightedAlliance"
+            @set-team="(aNum, sIdx, tNum) => playoffStore.setAllianceTeam(aNum, sIdx, tNum)"
+            @set-starters="(aNum, pair) => playoffStore.setAllianceStarters(aNum, pair)"
+            @toggle-highlight="(aNum) => playoffStore.setHighlightedAlliance(playoffStore.highlightedAlliance === aNum ? null : aNum)"
+          />
+        </div>
       </aside>
 
       <section
@@ -720,53 +771,64 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
           </button>
         </div>
 
-        <PlayoffBracketTree
-          v-if="playoffStore.viewMode === 'bracket'"
-          :bracket-size="playoffStore.bracketSize"
-          :template="playoffStore.template"
-          :projections="playoffStore.projections"
-          :champion-alliance-number="playoffStore.championAllianceNumber"
-          :highlighted-alliance="playoffStore.highlightedAlliance"
-          @set-override="(mId, w) => playoffStore.setMatchOverride(mId, w)"
-          @restore-official="(mId) => playoffStore.restoreOfficialForMatch(mId)"
-          @inspect-match="(mId) => (inspectedMatchId = mId)"
-          @select-highlight="(num) => playoffStore.setHighlightedAlliance(num)"
-        />
+        <MotionPresence mode="popLayout" :initial="false">
+          <motion.div
+            :key="playoffStore.viewMode"
+            :initial="subTabSwapMotion.initial"
+            :animate="subTabSwapMotion.animate"
+            :exit="subTabSwapMotion.exit"
+            :transition="subTabSwapMotion.transition"
+          >
+            <PlayoffBracketTree
+              v-if="playoffStore.viewMode === 'bracket'"
+              :bracket-size="playoffStore.bracketSize"
+              :template="playoffStore.template"
+              :projections="playoffStore.projections"
+              :champion-alliance-number="playoffStore.championAllianceNumber"
+              :highlighted-alliance="playoffStore.highlightedAlliance"
+              :is-simulating="playoffStore.isSimulating"
+              @set-override="(mId, w) => playoffStore.setMatchOverride(mId, w)"
+              @restore-official="(mId) => playoffStore.restoreOfficialForMatch(mId)"
+              @inspect-match="(mId) => (inspectedMatchId = mId)"
+              @select-highlight="(num) => playoffStore.setHighlightedAlliance(num)"
+            />
 
-        <PlayoffProbabilityMatrix
-          v-else-if="playoffStore.viewMode === 'matrix'"
-          :simulation="playoffStore.simulation"
-          :alliances="playoffStore.alliances"
-          :is-simulating="playoffStore.isSimulating"
-          :highlighted-alliance="playoffStore.highlightedAlliance"
-          @select-alliance="(num) => playoffStore.setHighlightedAlliance(num)"
-        />
+            <PlayoffProbabilityMatrix
+              v-else-if="playoffStore.viewMode === 'matrix'"
+              :simulation="playoffStore.simulation"
+              :alliances="playoffStore.alliances"
+              :is-simulating="playoffStore.isSimulating"
+              :highlighted-alliance="playoffStore.highlightedAlliance"
+              @select-alliance="(num) => playoffStore.setHighlightedAlliance(num)"
+            />
 
-        <PlayoffScheduleTimeline
-          v-else-if="playoffStore.viewMode === 'schedule'"
-          :projections="playoffStore.projections"
-          :highlighted-alliance="playoffStore.highlightedAlliance"
-          @set-override="(mId, w) => playoffStore.setMatchOverride(mId, w)"
-          @restore-official="(mId) => playoffStore.restoreOfficialForMatch(mId)"
-          @inspect-match="(mId) => (inspectedMatchId = mId)"
-          @open-whiteboard="handleOpenWhiteboard"
-          @generate-brief="handleSendMatchToAi"
-        />
+            <PlayoffScheduleTimeline
+              v-else-if="playoffStore.viewMode === 'schedule'"
+              :projections="playoffStore.projections"
+              :highlighted-alliance="playoffStore.highlightedAlliance"
+              @set-override="(mId, w) => playoffStore.setMatchOverride(mId, w)"
+              @restore-official="(mId) => playoffStore.restoreOfficialForMatch(mId)"
+              @inspect-match="(mId) => (inspectedMatchId = mId)"
+              @open-whiteboard="handleOpenWhiteboard"
+              @generate-brief="handleSendMatchToAi"
+            />
 
-        <PlayoffAlliancePathView
-          v-else-if="playoffStore.viewMode === 'path'"
-          :bracket-size="playoffStore.bracketSize"
-          :alliances="playoffStore.alliances"
-          :template="playoffStore.template"
-          :projections="playoffStore.projections"
-          :overrides="playoffStore.overrides"
-          :official-results="playoffStore.officialResultsByMatch"
-          :team-strength-map="playoffStore.teamStrengthMap"
-          :swing-matches="playoffStore.swingMatches"
-          :highlighted-alliance="playoffStore.highlightedAlliance"
-          @select-alliance="(num) => playoffStore.setHighlightedAlliance(num)"
-          @inspect-match="(mId) => (inspectedMatchId = mId)"
-        />
+            <PlayoffAlliancePathView
+              v-else-if="playoffStore.viewMode === 'path'"
+              :bracket-size="playoffStore.bracketSize"
+              :alliances="playoffStore.alliances"
+              :template="playoffStore.template"
+              :projections="playoffStore.projections"
+              :overrides="playoffStore.overrides"
+              :official-results="playoffStore.officialResultsByMatch"
+              :team-strength-map="playoffStore.teamStrengthMap"
+              :swing-matches="playoffStore.swingMatches"
+              :highlighted-alliance="playoffStore.highlightedAlliance"
+              @select-alliance="(num) => playoffStore.setHighlightedAlliance(num)"
+              @inspect-match="(mId) => (inspectedMatchId = mId)"
+            />
+          </motion.div>
+        </MotionPresence>
       </section>
     </div>
 
@@ -793,8 +855,13 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
       @mousedown="handleImportBackdropMouseDown"
       @transitionend="handleImportDialogTransitionEnd"
     >
-      <div v-if="isImportModalOpen || isImportClosing" class="po-dialog-inner">
-        <div class="po-dialog-head">
+      <div
+        v-if="isImportModalOpen || isImportClosing"
+        :key="importOpenSeq"
+        v-liquid-bloom="'large'"
+        class="po-dialog-inner"
+      >
+        <div class="po-dialog-head" data-bloom-item>
           <h2 id="po-import-title" class="po-dialog-title">
             {{ t('playoff.import_modal_title') }}
           </h2>
@@ -808,7 +875,7 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
           </button>
         </div>
 
-        <p class="po-hint-text">
+        <p class="po-hint-text" data-bloom-item>
           {{ t('playoff.import_file_name', { name: importFileName }) }} — {{ t('playoff.import_modal_desc') }}
         </p>
 
@@ -817,6 +884,7 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
           class="po-alert-banner po-alert-error"
           role="alert"
           data-testid="import-error-banner"
+          data-bloom-item
         >
           <span class="material-icons" aria-hidden="true">error</span>
           <span>{{ importError }}</span>
@@ -825,6 +893,7 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
         <label
           class="po-import-option"
           :class="{ 'is-selected': importMode === 'replace' }"
+          data-bloom-item
         >
           <input
             v-model="importMode"
@@ -842,6 +911,7 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
         <label
           class="po-import-option"
           :class="{ 'is-selected': importMode === 'as_scenario' }"
+          data-bloom-item
         >
           <input
             v-model="importMode"
@@ -856,7 +926,11 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
           </div>
         </label>
 
-        <div v-if="importMode === 'as_scenario'" style="display: flex; flex-direction: column; gap: 4px;">
+        <div
+          v-if="importMode === 'as_scenario'"
+          style="display: flex; flex-direction: column; gap: 4px;"
+          data-bloom-item
+        >
           <label class="po-hint-text" for="po-import-scn-name">{{ t('playoff.import_scenario_name_label') }}</label>
           <input
             id="po-import-scn-name"
@@ -867,7 +941,7 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
           />
         </div>
 
-        <div class="po-actions-bar">
+        <div class="po-actions-bar" data-bloom-item>
           <button
             type="button"
             class="po-btn"

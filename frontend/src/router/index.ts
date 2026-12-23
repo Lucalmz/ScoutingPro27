@@ -1,6 +1,12 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { nextTick } from 'vue'
 import { transitionState } from '@/utils/transitionState'
+import {
+  canUseViewTransition,
+  claimGlobalVtEpoch,
+  getGlobalVtEpoch,
+  skipActiveLocalViewTransition
+} from '@/utils/viewTransition'
 
 const router = createRouter({
   // Use hash history so the JCEF embedded browser never hits the Java
@@ -70,7 +76,8 @@ router.beforeEach((to, from) => {
 })
 
 router.beforeResolve((to, from, next) => {
-  if (to.path === from.path || !document.startViewTransition) {
+  if (to.path === from.path || !canUseViewTransition()) {
+    transitionState.markSharedDashboardEnter(false)
     if (transitionState.activeToken) {
       transitionState.clear(transitionState.activeToken)
     }
@@ -84,16 +91,19 @@ router.beforeResolve((to, from, next) => {
     String(from.params.eventId) === String(to.params.eventId)
 
   if (isSameEventDetailTransition) {
+    transitionState.markSharedDashboardEnter(false)
     if (transitionState.activeToken) {
       transitionState.clear(transitionState.activeToken)
     }
     return next()
   }
 
-  // Interruption handling
+  // Interruption handling: cancel any active local or root VT before starting a root VT
+  skipActiveLocalViewTransition()
   if (currentTransition) {
     currentTransition.skipTransition()
   }
+  const vtEpoch = claimGlobalVtEpoch()
 
   let direction = 'fade'
   const toDepth = to.meta.depth as number | undefined
@@ -111,33 +121,56 @@ router.beforeResolve((to, from, next) => {
 
   // Capture the transaction token assigned by the click
   const token = transitionState.activeToken
+  const sharedDashboardEnter =
+    from.name === 'dashboard' &&
+    to.name === 'event' &&
+    Boolean(transitionState.sharedElementId)
+  // Set synchronously before startViewTransition so EventView setup always reads the right gating flag.
+  transitionState.markSharedDashboardEnter(sharedDashboardEnter)
 
-  currentTransition = (document as any).startViewTransition(() => {
+  const thisTransition = (document as any).startViewTransition(() => {
     return new Promise<void>(resolve => {
-      const unregister = router.afterEach(() => {
-        unregister()
-        nextTick(() => {
-          setTimeout(resolve, 10)
-        })
+      let settled = false
+      const finishUpdate = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(failsafeTimer)
+        unregisterAfter()
+        unregisterError()
+        resolve()
+      }
+      const failsafeTimer = setTimeout(finishUpdate, 1200)
+      const unregisterAfter = router.afterEach(() => {
+        nextTick().then(finishUpdate).catch(finishUpdate)
+      })
+      const unregisterError = router.onError(() => {
+        finishUpdate()
       })
       next()
     })
   })
+  currentTransition = thisTransition
+  const routeEpoch = transitionState.beginRouteTransition(thisTransition.finished, {
+    sharedDashboardEnter
+  })
 
   // Prevent unhandled promise rejections on aborted or skipped transitions
-  currentTransition.ready?.catch(() => {})
-  currentTransition.updateCallbackDone?.catch(() => {})
+  thisTransition.ready?.catch(() => {})
+  thisTransition.updateCallbackDone?.catch(() => {})
 
-  // Cleanup reliably after transition finishes or is interrupted
-  currentTransition.finished.catch(() => {}).finally(() => {
-    currentTransition = null
-    if (token !== null) {
-      transitionState.clear(token)
+  // Cleanup reliably only if this transition is still the active global VT
+  thisTransition.finished.catch(() => {}).finally(() => {
+    if (currentTransition === thisTransition && getGlobalVtEpoch() === vtEpoch) {
+      currentTransition = null
+      transitionState.endRouteTransition(routeEpoch)
+      if (token !== null) {
+        transitionState.clear(token)
+      }
+      document.documentElement.removeAttribute('data-direction')
+      document.documentElement.removeAttribute('data-transition-type')
+      document.documentElement.removeAttribute('data-to-type')
+      document.documentElement.removeAttribute('data-from-type')
     }
-    document.documentElement.removeAttribute('data-direction')
-    document.documentElement.removeAttribute('data-transition-type')
-    document.documentElement.removeAttribute('data-to-type')
-    document.documentElement.removeAttribute('data-from-type')
   })
 })
 

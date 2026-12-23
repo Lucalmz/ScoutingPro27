@@ -4,6 +4,10 @@ import { useRouter } from 'vue-router'
 import { useConnectionStore } from '@/stores/connection'
 import { useEventStore } from '@/stores/events'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidModal from '@/components/common/LiquidModal.vue'
+import { EASE_BLOOM, INLINE_REVEAL } from '@/utils/motion'
 
 const router = useRouter()
 const conn = useConnectionStore()
@@ -17,6 +21,7 @@ const isRetrying = ref(false)
 let timer: any = null
 
 const pending = computed(() => conn.pendingSas)
+const sasChars = computed(() => Array.from(pending.value?.fingerprint ?? ''))
 const queueCount = computed(() => conn.pendingSasQueue.length)
 const isOpen = computed(() => conn.isSasModalOpen && Boolean(conn.pendingSas))
 
@@ -83,17 +88,19 @@ function handleLeaveEvent() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="modal">
-      <div
-        v-if="isOpen && pending"
-        class="sas-modal-overlay"
-        @click.self="handleDismiss"
-        @keydown.esc="handleDismiss"
-        tabindex="-1"
-      >
-        <div class="sas-modal-card">
-          <div class="sas-modal-header">
+  <LiquidModal
+    :open="isOpen"
+    size="large"
+    overlay-class="sas-modal-overlay"
+    card-class="sas-modal-card"
+    max-width="480px"
+    :z-index="100000"
+    border-radius="18px"
+    :scrollable="true"
+    @close="handleDismiss"
+  >
+    <template v-if="pending">
+      <div class="sas-modal-header" data-bloom-item>
             <span class="material-icons header-icon">verified_user</span>
             <div class="header-title-box">
               <h3>
@@ -109,14 +116,14 @@ function handleLeaveEvent() {
           </div>
 
           <div class="sas-modal-body">
-            <div class="sas-warning-box">
+            <div class="sas-warning-box" data-bloom-item>
               <span class="material-icons warning-icon">shield</span>
               <p>
                 {{ isHost ? t('connection.sas_modal_host_desc', '检测到新设备请求接入赛事。为防范公网中间人攻击，核验完成前已拦截该节点数据传输。') : t('connection.sas_modal_desc', '为防范公网中间人攻击与会话劫持，在核验完成前，所有业务数据与侦察记录传输已强制挂起拦截。') }}
               </p>
             </div>
 
-            <div class="sas-peer-info">
+            <div class="sas-peer-info" data-bloom-item>
               <span class="peer-label">
                 {{ isHost ? t('connection.sas_peer_host_label', '接入设备用户') : t('connection.sas_peer_label', '对端用户') }}:
               </span>
@@ -124,29 +131,55 @@ function handleLeaveEvent() {
             </div>
 
             <div class="sas-code-container">
-              <div class="sas-code-label">
+              <div class="sas-code-label" data-bloom-item>
                 {{ t('connection.sas_code_prompt') }}
               </div>
-              <div class="sas-code-display">{{ pending.fingerprint }}</div>
+              <div class="sas-code-display" :aria-label="pending.fingerprint"><motion.span
+                v-for="(ch, idx) in sasChars"
+                :key="`${pending.fingerprint}-${idx}`"
+                :initial="{ opacity: 0, y: -8 }"
+                :animate="{ opacity: 1, y: 0 }"
+                :transition="{ duration: 0.3, delay: idx * 0.05, ease: EASE_BLOOM }"
+                class="sas-char-cell"
+                :class="{ 'is-sep': ch === '-' || ch === ' ' }"
+              >{{ ch }}</motion.span></div>
 
-              <div v-if="isTimedOut" class="sas-timeout-banner">
-                <span class="material-icons timeout-banner-icon">hourglass_empty</span>
-                <div class="timeout-banner-content">
-                  <div class="timeout-banner-title">
-                    {{ t('connection.sas_timed_out_title') }}
+              <MotionPresence mode="popLayout">
+                <motion.div
+                  v-if="isTimedOut"
+                  key="timed-out"
+                  :initial="INLINE_REVEAL.initial"
+                  :animate="INLINE_REVEAL.animate"
+                  :exit="INLINE_REVEAL.exit"
+                  :transition="INLINE_REVEAL.transition"
+                  class="sas-timeout-banner"
+                >
+                  <span class="material-icons timeout-banner-icon">hourglass_empty</span>
+                  <div class="timeout-banner-content">
+                    <div class="timeout-banner-title">
+                      {{ t('connection.sas_timed_out_title') }}
+                    </div>
+                    <div class="timeout-banner-desc">
+                      {{ isHost ? t('connection.sas_timed_out_host_desc') : t('connection.sas_timed_out_client_desc') }}
+                    </div>
                   </div>
-                  <div class="timeout-banner-desc">
-                    {{ isHost ? t('connection.sas_timed_out_host_desc') : t('connection.sas_timed_out_client_desc') }}
-                  </div>
-                </div>
-              </div>
-              <div v-else class="sas-countdown">
-                {{ t('connection.sas_countdown') }}: <strong>{{ remainingSeconds }}s</strong>
-              </div>
+                </motion.div>
+                <motion.div
+                  v-else
+                  key="countdown"
+                  :initial="INLINE_REVEAL.initial"
+                  :animate="INLINE_REVEAL.animate"
+                  :exit="INLINE_REVEAL.exit"
+                  :transition="INLINE_REVEAL.transition"
+                  class="sas-countdown"
+                >
+                  {{ t('connection.sas_countdown') }}: <strong>{{ remainingSeconds }}s</strong>
+                </motion.div>
+              </MotionPresence>
             </div>
           </div>
 
-          <div class="sas-modal-footer">
+          <div class="sas-modal-footer" data-bloom-item>
             <template v-if="isHost">
               <button class="btn btn-secondary" @click="handleDismiss">
                 <span class="material-icons">close</span>
@@ -184,10 +217,8 @@ function handleLeaveEvent() {
               </button>
             </template>
           </div>
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+    </template>
+  </LiquidModal>
 </template>
 
 <style scoped>
@@ -348,16 +379,40 @@ function handleLeaveEvent() {
 }
 
 .sas-code-display {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--g-950);
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+}
+
+.sas-char-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 42px;
+  padding: 0 4px;
+  background: var(--g-950);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
-  font-size: 2.2rem;
+  font-size: 1.5rem;
   font-weight: 700;
-  letter-spacing: 0.4rem;
   color: var(--primary);
-  padding: 0.5rem 1rem;
-  background: var(--status-success-bg);
-  border-radius: 8px;
-  border: 1px dashed var(--status-success-border);
+}
+
+.sas-char-cell.is-sep {
+  min-width: 12px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-foreground);
 }
 
 .sas-countdown {
@@ -495,9 +550,13 @@ function handleLeaveEvent() {
     width: 100%;
   }
   .sas-code-display {
-    font-size: 1.75rem;
-    letter-spacing: 0.25rem;
-    padding: 0.4rem 0.75rem;
+    gap: 4px;
+    padding: 8px;
+  }
+  .sas-char-cell {
+    min-width: 24px;
+    height: 36px;
+    font-size: 1.25rem;
   }
 }
 </style>

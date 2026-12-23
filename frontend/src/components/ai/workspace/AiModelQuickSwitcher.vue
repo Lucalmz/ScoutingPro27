@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
 import type { AiProviderProfile } from '@/types'
 import { PROTOCOL_META } from '@/components/ai/presets'
+import LiquidMorphPopover from '@/components/common/LiquidMorphPopover.vue'
+import { SPRING_SNAPPY } from '@/utils/motion'
 
 defineProps<{
   profiles: AiProviderProfile[]
@@ -17,8 +20,14 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const open = ref(false)
+const triggerBtnRef = ref<HTMLButtonElement | null>(null)
+
+function toggleSwitcher() {
+  open.value = !open.value
+}
 
 function onDocClickClose(e: MouseEvent) {
+  if (!open.value) return
   const target = e.target as HTMLElement | null
   if (!target?.closest('.model-switcher-anchor')) {
     open.value = false
@@ -37,10 +46,11 @@ onUnmounted(() => {
 <template>
   <div class="model-switcher-anchor">
     <button
+      ref="triggerBtnRef"
       type="button"
       class="model-switcher-pill"
       :title="t('ai.quick_switch_model')"
-      @click.stop="open = !open"
+      @click.stop="toggleSwitcher"
     >
       <span class="pill-proto-badge">
         {{ activeProfile ? PROTOCOL_META[activeProfile.protocol].badge : 'AI' }}
@@ -48,42 +58,66 @@ onUnmounted(() => {
       <span class="pill-model-text">
         {{ activeProfile ? (activeProfile.modelName || activeProfile.name) : t('ai.setup_model') }}
       </span>
-      <span class="material-icons" style="font-size: 15px;">expand_more</span>
+      <span
+        class="material-icons switcher-chevron"
+        :class="{ rotated: open }"
+        style="font-size: 15px;"
+      >expand_more</span>
     </button>
 
-    <Transition name="ai-popover">
-      <div v-if="open" class="model-quick-popover">
-      <div class="quick-sec-title">{{ t('ai.saved_profiles') }}</div>
-      <div v-if="profiles.length > 0" class="quick-profile-list">
-        <button
-          v-for="p in profiles"
-          :key="p.id"
-          type="button"
-          class="quick-profile-btn"
-          :class="{ active: p.id === activeProfile?.id }"
-          @click="emit('activate-profile', p.id)"
-        >
-          <span class="pill-proto-badge">{{ PROTOCOL_META[p.protocol].badge }}</span>
-          <span class="qp-name">{{ p.name }}</span>
-          <span class="qp-model">{{ p.modelName }}</span>
-        </button>
-      </div>
-
-      <template v-if="activeProfile && activeProfile.customModels.length > 0">
-        <div class="quick-sec-title">{{ t('ai.quick_models_in_profile') }}</div>
-        <div class="quick-models-grid">
+    <LiquidMorphPopover
+      :open="open"
+      anchor="top-left"
+      :trigger="triggerBtnRef"
+      class="model-quick-popover"
+    >
+      <LayoutGroup id="ai-quick-switcher">
+        <div class="quick-sec-title">{{ t('ai.saved_profiles') }}</div>
+        <div v-if="profiles.length > 0" class="quick-profile-list">
           <button
-            v-for="cm in activeProfile.customModels"
-            :key="cm"
+            v-for="p in profiles"
+            :key="p.id"
             type="button"
-            class="quick-model-chip"
-            :class="{ active: activeProfile.modelName === cm }"
-            @click="emit('switch-model', activeProfile.id, cm); open = false"
+            class="quick-profile-btn"
+            :class="{ active: p.id === activeProfile?.id }"
+            @click="emit('activate-profile', p.id)"
           >
-            {{ cm }}
+            <motion.span
+              v-if="p.id === activeProfile?.id"
+              layout-id="ai-quick-profile-pill"
+              :transition="SPRING_SNAPPY"
+              class="quick-active-bg"
+              aria-hidden="true"
+            />
+            <span class="pill-proto-badge quick-content">{{ PROTOCOL_META[p.protocol].badge }}</span>
+            <span class="qp-name quick-content">{{ p.name }}</span>
+            <span class="qp-model quick-content">{{ p.modelName }}</span>
           </button>
         </div>
-      </template>
+
+        <template v-if="activeProfile && activeProfile.customModels.length > 0">
+          <div class="quick-sec-title">{{ t('ai.quick_models_in_profile') }}</div>
+          <div class="quick-models-grid">
+            <button
+              v-for="cm in activeProfile.customModels"
+              :key="cm"
+              type="button"
+              class="quick-model-chip"
+              :class="{ active: activeProfile.modelName === cm }"
+              @click="emit('switch-model', activeProfile.id, cm); open = false"
+            >
+              <motion.span
+                v-if="activeProfile.modelName === cm"
+                layout-id="ai-quick-model-pill"
+                :transition="SPRING_SNAPPY"
+                class="quick-model-active-bg"
+                aria-hidden="true"
+              />
+              <span class="quick-content">{{ cm }}</span>
+            </button>
+          </div>
+        </template>
+      </LayoutGroup>
 
       <button
         type="button"
@@ -93,8 +127,7 @@ onUnmounted(() => {
         <span class="material-icons" style="font-size: 15px;">tune</span>
         <span>{{ t('ai.manage_profiles') }}</span>
       </button>
-      </div>
-    </Transition>
+    </LiquidMorphPopover>
   </div>
 </template>
 
@@ -121,6 +154,14 @@ onUnmounted(() => {
 
 .model-switcher-pill:hover {
   border-color: var(--status-ai);
+}
+
+.switcher-chevron {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.switcher-chevron.rotated {
+  transform: rotate(180deg);
 }
 
 .pill-proto-badge {
@@ -175,6 +216,7 @@ onUnmounted(() => {
 }
 
 .quick-profile-btn {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -186,6 +228,9 @@ onUnmounted(() => {
   font-size: 12px;
   text-align: left;
   cursor: pointer;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .quick-profile-btn:hover {
@@ -194,7 +239,21 @@ onUnmounted(() => {
 
 .quick-profile-btn.active {
   border-color: var(--status-ai);
+  background: transparent;
+}
+
+.quick-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: var(--status-ai-bg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.quick-content {
+  position: relative;
+  z-index: 1;
 }
 
 .qp-name {
@@ -218,6 +277,7 @@ onUnmounted(() => {
 }
 
 .quick-model-chip {
+  position: relative;
   padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -225,13 +285,25 @@ onUnmounted(() => {
   color: var(--foreground);
   font-size: 11px;
   cursor: pointer;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .quick-model-chip.active {
   border-color: var(--primary);
-  background: var(--status-success-bg);
+  background: transparent;
   color: var(--primary);
   font-weight: 700;
+}
+
+.quick-model-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--status-success-bg);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .quick-manage-btn {
@@ -251,23 +323,5 @@ onUnmounted(() => {
 
 .model-quick-popover {
   transform-origin: top left;
-}
-
-.ai-popover-enter-active {
-  transition:
-    opacity 180ms var(--motion-ease-out),
-    transform 180ms var(--motion-profile-ease-flight);
-}
-
-.ai-popover-leave-active {
-  transition:
-    opacity 140ms var(--motion-profile-ease-exit),
-    transform 140ms var(--motion-profile-ease-exit);
-}
-
-.ai-popover-enter-from,
-.ai-popover-leave-to {
-  opacity: 0;
-  transform: translateY(-6px) scale(0.96);
 }
 </style>

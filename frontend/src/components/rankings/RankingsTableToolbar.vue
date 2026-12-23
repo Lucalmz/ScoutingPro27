@@ -1,7 +1,13 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
+import LiquidMorphPopover from '@/components/common/LiquidMorphPopover.vue'
+import { SPRING_SNAPPY } from '@/utils/motion'
 import type { CustomFieldDefinition } from '@/types'
 import { hapticLight, hapticSelection } from '@/utils/haptics'
+
+const colsBtnRef = ref<HTMLButtonElement | null>(null)
 
 defineProps<{
   availableFilterTags: string[]
@@ -42,29 +48,46 @@ function getFieldBadge(f: CustomFieldDefinition): string {
 <template>
   <div class="table-toolbar">
     <!-- 战术标签筛选栏 -->
-    <div v-if="availableFilterTags.length > 0" class="tag-filter-bar">
-      <span class="filter-title">{{ t('tags.filter_by_tag') }}:</span>
-      <button
-        class="filter-chip"
-        :class="{ active: selectedTagFilter === null }"
-        @click="emit('update:selectedTagFilter', null); hapticSelection()"
-      >
-        {{ t('tags.all') }}
-      </button>
-      <button
-        v-for="tagKey in availableFilterTags"
-        :key="tagKey"
-        class="filter-chip"
-        :class="{ active: selectedTagFilter === tagKey }"
-        @click="emit('update:selectedTagFilter', selectedTagFilter === tagKey ? null : tagKey); hapticSelection()"
-      >
-        {{ formatTagLabel(tagKey) }}
-      </button>
-    </div>
+    <LayoutGroup v-if="availableFilterTags.length > 0" id="rankings-tag-filters">
+      <div class="tag-filter-bar">
+        <span class="filter-title">{{ t('tags.filter_by_tag') }}:</span>
+        <button
+          class="filter-chip"
+          :class="{ active: selectedTagFilter === null }"
+          @click="emit('update:selectedTagFilter', null); hapticSelection()"
+        >
+          <motion.span
+            v-if="selectedTagFilter === null"
+            layout-id="rankings-tag-filter-pill"
+            :transition="SPRING_SNAPPY"
+            class="filter-chip-active-bg"
+            aria-hidden="true"
+          />
+          <span class="filter-chip-label">{{ t('tags.all') }}</span>
+        </button>
+        <button
+          v-for="tagKey in availableFilterTags"
+          :key="tagKey"
+          class="filter-chip"
+          :class="{ active: selectedTagFilter === tagKey }"
+          @click="emit('update:selectedTagFilter', selectedTagFilter === tagKey ? null : tagKey); hapticSelection()"
+        >
+          <motion.span
+            v-if="selectedTagFilter === tagKey"
+            layout-id="rankings-tag-filter-pill"
+            :transition="SPRING_SNAPPY"
+            class="filter-chip-active-bg"
+            aria-hidden="true"
+          />
+          <span class="filter-chip-label">{{ formatTagLabel(tagKey) }}</span>
+        </button>
+      </div>
+    </LayoutGroup>
 
     <!-- 自定义列下拉选择器 -->
     <div v-if="availableCustomFields.length > 0" class="custom-cols-picker-wrapper">
       <button
+        ref="colsBtnRef"
         type="button"
         class="btn-custom-cols"
         :class="{ 'has-selected': visibleCustomFields.length > 0 }"
@@ -73,10 +96,15 @@ function getFieldBadge(f: CustomFieldDefinition): string {
         <span class="material-icons" style="font-size: 16px;">view_column</span>
         <span>{{ t('custom_fields.rankings_custom_cols_btn') }}</span>
         <span v-if="visibleCustomFields.length > 0" class="badge-col-count">({{ visibleCustomFields.length }})</span>
-        <span class="material-icons" style="font-size: 16px;">{{ showCustomColsDropdown ? 'expand_less' : 'expand_more' }}</span>
+        <span class="material-icons chevron-icon" :class="{ rotated: showCustomColsDropdown }" style="font-size: 16px;">expand_more</span>
       </button>
 
-      <div v-if="showCustomColsDropdown" class="cols-dropdown-card">
+      <LiquidMorphPopover
+        :open="showCustomColsDropdown"
+        anchor="top-right"
+        :trigger="colsBtnRef"
+        class="cols-dropdown-card"
+      >
         <div class="dropdown-header">
           <span class="dropdown-title">{{ t('custom_fields.rankings_custom_cols_title') }}</span>
           <div class="header-links">
@@ -100,7 +128,7 @@ function getFieldBadge(f: CustomFieldDefinition): string {
             <span class="opt-tag">{{ getFieldBadge(f) }}</span>
           </label>
         </div>
-      </div>
+      </LiquidMorphPopover>
     </div>
   </div>
 </template>
@@ -140,7 +168,16 @@ function getFieldBadge(f: CustomFieldDefinition): string {
   cursor: pointer;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
               color var(--motion-duration-fast) var(--motion-ease-out),
-              background-color var(--motion-duration-fast) var(--motion-ease-out);
+              background-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.chevron-icon {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.chevron-icon.rotated {
+  transform: rotate(180deg);
 }
 
 .btn-custom-cols:hover {
@@ -173,6 +210,7 @@ function getFieldBadge(f: CustomFieldDefinition): string {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transform-origin: top right;
 }
 
 .dropdown-header {
@@ -208,6 +246,8 @@ function getFieldBadge(f: CustomFieldDefinition): string {
   padding: 0;
   font-size: 11px;
   cursor: pointer;
+  transition: color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-link:hover {
@@ -280,6 +320,7 @@ function getFieldBadge(f: CustomFieldDefinition): string {
 }
 
 .filter-chip {
+  position: relative;
   padding: 3px 9px;
   border-radius: 12px;
   font-size: 0.75rem;
@@ -289,7 +330,8 @@ function getFieldBadge(f: CustomFieldDefinition): string {
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .filter-chip:hover {
@@ -298,10 +340,25 @@ function getFieldBadge(f: CustomFieldDefinition): string {
 }
 
 .filter-chip.active {
-  background: var(--primary);
+  /* Why: Transparent when active so the layout-id .filter-chip-active-bg glides cleanly behind .filter-chip-label */
+  background: transparent;
   color: var(--primary-foreground);
   border-color: var(--primary);
   font-weight: 600;
+}
+
+.filter-chip-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--primary);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.filter-chip-label {
+  position: relative;
+  z-index: 1;
 }
 
 @media (max-width: 680px) {

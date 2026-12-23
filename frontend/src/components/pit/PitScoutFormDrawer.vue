@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted, type Ref } from 'vue'
+import { ref, computed, watch, onUnmounted, nextTick, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
+import { useMediaQuery } from '@vueuse/core'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import {
+  DRAWER_RIGHT,
+  EASE_BLOOM,
+  LIQUID_MS,
+  MODAL_BACKDROP,
+  SHEET_BOTTOM,
+  SPRING_LINEAR_SMOOTH,
+  SPRING_LIQUID,
+  isReducedMotionPreferred
+} from '@/utils/motion'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useUserStore } from '@/stores/user'
 import { useToastStore } from '@/stores/toast'
@@ -476,10 +489,20 @@ function removePhoto(key: string) {
 
 const isPreviewOpen = ref(false)
 const previewIndex = ref(0)
+const previewModalRef = ref<InstanceType<typeof ImagePreviewModal> | null>(null)
 
-function openPhotoPreview(index: number) {
-  previewIndex.value = index
-  isPreviewOpen.value = true
+function openPhotoPreview(index: number, event?: Event) {
+  const thumbImg = (event?.currentTarget as HTMLElement | null)?.querySelector('img') as HTMLElement | null
+  const zoomId = `pit-${props.teamNumber ?? 'team'}-${index}`
+  const openModal = () => {
+    previewIndex.value = index
+    isPreviewOpen.value = true
+  }
+  if (previewModalRef.value?.openWithZoom) {
+    void previewModalRef.value.openWithZoom(thumbImg, zoomId, openModal)
+  } else {
+    openModal()
+  }
 }
 
 function compressImageToWebP(file: File): Promise<string> {
@@ -596,14 +619,101 @@ function onGlobalKeyDown(e: KeyboardEvent) {
   }
 }
 
+const isMobileViewport = useMediaQuery('(max-width: 768px)')
+const drawerPanelRef = ref<HTMLElement | null>(null)
+let drawerWaapiAnims: Animation[] = []
+
+function cancelDrawerWaapi() {
+  for (const anim of drawerWaapiAnims) {
+    if (anim && typeof anim.cancel === 'function') {
+      anim.cancel()
+    }
+  }
+  drawerWaapiAnims = []
+}
+
+function runDrawerSurfaceTension() {
+  cancelDrawerWaapi()
+  if (isReducedMotionPreferred()) return
+  const panel = drawerPanelRef.value
+  if (!panel) return
+
+  const bloomEasing = `cubic-bezier(${EASE_BLOOM.join(', ')})`
+  if (typeof panel.animate === 'function') {
+    panel.style.transformOrigin = isMobileViewport.value ? 'bottom center' : 'right center'
+    panel.style.willChange = 'transform, opacity'
+    if (isMobileViewport.value) {
+      const sheetAnim = panel.animate(
+        [
+          { transform: 'translate3d(0, 18px, 0) scaleY(1.02)', opacity: 0.88 },
+          { transform: 'translate3d(0, 0px, 0) scaleY(1)', opacity: 1 }
+        ],
+        {
+          duration: LIQUID_MS.sheet,
+          easing: SPRING_LINEAR_SMOOTH,
+          fill: 'none'
+        }
+      )
+      if (sheetAnim) {
+        drawerWaapiAnims.push(sheetAnim)
+        void Promise.resolve(sheetAnim.finished).catch(() => {}).finally(() => panel.style.removeProperty('will-change'))
+      }
+    } else {
+      const drawerAnim = panel.animate(
+        [
+          { transform: 'translate3d(20px, 0, 0) scaleX(0.975)', opacity: 0.88 },
+          { transform: 'translate3d(0px, 0, 0) scaleX(1)', opacity: 1 }
+        ],
+        {
+          duration: LIQUID_MS.sheet,
+          easing: SPRING_LINEAR_SMOOTH,
+          fill: 'none'
+        }
+      )
+      if (drawerAnim) {
+        drawerWaapiAnims.push(drawerAnim)
+        void Promise.resolve(drawerAnim.finished).catch(() => {}).finally(() => panel.style.removeProperty('will-change'))
+      }
+    }
+  }
+
+  if (isMobileViewport.value) {
+    const listItems = Array.from(panel.querySelectorAll<HTMLElement>('.drawer-body .form-group')).slice(
+      0,
+      LIQUID_MS.listStaggerMax
+    )
+    listItems.forEach((item, index) => {
+      if (typeof item.animate !== 'function') return
+      const itemAnim = item.animate(
+        [
+          { opacity: 0, transform: 'translateY(10px)' },
+          { opacity: 1, transform: 'translateY(0px)' }
+        ],
+        {
+          duration: 320,
+          delay: index * LIQUID_MS.listStagger,
+          easing: bloomEasing,
+          fill: 'both'
+        }
+      )
+      if (itemAnim) drawerWaapiAnims.push(itemAnim)
+    })
+  }
+}
+
 watch(
   () => props.modelValue,
-  (isOpen) => {
+  async (isOpen) => {
     if (typeof document !== 'undefined') {
       if (isOpen) {
         document.body.style.overflow = 'hidden'
         window.addEventListener('keydown', onGlobalKeyDown)
+        await nextTick()
+        if (props.modelValue) {
+          runDrawerSurfaceTension()
+        }
       } else {
+        cancelDrawerWaapi()
         document.body.style.overflow = ''
         window.removeEventListener('keydown', onGlobalKeyDown)
       }
@@ -613,6 +723,7 @@ watch(
 )
 
 onUnmounted(() => {
+  cancelDrawerWaapi()
   if (typeof document !== 'undefined') {
     document.body.style.overflow = ''
     window.removeEventListener('keydown', onGlobalKeyDown)
@@ -622,9 +733,22 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body" :disabled="teleportDisabled">
-    <Transition name="pit-drawer">
-      <div v-if="modelValue" class="drawer-overlay" @click.self="requestClose">
-      <div class="drawer-panel">
+    <MotionPresence>
+      <motion.div
+        v-if="modelValue"
+        key="pit-drawer-overlay"
+        class="drawer-overlay"
+        @click.self="requestClose"
+        v-bind="MODAL_BACKDROP"
+      >
+        <motion.div
+          class="drawer-motion-host"
+          v-bind="isMobileViewport ? SHEET_BOTTOM : DRAWER_RIGHT"
+        >
+        <div
+          ref="drawerPanelRef"
+          class="drawer-panel"
+        >
       <!-- 头部 -->
       <div class="drawer-header">
         <div class="header-title-box">
@@ -642,40 +766,70 @@ onUnmounted(() => {
 
           <div class="form-group">
             <label>{{ t('pit_scout.drawer.drivetrain_label') }}</label>
-            <div class="radio-group">
-              <button
-                type="button"
-                class="radio-btn"
-                :class="{ 'is-active': drivetrainType === 'mecanum' }"
-                @click="drivetrainType = 'mecanum'"
-              >
-                {{ t('pit_scout.drivetrain.mecanum') }}
-              </button>
-              <button
-                type="button"
-                class="radio-btn"
-                :class="{ 'is-active': drivetrainType === 'tank' }"
-                @click="drivetrainType = 'tank'"
-              >
-                {{ t('pit_scout.drivetrain.tank') }}
-              </button>
-              <button
-                type="button"
-                class="radio-btn"
-                :class="{ 'is-active': drivetrainType === 'swerve' }"
-                @click="drivetrainType = 'swerve'"
-              >
-                {{ t('pit_scout.drivetrain.swerve') }}
-              </button>
-              <button
-                type="button"
-                class="radio-btn"
-                :class="{ 'is-active': drivetrainType === 'other' }"
-                @click="drivetrainType = 'other'"
-              >
-                {{ t('pit_scout.drivetrain.other') }}
-              </button>
-            </div>
+            <LayoutGroup id="pit-drawer-drivetrain">
+              <div class="radio-group">
+                <button
+                  type="button"
+                  class="radio-btn"
+                  :class="{ 'is-active': drivetrainType === 'mecanum' }"
+                  @click="drivetrainType = 'mecanum'"
+                >
+                  <motion.span
+                    v-if="drivetrainType === 'mecanum'"
+                    layout-id="pit-drivetrain-pill"
+                    :transition="SPRING_LIQUID"
+                    class="radio-active-bg"
+                    aria-hidden="true"
+                  />
+                  <span class="radio-label">{{ t('pit_scout.drivetrain.mecanum') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="radio-btn"
+                  :class="{ 'is-active': drivetrainType === 'tank' }"
+                  @click="drivetrainType = 'tank'"
+                >
+                  <motion.span
+                    v-if="drivetrainType === 'tank'"
+                    layout-id="pit-drivetrain-pill"
+                    :transition="SPRING_LIQUID"
+                    class="radio-active-bg"
+                    aria-hidden="true"
+                  />
+                  <span class="radio-label">{{ t('pit_scout.drivetrain.tank') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="radio-btn"
+                  :class="{ 'is-active': drivetrainType === 'swerve' }"
+                  @click="drivetrainType = 'swerve'"
+                >
+                  <motion.span
+                    v-if="drivetrainType === 'swerve'"
+                    layout-id="pit-drivetrain-pill"
+                    :transition="SPRING_LIQUID"
+                    class="radio-active-bg"
+                    aria-hidden="true"
+                  />
+                  <span class="radio-label">{{ t('pit_scout.drivetrain.swerve') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="radio-btn"
+                  :class="{ 'is-active': drivetrainType === 'other' }"
+                  @click="drivetrainType = 'other'"
+                >
+                  <motion.span
+                    v-if="drivetrainType === 'other'"
+                    layout-id="pit-drivetrain-pill"
+                    :transition="SPRING_LIQUID"
+                    class="radio-active-bg"
+                    aria-hidden="true"
+                  />
+                  <span class="radio-label">{{ t('pit_scout.drivetrain.other') }}</span>
+                </button>
+              </div>
+            </LayoutGroup>
           </div>
 
           <div class="form-group">
@@ -1165,7 +1319,7 @@ onUnmounted(() => {
               v-for="(p, idx) in photoPreviews"
               :key="p.key"
               class="photo-item"
-              @click="openPhotoPreview(idx)"
+              @click="openPhotoPreview(idx, $event)"
               :title="t('pit_scout.drawer.view_photo_full')"
             >
               <img :src="p.url" alt="Preview" />
@@ -1208,16 +1362,19 @@ onUnmounted(() => {
         <button type="button" class="btn-cancel" @click="requestClose">{{ t('pit_scout.drawer.btn_cancel') }}</button>
         <button type="button" class="btn-primary" @click="handleSave">{{ t('pit_scout.drawer.btn_save') }}</button>
       </div>
-    </div>
-  </div>
-  </Transition>
+        </div>
+        </motion.div>
+      </motion.div>
+    </MotionPresence>
   </Teleport>
 
   <!-- 全屏大图查看弹窗 -->
   <ImagePreviewModal
+    ref="previewModalRef"
     v-model="isPreviewOpen"
     :images="photoPreviews.map((p) => p.url)"
     :initial-index="previewIndex"
+    :zoom-id="`pit-${teamNumber ?? 'team'}-${previewIndex}`"
     :title="teamNumber ? t('pit_scout.drawer.photos_title', { teamNumber }) : t('pit_scout.drawer.photos_title_default')"
   />
 </template>

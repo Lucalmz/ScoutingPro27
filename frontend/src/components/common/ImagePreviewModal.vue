@@ -1,6 +1,15 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { MODAL_BACKDROP, SPRING_CRISP, EASE_OUT, EASE_BLOOM } from '@/utils/motion'
+import {
+  VT_INSTANT_TRANSITION,
+  animateVtPseudo,
+  canUseViewTransition,
+  runLocalViewTransition
+} from '@/utils/viewTransition'
 
 let t = (key: string): string => {
   if (key === 'image_preview.view_original') return '查看原图'
@@ -24,12 +33,14 @@ const props = withDefaults(
     images?: string[]
     initialIndex?: number
     title?: string
+    zoomId?: string | null
   }>(),
   {
     imageUrl: null,
     images: () => [],
     initialIndex: 0,
-    title: ''
+    title: '',
+    zoomId: null
   }
 )
 
@@ -38,6 +49,87 @@ const emit = defineEmits<{
 }>()
 
 const activeIndex = ref(props.initialIndex)
+const vtActive = ref(false)
+const activeZoomName = ref<string | null>(null)
+let activeZoomSourceEl: HTMLElement | null = null
+let openedZoomIndex = 0
+let isClosingZoom = false
+
+function sanitizeZoomId(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_')
+}
+
+const effectiveZoomName = computed(() => {
+  if (activeZoomName.value) return activeZoomName.value
+  if (props.zoomId) return `image-zoom-${sanitizeZoomId(props.zoomId)}`
+  return ''
+})
+
+function clearSourceElZoomStyles(el: HTMLElement | null) {
+  if (!el) return
+  el.style.viewTransitionName = ''
+  el.style.removeProperty('view-transition-class')
+}
+
+function animateImageZoomGroup(vtName: string, direction: 'open' | 'close') {
+  const duration = direction === 'open' ? 600 : 360
+  const keyframes: Keyframe[] =
+    direction === 'open'
+      ? [{ borderRadius: '12px' }, { borderRadius: '0px' }]
+      : [{ borderRadius: '0px' }, { borderRadius: '12px' }]
+  animateVtPseudo(`::view-transition-group(${vtName})`, keyframes, {
+    duration,
+    easing: `cubic-bezier(${EASE_BLOOM.join(', ')})`
+  })
+}
+
+async function openWithZoom(
+  sourceEl: HTMLElement | null | undefined,
+  id: string,
+  openModal: () => void
+): Promise<void> {
+  if (!sourceEl || !sourceEl.isConnected || !canUseViewTransition()) {
+    vtActive.value = false
+    activeZoomName.value = null
+    activeZoomSourceEl = null
+    openModal()
+    return
+  }
+
+  const vtName = `image-zoom-${sanitizeZoomId(id)}`
+  activeZoomSourceEl = sourceEl
+  activeZoomName.value = vtName
+  openedZoomIndex = props.initialIndex
+  vtActive.value = true
+
+  sourceEl.style.viewTransitionName = vtName
+  sourceEl.style.setProperty('view-transition-class', 'image-zoom-piece')
+
+  await runLocalViewTransition({
+    type: 'image-zoom',
+    dataset: { zoomDirection: 'open' },
+    update: async () => {
+      clearSourceElZoomStyles(sourceEl)
+      openModal()
+      await nextTick()
+      openedZoomIndex = activeIndex.value
+    },
+    onReady: () => {
+      animateImageZoomGroup(vtName, 'open')
+      animateVtPseudo(
+        '::view-transition-new(image-zoom-backdrop)',
+        [{ opacity: 0 }, { opacity: 1 }],
+        { duration: 360, easing: `cubic-bezier(${EASE_OUT.join(', ')})`, fill: 'both' }
+      )
+    },
+    onFinish: () => {
+      clearSourceElZoomStyles(sourceEl)
+      vtActive.value = false
+    }
+  })
+}
+
+defineExpose({ openWithZoom })
 
 watch(
   () => props.initialIndex,
@@ -51,6 +143,11 @@ watch(
   (isOpen) => {
     if (isOpen) {
       activeIndex.value = props.initialIndex
+    } else if (!isClosingZoom) {
+      clearSourceElZoomStyles(activeZoomSourceEl)
+      activeZoomName.value = null
+      activeZoomSourceEl = null
+      vtActive.value = false
     }
   }
 )
@@ -65,8 +162,53 @@ const currentDisplayUrl = computed(() => {
 
 const hasMultiple = computed(() => props.images && props.images.length > 1)
 
-function close() {
-  emit('update:modelValue', false)
+async function close() {
+  const vtName = effectiveZoomName.value
+  const sourceEl = activeZoomSourceEl
+  const canReverseZoom = Boolean(
+    vtName &&
+    sourceEl &&
+    sourceEl.isConnected &&
+    activeIndex.value === openedZoomIndex &&
+    canUseViewTransition()
+  )
+
+  if (!canReverseZoom || !vtName || !sourceEl) {
+    clearSourceElZoomStyles(sourceEl)
+    activeZoomName.value = null
+    activeZoomSourceEl = null
+    vtActive.value = false
+    emit('update:modelValue', false)
+    return
+  }
+
+  isClosingZoom = true
+  vtActive.value = true
+  await runLocalViewTransition({
+    type: 'image-zoom',
+    dataset: { zoomDirection: 'close' },
+    update: async () => {
+      emit('update:modelValue', false)
+      sourceEl.style.viewTransitionName = vtName
+      sourceEl.style.setProperty('view-transition-class', 'image-zoom-piece')
+      await nextTick()
+    },
+    onReady: () => {
+      animateImageZoomGroup(vtName, 'close')
+      animateVtPseudo(
+        '::view-transition-old(image-zoom-backdrop)',
+        [{ opacity: 1 }, { opacity: 0 }],
+        { duration: 260, easing: `cubic-bezier(${EASE_OUT.join(', ')})`, fill: 'both' }
+      )
+    },
+    onFinish: () => {
+      clearSourceElZoomStyles(sourceEl)
+      activeZoomName.value = null
+      activeZoomSourceEl = null
+      vtActive.value = false
+      isClosingZoom = false
+    }
+  })
 }
 
 function prev() {
@@ -130,6 +272,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearSourceElZoomStyles(activeZoomSourceEl)
+  activeZoomSourceEl = null
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onKeyDown)
   }
@@ -138,9 +282,14 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body">
-    <Transition name="preview-fade">
-      <div
+    <MotionPresence>
+      <motion.div
         v-if="modelValue && currentDisplayUrl"
+        :initial="vtActive ? false : MODAL_BACKDROP.initial"
+        :animate="vtActive ? { opacity: 1 } : MODAL_BACKDROP.animate"
+        :exit="vtActive ? undefined : MODAL_BACKDROP.exit"
+        :transition="vtActive ? VT_INSTANT_TRANSITION : MODAL_BACKDROP.transition"
+        :style="{ viewTransitionName: vtActive ? 'image-zoom-backdrop' : 'none' }"
         class="image-preview-overlay"
         @click.self="close"
         role="dialog"
@@ -190,13 +339,30 @@ onUnmounted(() => {
           </button>
 
           <!-- 图片主体 -->
-          <div class="img-container">
-            <img
-              :src="currentDisplayUrl"
-              :alt="title || 'Preview'"
-              class="preview-image"
-            />
-          </div>
+          <motion.div
+            :initial="vtActive ? false : { opacity: 0, scale: 0.96 }"
+            :animate="{ opacity: 1, scale: 1 }"
+            :exit="vtActive ? undefined : { opacity: 0, scale: 0.96 }"
+            :transition="vtActive ? VT_INSTANT_TRANSITION : SPRING_CRISP"
+            class="img-container"
+          >
+            <MotionPresence mode="popLayout" :initial="!vtActive">
+              <motion.img
+                :key="activeIndex"
+                :src="currentDisplayUrl"
+                :alt="title || 'Preview'"
+                :initial="vtActive ? false : { opacity: 0, scale: 0.985 }"
+                :animate="{ opacity: 1, scale: 1 }"
+                :exit="vtActive ? undefined : { opacity: 0, scale: 0.985 }"
+                :transition="vtActive ? VT_INSTANT_TRANSITION : { duration: 0.2, ease: EASE_OUT }"
+                :style="{
+                  viewTransitionName: effectiveZoomName || 'none',
+                  viewTransitionClass: effectiveZoomName ? 'image-zoom-piece' : undefined
+                }"
+                class="preview-image"
+              />
+            </MotionPresence>
+          </motion.div>
 
           <!-- 下一张按钮 -->
           <button
@@ -209,8 +375,8 @@ onUnmounted(() => {
             <span class="material-icons">chevron_right</span>
           </button>
         </div>
-      </div>
-    </Transition>
+      </motion.div>
+    </MotionPresence>
   </Teleport>
 </template>
 
@@ -360,14 +526,33 @@ onUnmounted(() => {
   right: 20px;
 }
 
-/* 动效过渡 */
-.preview-fade-enter-active,
-.preview-fade-leave-active {
-  transition: opacity var(--motion-duration-moderate) var(--motion-ease-out);
+/* Overlay & image crossfade handled by MotionPresence */
+</style>
+
+<style>
+html[data-transition-type='image-zoom']::view-transition-group(*.image-zoom-piece) {
+  z-index: 10000;
+  overflow: clip;
+  animation-duration: 600ms;
+  animation-timing-function: var(--motion-ease-bloom);
 }
 
-.preview-fade-enter-from,
-.preview-fade-leave-to {
-  opacity: 0;
+html[data-transition-type='image-zoom'][data-zoom-direction='close']::view-transition-group(*.image-zoom-piece) {
+  animation-duration: 360ms;
+}
+
+html[data-transition-type='image-zoom']::view-transition-old(*.image-zoom-piece),
+html[data-transition-type='image-zoom']::view-transition-new(*.image-zoom-piece) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  mix-blend-mode: normal;
+  animation-duration: 600ms;
+  animation-timing-function: var(--motion-ease-bloom);
+}
+
+html[data-transition-type='image-zoom'][data-zoom-direction='close']::view-transition-old(*.image-zoom-piece),
+html[data-transition-type='image-zoom'][data-zoom-direction='close']::view-transition-new(*.image-zoom-piece) {
+  animation-duration: 360ms;
 }
 </style>

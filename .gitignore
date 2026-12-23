@@ -41,3 +41,11 @@ dist/
 # Generated user guide PDFs and screenshots
 docs/*.pdf
 docs/images/userguide/
+
+# Large generated promo videos
+docs/promo/*.mp4
+
+# Local secrets & environment overrides
+.env
+.env.local
+.env.*.local

@@ -9,7 +9,7 @@
 
 /* 桌面端：右侧抽屉 */
 .team-drawer {
-  position: fixed;
+  position: absolute;
   top: 0;
   right: 0;
   height: 100%;
@@ -17,11 +17,12 @@
   max-width: 100vw;
   background: var(--card);
   border-left: 1px solid var(--border);
+  border-radius: 16px 0 0 16px;
   display: flex;
   flex-direction: column;
   pointer-events: auto;
   box-shadow: var(--shadow-3);
-  transform: translateX(0);
+  overflow: hidden;
 }
 
 /* 宽屏桌面下为右侧停靠 AI Copilot 让出主舞台空间（绝不覆盖 AI 面板） */
@@ -32,9 +33,8 @@
   }
 
   .team-drawer {
-    right: var(--ai-dock-right-offset, 0px);
-    max-width: calc(100vw - var(--ai-dock-right-offset, 0px));
-    transition: right var(--motion-duration-fast) var(--motion-ease-out);
+    right: 0;
+    max-width: 100%;
   }
 }
 
@@ -49,9 +49,8 @@
     height: 82vh;
     border-left: none;
     border-top: 1px solid var(--border);
-    border-radius: 16px 16px 0 0;
+    border-radius: 20px 20px 0 0;
     box-shadow: var(--shadow-3);
-    transform: translateY(0);
   }
 }
 
@@ -254,11 +253,22 @@
   border-radius: 8px;
   padding: 10px 12px;
   margin-bottom: 6px;
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    border-color 200ms var(--motion-ease-out),
+    background-color 200ms var(--motion-ease-out),
+    transform 200ms var(--motion-ease-out);
 }
 
-.match-row:hover {
-  border-color: rgba(var(--primary-rgb), 0.3);
+@media (hover: hover) and (pointer: fine) {
+  .match-row:hover {
+    transform: translateY(-1px);
+    background: color-mix(in srgb, var(--g-50) 3%, var(--popover));
+    border-color: var(--border-strong);
+  }
+}
+
+.match-row:active {
+  transform: scale(0.985);
 }
 
 .match-row.is-broken {

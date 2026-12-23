@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
 import type { MatchScheduleItem, RankingRow } from '@/types'
 import { buildStarterCards, type StarterCardItem } from '@/components/ai/personas'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { INLINE_REVEAL } from '@/utils/motion'
 
 const props = defineProps<{
   isConfigured: boolean
@@ -30,52 +33,64 @@ const starterCards = computed(() =>
 
 <template>
   <div class="ai-empty-state">
-    <!-- Unconfigured Onboarding -->
-    <div v-if="!isConfigured" class="onboarding-card">
-      <div class="empty-hero-badge">
-        <span class="material-icons">auto_awesome</span>
-        <span>{{ t('ai.hero_badge_copilot') }}</span>
-      </div>
-      <h3>{{ t('ai.onboarding_title') }}</h3>
-      <p class="empty-desc">{{ t('ai.onboarding_desc') }}</p>
-      <ol class="onboarding-steps">
-        <li>{{ t('ai.onboarding_step1') }}</li>
-        <li>{{ t('ai.onboarding_step2') }}</li>
-        <li>{{ t('ai.onboarding_step3') }}</li>
-      </ol>
-      <button type="button" class="btn-setup-now" @click="emit('openSettings')">
-        <span class="material-icons">settings</span>
-        <span>{{ t('ai.onboarding_cta') }}</span>
-      </button>
-    </div>
-
-    <!-- Configured Tactical Launchpad -->
-    <div v-else class="launchpad-wrap">
-      <div class="launchpad-header">
+    <MotionPresence mode="popLayout">
+      <!-- Unconfigured Onboarding -->
+      <motion.div
+        v-if="!isConfigured"
+        key="ai-onboarding"
+        class="onboarding-card"
+        v-bind="INLINE_REVEAL"
+      >
         <div class="empty-hero-badge">
           <span class="material-icons">auto_awesome</span>
-          <span>{{ t('ai.hero_badge_biobuzz') }}</span>
+          <span>{{ t('ai.hero_badge_copilot') }}</span>
         </div>
-        <h3>{{ t('ai.launchpad_title') }}</h3>
-        <p class="empty-desc">{{ t('ai.launchpad_desc') }}</p>
-      </div>
-
-      <div class="starter-grid">
-        <button
-          v-for="card in starterCards"
-          :key="card.id"
-          type="button"
-          class="starter-card"
-          @click="emit('pickStarter', card)"
-        >
-          <span class="material-icons starter-icon">{{ card.icon }}</span>
-          <div class="starter-body">
-            <div class="starter-title">{{ isZh ? card.titleZh : card.titleEn }}</div>
-            <div class="starter-sub">{{ isZh ? card.descZh : card.descEn }}</div>
-          </div>
+        <h3>{{ t('ai.onboarding_title') }}</h3>
+        <p class="empty-desc">{{ t('ai.onboarding_desc') }}</p>
+        <ol class="onboarding-steps">
+          <li>{{ t('ai.onboarding_step1') }}</li>
+          <li>{{ t('ai.onboarding_step2') }}</li>
+          <li>{{ t('ai.onboarding_step3') }}</li>
+        </ol>
+        <button type="button" class="btn-setup-now" @click="emit('openSettings')">
+          <span class="material-icons">settings</span>
+          <span>{{ t('ai.onboarding_cta') }}</span>
         </button>
-      </div>
-    </div>
+      </motion.div>
+
+      <!-- Configured Tactical Launchpad -->
+      <motion.div
+        v-else
+        key="ai-launchpad"
+        class="launchpad-wrap"
+        v-bind="INLINE_REVEAL"
+      >
+        <div class="launchpad-header">
+          <div class="empty-hero-badge">
+            <span class="material-icons">auto_awesome</span>
+            <span>{{ t('ai.hero_badge_biobuzz') }}</span>
+          </div>
+          <h3>{{ t('ai.launchpad_title') }}</h3>
+          <p class="empty-desc">{{ t('ai.launchpad_desc') }}</p>
+        </div>
+
+        <div class="starter-grid">
+          <button
+            v-for="card in starterCards"
+            :key="card.id"
+            type="button"
+            class="starter-card"
+            @click="emit('pickStarter', card)"
+          >
+            <span class="material-icons starter-icon">{{ card.icon }}</span>
+            <div class="starter-body">
+              <div class="starter-title">{{ isZh ? card.titleZh : card.titleEn }}</div>
+              <div class="starter-sub">{{ isZh ? card.descZh : card.descEn }}</div>
+            </div>
+          </button>
+        </div>
+      </motion.div>
+    </MotionPresence>
   </div>
 </template>
 
@@ -116,6 +131,7 @@ const starterCards = computed(() =>
   font-weight: 700;
 }
 
+/* Why: 空闲状态徽标不再跑无限呼吸动画，消除 AI 空态常驻时的持续 60/120fps 合成唤醒。 */
 .empty-hero-badge .material-icons {
   font-size: 14px;
 }
@@ -182,13 +198,22 @@ h3 {
   border: 1px solid var(--border);
   color: var(--foreground);
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+  transition:
+    border-color 200ms var(--motion-ease-out),
+    background-color 200ms var(--motion-ease-out),
+    transform 200ms var(--motion-ease-out);
 }
 
-.starter-card:hover {
-  border-color: var(--status-ai);
-  background: color-mix(in srgb, var(--status-ai-bg) 55%, var(--surface));
-  transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+  .starter-card:hover {
+    border-color: var(--status-ai);
+    background: color-mix(in srgb, var(--status-ai-bg) 55%, var(--surface));
+    transform: translateY(-1px);
+  }
+}
+
+.starter-card:active {
+  transform: scale(0.985);
 }
 
 .starter-icon {

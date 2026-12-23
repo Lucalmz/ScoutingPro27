@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   getOrCreateDeviceIdentity,
   getPeerTrustRecord,
@@ -516,6 +516,32 @@ describe('identityStore - Persistent Device Identity & TOFU Engine', () => {
     expect(aliceAfter?.userId).toBe('user_alice_real')
     expect(aliceAfter?.username).toBe('Alice')
     expect(await getPeerTrustRecord(eventId, 'scout-temp-999', devId)).toBeNull()
+  })
+
+  it('skips WebCrypto generateKey without emitting TypeError warnings when crypto.subtle is unavailable (plain HTTP LAN)', async () => {
+    vi.resetModules()
+    const origSubtle = Object.getOwnPropertyDescriptor(globalThis.crypto, 'subtle')
+    Object.defineProperty(globalThis.crypto, 'subtle', {
+      value: undefined,
+      configurable: true
+    })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    try {
+      const { getOrCreateDeviceIdentity } = await import('@/utils/identityStore')
+      const identity = await getOrCreateDeviceIdentity()
+      expect(identity.keyPair).toBeNull()
+      expect(identity.signingKeyPair).toBeNull()
+      expect(identity.publicKeyHex).toMatch(/^04[0-9a-f]{128}$/)
+      expect(warnSpy).not.toHaveBeenCalled()
+      expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining('WebCrypto subtle unavailable'))
+    } finally {
+      warnSpy.mockRestore()
+      infoSpy.mockRestore()
+      if (origSubtle) {
+        Object.defineProperty(globalThis.crypto, 'subtle', origSubtle)
+      }
+    }
   })
 })
 

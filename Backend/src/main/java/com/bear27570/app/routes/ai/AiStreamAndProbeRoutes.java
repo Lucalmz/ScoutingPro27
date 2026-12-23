@@ -7,6 +7,7 @@ import com.bear27570.app.model.AiSettings;
 import com.bear27570.app.util.AESUtil;
 import com.bear27570.app.util.AiClient;
 import com.bear27570.app.util.ai.AiProxyResolver;
+import com.bear27570.app.util.ai.AiStreamSupport;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -108,16 +109,22 @@ public final class AiStreamAndProbeRoutes {
         }
 
         String sysPrompt;
+        String staticSystemPrefix;
+        String dynamicContext;
         String modelOverride;
         Double tempOverride;
         Boolean enableThinkingOverride;
         Integer thinkingBudgetOverride;
         String reasoningEffortOverride;
-        List<Map<String, String>> msgList;
+        List<JsonObject> tools;
+        JsonElement toolChoice;
+        List<Map<String, Object>> msgList;
         try {
             sysPrompt = body.has("systemPrompt") && !body.get("systemPrompt").isJsonNull()
                     ? AiUrlGuard.getOptionalString(body, "systemPrompt")
                     : profile.getSystemPrompt();
+            staticSystemPrefix = AiUrlGuard.getOptionalString(body, "staticSystemPrefix");
+            dynamicContext = AiUrlGuard.getOptionalString(body, "dynamicContext");
             modelOverride = AiUrlGuard.getOptionalString(body, "modelName");
             tempOverride = AiUrlGuard.getOptionalDouble(body, "temperature");
             if (tempOverride != null && (tempOverride < 0.0 || tempOverride > 2.0)) {
@@ -127,7 +134,9 @@ public final class AiStreamAndProbeRoutes {
             Integer rawBudget = AiUrlGuard.getOptionalInt(body, "thinkingBudget");
             thinkingBudgetOverride = rawBudget != null ? Math.max(0, rawBudget) : null;
             reasoningEffortOverride = normalizeReasoningEffort(AiUrlGuard.getOptionalString(body, "reasoningEffort"));
-            msgList = AiUrlGuard.parseMessagesArray(body);
+            tools = AiUrlGuard.parseToolsArray(body);
+            toolChoice = AiUrlGuard.parseToolChoice(body);
+            msgList = AiUrlGuard.parseRichMessagesArray(body);
         } catch (IllegalArgumentException e) {
             ctx.status(400).result(gson.toJson(Map.of("error", e.getMessage()))).contentType("application/json");
             return;
@@ -141,8 +150,25 @@ public final class AiStreamAndProbeRoutes {
                 AiClient.ThinkingOptions thinkingOpts = (nonStreamThinking != null || thinkingBudgetOverride != null || reasoningEffortOverride != null)
                         ? new AiClient.ThinkingOptions(nonStreamThinking, thinkingBudgetOverride, reasoningEffortOverride)
                         : null;
-                String reply = AiClient.chat(profile, sysPrompt, msgList, tempOverride, modelOverride, thinkingOpts);
-                ctx.result(gson.toJson(Map.of("reply", reply))).contentType("application/json");
+                AiClient.ChatResult result = AiClient.chatWithMeta(
+                        profile, sysPrompt, staticSystemPrefix, dynamicContext, msgList,
+                        tempOverride, modelOverride, thinkingOpts, tools, toolChoice
+                );
+                Map<String, Object> resp = new LinkedHashMap<>();
+                resp.put("reply", result.reply());
+                if (result.reasoning() != null) {
+                    resp.put("reasoning", result.reasoning());
+                }
+                if (result.thinkingSignature() != null) {
+                    resp.put("thinkingSignature", result.thinkingSignature());
+                }
+                if (result.usage() != null) {
+                    resp.put("usage", result.usage());
+                }
+                if (result.toolCalls() != null && !result.toolCalls().isEmpty()) {
+                    resp.put("toolCalls", result.toolCalls());
+                }
+                ctx.result(gson.toJson(resp)).contentType("application/json");
             } catch (IllegalArgumentException e) {
                 ctx.status(400).result(gson.toJson(Map.of("error", e.getMessage()))).contentType("application/json");
             } catch (Exception e) {
@@ -154,7 +180,8 @@ public final class AiStreamAndProbeRoutes {
         AiClient.ThinkingOptions thinkingOpts = (enableThinkingOverride != null || thinkingBudgetOverride != null || reasoningEffortOverride != null)
                 ? new AiClient.ThinkingOptions(enableThinkingOverride, thinkingBudgetOverride, reasoningEffortOverride)
                 : null;
-        streamSseResponse(ctx, profile, sysPrompt, msgList, tempOverride, modelOverride, thinkingOpts);
+        streamSseResponse(ctx, profile, sysPrompt, staticSystemPrefix, dynamicContext, msgList,
+                tempOverride, modelOverride, thinkingOpts, tools, toolChoice);
     }
 
     private static String normalizeReasoningEffort(String raw) {
@@ -170,10 +197,14 @@ public final class AiStreamAndProbeRoutes {
             Context ctx,
             AiProviderProfile profile,
             String sysPrompt,
-            List<Map<String, String>> msgList,
+            String staticSystemPrefix,
+            String dynamicContext,
+            List<Map<String, Object>> msgList,
             Double tempOverride,
             String modelOverride,
-            AiClient.ThinkingOptions thinkingOpts
+            AiClient.ThinkingOptions thinkingOpts,
+            List<JsonObject> tools,
+            JsonElement toolChoice
     ) {
         ctx.status(200);
         ctx.result("");
@@ -184,19 +215,24 @@ public final class AiStreamAndProbeRoutes {
 
         ctx.async(() -> {
             final Object streamLock = new Object();
-            final AtomicBoolean isCancelled = new AtomicBoolean(false);
+            final AiStreamSupport.StreamCancelHandle cancelHandle = new AiStreamSupport.StreamCancelHandle();
             final AtomicBoolean isFinished = new AtomicBoolean(false);
 
             try {
                 if (ctx.req().isAsyncStarted()) {
                     ctx.req().getAsyncContext().setTimeout(300_000L);
                     ctx.req().getAsyncContext().addListener(new jakarta.servlet.AsyncListener() {
-                        @Override public void onComplete(jakarta.servlet.AsyncEvent event) { isFinished.set(true); }
+                        @Override public void onComplete(jakarta.servlet.AsyncEvent event) {
+                            isFinished.set(true);
+                            cancelHandle.cancel();
+                        }
                         @Override public void onTimeout(jakarta.servlet.AsyncEvent event) {
-                            isCancelled.set(true);
+                            cancelHandle.cancel();
                             try { event.getAsyncContext().complete(); } catch (Exception ignored) {}
                         }
-                        @Override public void onError(jakarta.servlet.AsyncEvent event) { isCancelled.set(true); }
+                        @Override public void onError(jakarta.servlet.AsyncEvent event) {
+                            cancelHandle.cancel();
+                        }
                         @Override public void onStartAsync(jakarta.servlet.AsyncEvent event) {}
                     });
                 }
@@ -210,14 +246,14 @@ public final class AiStreamAndProbeRoutes {
             }
 
             ScheduledFuture<?> heartbeatTask = heartbeatScheduler.scheduleAtFixedRate(() -> {
-                if (isCancelled.get() || isFinished.get()) return;
+                if (cancelHandle.isCancelled() || isFinished.get()) return;
                 synchronized (streamLock) {
-                    if (isCancelled.get() || isFinished.get()) return;
+                    if (cancelHandle.isCancelled() || isFinished.get()) return;
                     try {
                         out.write(": heartbeat\n\n".getBytes(StandardCharsets.UTF_8));
                         out.flush();
                     } catch (Exception e) {
-                        isCancelled.set(true);
+                        cancelHandle.cancel();
                     }
                 }
             }, 15, 15, TimeUnit.SECONDS);
@@ -227,17 +263,27 @@ public final class AiStreamAndProbeRoutes {
                     if (chunk == null || "done".equals(chunk.kind())) {
                         return;
                     }
-                    if (isCancelled.get() || isFinished.get()) {
+                    if (cancelHandle.isCancelled() || isFinished.get()) {
                         throw new RuntimeException("Stream cancelled by client");
                     }
                     synchronized (streamLock) {
-                        if (isCancelled.get() || isFinished.get()) {
+                        if (cancelHandle.isCancelled() || isFinished.get()) {
                             throw new RuntimeException("Stream cancelled by client");
                         }
                         try {
                             String eventJson;
                             if ("reasoning".equals(chunk.kind()) && chunk.text() != null) {
                                 eventJson = gson.toJson(Map.of("reasoning", chunk.text()));
+                            } else if ("thinking_signature".equals(chunk.kind()) && chunk.text() != null) {
+                                eventJson = gson.toJson(Map.of("thinkingSignature", chunk.text()));
+                            } else if ("tool_call_start".equals(chunk.kind()) && chunk.text() != null) {
+                                JsonObject wrapper = new JsonObject();
+                                wrapper.add("tool_call_start", JsonParser.parseString(chunk.text()));
+                                eventJson = gson.toJson(wrapper);
+                            } else if ("tool_calls".equals(chunk.kind()) && chunk.text() != null) {
+                                JsonObject wrapper = new JsonObject();
+                                wrapper.add("tool_calls", JsonParser.parseString(chunk.text()));
+                                eventJson = gson.toJson(wrapper);
                             } else if ("usage".equals(chunk.kind()) && chunk.usage() != null) {
                                 JsonObject wrapper = new JsonObject();
                                 wrapper.add("usage", chunk.usage());
@@ -251,32 +297,35 @@ public final class AiStreamAndProbeRoutes {
                             out.write(event.getBytes(StandardCharsets.UTF_8));
                             out.flush();
                         } catch (Exception e) {
-                            isCancelled.set(true);
+                            cancelHandle.cancel();
                             throw new RuntimeException("Client disconnected", e);
                         }
                     }
                 };
 
-                AiClient.chatStream(profile, sysPrompt, msgList, tempOverride, modelOverride, thinkingOpts, chunkConsumer, isCancelled);
+                AiClient.chatStream(
+                        profile, sysPrompt, staticSystemPrefix, dynamicContext, msgList,
+                        tempOverride, modelOverride, thinkingOpts, tools, toolChoice, chunkConsumer, cancelHandle
+                );
 
-                if (!isCancelled.get() && !isFinished.get()) {
+                if (!cancelHandle.isCancelled() && !isFinished.get()) {
                     synchronized (streamLock) {
-                        if (!isCancelled.get() && !isFinished.get()) {
+                        if (!cancelHandle.isCancelled() && !isFinished.get()) {
                             out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
                             out.flush();
                         }
                     }
                 }
             } catch (Throwable e) {
-                if (!isCancelled.get() && !isFinished.get()) {
+                if (!cancelHandle.isCancelled() && !isFinished.get()) {
                     synchronized (streamLock) {
-                        if (!isCancelled.get() && !isFinished.get()) {
+                        if (!cancelHandle.isCancelled() && !isFinished.get()) {
                             try {
                                 String errEvent = "data: " + gson.toJson(Map.of("error", e.getMessage() != null ? e.getMessage() : e.toString())) + "\n\n";
                                 out.write(errEvent.getBytes(StandardCharsets.UTF_8));
                                 out.flush();
                             } catch (Exception ignored) {
-                                isCancelled.set(true);
+                                cancelHandle.cancel();
                             }
                         }
                     }
@@ -284,6 +333,7 @@ public final class AiStreamAndProbeRoutes {
             } finally {
                 isFinished.set(true);
                 heartbeatTask.cancel(true);
+                cancelHandle.cancel();
             }
         });
     }

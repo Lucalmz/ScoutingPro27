@@ -583,14 +583,15 @@ describe('channelPhotoHandler and messageDispatcher', () => {
       expect(enqueueSpy2).not.toHaveBeenCalled()
 
       const sentToPeer2 = sendMessage.mock.calls.filter((c: any[]) => c[1] === 'peer-2').map((c: any[]) => c[0].type)
+      // Unauthorized peer-1 must NOT broadcast Host-only config updates (CUSTOM_FIELD_UPDATE / ASSIGNMENT_UPDATE)
       expect(sentToPeer2).toEqual([
         'TEAM_TAGS_UPDATE',
-        'CUSTOM_FIELD_UPDATE',
-        'ASSIGNMENT_UPDATE',
         'PIT_SCOUT_UPDATE',
         'PIT_SCOUT_BATCH_SYNC',
         'IDENTITY_MIGRATION'
       ])
+      expect(ctx.callbacks.onCustomFieldUpdateReceived).not.toHaveBeenCalled()
+      expect(ctx.callbacks.onAssignmentUpdateReceived).not.toHaveBeenCalled()
 
       // Host DIRECT_MESSAGE forward: REJECTED drops & skips offlineMessages; PENDING_VERIFICATION routes via sendMessage & skips offlineMessages
       sendMessage.mockClear()

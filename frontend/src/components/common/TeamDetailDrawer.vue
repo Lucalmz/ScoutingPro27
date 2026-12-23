@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useMediaQuery } from '@vueuse/core'
 import { useRecordStore } from '@/stores/records'
 import { useNavigationStore } from '@/stores/navigation'
 import { useAiStore } from '@/stores/ai'
@@ -10,6 +11,17 @@ import type { RankingRow, ScoutingRecord } from '@/types'
 import { sortRecordsChronologically, formatMatchBadge } from '@/utils/tournament'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
 import { calcMatchPredictCycleTime } from '@/utils/analytics/predictCycleTime'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import {
+  BLUR_CROSSFADE,
+  DRAWER_RIGHT,
+  LIQUID_MS,
+  MODAL_BACKDROP,
+  SHEET_BOTTOM,
+  SPRING_LINEAR_SMOOTH,
+  isReducedMotionPreferred
+} from '@/utils/motion'
 
 const props = defineProps<{
   /** 当前展示的队伍编号，null 表示关闭状态 */
@@ -34,6 +46,49 @@ function askAiAboutTeam() {
 
 // ── 抽屉可见性 ──
 const isVisible = computed(() => props.teamNumber !== null)
+const isMobileViewport = useMediaQuery('(max-width: 768px)')
+const drawerPanelRef = ref<HTMLElement | { $el?: HTMLElement } | null>(null)
+let drawerSurfaceAnim: Animation | null = null
+
+function cancelDrawerSurfaceAnim() {
+  if (drawerSurfaceAnim) {
+    drawerSurfaceAnim.cancel()
+    drawerSurfaceAnim = null
+  }
+}
+
+function playDrawerSurfaceTension() {
+  cancelDrawerSurfaceAnim()
+  if (isReducedMotionPreferred()) return
+  const rawRef = drawerPanelRef.value
+  const el = rawRef && '$el' in rawRef ? rawRef.$el : (rawRef as HTMLElement | null)
+  if (!el || typeof el.animate !== 'function') return
+  el.style.transformOrigin = isMobileViewport.value ? 'bottom center' : 'right center'
+  el.style.willChange = 'transform, opacity'
+  const keyframes: Keyframe[] = isMobileViewport.value
+    ? [
+        { transform: 'translate3d(0, 18px, 0) scaleY(1.02)', opacity: 0.88 },
+        { transform: 'translate3d(0, 0px, 0) scaleY(1)', opacity: 1 }
+      ]
+    : [
+        { transform: 'translate3d(20px, 0, 0) scaleX(0.975)', opacity: 0.88 },
+        { transform: 'translate3d(0px, 0, 0) scaleX(1)', opacity: 1 }
+      ]
+  const anim = el.animate(keyframes, {
+    duration: LIQUID_MS.sheet,
+    easing: SPRING_LINEAR_SMOOTH,
+    fill: 'none'
+  })
+  drawerSurfaceAnim = anim
+  void Promise.resolve(anim?.finished)
+    .catch(() => {})
+    .finally(() => {
+      if (drawerSurfaceAnim === anim) {
+        drawerSurfaceAnim = null
+        el.style.removeProperty('will-change')
+      }
+    })
+}
 
 // ── 数据加载（含 AbortController 防竞态，V24）──
 let currentFetchId = 0
@@ -131,33 +186,47 @@ function onGlobalKeyDown(e: KeyboardEvent) {
   }
 }
 
+watch(drawerPanelRef, (node) => {
+  if (node && isVisible.value) {
+    playDrawerSurfaceTension()
+  }
+}, { flush: 'post' })
+
 watch(isVisible, (visible) => {
   if (visible) {
     window.addEventListener('keydown', onGlobalKeyDown)
   } else {
+    cancelDrawerSurfaceAnim()
     window.removeEventListener('keydown', onGlobalKeyDown)
   }
 }, { immediate: true })
 
 onUnmounted(() => {
+  cancelDrawerSurfaceAnim()
   abortCtrl?.abort()
   window.removeEventListener('keydown', onGlobalKeyDown)
 })
 </script>
 
 <template>
-  <!-- V6/V8：常驻 DOM，Transition 保证进退场平滑 -->
   <Teleport to="body">
-    <Transition name="drawer">
-      <div
-        v-show="isVisible"
+    <MotionPresence>
+      <motion.div
+        v-if="isVisible"
+        key="team-drawer-overlay"
         class="drawer-overlay"
+        v-bind="MODAL_BACKDROP"
         @click.self="emit('close')"
         aria-modal="true"
         role="dialog"
         :aria-label="teamNumber ? t('team_drawer.title', { team: teamNumber }) : ''"
       >
-        <div class="team-drawer">
+        <motion.div
+          ref="drawerPanelRef"
+          key="team-drawer-panel"
+          class="team-drawer"
+          v-bind="isMobileViewport ? SHEET_BOTTOM : DRAWER_RIGHT"
+        >
         <!-- 头部 -->
         <div class="drawer-header">
           <div class="drawer-title">
@@ -183,29 +252,54 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 加载中 -->
-        <div v-if="isLoading" class="drawer-loading">
-          <span class="material-icons spinning">sync</span>
-          {{ t('team_drawer.loading') }}
-        </div>
+        <MotionPresence mode="popLayout">
+          <!-- 加载中 -->
+          <motion.div
+            v-if="isLoading"
+            :key="`${teamNumber}-loading`"
+            :initial="BLUR_CROSSFADE.initial"
+            :animate="BLUR_CROSSFADE.animate"
+            :exit="BLUR_CROSSFADE.exit"
+            :transition="BLUR_CROSSFADE.transition"
+            class="drawer-loading"
+          >
+            <span class="material-icons spinning">sync</span>
+            {{ t('team_drawer.loading') }}
+          </motion.div>
 
-        <!-- 无比赛数据兜底（仍可打战术标签进行 Pit Scouting）-->
-        <div v-else-if="!rankInfo && !isLoading" class="drawer-empty">
-          <span class="material-icons">info_outline</span>
-          <p>{{ t('team_drawer.no_data') }}</p>
-          <p class="drawer-hint">{{ t('team_drawer.no_data_hint') }}</p>
-          <div class="tags-section" style="margin-top: 16px; text-align: left; width: 100%;">
-            <h4 class="section-title">{{ t('tags.section_title') }}</h4>
-            <TagPicker
-              v-if="teamNumber !== null"
-              :event-id="eventId"
-              :team-number="teamNumber"
-            />
-          </div>
-        </div>
+          <!-- 无比赛数据兜底（仍可打战术标签进行 Pit Scouting）-->
+          <motion.div
+            v-else-if="!rankInfo && !isLoading"
+            :key="`${teamNumber}-empty`"
+            :initial="BLUR_CROSSFADE.initial"
+            :animate="BLUR_CROSSFADE.animate"
+            :exit="BLUR_CROSSFADE.exit"
+            :transition="BLUR_CROSSFADE.transition"
+            class="drawer-empty"
+          >
+            <span class="material-icons">info_outline</span>
+            <p>{{ t('team_drawer.no_data') }}</p>
+            <p class="drawer-hint">{{ t('team_drawer.no_data_hint') }}</p>
+            <div class="tags-section" style="margin-top: 16px; text-align: left; width: 100%;">
+              <h4 class="section-title">{{ t('tags.section_title') }}</h4>
+              <TagPicker
+                v-if="teamNumber !== null"
+                :event-id="eventId"
+                :team-number="teamNumber"
+              />
+            </div>
+          </motion.div>
 
-        <!-- 主内容 -->
-        <div v-else-if="rankInfo" class="drawer-body">
+          <!-- 主内容 -->
+          <motion.div
+            v-else-if="rankInfo"
+            :key="`${teamNumber}-data`"
+            :initial="BLUR_CROSSFADE.initial"
+            :animate="BLUR_CROSSFADE.animate"
+            :exit="BLUR_CROSSFADE.exit"
+            :transition="BLUR_CROSSFADE.transition"
+            class="drawer-body"
+          >
           <!-- 综合统计卡 -->
           <div class="stat-card">
             <div class="stat-row">
@@ -323,7 +417,8 @@ onUnmounted(() => {
               <p v-if="match.notes" class="match-notes">{{ match.notes }}</p>
             </div>
           </div>
-        </div>
+        </motion.div>
+        </MotionPresence>
 
         <!-- 底部操作 -->
         <div class="drawer-footer">
@@ -332,9 +427,9 @@ onUnmounted(() => {
             {{ t('team_drawer.full_detail') }}
           </button>
         </div>
-      </div>
-      </div>
-    </Transition>
+        </motion.div>
+      </motion.div>
+    </MotionPresence>
   </Teleport>
 </template>
 

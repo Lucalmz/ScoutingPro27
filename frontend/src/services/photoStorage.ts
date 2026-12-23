@@ -60,15 +60,43 @@ export async function uploadPhotoViaWebRtcChunks(
   }
 }
 
-async function uploadPhotoViaRtcOrHttp(eventId: string, key: string, dataUrl: string): Promise<boolean> {
+function isHttpNetworkOrTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { name?: string; message?: string; status?: number }
+  if (typeof e.status === 'number' && e.status >= 400 && e.status < 500) {
+    return false
+  }
+  if (e.name === 'LocalApiTimeoutError' || e.name === 'AbortError') return true
+  const msg = String(e.message || '').toLowerCase()
+  return (
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('static cloud host') ||
+    msg.includes('offline')
+  )
+}
+
+async function uploadPhotoViaRtcOrHttp(
+  eventId: string,
+  key: string,
+  dataUrl: string,
+  skipLanHttp: boolean
+): Promise<{ ok: boolean; httpUnreachable: boolean }> {
+  if (skipLanHttp) {
+    const sent = await uploadPhotoViaWebRtcChunks(eventId, key, dataUrl)
+    return { ok: sent, httpUnreachable: true }
+  }
   try {
     await uploadPitPhoto(eventId, key, dataUrl)
     await markMobilePhotoSynced(key)
-    return true
+    return { ok: true, httpUnreachable: false }
   } catch (httpErr) {
     // HTTP API 失败（如 502 Bad Gateway 或蜂窝网络拦截），无缝回退 WebRTC DataChannel 直传
+    const unreachable = isHttpNetworkOrTimeoutError(httpErr)
     const sent = await uploadPhotoViaWebRtcChunks(eventId, key, dataUrl)
-    return sent
+    return { ok: sent, httpUnreachable: unreachable }
   }
 }
 
@@ -158,10 +186,24 @@ export async function flushOfflinePhotos(eventId: string): Promise<number> {
 
     console.log(`[photoStorage] Flushing ${pending.length} offline photos for event ${eventId}...`)
     let successCount = 0
+    // 为什么首错后或仅走 MQTT 中继时直接跳过局域网 HTTP：
+    // 手机走蜂窝网络通过 TURN/MQTT 协同但连不上电脑局域网 IP 时，若逐张重试 HTTP 会造成 N × 8s 串行超时卡顿；
+    // 熔断后立即切入 WebRTC 分片回传通道。
+    let skipLanHttp = false
+    try {
+      const { useConnectionStore } = await import('@/stores/connection')
+      const rtc = useConnectionStore().rtcService as { isUsingMqttFallbackOnly?: () => boolean } | null
+      if (rtc?.isUsingMqttFallbackOnly?.() === true) {
+        skipLanHttp = true
+      }
+    } catch {}
 
     for (const item of pending) {
-      const ok = await uploadPhotoViaRtcOrHttp(item.eventId, item.key, item.dataUrl)
-      if (ok) {
+      const res = await uploadPhotoViaRtcOrHttp(item.eventId, item.key, item.dataUrl, skipLanHttp)
+      if (res.httpUnreachable) {
+        skipLanHttp = true
+      }
+      if (res.ok) {
         successCount++
       }
     }

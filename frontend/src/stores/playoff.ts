@@ -56,7 +56,7 @@ const VALID_BRACKET_SIZES: readonly BracketSize[] = [4, 6, 8]
 const VALID_ALLIANCE_SIZES: readonly AllianceSize[] = [2, 3]
 const VALID_VIEW_MODES: readonly PlayoffViewMode[] = ['bracket', 'matrix', 'schedule', 'path']
 
-interface PersistedPlayoffState {
+export interface PersistedPlayoffState {
   bracketSize: BracketSize
   allianceSize: AllianceSize
   alliances: PlayoffAlliance[]
@@ -2230,6 +2230,85 @@ export const usePlayoffStore = defineStore('playoff', () => {
     return lines.join('\n')
   }
 
+  function captureSnapshot(eventId?: string): PersistedPlayoffState {
+    const eid = eventId || currentEventId.value
+    if (eid && currentEventId.value !== eid) {
+      loadEventState(eid)
+    }
+    return {
+      bracketSize: bracketSize.value,
+      allianceSize: allianceSize.value,
+      alliances: cloneAlliances(alliances.value),
+      overrides: { ...overrides.value },
+      scenarios: scenarios.value.map((s) => ({
+        ...s,
+        alliances: cloneAlliances(s.alliances),
+        overrides: { ...s.overrides }
+      })),
+      lastOfficialSnapshot: cloneOfficialMatches(lastOfficialSnapshot.value),
+      lastOfficialAlliances: cloneOfficialAlliances(lastOfficialAlliances.value),
+      lastOfficialTeamCount: lastOfficialTeamCount.value,
+      lastOfficialSyncAt: lastOfficialSyncAt.value,
+      cachedOfficialSnapshot: cloneOfficialMatches(cachedOfficialSnapshot.value),
+      cachedOfficialAlliances: cloneOfficialAlliances(cachedOfficialAlliances.value),
+      cachedOfficialTeamCount: cachedOfficialTeamCount.value,
+      cachedOfficialSyncAt: cachedOfficialSyncAt.value,
+      hasCachedUpdate: hasCachedUpdate.value,
+      wasOfflineOrFailed: wasOfflineOrFailed.value,
+      viewMode: viewMode.value,
+      highlightedAlliance: highlightedAlliance.value
+    }
+  }
+
+  function restoreSnapshot(eventId: string, snapshot: PersistedPlayoffState): void {
+    if (!eventId || !snapshot) return
+    registerNetworkListeners()
+    officialSyncSeq += 1
+    currentEventId.value = eventId
+
+    const nextBracketSize: BracketSize = VALID_BRACKET_SIZES.includes(snapshot.bracketSize)
+      ? snapshot.bracketSize
+      : 4
+    const nextAllianceSize: AllianceSize = VALID_ALLIANCE_SIZES.includes(snapshot.allianceSize)
+      ? snapshot.allianceSize
+      : 2
+
+    bracketSize.value = nextBracketSize
+    allianceSize.value = nextAllianceSize
+    alliances.value = normalizeAlliances(snapshot.alliances, nextBracketSize, nextAllianceSize)
+    overrides.value = sanitizeOverrides(snapshot.overrides)
+    scenarios.value = sanitizeScenarios(snapshot.scenarios)
+    viewMode.value = VALID_VIEW_MODES.includes(snapshot.viewMode) ? snapshot.viewMode : 'bracket'
+    highlightedAlliance.value =
+      typeof snapshot.highlightedAlliance === 'number' &&
+      Number.isInteger(snapshot.highlightedAlliance) &&
+      snapshot.highlightedAlliance >= 1 &&
+      snapshot.highlightedAlliance <= nextBracketSize
+        ? snapshot.highlightedAlliance
+        : null
+
+    lastOfficialSnapshot.value = cloneOfficialMatches(filterPlayoffMatches(snapshot.lastOfficialSnapshot))
+    lastOfficialAlliances.value = cloneOfficialAlliances(snapshot.lastOfficialAlliances)
+    lastOfficialTeamCount.value = normalizeTeamCount(snapshot.lastOfficialTeamCount)
+    lastOfficialSyncAt.value = typeof snapshot.lastOfficialSyncAt === 'string' ? snapshot.lastOfficialSyncAt : null
+
+    cachedOfficialSnapshot.value = cloneOfficialMatches(filterPlayoffMatches(snapshot.cachedOfficialSnapshot))
+    cachedOfficialAlliances.value = cloneOfficialAlliances(snapshot.cachedOfficialAlliances)
+    cachedOfficialTeamCount.value = normalizeTeamCount(snapshot.cachedOfficialTeamCount)
+    cachedOfficialSyncAt.value = typeof snapshot.cachedOfficialSyncAt === 'string' ? snapshot.cachedOfficialSyncAt : null
+
+    hasCachedUpdate.value = Boolean(snapshot.hasCachedUpdate)
+    wasOfflineOrFailed.value = Boolean(snapshot.wasOfflineOrFailed)
+    officialSyncStatus.value =
+      lastOfficialSnapshot.value.length > 0 || lastOfficialAlliances.value.length > 0
+        ? (wasOfflineOrFailed.value ? 'offline_cached' : 'live')
+        : 'idle'
+    officialSyncError.value = null
+
+    saveEventState(eventId)
+    scheduleSimulation()
+  }
+
   function resetMemoryState(): void {
     unregisterNetworkListeners()
     officialSyncSeq += 1
@@ -2301,6 +2380,8 @@ export const usePlayoffStore = defineStore('playoff', () => {
     // Actions
     loadEventState,
     saveEventState,
+    captureSnapshot,
+    restoreSnapshot,
     setBracketSize,
     setAllianceSize,
     setAllianceTeam,

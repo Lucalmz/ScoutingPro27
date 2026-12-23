@@ -492,16 +492,16 @@ public class AiSecurityAndIsolationTest {
             assertThat(saveRecovered.code()).isEqualTo(200);
             assertThat(saveRecovered.body().string()).contains("\"hasApiKey\":true");
 
-            // Thread summary preview strips sp27-action JSON fences & falls back to turboActions summary
+            // Thread summary preview normalizes plain text & falls back to [Turbo] summary (legacy sp27-action fences retired)
             String eventId = JsonParser.parseString(client.post("/api/events", "{\"name\":\"Preview Strip Event\"}",
                     b -> b.header("Authorization", "Bearer " + token)).body().string()).getAsJsonObject().get("id").getAsString();
 
             String thread1Payload = """
                     {
-                      "title": "Action + Prose",
+                      "title": "Plain Prose Preview",
                       "messages": [
                         {"id":"u1","role":"user","content":"Ban 111"},
-                        {"id":"a1","role":"assistant","content":"Done banning team.\\n```sp27-action\\n{\\"actions\\":[{\\"type\\":\\"ban_team\\",\\"teamNumber\\":111}]}\\n```"}
+                        {"id":"a1","role":"assistant","content":"Done   banning\\n  team   #111."}
                       ]
                     }
                     """;
@@ -510,13 +510,13 @@ public class AiSecurityAndIsolationTest {
 
             String thread2Payload = """
                     {
-                      "title": "Action Only",
+                      "title": "Tool Action Only",
                       "messages": [
                         {"id":"u2","role":"user","content":"Tag 27570"},
                         {
                           "id":"a2",
                           "role":"assistant",
-                          "content":"```sp27-action\\n{\\"actions\\":[{\\"type\\":\\"add_tag\\",\\"teamNumber\\":27570}]}\\n```",
+                          "content":"",
                           "turboActions":[{"id":"act1","type":"add_tag","status":"success","summary":"Added fast tag to #27570"}]
                         }
                       ]
@@ -529,9 +529,7 @@ public class AiSecurityAndIsolationTest {
                     b -> b.header("Authorization", "Bearer " + token));
             assertThat(listRes.code()).isEqualTo(200);
             String listBody = listRes.body().string();
-            assertThat(listBody).doesNotContain("sp27-action");
-            assertThat(listBody).doesNotContain("ban_team");
-            assertThat(listBody).contains("Done banning team.");
+            assertThat(listBody).contains("Done banning team #111.");
             assertThat(listBody).contains("[Turbo] Added fast tag to #27570");
         });
     }
@@ -698,7 +696,7 @@ public class AiSecurityAndIsolationTest {
                 assertThat(httpErrRes.code()).isEqualTo(200);
                 assertThat(httpErrRes.body().string()).contains("PROBE_HTTP_ERROR");
 
-                // Thread PUT idempotent create, messagesJson/contextConfigJson validation, and unclosed sp27-action preview stripping
+                // Thread PUT idempotent create, messagesJson/contextConfigJson validation, and clean plain-text preview
                 String eventId = JsonParser.parseString(client.post("/api/events", "{\"name\":\"Thread Edge Event\"}",
                         b -> b.header("Authorization", "Bearer " + tokenA)).body().string()).getAsJsonObject().get("id").getAsString();
 
@@ -708,7 +706,7 @@ public class AiSecurityAndIsolationTest {
                 assertThat(client.put("/api/events/" + eventId + "/ai-threads/thr-put-1", "{\"contextConfigJson\":\"[]\"}", b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
 
                 var putCreate = client.put("/api/events/" + eventId + "/ai-threads/thr-put-1",
-                        "{\"title\":\"PUT Thread\",\"messagesJson\":\"[{\\\"role\\\":\\\"assistant\\\",\\\"content\\\":\\\"Partial reply\\\\n```sp27-action\\\\n{\\\\\\\"actions\\\\\\\":[]\\\"}]\",\"contextConfigJson\":\"{\\\"enabled\\\":false}\"}",
+                        "{\"title\":\"PUT Thread\",\"messagesJson\":\"[{\\\"role\\\":\\\"assistant\\\",\\\"content\\\":\\\"Partial   reply   summary\\\"}]\",\"contextConfigJson\":\"{\\\"enabled\\\":false}\"}",
                         b -> b.header("Authorization", "Bearer " + tokenA));
                 assertThat(putCreate.code()).isEqualTo(200);
                 assertThat(JsonParser.parseString(putCreate.body().string()).getAsJsonObject().getAsJsonObject("contextConfig").get("enabled").getAsBoolean()).isFalse();
@@ -716,10 +714,48 @@ public class AiSecurityAndIsolationTest {
                 var summaries = client.get("/api/events/" + eventId + "/ai-threads", b -> b.header("Authorization", "Bearer " + tokenA));
                 assertThat(summaries.code()).isEqualTo(200);
                 String sumStr = summaries.body().string();
-                assertThat(sumStr).contains("Partial reply").doesNotContain("sp27-action");
+                assertThat(sumStr).contains("Partial reply summary");
 
                 assertThat(client.delete("/api/events/" + eventId + "/ai-threads/missing", null, b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(404);
                 assertThat(client.get("/api/events/" + eventId + "/ai-threads/missing", b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(404);
+
+                // Regression: resolveProfileForChat MUST NOT fall back to `provider` when `profileId` is given and missing
+                var noFallbackChat = client.post("/api/ai/chat",
+                        "{\"profileId\":\"prof-deleted-missing\",\"provider\":\"OPENAI\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA));
+                assertThat(noFallbackChat.code()).isEqualTo(400);
+                assertThat(noFallbackChat.body().string()).contains("prof-deleted-missing");
+
+                var noFallbackStream = client.post("/api/ai/chat/stream",
+                        "{\"profileId\":\"prof-deleted-missing\",\"provider\":\"OPENAI\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA));
+                assertThat(noFallbackStream.code()).isEqualTo(400);
+
+                // Strict validation for tools, toolChoice, staticSystemPrefix, dynamicContext, toolCalls, toolCallId, toolName, thinkingSignature -> 400 (never 500)
+                assertThat(client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + localId + "\",\"tools\":\"not-array\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
+                assertThat(client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + localId + "\",\"tools\":[{\"name\":\"bad name!\",\"description\":\"d\"}],\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
+                assertThat(client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + localId + "\",\"toolChoice\":\"bogus\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
+                assertThat(client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + localId + "\",\"staticSystemPrefix\":{},\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
+                assertThat(client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + localId + "\",\"dynamicContext\":[],\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
+                assertThat(client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + localId + "\",\"messages\":[{\"role\":\"tool\",\"content\":\"ok\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
+                assertThat(client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + localId + "\",\"messages\":[{\"role\":\"assistant\",\"toolCalls\":\"bad\"}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
+                assertThat(client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + localId + "\",\"messages\":[{\"role\":\"assistant\",\"thinkingSignature\":[]}]}",
+                        b -> b.header("Authorization", "Bearer " + tokenA)).code()).isEqualTo(400);
             });
         } finally {
             mockServer.stop(0);

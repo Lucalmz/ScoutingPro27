@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import DynamicFieldsRenderer from '../components/customFields/DynamicFieldsRenderer.vue'
@@ -530,9 +531,19 @@ describe('DynamicFieldsRenderer.vue', () => {
     await triBtns[2]!.trigger('click')
     expect(wrapper.emitted('update:modelValue')?.[0][0]).toMatchObject({ tri_bool: false })
 
-    expect(wrapper.find('.dynamic-select-dropdown').exists()).toBe(true)
+    expect(wrapper.find('select').exists()).toBe(false)
+    const dropTrigger = wrapper.find('button.dynamic-select-dropdown')
+    expect(dropTrigger.exists()).toBe(true)
     expect(wrapper.find('.formula-result-value').text()).toBe('14')
     expect(wrapper.find('.formula-error-badge.is-cycle').exists()).toBe(true)
+
+    await dropTrigger.trigger('click')
+    await nextTick()
+    const clearOpt = wrapper.find('[role="listbox"] [role="option"][data-value=""]')
+    expect(clearOpt.exists()).toBe(true)
+    await clearOpt.trigger('click')
+    await nextTick()
+    expect(wrapper.emitted('update:modelValue')?.slice(-1)[0]?.[0]).toMatchObject({ def_tier: null })
   })
 
   it('rejects trailing non-numeric characters in onNumberInput and isolates cross-target formula previews', async () => {

@@ -453,7 +453,7 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
     await pSend1
     expect(aiStore.isAnyStreaming).toBe(false)
 
-    // exportThreadToMarkdown strips sp27-action, includes reasoning & turboActions, and revokes object URL
+    // exportThreadToMarkdown includes reasoning & turboActions and revokes object URL
     let capturedBlobText = ''
     const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((b: any) => {
       void b.text?.().then((t: string) => {
@@ -477,7 +477,7 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
           role: 'assistant',
           modelName: 'gpt-4o',
           reasoning: 'Thinking steps',
-          content: 'Tag added.\n\n```sp27-action\n{"actions":[{"type":"add_tag"}]}\n```',
+          content: 'Tag added.',
           turboActions: [{ id: 'ta1', type: 'add_tag', status: 'success', summary: 'Added tag', detail: 'green' }]
         }
       ],
@@ -493,7 +493,6 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
     expect(clickSpy).toHaveBeenCalled()
     expect(revokeSpy).toHaveBeenCalledWith('blob:mock-md')
     expect(capturedBlobText).toContain('Tag added.')
-    expect(capturedBlobText).not.toContain('sp27-action')
     expect(capturedBlobText).toContain('<details><summary>Reasoning</summary>')
     expect(capturedBlobText).toContain('[success] Added tag — green')
   })
@@ -685,12 +684,7 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
     const aiStore = useAiStore()
     aiStore.setAiMode('turbo')
 
-    const sseBody = [
-      `data: ${JSON.stringify({ text: 'Added fast-cycle tag for #12345.\n\n```sp27-action\n{"actions":[{"type":"add_tag","teamNumber":12345,"tag":"ai-fast-cycle","color":"green"}]}\n```' })}\n\n`,
-      `data: ${JSON.stringify({ usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 } })}\n\n`,
-      'data: [DONE]\n\n'
-    ]
-
+    let streamStep = 0
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
@@ -711,7 +705,27 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
           )
         }
         if (url === '/api/ai/chat/stream' && init?.method === 'POST') {
-          return makeSseResponse(sseBody)
+          streamStep++
+          if (streamStep === 1) {
+            return makeSseResponse([
+              `data: ${JSON.stringify({
+                tool_calls: [
+                  {
+                    id: 'call_tag_1',
+                    name: 'add_tag',
+                    arguments: JSON.stringify({ teamNumber: 12345, tag: 'ai-fast-cycle', color: 'green' })
+                  }
+                ]
+              })}\n\n`,
+              `data: ${JSON.stringify({ usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 } })}\n\n`,
+              'data: [DONE]\n\n'
+            ])
+          }
+          return makeSseResponse([
+            `data: ${JSON.stringify({ text: 'Added fast-cycle tag for #12345.' })}\n\n`,
+            `data: ${JSON.stringify({ usage: { promptTokens: 15, completionTokens: 6, totalTokens: 21 } })}\n\n`,
+            'data: [DONE]\n\n'
+          ])
         }
         if (url === '/api/events/evt-reactive/teams/12345/tags' && init?.method === 'POST') {
           return new Response(
@@ -795,5 +809,30 @@ describe('AI Store Profiles, Threads, Streaming, Export, Personas & KeyMatcher',
     expect(isProxy(refetched)).toBe(true)
 
     scope.stop()
+  })
+
+  it('keeps buildStaticSystemPrefix cache-stable across data mutations and separates buildDynamicEventContext', async () => {
+    const { buildStaticSystemPrefix, buildDynamicEventContext } = await import('@/components/ai/personas')
+
+    const prefix1 = buildStaticSystemPrefix({
+      personaId: 'strategist',
+      profileSystemPrompt: '',
+      aiMode: 'turbo',
+      isHost: true,
+      locale: 'en'
+    })
+    const prefix2 = buildStaticSystemPrefix({
+      personaId: 'strategist',
+      profileSystemPrompt: '',
+      aiMode: 'turbo',
+      isHost: true,
+      locale: 'en'
+    })
+    expect(prefix1).toBe(prefix2)
+    expect(prefix1).not.toContain('sp27-action')
+    expect(prefix1).not.toContain('Total Active Records')
+
+    const dyn = buildDynamicEventContext({ dataContext: '=== CURRENT FTC EVENT SCOUTING DATA ===\nMatch 1' })
+    expect(dyn).toContain('Match 1')
   })
 })

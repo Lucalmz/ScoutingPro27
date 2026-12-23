@@ -25,10 +25,12 @@ import {
 } from '@/utils/analytics/playoffAsyncRunner'
 import { buildContextPreviewStats, buildEventDataContext } from '@/components/ai/contextBuilder'
 import {
-  buildTurboEditableEntitySnapshot,
-  buildTurboSystemPromptSection,
-  executeTurboActions
+  classifyToolBatch,
+  executeReadTool,
+  executeTurboActions,
+  getToolsForMode
 } from '@/components/ai/turboAgent'
+import { buildStaticSystemPrefix } from '@/components/ai/personas'
 import AiContextRibbon from '@/components/ai/workspace/AiContextRibbon.vue'
 import AiCopilotWorkspace from '@/components/ai/AiCopilotWorkspace.vue'
 import type {
@@ -686,14 +688,15 @@ describe('Playoff Async Runner, Store Sync/Persistence, Context Builder & Turbo 
       // Context badge reflects non-zero tokens from Playoff snapshot even with 0T/0M
       expect(ws.find('.token-meter').text()).not.toContain('~0 tok')
 
-      // Send a message -> systemPrompt contains both [Playoff Bracket & Simulation Snapshot] and [Playoff Sandbox State]
+      // Send a message -> dynamicContext contains [Playoff Bracket & Simulation Snapshot], staticSystemPrefix is cache-stable, tools are attached
       await ws.find('textarea').setValue('Analyze Alliance 1')
       await ws.find('.btn-send-stop').trigger('click')
       await flushPromises()
 
-      expect(capturedStreamBody?.systemPrompt).toContain('[Playoff Bracket & Simulation Snapshot]')
-      expect(capturedStreamBody?.systemPrompt).toContain('A1: #27570, #19600')
-      expect(capturedStreamBody?.systemPrompt).toContain('Playoff Sandbox State:')
+      expect(capturedStreamBody?.dynamicContext).toContain('[Playoff Bracket & Simulation Snapshot]')
+      expect(capturedStreamBody?.dynamicContext).toContain('A1: #27570, #19600')
+      expect(capturedStreamBody?.staticSystemPrefix).not.toContain('A1: #27570, #19600')
+      expect(capturedStreamBody?.tools?.some((t: any) => t.name === 'playoff_set_alliance')).toBe(true)
 
       // Team chip click while route.query.tab === 'playoff' preserves fromTab: 'playoff'
       const navStore = useNavigationStore()
@@ -780,42 +783,45 @@ describe('Playoff Async Runner, Store Sync/Persistence, Context Builder & Turbo 
       // Verify invalid inputs & auto-pick / auto-seed attempts return status: 'error'
       const focusBeforeErr = playoffStore.focusTabSignal
       const alliancesBeforeErr = JSON.stringify(playoffStore.alliances)
-      const invalidRes = await executeTurboActions({
-        eventId: 'evt-turbo-ply',
-        userId: 'u-scout-nonhost',
-        username: 'scout_bob',
-        isHost: false,
-        locale: 'en',
-        actions: [
-          { type: 'playoff_configure' },
-          { type: 'playoff_configure', bracketSize: 16 },
-          { type: 'playoff_configure', allianceSize: 5 },
-          { type: 'playoff_set_alliance', allianceNumber: 1, teams: [] },
-          { type: 'playoff_set_alliance', allianceNumber: 1 },
-          { type: 'playoff_set_alliance', allianceNumber: 1, teams: [27570, 19600], autoPick: true },
-          { type: 'playoff_set_alliance', allianceNumber: 1, teams: ['27570' as any] },
-          { type: 'playoff_set_alliance', allianceNumber: 1, teams: [-5, 100] },
-          { type: 'playoff_set_alliance', allianceNumber: 1, teams: [27570, 27570] },
-          { type: 'playoff_set_alliance', allianceNumber: 9, teams: [27570] },
-          { type: 'playoff_set_alliance', allianceNumber: 1, teams: [27570, 19600], starterIndices: [0, 2] },
-          { type: 'playoff_set_match_winner', matchId: 'M99', winner: 'red' },
-          { type: 'playoff_set_match_winner', matchId: 'M1', winner: 'purple' },
-          { type: 'playoff_set_match_winner', matchId: 'M1' },
-          { type: 'playoff_switch_view', viewMode: 'invalid_view' },
-          { type: 'playoff_switch_view', viewMode: 'bracket', highlightedAlliance: 99 },
-          { type: 'playoff_save_scenario', name: '   ' }
-        ]
-      })
-
-      expect(invalidRes).toHaveLength(17)
-      expect(invalidRes.every(r => r.status === 'error')).toBe(true)
+      const invalidActions = [
+        { type: 'playoff_configure' },
+        { type: 'playoff_configure', bracketSize: 16 },
+        { type: 'playoff_configure', allianceSize: 5 },
+        { type: 'playoff_set_alliance', allianceNumber: 1, teams: [] },
+        { type: 'playoff_set_alliance', allianceNumber: 1 },
+        { type: 'playoff_set_alliance', allianceNumber: 1, teams: [27570, 19600], autoPick: true },
+        { type: 'playoff_set_alliance', allianceNumber: 1, teams: ['27570' as any] },
+        { type: 'playoff_set_alliance', allianceNumber: 1, teams: [-5, 100] },
+        { type: 'playoff_set_alliance', allianceNumber: 1, teams: [27570, 27570] },
+        { type: 'playoff_set_alliance', allianceNumber: 9, teams: [27570] },
+        { type: 'playoff_set_alliance', allianceNumber: 1, teams: [27570, 19600], starterIndices: [0, 2] },
+        { type: 'playoff_set_match_winner', matchId: 'M99', winner: 'red' },
+        { type: 'playoff_set_match_winner', matchId: 'M1', winner: 'purple' },
+        { type: 'playoff_set_match_winner', matchId: 'M1' },
+        { type: 'playoff_switch_view', viewMode: 'invalid_view' },
+        { type: 'playoff_switch_view', viewMode: 'bracket', highlightedAlliance: 99 },
+        { type: 'playoff_save_scenario', name: '   ' }
+      ]
+      for (const act of invalidActions) {
+        const resSingle = await executeTurboActions({
+          eventId: 'evt-turbo-ply',
+          userId: 'u-scout-nonhost',
+          username: 'scout_bob',
+          isHost: false,
+          locale: 'en',
+          actions: [act]
+        })
+        expect(resSingle[0]?.status).toBe('error')
+      }
       expect(JSON.stringify(playoffStore.alliances)).toBe(alliancesBeforeErr)
       expect(playoffStore.focusTabSignal).toBe(focusBeforeErr)
     })
 
-    it('documents all 7 playoff_* actions with anti-auto-pick rules in prompts and includes Playoff nodes in entity snapshot', () => {
-      const enPrompt = buildTurboSystemPromptSection({ username: 'bob', userId: 'u1', isHost: false, locale: 'en' })
-      const zhPrompt = buildTurboSystemPromptSection({ username: 'bob', userId: 'u1', isHost: false, locale: 'zh' })
+    it('documents all 7 playoff_* tools with anti-auto-pick rules in tool schemas/prompts and returns M1..M15 nodes via get_playoff_state', () => {
+      const enPrompt = buildStaticSystemPrefix({ personaId: 'strategist', aiMode: 'turbo', isHost: false, locale: 'en' })
+      const zhPrompt = buildStaticSystemPrefix({ personaId: 'strategist', aiMode: 'turbo', isHost: false, locale: 'zh' })
+      const enTools = getToolsForMode('turbo', false, 'en')
+      const zhTools = getToolsForMode('turbo', false, 'zh')
 
       for (const actionName of [
         'playoff_configure',
@@ -826,8 +832,8 @@ describe('Playoff Async Runner, Store Sync/Persistence, Context Builder & Turbo 
         'playoff_switch_view',
         'playoff_save_scenario'
       ]) {
-        expect(enPrompt).toContain(actionName)
-        expect(zhPrompt).toContain(actionName)
+        expect(enTools.some(t => t.name === actionName)).toBe(true)
+        expect(zhTools.some(t => t.name === actionName)).toBe(true)
       }
       expect(enPrompt).toContain('NEVER auto-pick')
       expect(zhPrompt).toContain('自动选联盟')
@@ -839,48 +845,41 @@ describe('Playoff Async Runner, Store Sync/Persistence, Context Builder & Turbo 
       playoffStore.setAllianceRoster(1, [101, 102])
       playoffStore.setAllianceRoster(8, [801, 802])
 
-      const snap = buildTurboEditableEntitySnapshot({
-        userId: 'u1',
-        records: [],
-        customFields: [],
-        schedules: [],
-        assignments: {},
-        tags: [],
-        bannedTeams: [],
-        playoff: {
-          bracketSize: playoffStore.bracketSize,
-          allianceSize: playoffStore.allianceSize,
-          alliances: playoffStore.alliances,
-          overrides: playoffStore.overrides,
-          officialSyncStatus: playoffStore.officialSyncStatus,
-          projections: playoffStore.projections,
-          viewMode: playoffStore.viewMode,
-          highlightedAlliance: playoffStore.highlightedAlliance,
-          scenarios: [{ id: 's1', name: 'Test```Plan' }]
-        }
-      })
-
-      expect(snap).toContain('Playoff Sandbox State:')
-      expect(snap).toContain('8-Alliance, 2-Robot')
-      expect(snap).toContain('M1 (')
-      expect(snap).toContain('M15 (')
-      expect(snap).not.toContain('```')
+      const stateRes = executeReadTool({ eventId: 'evt-snap', name: 'get_playoff_state', args: {} })
+      expect(stateRes.ok).toBe(true)
+      const data = stateRes.data as any
+      expect(data.bracketSize).toBe(8)
+      expect(data.allianceSize).toBe(2)
+      expect(data.projections.some((p: any) => p.matchId === 'M1')).toBe(true)
+      expect(data.projections.some((p: any) => p.matchId === 'M15')).toBe(true)
     })
 
-    it('strictly blocks sp27-action execution in Ask mode while allowing non-host Playoff execution in Turbo mode', async () => {
+    it('blocks playoff_* execution in Ask mode, supports chained ReAct workflow & playoff.restoreSnapshot Undo in Turbo mode', async () => {
       const userStore = useUserStore()
       userStore.$patch({ user: { id: 'u-scout-2', username: 'scout_amy', token: 'jwt-amy' } })
 
       const eventStore = useEventStore()
-      eventStore.setCurrentEvent(makeEvent({ id: 'evt-iso-mode', hostId: 'different-host' }))
+      eventStore.setCurrentEvent(makeEvent({ id: 'evt-iso-mode', hostId: 'different-host', ftcYear: 2026, ftcEventCode: 'ISOCMP' }))
       expect(eventStore.isHost).toBe(false)
+
+      vi.spyOn(api, 'fetchFtcMatches').mockResolvedValueOnce([
+        makeOfficialMatch({
+          matchNum: 1,
+          tournamentLevel: 'PLAYOFF',
+          series: 1,
+          redTeams: [27570, 19600],
+          blueTeams: [11111, 22222],
+          scores: { red: 150, blue: 100 }
+        })
+      ])
+      vi.spyOn(api, 'isStaticCloudHost').mockReturnValue(false)
 
       const aiStore = useAiStore()
       const playoffStore = usePlayoffStore()
       playoffStore.loadEventState('evt-iso-mode')
 
-      const actionSse =
-        'Sure, updating bracket.\n\n```sp27-action\n{"actions":[{"type":"playoff_configure","bracketSize":6,"allianceSize":2},{"type":"playoff_set_alliance","allianceNumber":1,"teams":[27570,19600]}]}\n```'
+      let modeCase: 'ask' | 'turbo_chain' | 'clear_confirm' = 'ask'
+      let step = 0
 
       vi.stubGlobal(
         'fetch',
@@ -915,7 +914,53 @@ describe('Playoff Async Runner, Store Sync/Persistence, Context Builder & Turbo 
             )
           }
           if (url === '/api/ai/chat/stream') {
-            return makeSseResponse([`data: ${JSON.stringify({ text: actionSse })}\n\ndata: [DONE]\n\n`])
+            step++
+            if (modeCase === 'ask') {
+              if (step === 1) {
+                return makeSseResponse([
+                  `data: ${JSON.stringify({
+                    tool_calls: [{ id: 'c_ask_ply', name: 'playoff_configure', arguments: '{"bracketSize":6,"allianceSize":2}' }]
+                  })}\n\n`,
+                  'data: [DONE]\n\n'
+                ])
+              }
+              return makeSseResponse(['data: {"text":"Ask mode is read-only."}\n\ndata: [DONE]\n\n'])
+            }
+            if (modeCase === 'turbo_chain') {
+              // Step 1: playoff_sync_official
+              if (step === 1) {
+                return makeSseResponse([
+                  `data: ${JSON.stringify({
+                    tool_calls: [{ id: 'c_sync', name: 'playoff_sync_official', arguments: '{}' }]
+                  })}\n\n`,
+                  'data: [DONE]\n\n'
+                ])
+              }
+              // Step 2: inspect + configure & set alliance + save scenario
+              if (step === 2) {
+                return makeSseResponse([
+                  `data: ${JSON.stringify({
+                    tool_calls: [
+                      { id: 'c_cfg', name: 'playoff_configure', arguments: '{"bracketSize":6,"allianceSize":2}' },
+                      { id: 'c_a1', name: 'playoff_set_alliance', arguments: '{"allianceNumber":1,"teams":[27570,19600]}' },
+                      { id: 'c_scn', name: 'playoff_save_scenario', arguments: '{"name":"Synced Chalk"}' }
+                    ]
+                  })}\n\n`,
+                  'data: [DONE]\n\n'
+                ])
+              }
+              return makeSseResponse(['data: {"text":"Synced official results and saved Synced Chalk scenario."}\n\ndata: [DONE]\n\n'])
+            }
+            // clear_confirm
+            if (step === 1) {
+              return makeSseResponse([
+                `data: ${JSON.stringify({
+                  tool_calls: [{ id: 'c_clr', name: 'playoff_clear_overrides', arguments: '{}' }]
+                })}\n\n`,
+                'data: [DONE]\n\n'
+              ])
+            }
+            return makeSseResponse(['data: {"text":"Overrides cleared."}\n\ndata: [DONE]\n\n'])
           }
           return new Response(JSON.stringify({ id: 'th-iso' }), { status: 200 })
         })
@@ -924,31 +969,55 @@ describe('Playoff Async Runner, Store Sync/Persistence, Context Builder & Turbo 
       await aiStore.fetchProfiles()
       await aiStore.createThread('evt-iso-mode')
 
-      // 1. Ask mode: strictly read-only, never executes playoff_* actions
+      // 1. Ask mode: strictly read-only, rejects playoff_* tool_calls
+      modeCase = 'ask'
+      step = 0
       aiStore.setAiMode('ask')
       await aiStore.sendChatMessage({
         eventId: 'evt-iso-mode',
-        prompt: 'Set 6 alliances and put 27570, 19600 in A1',
+        prompt: 'Set 6 alliances',
         effectiveSystemPrompt: 'sys'
       })
       expect(playoffStore.bracketSize).toBe(4)
-      expect(playoffStore.alliances[0]?.teams).toEqual([null, null])
-      const askReply = aiStore.getActiveThread('evt-iso-mode')?.messages.at(-1)
-      expect(askReply?.turboActions).toBeUndefined()
-      expect(askReply?.content).toBe('Sure, updating bracket.')
 
-      // 2. Turbo mode: even as non-host scout, executes playoff_* actions cleanly
+      // 2. Turbo chained ReAct workflow: playoff_sync_official -> playoff_configure + set_alliance + save_scenario
+      modeCase = 'turbo_chain'
+      step = 0
       aiStore.setAiMode('turbo')
       await aiStore.sendChatMessage({
         eventId: 'evt-iso-mode',
-        prompt: 'Set 6 alliances and put 27570, 19600 in A1',
+        prompt: 'Sync official results, set A1=[27570,19600], and save scenario',
         effectiveSystemPrompt: 'sys'
       })
       expect(playoffStore.bracketSize).toBe(6)
       expect(playoffStore.alliances[0]?.teams).toEqual([27570, 19600])
-      const turboReply = aiStore.getActiveThread('evt-iso-mode')?.messages.at(-1)
-      expect(turboReply?.turboActions).toHaveLength(2)
-      expect(turboReply?.turboActions?.every(a => a.status === 'success')).toBe(true)
+      expect(playoffStore.scenarios.map(s => s.name)).toEqual(['Synced Chalk'])
+      const chainReply = aiStore.getActiveThread('evt-iso-mode')?.messages.at(-1)!
+      expect(chainReply.undoAvailable).toBe(true)
+
+      // Undo entire chained turn via playoff.restoreSnapshot
+      await aiStore.undoTurboTurn({ eventId: 'evt-iso-mode', messageId: chainReply.id })
+      expect(playoffStore.bracketSize).toBe(4)
+      expect(playoffStore.alliances[0]?.teams).toEqual([null, null])
+      expect(playoffStore.scenarios).toHaveLength(0)
+
+      // 3. playoff_clear_overrides requires confirmation gate
+      expect(classifyToolBatch([{ callId: 'x', name: 'playoff_clear_overrides', arguments: {} }]).reason).toBe('destructive')
+      playoffStore.setAllianceRoster(1, [27570, 19600])
+      playoffStore.setAllianceRoster(4, [11111, 22222])
+      playoffStore.setMatchOverride('M1', 'red')
+      modeCase = 'clear_confirm'
+      step = 0
+      await aiStore.sendChatMessage({
+        eventId: 'evt-iso-mode',
+        prompt: 'Clear overrides',
+        effectiveSystemPrompt: 'sys'
+      })
+      const clearMsg = aiStore.getActiveThread('evt-iso-mode')?.messages.at(-1)!
+      expect(clearMsg.pendingConfirmation?.status).toBe('pending')
+      expect(playoffStore.overrides.M1).toBe('red')
+      await aiStore.confirmPendingToolTurn({ eventId: 'evt-iso-mode', messageId: clearMsg.id })
+      expect(playoffStore.overrides).toEqual({})
     })
 
     it('returns status: error when playoff_set_match_winner targets a skipped or unplayable Bracket Reset', async () => {

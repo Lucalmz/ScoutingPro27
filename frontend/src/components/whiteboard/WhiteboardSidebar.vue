@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { motion, LayoutGroup } from 'motion-v'
 import { useRecordStore } from '@/stores/records'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useNavigationStore } from '@/stores/navigation'
@@ -10,6 +11,9 @@ import { parseScoutRawData } from '@/utils/analytics/rankings'
 import { aggregateTeamPredictCycleStats } from '@/utils/analytics/predictCycleTime'
 import { sortRecordsChronologically, formatMatchBadge, getRecordMatchSeries, getRecordTournamentLevel } from '@/utils/tournament'
 import TagPicker from '@/components/common/TagPicker.vue'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
+import { BLUR_CROSSFADE, SPRING_SNAPPY } from '@/utils/motion'
 import type { StationType, ScoutingRecord, PitScoutingRecord, RankingRow, BragInfo } from '@/types'
 import {
   STATION_LIST,
@@ -43,6 +47,14 @@ const navStore = useNavigationStore()
 
 const safeT = (key: string, fallback: string) =>
   typeof te === 'function' && te(key) ? t(key) : fallback
+
+const tacticalRoleOptions = computed<LiquidSelectOption<TacticalRole>[]>(() => [
+  { value: 'none', label: t('whiteboard.role_none') },
+  { value: 'scorer', label: t('whiteboard.role_scorer') },
+  { value: 'cycler', label: t('whiteboard.role_cycler') },
+  { value: 'defense', label: t('whiteboard.role_defense') },
+  { value: 'support', label: t('whiteboard.role_support') }
+])
 
 export interface StationTeamIntel {
   station: StationType
@@ -337,30 +349,46 @@ function openFullTeamPage(teamNumber: number) {
   <aside class="wb-sidebar" data-testid="whiteboard-sidebar">
     <!-- 顶部模式切换栏 -->
     <div class="wb-sidebar-header">
-      <div class="wb-mode-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="mode === 'overview'"
-          class="wb-mode-tab"
-          :class="{ active: mode === 'overview' }"
-          @click="emit('update:mode', 'overview')"
-        >
-          <span class="material-icons" aria-hidden="true" style="font-size: 16px;">grid_view</span>
-          <span>{{ t('whiteboard.sidebar_mode_overview') }}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="mode === 'detail'"
-          class="wb-mode-tab"
-          :class="{ active: mode === 'detail' }"
-          @click="emit('update:mode', 'detail')"
-        >
-          <span class="material-icons" aria-hidden="true" style="font-size: 16px;">analytics</span>
-          <span>{{ t('whiteboard.sidebar_mode_detail') }}</span>
-        </button>
-      </div>
+      <LayoutGroup id="wb-sidebar-mode">
+        <div class="wb-mode-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="mode === 'overview'"
+            class="wb-mode-tab"
+            :class="{ active: mode === 'overview' }"
+            @click="emit('update:mode', 'overview')"
+          >
+            <motion.span
+              v-if="mode === 'overview'"
+              layout-id="wb-sidebar-mode-pill"
+              :transition="SPRING_SNAPPY"
+              class="wb-mode-active-bg"
+              aria-hidden="true"
+            />
+            <span class="material-icons wb-mode-tab-content" aria-hidden="true" style="font-size: 16px;">grid_view</span>
+            <span class="wb-mode-tab-content">{{ t('whiteboard.sidebar_mode_overview') }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="mode === 'detail'"
+            class="wb-mode-tab"
+            :class="{ active: mode === 'detail' }"
+            @click="emit('update:mode', 'detail')"
+          >
+            <motion.span
+              v-if="mode === 'detail'"
+              layout-id="wb-sidebar-mode-pill"
+              :transition="SPRING_SNAPPY"
+              class="wb-mode-active-bg"
+              aria-hidden="true"
+            />
+            <span class="material-icons wb-mode-tab-content" aria-hidden="true" style="font-size: 16px;">analytics</span>
+            <span class="wb-mode-tab-content">{{ t('whiteboard.sidebar_mode_detail') }}</span>
+          </button>
+        </div>
+      </LayoutGroup>
     </div>
 
     <!-- 联盟预测比分横幅 (常驻展示) -->
@@ -383,8 +411,14 @@ function openFullTeamPage(teamNumber: number) {
         </div>
       </div>
       <div class="wb-pred-bar" :title="`${alliancePrediction.redShare}% : ${alliancePrediction.blueShare}%`">
-        <div class="wb-pred-fill red" :style="{ width: `${alliancePrediction.redShare}%` }"></div>
-        <div class="wb-pred-fill blue" :style="{ width: `${alliancePrediction.blueShare}%` }"></div>
+        <div
+          class="wb-pred-fill red"
+          :style="{ transform: `scaleX(${Math.max(0, Math.min(100, alliancePrediction.redShare)) / 100})` }"
+        ></div>
+        <div
+          class="wb-pred-fill blue"
+          :style="{ transform: `scaleX(${Math.max(0, Math.min(100, alliancePrediction.blueShare)) / 100})` }"
+        ></div>
       </div>
       <!-- BIOBUZZ Swarm RP (>=16 机动/停泊阈值) 与联盟 8 Nectar 预算 -->
       <div class="wb-rp-strip" data-testid="wb-swarm-rp-strip">
@@ -417,8 +451,16 @@ function openFullTeamPage(teamNumber: number) {
       </div>
     </div>
 
-    <!-- 模式一：四队同屏对阵总览 -->
-    <div v-if="mode === 'overview'" class="wb-sidebar-scroll">
+    <!-- Why: position: relative stage gives popLayout a bounded scroll container without animating sidebar flex width -->
+    <div class="wb-sidebar-stage">
+      <MotionPresence mode="popLayout">
+        <!-- 模式一：四队同屏对阵总览 -->
+        <motion.div
+          v-if="mode === 'overview'"
+          key="overview"
+          class="wb-sidebar-scroll"
+          v-bind="BLUR_CROSSFADE"
+        >
       <div class="wb-station-cards">
         <div
           v-for="st in STATION_LIST"
@@ -522,17 +564,14 @@ function openFullTeamPage(teamNumber: number) {
           <!-- 战术角色指派下拉 -->
           <div class="wb-role-row" @click.stop>
             <span class="wb-role-lbl">{{ t('whiteboard.role_label') }}:</span>
-            <select
+            <LiquidSelect
               class="wb-role-select"
-              :value="stationsIntel[st].role"
-              @change="emit('updateRole', { station: st, role: ($event.target as HTMLSelectElement).value as TacticalRole })"
-            >
-              <option value="none">{{ t('whiteboard.role_none') }}</option>
-              <option value="scorer">{{ t('whiteboard.role_scorer') }}</option>
-              <option value="cycler">{{ t('whiteboard.role_cycler') }}</option>
-              <option value="defense">{{ t('whiteboard.role_defense') }}</option>
-              <option value="support">{{ t('whiteboard.role_support') }}</option>
-            </select>
+              size="xs"
+              :model-value="stationsIntel[st].role"
+              :options="tacticalRoleOptions"
+              :aria-label="t('whiteboard.role_label')"
+              @change="emit('updateRole', { station: st, role: $event })"
+            />
           </div>
         </div>
       </div>
@@ -551,10 +590,16 @@ function openFullTeamPage(teamNumber: number) {
           @input="emit('updateNotes', ($event.target as HTMLTextAreaElement).value)"
         ></textarea>
       </div>
-    </div>
+        </motion.div>
 
-    <!-- 模式二：单队深度情报直览 -->
-    <div v-else class="wb-sidebar-scroll" data-testid="wb-detail-panel">
+        <!-- 模式二：单队深度情报直览 -->
+        <motion.div
+          v-else
+          key="detail"
+          class="wb-sidebar-scroll"
+          data-testid="wb-detail-panel"
+          v-bind="BLUR_CROSSFADE"
+        >
       <!-- 顶部四工位快速切换胶囊 -->
       <div class="wb-station-switcher">
         <button
@@ -769,6 +814,8 @@ function openFullTeamPage(teamNumber: number) {
           {{ t('whiteboard.no_match_records') }}
         </div>
       </div>
+        </motion.div>
+      </MotionPresence>
     </div>
   </aside>
 </template>
@@ -802,6 +849,7 @@ function openFullTeamPage(teamNumber: number) {
 }
 
 .wb-mode-tab {
+  position: relative;
   min-block-size: 32px;
   border: none;
   border-radius: 6px;
@@ -814,13 +862,34 @@ function openFullTeamPage(teamNumber: number) {
   justify-content: center;
   gap: 5px;
   cursor: pointer;
-  transition: all var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.wb-mode-tab:active {
+  transform: scale(0.97);
 }
 
 .wb-mode-tab.active {
-  background: var(--surface-elevated);
+  background: transparent;
   color: var(--primary);
+  box-shadow: none;
+}
+
+.wb-mode-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface-elevated);
   box-shadow: var(--shadow-1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.wb-mode-tab-content {
+  position: relative;
+  z-index: 1;
 }
 
 .wb-prediction-card {
@@ -882,27 +951,34 @@ function openFullTeamPage(teamNumber: number) {
 }
 
 .wb-pred-bar {
+  position: relative;
   height: 6px;
   border-radius: 999px;
   overflow: hidden;
-  display: flex;
   background: var(--surface-hover);
 }
 
+.wb-pred-fill {
+  position: absolute;
+  inset: 0;
+}
+
 .wb-pred-fill.red {
+  transform-origin: left center;
   background: linear-gradient(90deg, var(--alliance-red-fill), var(--red-300));
-  transition: width var(--motion-duration-normal) var(--motion-ease-out);
+  transition: transform var(--motion-duration-normal) var(--motion-ease-out);
 }
 
 .wb-pred-fill.blue {
+  transform-origin: right center;
   background: linear-gradient(90deg, var(--status-info), var(--alliance-blue-fill));
-  transition: width var(--motion-duration-normal) var(--motion-ease-out);
+  transition: transform var(--motion-duration-normal) var(--motion-ease-out);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .wb-pred-fill.red,
   .wb-pred-fill.blue {
-    transition: width var(--motion-duration-slow) linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1);
+    transition: transform var(--motion-duration-slow) linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1);
   }
 }
 
@@ -922,8 +998,20 @@ function openFullTeamPage(teamNumber: number) {
   background: var(--s-800);
 }
 
+.wb-sidebar-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .wb-sidebar-scroll {
   flex: 1;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
   overflow-y: auto;
   padding: 10px 12px;
   display: flex;
@@ -1125,6 +1213,11 @@ function openFullTeamPage(teamNumber: number) {
 .wb-role-lbl {
   font-size: 11px;
   color: var(--muted-foreground);
+}
+
+.wb-role-row :deep(.liquid-select) {
+  flex: 1;
+  min-width: 0;
 }
 
 .wb-role-select {

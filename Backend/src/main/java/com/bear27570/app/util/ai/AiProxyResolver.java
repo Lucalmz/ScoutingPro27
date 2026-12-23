@@ -162,11 +162,20 @@ public final class AiProxyResolver {
         if (selector == HttpClient.Builder.NO_PROXY) {
             cacheKey = "NO_PROXY";
         } else {
-            List<Proxy> selected = selector.select(URI.create("https://api.openai.com"));
-            if (selected != null && !selected.isEmpty() && selected.get(0).address() instanceof InetSocketAddress addr) {
-                cacheKey = "PROXY:" + addr.getHostString() + ":" + addr.getPort();
+            URI probeUri = parseProbeUri(targetUrl);
+            String authority = formatAuthorityKey(probeUri);
+            List<Proxy> selected = selector.select(probeUri);
+            if (selected != null && !selected.isEmpty()) {
+                Proxy first = selected.get(0);
+                if (first != null && first.type() != Proxy.Type.DIRECT && first.address() instanceof InetSocketAddress addr) {
+                    cacheKey = "PROXY:" + addr.getHostString() + ":" + addr.getPort();
+                } else if (first != null && first.type() == Proxy.Type.DIRECT) {
+                    cacheKey = "DIRECT:" + authority;
+                } else {
+                    cacheKey = "SYS_DEFAULT:" + authority;
+                }
             } else {
-                cacheKey = "SYS_DEFAULT";
+                cacheKey = "SYS_DEFAULT:" + authority;
             }
         }
         HttpClient client;
@@ -207,6 +216,26 @@ public final class AiProxyResolver {
         synchronized (CLIENT_CACHE_LOCK) {
             return CLIENT_CACHE.size();
         }
+    }
+
+    private static URI parseProbeUri(String targetUrl) {
+        if (targetUrl != null && !targetUrl.isBlank()) {
+            try {
+                URI u = URI.create(targetUrl.trim());
+                if (u.getScheme() != null && u.getHost() != null) {
+                    return u;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return URI.create("https://api.openai.com");
+    }
+
+    private static String formatAuthorityKey(URI uri) {
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "https";
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "api.openai.com";
+        int port = uri.getPort();
+        return port > 0 ? (scheme + "://" + host + ":" + port) : (scheme + "://" + host);
     }
 
     private static void closeHttpClientQuietly(HttpClient client) {

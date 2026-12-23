@@ -402,10 +402,7 @@ public final class AiProfileRoutes {
 
     public static AiProviderProfile resolveProfileForChat(Jdbi jdbi, String sessionUserId, String profileId, String provider) {
         if (profileId != null && !profileId.isBlank()) {
-            AiProviderProfile p = jdbi.withExtension(AiProviderProfileDao.class, dao -> dao.findByIdAndUserId(profileId.trim(), sessionUserId));
-            if (p != null) {
-                return p;
-            }
+            return jdbi.withExtension(AiProviderProfileDao.class, dao -> dao.findByIdAndUserId(profileId.trim(), sessionUserId));
         }
         if (provider != null && !provider.isBlank()) {
             String normalized = provider.trim().toUpperCase(Locale.ROOT);

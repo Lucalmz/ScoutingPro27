@@ -36,14 +36,19 @@ jobs:
         with:
           node-version: 24
 
-      # ---------- 前端构建 (vite 会直接输出到 Backend/src/main/resources/public) ----------
-      - name: Build frontend
+      # ---------- 前端测试与构建 (vite 会直接输出到 Backend/src/main/resources/public) ----------
+      - name: Test frontend
         working-directory: frontend
         run: |
           npm ci
           npm run type-check
           npm test
-          npm run build
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_DISABLE_HOST_DEV_LOG: 'true'
+        run: npm run build
 
       # ---------- 第一次打包：只为了拿到能跑的 jar 去预热 JCEF ----------
       - name: Build fat jar (pass 1, for prewarm)

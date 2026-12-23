@@ -61,6 +61,12 @@ public class CrdtRoutes {
             ctx.status(200).result(out.toString()).contentType("application/json");
         });
 
+        // 为什么 PUT /crdt-state 有意允许全部赛事成员（isMember）而非仅限 Host：
+        // 1. 共用电脑换号交接（如侦察员 Bob 登出时 beforeLogout 必须先刷出脏 CRDT，再由 Lead Alice 登录）；
+        // 2. 冷备副本镜像（external-sync 引入的赛事 host_id 为无密码占位符，需允许成员镜像高纪元快照）；
+        // 3. 局域网内协同编辑 Pit / 电池 / 照片键。
+        // 权限隔离（hostEpoch 独占抬升、Host 独占配置表、ECDSA 作者校验、标签/Pit 越权软删拦截）
+        // 均在 CrdtProjectionService.saveAndProject 内按表按行强约束执行。
         routes.put("/api/events/{eventId}/crdt-state", ctx -> {
             String eventId = ctx.pathParam("eventId");
             if (eventId.isBlank()) {
@@ -113,6 +119,7 @@ public class CrdtRoutes {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("saved", res.saved());
             payload.put("stale", res.stale());
+            payload.put("merged", res.merged());
             payload.put("eventId", res.eventId());
             payload.put("hostEpoch", res.hostEpoch());
             payload.put("snapshotRevision", res.snapshotRevision());

@@ -207,6 +207,15 @@ export async function importEcdsaPrivateKeyJwk(jwk: JsonWebKey): Promise<CryptoK
  * 1. Persistent Device Identity Key:
  * Retrieve existing key pair & deviceId from IndexedDB, or create & persist a fresh one.
  */
+/**
+ * 原因：手机通过局域网纯 HTTP（http://192.168.x.x:8080）访问时处于非安全上下文，
+ * 浏览器会隐藏 crypto.subtle（为 undefined）。先检测可用性再调用 WebCrypto 生成密钥，
+ * 避免每次进入页面都抛出 TypeError 堆栈告警刷屏。
+ */
+function hasWebCryptoSubtle(): boolean {
+  return typeof crypto !== 'undefined' && Boolean(crypto.subtle)
+}
+
 export async function getOrCreateDeviceIdentity(): Promise<DeviceIdentity> {
   if (memDeviceIdentity) {
     return memDeviceIdentity
@@ -250,7 +259,7 @@ export async function getOrCreateDeviceIdentity(): Promise<DeviceIdentity> {
           }
         }
 
-        if (!signingKeyPair) {
+        if (!signingKeyPair && hasWebCryptoSubtle()) {
           try {
             signingKeyPair = await generateEcdsaKeyPair()
             signingPubKey = await exportEcdsaPublicKey(signingKeyPair.publicKey)
@@ -296,14 +305,18 @@ export async function getOrCreateDeviceIdentity(): Promise<DeviceIdentity> {
   let keyPair: any = null
   let publicKeyHex = ''
   let privateKeyJwk: any = null
-  try {
-    keyPair = await generateEcdhKeyPair()
-    if (keyPair) {
-      publicKeyHex = await exportEcdhPublicKey(keyPair.publicKey)
-      privateKeyJwk = await exportPrivateKeyJwk(keyPair.privateKey)
+  if (hasWebCryptoSubtle()) {
+    try {
+      keyPair = await generateEcdhKeyPair()
+      if (keyPair) {
+        publicKeyHex = await exportEcdhPublicKey(keyPair.publicKey)
+        privateKeyJwk = await exportPrivateKeyJwk(keyPair.privateKey)
+      }
+    } catch (err) {
+      console.warn('[Security Store] ECDH key generation unavailable in insecure context, using deterministic identity key:', err)
     }
-  } catch (err) {
-    console.warn('[Security Store] ECDH key generation unavailable in insecure context, using deterministic identity key:', err)
+  } else {
+    console.info('[Security Store] WebCrypto subtle unavailable in plain-HTTP context; using deterministic fallback device key.')
   }
   if (!publicKeyHex) {
     publicKeyHex = deriveFallbackPublicKeyHex(deviceId)
@@ -312,12 +325,14 @@ export async function getOrCreateDeviceIdentity(): Promise<DeviceIdentity> {
   let signingKeyPair: CryptoKeyPair | null = null
   let signingPubKey: string | undefined = undefined
   let signingPrivateKeyJwk: JsonWebKey | null = null
-  try {
-    signingKeyPair = await generateEcdsaKeyPair()
-    signingPubKey = await exportEcdsaPublicKey(signingKeyPair.publicKey)
-    signingPrivateKeyJwk = await exportEcdsaPrivateKeyJwk(signingKeyPair.privateKey)
-  } catch (err) {
-    console.warn('[Security Store] ECDSA key generation unavailable in insecure context:', err)
+  if (hasWebCryptoSubtle()) {
+    try {
+      signingKeyPair = await generateEcdsaKeyPair()
+      signingPubKey = await exportEcdsaPublicKey(signingKeyPair.publicKey)
+      signingPrivateKeyJwk = await exportEcdsaPrivateKeyJwk(signingKeyPair.privateKey)
+    } catch (err) {
+      console.warn('[Security Store] ECDSA key generation unavailable in insecure context:', err)
+    }
   }
 
   const createdAt = Date.now()

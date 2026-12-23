@@ -2,6 +2,7 @@
 import { ref, watch, computed, onUnmounted } from 'vue'
 import { useConnectionStore } from '@/stores/connection'
 import { useI18n } from 'vue-i18n'
+import LiquidModal from '@/components/common/LiquidModal.vue'
 
 const { t } = useI18n()
 const connStore = useConnectionStore()
@@ -45,37 +46,48 @@ function handleDecision(permit: boolean) {
 </script>
 
 <template>
-  <Transition name="modal">
-    <div v-if="promptData" class="modal-overlay">
-      <div class="modal-card">
-        <div class="modal-header">
-          <div class="header-icon">
-            <span class="icon">devices</span>
-          </div>
-          <div class="header-text">
-            <h3 class="modal-title">{{ t('takeover.title') }}</h3>
-            <div class="countdown-badge">
-              <span class="pulse-dot"></span>
-              <span>{{ t('takeover.timeout_desc', { seconds: remainingSeconds }) }}</span>
-            </div>
-          </div>
+  <LiquidModal
+    :open="Boolean(promptData)"
+    size="small"
+    overlay-class="modal-overlay"
+    card-class="modal-card"
+    max-width="480px"
+    :z-index="9999"
+    padding="1.75rem"
+    border-radius="18px"
+    :scrollable="true"
+    :close-on-backdrop="false"
+    :close-on-esc="false"
+    :disable-teleport-in-test="true"
+  >
+    <template v-if="promptData">
+      <div class="modal-header">
+        <div class="header-icon">
+          <span class="icon">devices</span>
         </div>
-
-        <p class="modal-desc">
-          {{ t('takeover.description', { name: promptData.requesterUsername }) }}
-        </p>
-
-        <div class="modal-actions">
-          <button class="btn btn-secondary" @click="handleDecision(false)">
-            {{ t('takeover.btn_reject') }}
-          </button>
-          <button class="btn btn-primary" @click="handleDecision(true)">
-            {{ t('takeover.btn_permit') }}
-          </button>
+        <div class="header-text">
+          <h3 class="modal-title">{{ t('takeover.title') }}</h3>
+          <div class="countdown-badge">
+            <span class="pulse-dot"></span>
+            <span>{{ t('takeover.timeout_desc', { seconds: remainingSeconds }) }}</span>
+          </div>
         </div>
       </div>
-    </div>
-  </Transition>
+
+      <p class="modal-desc">
+        {{ t('takeover.description', { name: promptData.requesterUsername }) }}
+      </p>
+
+      <div class="modal-actions">
+        <button class="btn btn-secondary" @click="handleDecision(false)">
+          {{ t('takeover.btn_reject') }}
+        </button>
+        <button class="btn btn-primary" @click="handleDecision(true)">
+          {{ t('takeover.btn_permit') }}
+        </button>
+      </div>
+    </template>
+  </LiquidModal>
 </template>
 
 <style scoped>

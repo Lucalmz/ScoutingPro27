@@ -146,8 +146,8 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: color-mix(in srgb, #0b0e10 82%, transparent);
-  backdrop-filter: blur(8px);
+  /* Why: Solid matte overlay avoids expensive backdrop-filter blur readbacks over live WebGL canvas */
+  background: color-mix(in srgb, #0b0e10 92%, transparent);
 }
 
 .cad-loading-card {
@@ -282,6 +282,12 @@
   object-fit: cover;
   border-radius: 6px;
   border: 1px solid var(--border);
+}
+
+.cad-drawer-shell {
+  display: flex;
+  flex-shrink: 0;
+  overflow: hidden;
 }
 
 .cad-footer-bar {

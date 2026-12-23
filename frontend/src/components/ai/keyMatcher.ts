@@ -57,7 +57,7 @@ export function detectKeyProtocolMismatch(rawKey: string, currentProtocol: AiPro
     }
     return null
   }
-  if (/^AIza/.test(key)) {
+  if (/^(AIza|AQ\.)/.test(key)) {
     if (currentProtocol !== 'GEMINI') {
       return {
         suggestedProtocol: 'GEMINI',

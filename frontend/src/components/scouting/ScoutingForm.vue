@@ -1,6 +1,21 @@
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import {
+  EASE_BLOOM,
+  EASE_LIQUID,
+  EASE_OUT,
+  ICON_SWAP,
+  INLINE_REVEAL,
+  LIQUID_MS,
+  SPRING_LINEAR_CARD,
+  SPRING_LIQUID,
+  isReducedMotionPreferred
+} from '@/utils/motion'
+import { clearLiquidOrigin, consumeLiquidOrigin } from '@/utils/liquidOrigin'
 import { useRecordStore } from '@/stores/records'
 import { useScheduleStore } from '@/stores/schedule'
 import { usePitScoutStore } from '@/stores/pitScout'
@@ -38,6 +53,8 @@ import { calcMatchAutoCycleTime, calcMatchPredictCycleTime } from '@/utils/analy
 import { buildMatchFormulaContext } from '@/utils/formula'
 
 const { t, te } = useI18n()
+
+defineOptions({ name: 'ScoutingForm' })
 
 const props = defineProps<{
   eventId: string
@@ -191,14 +208,453 @@ watch(
   { immediate: true }
 )
 
+let hasDeactivatedOnce = false
+
+onActivated(() => {
+  setScoutAllianceHalo(allianceColor.value, haloOwner)
+  if (hasDeactivatedOnce && assemblyStage.value < 2) {
+    clearAssemblyAnims()
+    assemblyStage.value = 2
+  }
+})
+
+onDeactivated(() => {
+  hasDeactivatedOnce = true
+  clearScoutAllianceHalo(haloOwner)
+})
+
 onBeforeUnmount(() => {
   clearScoutAllianceHalo(haloOwner)
+  clearAssemblyAnims()
 })
 
 const submitting = ref(false)
 const submitStatus = ref<'none' | 'success' | 'error'>('none')
 const submitErrorMsg = ref('')
 const previousScoutMode = ref<'single' | 'alliance'>('single')
+
+const modePillSquish = ref<'none' | 'a' | 'b'>('none')
+let activeSwitchToken = 0
+let activeScoutAnims: Animation[] = []
+const activeWillChangeEls = new Set<HTMLElement>()
+const wrapperRef = ref<HTMLElement | null>(null)
+const teamColRefs = ref<(HTMLElement | null)[]>([])
+
+// Progressive modular assembly ("多组拼装") so Dashboard -> Scout spreads DOM mount across frames
+// and avoids blocking initial View Transition paint, while keeping tests synchronous.
+const isTestEnv = import.meta.env.MODE === 'test'
+const assemblyStage = ref(isTestEnv || isReducedMotionPreferred() ? 2 : 0)
+const assemblyTimers: ReturnType<typeof setTimeout>[] = []
+const activeAssemblyAnims: Animation[] = []
+const assemblyRefs = new Map<string, HTMLElement>()
+let hasPlayedAssembly = false
+
+function setAssemblyRef(key: string, el: unknown) {
+  const node = resolveEl(el)
+  if (node) assemblyRefs.set(key, node)
+  else assemblyRefs.delete(key)
+}
+
+function clearAssemblyAnims() {
+  for (const timer of assemblyTimers) clearTimeout(timer)
+  assemblyTimers.length = 0
+  for (const anim of activeAssemblyAnims) {
+    if (anim && typeof anim.cancel === 'function') anim.cancel()
+  }
+  activeAssemblyAnims.length = 0
+}
+
+type AssemblyDirection = 'top' | 'left' | 'right' | 'bottom'
+
+function runModuleAssemble(key: string, dir: AssemblyDirection, delayMs = 0, durationMs = 600) {
+  if (isTestEnv || isReducedMotionPreferred()) return
+  const el = assemblyRefs.get(key)
+  if (!el || typeof el.animate !== 'function') return
+
+  const initialTransform =
+    dir === 'top'
+      ? 'translate3d(0, -24px, 0) scale(0.97)'
+      : dir === 'left'
+        ? 'translate3d(-34px, 0, 0) scale(0.97)'
+        : dir === 'right'
+          ? 'translate3d(34px, 0, 0) scale(0.97)'
+          : 'translate3d(0, 28px, 0) scale(0.97)'
+
+  el.style.willChange = 'transform, opacity'
+  const anim = el.animate(
+    [
+      { transform: initialTransform, opacity: 0 },
+      { transform: 'translate3d(0px, 0px, 0) scale(1)', opacity: 1 }
+    ],
+    {
+      duration: durationMs,
+      delay: delayMs,
+      easing: SPRING_LINEAR_CARD,
+      fill: 'backwards'
+    }
+  )
+  if (anim) {
+    activeAssemblyAnims.push(anim)
+    void Promise.resolve(anim.finished)
+      .catch(() => {})
+      .finally(() => {
+        el.style.removeProperty('will-change')
+      })
+  } else {
+    el.style.removeProperty('will-change')
+  }
+}
+
+onMounted(() => {
+  if (isTestEnv || isReducedMotionPreferred() || hasPlayedAssembly || assemblyStage.value >= 2) {
+    assemblyStage.value = 2
+    return
+  }
+  hasPlayedAssembly = true
+  const fromSharedRouteVt =
+    typeof document !== 'undefined' && document.documentElement.dataset.transitionType === 'shared'
+  const baseWait = fromSharedRouteVt ? 160 : 0
+
+  void nextTick(() => {
+    runModuleAssemble('top-controls', 'top', baseWait, 560)
+    runModuleAssemble('team-info-0', 'left', baseWait + 55, 580)
+  })
+
+  const stage1Timer = setTimeout(() => {
+    if (assemblyStage.value < 1) assemblyStage.value = 1
+    void nextTick(() => {
+      runModuleAssemble('auto-0', 'right', 0, 600)
+      runModuleAssemble('teleop-0', 'left', 65, 600)
+    })
+  }, baseWait + 80)
+
+  const stage2Timer = setTimeout(() => {
+    if (assemblyStage.value < 2) assemblyStage.value = 2
+    void nextTick(() => {
+      runModuleAssemble('endgame-0', 'bottom', 0, 620)
+      runModuleAssemble('submit-area', 'bottom', 65, 580)
+    })
+  }, baseWait + 160)
+
+  assemblyTimers.push(stage1Timer, stage2Timer)
+})
+
+function trackWillChange(el: HTMLElement | null | undefined, props: string) {
+  if (!el) return
+  el.style.willChange = props
+  activeWillChangeEls.add(el)
+}
+
+function clearScoutWillChange() {
+  for (const el of activeWillChangeEls) {
+    el.style.removeProperty('will-change')
+  }
+  activeWillChangeEls.clear()
+}
+
+function cancelScoutAnimations() {
+  for (const anim of activeScoutAnims) {
+    if (anim && typeof anim.cancel === 'function') {
+      anim.cancel()
+    }
+  }
+  activeScoutAnims = []
+  clearScoutWillChange()
+}
+
+const spdtStretchDir = ref<'none' | 'to-red' | 'to-blue'>('none')
+const levelPillSquish = ref<'none' | 'a' | 'b'>('none')
+
+const submitBtnRef = ref<HTMLButtonElement | null>(null)
+const submitFillRef = ref<HTMLElement | null>(null)
+let lastSuccessFillOrigin: { ox: number; oy: number; radius: number } | null = null
+let activeFillAnim: Animation | null = null
+let activeShakeAnim: Animation | null = null
+let submitStatusTimer: ReturnType<typeof setTimeout> | null = null
+
+function toCssBezier(tuple: readonly [number, number, number, number]): string {
+  return `cubic-bezier(${tuple.join(', ')})`
+}
+
+function resolveEl(target: unknown): HTMLElement | null {
+  if (!target) return null
+  if (target instanceof HTMLElement) return target
+  const maybeEl = (target as { $el?: unknown }).$el
+  return maybeEl instanceof HTMLElement ? maybeEl : null
+}
+
+function setTeamColRef(index: number, el: unknown) {
+  teamColRefs.value[index] = resolveEl(el)
+}
+
+function roundPx(value: number): number {
+  const rounded = Math.round(value * 100) / 100
+  return Object.is(rounded, -0) ? 0 : rounded
+}
+
+/**
+ * Route S1: Pure GPU compositor FLIP + elastic droplet emergence for Single <-> Alliance (700ms spring).
+ * Why: Eliminates popLayout synchronous reflow and full-column clip-path rasterization while letting
+ * Team 1 glide smoothly via translate3d and Team 2 spring out from Team 1's trailing edge.
+ */
+async function switchScoutMode(next: 'single' | 'alliance') {
+  if (props.editRecord || scoutMode.value === next) return
+  assemblyStage.value = 2
+  hapticSelection()
+
+  const isSplit = next === 'alliance'
+  const oldTeam0El = resolveEl(teamColRefs.value[0])
+  const oldTeam0Rect = oldTeam0El ? oldTeam0El.getBoundingClientRect() : null
+
+  cancelScoutAnimations()
+  const token = ++activeSwitchToken
+  modePillSquish.value = modePillSquish.value === 'a' ? 'b' : 'a'
+
+  // Synchronous state commit keeps test assertions and rapid consecutive clicks deterministic.
+  scoutMode.value = next
+  if (isSplit && teamsData.value.length === 1) {
+    teamsData.value.push(createEmptyTeam())
+  }
+
+  if (isReducedMotionPreferred()) {
+    return
+  }
+
+  await nextTick()
+  if (token !== activeSwitchToken) return
+
+  const pushAnim = (anim: Animation | null | undefined) => {
+    if (anim) activeScoutAnims.push(anim)
+  }
+
+  const newTeam0El = resolveEl(teamColRefs.value[0])
+  const newTeam1El = resolveEl(teamColRefs.value[1])
+  const newTeam0Rect = newTeam0El ? newTeam0El.getBoundingClientRect() : null
+  const newTeam1Rect = newTeam1El ? newTeam1El.getBoundingClientRect() : null
+
+  // 1. Shared Team 1 column pure GPU FLIP spring glide (700ms, zero vertical jump)
+  if (
+    newTeam0El &&
+    typeof newTeam0El.animate === 'function' &&
+    oldTeam0Rect &&
+    newTeam0Rect &&
+    oldTeam0Rect.width > 0 &&
+    newTeam0Rect.width > 0
+  ) {
+    const dx = roundPx(oldTeam0Rect.left - newTeam0Rect.left)
+    const dy = roundPx(oldTeam0Rect.top - newTeam0Rect.top)
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+      trackWillChange(newTeam0El, 'transform')
+      pushAnim(
+        newTeam0El.animate(
+          [
+            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+            { transform: 'translate3d(0px, 0px, 0)' }
+          ],
+          { duration: LIQUID_MS.split, easing: SPRING_LINEAR_CARD, fill: 'none' }
+        )
+      )
+    }
+  }
+
+  // 2. Team 2 compositor spring emergence (side-by-side horizontal or narrow stacked vertical)
+  if (isSplit && newTeam1El && typeof newTeam1El.animate === 'function') {
+    const isVerticalStack = Boolean(
+      newTeam0Rect &&
+      newTeam1Rect &&
+      newTeam0Rect.height > 0 &&
+      newTeam1Rect.height > 0 &&
+      newTeam1Rect.top > newTeam0Rect.bottom - 4
+    )
+    newTeam1El.style.transformOrigin = isVerticalStack ? 'top center' : 'left center'
+    trackWillChange(newTeam1El, 'transform, opacity')
+
+    const budFrames: Keyframe[] = isVerticalStack
+      ? [
+          { transform: 'translate3d(0, -24px, 0) scale(0.985, 0.94)', opacity: 0 },
+          { transform: 'translate3d(0px, 0px, 0) scale(1, 1)', opacity: 1 }
+        ]
+      : [
+          { transform: 'translate3d(-36px, 0, 0) scale(0.94, 0.985)', opacity: 0 },
+          { transform: 'translate3d(0px, 0, 0) scale(1, 1)', opacity: 1 }
+        ]
+
+    pushAnim(
+      newTeam1El.animate(budFrames, {
+        duration: LIQUID_MS.split,
+        easing: SPRING_LINEAR_CARD,
+        fill: 'none'
+      })
+    )
+  }
+
+  if (activeScoutAnims.length > 0) {
+    Promise.all(activeScoutAnims.map((a) => Promise.resolve(a.finished).catch(() => {}))).finally(() => {
+      if (token === activeSwitchToken) {
+        clearScoutWillChange()
+      }
+    })
+  }
+}
+
+watch(allianceColor, (next, prev) => {
+  if (prev === 'red' && next === 'blue') {
+    spdtStretchDir.value = 'to-blue'
+  } else if (prev === 'blue' && next === 'red') {
+    spdtStretchDir.value = 'to-red'
+  } else {
+    spdtStretchDir.value = 'none'
+  }
+})
+
+watch(currentTournamentLevel, (next, prev) => {
+  if (prev && next !== prev) {
+    levelPillSquish.value = levelPillSquish.value === 'a' ? 'b' : 'a'
+  }
+})
+
+function cancelSubmitAnimations() {
+  if (activeFillAnim && typeof activeFillAnim.cancel === 'function') {
+    activeFillAnim.cancel()
+  }
+  activeFillAnim = null
+  if (activeShakeAnim && typeof activeShakeAnim.cancel === 'function') {
+    activeShakeAnim.cancel()
+  }
+  activeShakeAnim = null
+}
+
+function scheduleSubmitStatusReset(delayMs = 2000) {
+  if (submitStatusTimer !== null) {
+    clearTimeout(submitStatusTimer)
+  }
+  submitStatusTimer = setTimeout(() => {
+    submitStatusTimer = null
+    if (submitStatus.value === 'success') {
+      retractSubmitSuccessFill()
+    }
+    submitStatus.value = 'none'
+  }, delayMs)
+}
+
+function triggerSubmitSuccessFill() {
+  const origin = consumeLiquidOrigin()
+  const btn = submitBtnRef.value
+  const fillEl = submitFillRef.value
+  const rect = btn ? btn.getBoundingClientRect() : null
+  const width = rect && Number.isFinite(rect.width) ? Math.max(0, rect.width) : 0
+  const height = rect && Number.isFinite(rect.height) ? Math.max(0, rect.height) : 0
+
+  let ox = width / 2
+  let oy = height / 2
+  if (origin && rect) {
+    const relX = origin.x - (Number.isFinite(rect.left) ? rect.left : 0)
+    const relY = origin.y - (Number.isFinite(rect.top) ? rect.top : 0)
+    ox = Math.min(width, Math.max(0, relX))
+    oy = Math.min(height, Math.max(0, relY))
+  }
+
+  ox = Math.round(ox * 100) / 100
+  oy = Math.round(oy * 100) / 100
+  const radius = Math.max(2, Math.ceil(Math.hypot(Math.max(ox, width - ox), Math.max(oy, height - oy))) + 2)
+  lastSuccessFillOrigin = { ox, oy, radius }
+
+  if (activeFillAnim && typeof activeFillAnim.cancel === 'function') {
+    activeFillAnim.cancel()
+    activeFillAnim = null
+  }
+
+  if (isReducedMotionPreferred() || !fillEl || typeof fillEl.animate !== 'function') {
+    return
+  }
+
+  activeFillAnim = fillEl.animate(
+    [
+      { clipPath: `circle(0px at ${ox}px ${oy}px)`, opacity: 0.92 },
+      { clipPath: `circle(${radius}px at ${ox}px ${oy}px)`, opacity: 1 }
+    ],
+    {
+      duration: 420,
+      easing: toCssBezier(EASE_BLOOM),
+      fill: 'forwards'
+    }
+  )
+}
+
+function retractSubmitSuccessFill() {
+  const fillEl = submitFillRef.value
+  const origin = lastSuccessFillOrigin
+
+  if (activeFillAnim && typeof activeFillAnim.cancel === 'function') {
+    activeFillAnim.cancel()
+    activeFillAnim = null
+  }
+
+  if (isReducedMotionPreferred() || !origin || !fillEl || typeof fillEl.animate !== 'function') {
+    return
+  }
+
+  const { ox, oy, radius } = origin
+  const retractAnim = fillEl.animate(
+    [
+      { clipPath: `circle(${radius}px at ${ox}px ${oy}px)`, opacity: 1 },
+      { clipPath: `circle(0px at ${ox}px ${oy}px)`, opacity: 0 }
+    ],
+    {
+      duration: LIQUID_MS.exit,
+      easing: toCssBezier(EASE_LIQUID),
+      fill: 'forwards'
+    }
+  )
+  activeFillAnim = retractAnim
+
+  Promise.resolve(retractAnim?.finished)
+    .catch(() => {})
+    .finally(() => {
+      if (activeFillAnim === retractAnim) {
+        if (typeof retractAnim.cancel === 'function') {
+          retractAnim.cancel()
+        }
+        activeFillAnim = null
+      }
+    })
+}
+
+function triggerSubmitErrorShake() {
+  clearLiquidOrigin()
+  if (isReducedMotionPreferred()) return
+  const btn = submitBtnRef.value
+  if (!btn || typeof btn.animate !== 'function') return
+
+  if (activeShakeAnim && typeof activeShakeAnim.cancel === 'function') {
+    activeShakeAnim.cancel()
+  }
+
+  activeShakeAnim = btn.animate(
+    [
+      { transform: 'translateX(0px)' },
+      { transform: 'translateX(-6px)' },
+      { transform: 'translateX(6px)' },
+      { transform: 'translateX(-4px)' },
+      { transform: 'translateX(4px)' },
+      { transform: 'translateX(0px)' }
+    ],
+    {
+      duration: 360,
+      easing: toCssBezier(EASE_OUT)
+    }
+  )
+}
+
+onBeforeUnmount(() => {
+  activeSwitchToken++
+  cancelScoutAnimations()
+  if (submitStatusTimer !== null) {
+    clearTimeout(submitStatusTimer)
+    submitStatusTimer = null
+  }
+  cancelSubmitAnimations()
+})
 
 // 1. 移动端打分期间常亮保活，防止意外息屏导致记分中断
 useScreenWakeLock()
@@ -253,6 +709,8 @@ watch(scoutMode, (mode) => {
 
 watch(() => props.editRecord, (rec: ScoutingRecord | null | undefined) => {
   if (rec) {
+    clearAssemblyAnims()
+    assemblyStage.value = 2
     if (scoutMode.value !== 'single') {
       previousScoutMode.value = scoutMode.value
       scoutMode.value = 'single'
@@ -295,6 +753,8 @@ watch(() => props.editRecord, (rec: ScoutingRecord | null | undefined) => {
 }, { immediate: true })
 
 function applyTask(task: { matchNumber: number; teamNumber: number; allianceColor: 'red' | 'blue'; tournamentLevel?: string; series?: number }) {
+  clearAssemblyAnims()
+  assemblyStage.value = 2
   if (scoutMode.value !== 'single') {
     scoutMode.value = 'single'
   }
@@ -368,7 +828,8 @@ async function handleSubmit() {
     hapticWarning()
     submitStatus.value = 'error'
     submitErrorMsg.value = t('scouting.invalid_input_hint')
-    setTimeout(() => { submitStatus.value = 'none' }, 2000)
+    triggerSubmitErrorShake()
+    scheduleSubmitStatusReset(2000)
     return
   }
 
@@ -387,8 +848,11 @@ async function handleSubmit() {
       getRecordMatchSeries(props.editRecord) === curSeries
 
     if (!isEditingOriginalMatchAndTeam) {
+      // Why: validate against the edited record's owner (not props.scoutId) so a Host editing
+      // another scout's record checks duplicate collisions under that author's ID.
+      const targetScoutId = props.editRecord ? (props.editRecord.scoutId || props.scoutId) : props.scoutId
       const existing = recordStore.activeRecords.find(r => {
-        if (r.matchNumber !== matchNum || r.teamNumber !== teamNum || r.scoutId !== props.scoutId) return false
+        if (r.matchNumber !== matchNum || r.teamNumber !== teamNum || r.scoutId !== targetScoutId) return false
         if (props.editRecord && r.id === props.editRecord.id) return false
         return getRecordTournamentLevel(r) === curLevel && getRecordMatchSeries(r) === curSeries
       })
@@ -396,7 +860,8 @@ async function handleSubmit() {
         hapticWarning()
         submitStatus.value = 'error'
         submitErrorMsg.value = t('toast.conflict_error', { match: matchNum, team: teamNum })
-        setTimeout(() => { submitStatus.value = 'none' }, 4000)
+        triggerSubmitErrorShake()
+        scheduleSubmitStatusReset(4000)
         return
       }
     }
@@ -486,6 +951,7 @@ async function handleSubmit() {
 
     submitStatus.value = 'success'
     hapticSuccess()
+    triggerSubmitSuccessFill()
     clearDraft()
     if (!props.editRecord) {
       matchNumber.value = String(parseInt(matchNumber.value) + 1)
@@ -510,11 +976,12 @@ async function handleSubmit() {
     submitStatus.value = 'error'
     const { message } = formatUserFriendlyError(err, t('scouting.submit_failed') || '提交失败，请重试')
     submitErrorMsg.value = message
+    triggerSubmitErrorShake()
   } finally {
     submitting.value = false
-    setTimeout(() => {
-      submitStatus.value = 'none'
-    }, 2000)
+    if (submitStatus.value !== 'none') {
+      scheduleSubmitStatusReset(2000)
+    }
   }
 }
 
@@ -537,157 +1004,238 @@ const wrapperClass = computed(() => {
 </script>
 
 <template>
-  <div :class="wrapperClass">
+  <div ref="wrapperRef" :class="wrapperClass">
     <form class="scouting-form" @submit.prevent="handleSubmit">
       
       <!-- Draft Restored Banner -->
-      <div v-if="isDraftRestored" class="assigned-task-banner draft-restored-banner">
-        <div class="task-info">
-          <span class="material-icons task-icon">restore_page</span>
-          <span>{{ t('scouting.draft_restored') }}</span>
-        </div>
-        <button type="button" class="btn-load-task" @click="clearDraft">
-          <span class="material-icons">close</span>
-          <span>{{ t('common.dismiss') }}</span>
-        </button>
-      </div>
+      <MotionPresence>
+        <motion.div
+          v-if="isDraftRestored"
+          key="draft-restored-banner"
+          class="assigned-task-banner draft-restored-banner"
+          v-bind="INLINE_REVEAL"
+        >
+          <div class="task-info">
+            <span class="material-icons task-icon">restore_page</span>
+            <span>{{ t('scouting.draft_restored') }}</span>
+          </div>
+          <button type="button" class="btn-load-task" @click="clearDraft">
+            <span class="material-icons">close</span>
+            <span>{{ t('common.dismiss') }}</span>
+          </button>
+        </motion.div>
+      </MotionPresence>
 
       <!-- Assigned Task Banner -->
-      <div v-if="nextPendingAssignment" class="assigned-task-banner">
-        <div class="task-info">
-          <span class="material-icons task-icon">assignment_ind</span>
-          <span>{{ t('schedule.assigned_task_hint', { match: nextPendingAssignment.matchNumber, team: nextPendingAssignment.teamNumber, alliance: nextPendingAssignment.allianceColor === 'red' ? t('scouting.red') : t('scouting.blue') }) }}</span>
-        </div>
-        <button type="button" class="btn-load-task" @click="applyTask(nextPendingAssignment)">
-          <span class="material-icons">download_done</span>
-          <span>{{ t('schedule.btn_load_task') }}</span>
-        </button>
-      </div>
-
-      <!-- Top Settings (Mode & Color) -->
-      <section class="form-section settings-section">
-        <div class="setting-group">
-          <span>{{ t('scouting.mode') }}</span>
-          <div class="segmented-control">
-            <button type="button" :class="{ active: scoutMode === 'single' }" :disabled="!!editRecord" @click="scoutMode = 'single'; hapticSelection()">{{ t('scouting.single_team') }}</button>
-            <button type="button" :class="{ active: scoutMode === 'alliance' }" :disabled="!!editRecord" @click="scoutMode = 'alliance'; hapticSelection()">{{ t('scouting.alliance') }}</button>
+      <MotionPresence>
+        <motion.div
+          v-if="nextPendingAssignment"
+          key="assigned-task-banner"
+          class="assigned-task-banner"
+          v-bind="INLINE_REVEAL"
+        >
+          <div class="task-info">
+            <span class="material-icons task-icon">assignment_ind</span>
+            <span>{{ t('schedule.assigned_task_hint', { match: nextPendingAssignment.matchNumber, team: nextPendingAssignment.teamNumber, alliance: nextPendingAssignment.allianceColor === 'red' ? t('scouting.red') : t('scouting.blue') }) }}</span>
           </div>
-        </div>
-        <div class="setting-group">
-          <span>{{ t('scouting.alliance_color') }}</span>
-          <div class="spdt-switch" :class="'pos-' + allianceColor">
-            <div class="spdt-thumb" v-show="allianceColor !== 'none'"></div>
-            <div class="spdt-labels">
-              <span @click="allianceColor = 'red'; hapticSelection()" :class="{ active: allianceColor === 'red' }">{{ t('scouting.red') }}</span>
-              <span @click="allianceColor = 'blue'; hapticSelection()" :class="{ active: allianceColor === 'blue' }">{{ t('scouting.blue') }}</span>
-            </div>
-          </div>
-        </div>
-      </section>
+          <button type="button" class="btn-load-task" @click="applyTask(nextPendingAssignment)">
+            <span class="material-icons">download_done</span>
+            <span>{{ t('schedule.btn_load_task') }}</span>
+          </button>
+        </motion.div>
+      </MotionPresence>
 
-      <!-- Match Info (Shared) -->
-      <section class="form-section">
-        <h3><span class="material-icons">push_pin</span> {{ t('scouting.match_info') }}</h3>
-        <div class="field-row" style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
-          <label class="field" style="flex: 1; min-width: 140px;">
-            <span>{{ t('scouting.match_number') }}</span>
-            <input v-model="matchNumber" type="text" inputmode="numeric" placeholder="1-999" class="numeric-input" :class="{ 'invalid-field': isInvalidFormat(matchNumber) }" />
-          </label>
-          <div class="setting-group" style="margin-bottom: 2px;">
-            <span style="font-size: 12px; color: var(--muted-foreground); margin-right: 8px;">{{ t('wizard.tournament_level') }}</span>
-            <div class="segmented-control">
-              <button type="button" :class="{ active: currentTournamentLevel === 'QUALIFICATION' }" @click="currentTournamentLevel = 'QUALIFICATION'; matchSeries = '0'; hapticSelection()">
-                {{ t('wizard.level_qual') }}
-              </button>
-              <button type="button" :class="{ active: currentTournamentLevel === 'PLAYOFF' }" @click="currentTournamentLevel = 'PLAYOFF'; hapticSelection()">
-                {{ t('wizard.level_playoff') }}
-              </button>
-            </div>
-          </div>
-          <label v-if="currentTournamentLevel === 'PLAYOFF'" class="field" style="width: 110px;">
-            <span>{{ t('scouting.match_series') }}</span>
-            <input v-model="matchSeries" type="number" min="0" inputmode="numeric" placeholder="0" class="numeric-input" />
-          </label>
-        </div>
-      </section>
-
-      <div class="teams-grid" :class="{ 'alliance-grid': scoutMode === 'alliance' }">
-        <div v-for="(team, index) in (scoutMode === 'single' ? teamsData.slice(0, 1) : teamsData)" :key="index" class="team-column">
-          <h2 class="team-header" v-if="scoutMode === 'alliance'">
-            {{ index === 0 ? t('scouting.team_1') : t('scouting.team_2') }}: <span class="team-header-num">#{{ team.teamNumber || '?' }}</span>
-          </h2>
-
-          <section class="form-section">
-            <div class="field-row">
-              <label class="field">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span>{{ t('scouting.team_number') }}</span>
-                  <PitStatusIndicator v-if="parseInt(team.teamNumber) > 0" :team-number="parseInt(team.teamNumber)" :show-label="true" />
-                </div>
-                <input v-model="team.teamNumber" type="text" inputmode="numeric" placeholder="e.g. 12345" class="numeric-input" :class="{ 'invalid-field': isInvalidFormat(team.teamNumber) }" />
-                <div v-if="getPitSummary(team.teamNumber)" class="pit-quick-hint" style="font-size: 11px; color: var(--status-info); margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
-                  <div style="display: inline-flex; align-items: center; gap: 4px;">
-                    <span class="material-icons" style="font-size: 13px;">lightbulb</span>
-                    <span>{{ t('pit_scout.quick_summary_v2', { drivetrain: formatDrivetrain(getPitSummary(team.teamNumber)?.drivetrain), ball: formatBallCompat(getPitSummary(team.teamNumber)?.ballCompatibility), auto: getPitSummary(team.teamNumber)?.autoScore ?? 0, teleop: getPitSummary(team.teamNumber)?.teleopCycles ?? 0, endgame: getPitSummary(team.teamNumber)?.claimedEndgameScore ?? 0 }) }}</span>
-                  </div>
-                  <div v-if="getPitSummary(team.teamNumber)?.chassisSize || getPitSummary(team.teamNumber)?.flowerMechanism" class="pit-spec-chips">
-                    <span v-if="getPitSummary(team.teamNumber)?.chassisSize" class="pit-spec-chip">
-                      {{ t('pit_scout.detail_card.spec_chassis_size', { val: formatChassisSize(getPitSummary(team.teamNumber)?.chassisSize) }) }}
-                    </span>
-                    <span v-if="getPitSummary(team.teamNumber)?.flowerMechanism" class="pit-spec-chip">
-                      {{ t('pit_scout.detail_card.spec_flower', { val: formatFlowerMech(getPitSummary(team.teamNumber)?.flowerMechanism) }) }}
-                    </span>
-                  </div>
-                </div>
-                <span v-if="recordStore.bannedTeams.includes(parseInt(team.teamNumber))" class="banned-warning">
-                  <span class="material-icons" style="font-size: 14px; vertical-align: middle;">warning</span> 
-                  {{ t('scouting.banned_warning') }}
-                </span>
-              </label>
-            </div>
-
-            <!-- Team Tags Directly on Scouting Form -->
-            <div v-if="parseInt(team.teamNumber) > 0" class="team-tags-section">
-              <div class="team-tags-header">
-                <span class="material-icons" style="font-size: 15px;">label</span>
-                <span>{{ t('scouting.team_tags') }} (#{{ team.teamNumber }})</span>
+      <!-- Top Settings (Mode & Color) & Shared Match Info -->
+      <div class="scout-top-controls" :ref="(el) => setAssemblyRef('top-controls', el)">
+        <LayoutGroup id="scouting-form-controls">
+          <section class="form-section settings-section">
+            <div class="setting-group">
+              <span>{{ t('scouting.mode') }}</span>
+              <div class="segmented-control mode-segmented-control">
+                <span
+                  class="seg-active-bg mode-pill-slider"
+                  :class="[
+                    { 'is-alliance': scoutMode === 'alliance' },
+                    modePillSquish !== 'none' ? `is-squishing-${modePillSquish}` : ''
+                  ]"
+                  aria-hidden="true"
+                  @animationend="modePillSquish = 'none'"
+                />
+                <button type="button" :class="{ active: scoutMode === 'single' }" :disabled="!!editRecord" @click="switchScoutMode('single')">
+                  <span class="seg-label">{{ t('scouting.single_team') }}</span>
+                </button>
+                <button type="button" :class="{ active: scoutMode === 'alliance' }" :disabled="!!editRecord" @click="switchScoutMode('alliance')">
+                  <span class="seg-label">{{ t('scouting.alliance') }}</span>
+                </button>
               </div>
-              <TagPicker
-                :event-id="props.eventId"
-                :team-number="parseInt(team.teamNumber)"
-              />
+            </div>
+            <div class="setting-group">
+              <span>{{ t('scouting.alliance_color') }}</span>
+              <div class="spdt-switch" :class="'pos-' + allianceColor">
+                <div
+                  class="spdt-thumb"
+                  :class="spdtStretchDir !== 'none' ? `stretch-${spdtStretchDir}` : ''"
+                  v-show="allianceColor !== 'none'"
+                  @animationend="spdtStretchDir = 'none'"
+                ></div>
+                <div class="spdt-labels">
+                  <span @click="allianceColor = 'red'; hapticSelection()" :class="{ active: allianceColor === 'red' }">{{ t('scouting.red') }}</span>
+                  <span @click="allianceColor = 'blue'; hapticSelection()" :class="{ active: allianceColor === 'blue' }">{{ t('scouting.blue') }}</span>
+                </div>
+              </div>
             </div>
           </section>
 
-          <!-- Autonomous -->
-          <section class="form-section phase-section phase-auto">
-            <PhaseCycleTracker
-              phase="auto"
-              :title="t('scouting.autonomous')"
-              icon="smart_toy"
-              :rate-text="t('scouting.auto_balls_rate')"
-              v-model="team.autoCycles"
-              v-model:missed-value="team.autoMissedCycles"
-              v-model:timestamps-value="team.autoCycleTimestamps"
-              @change="syncAutoBalls(team)"
-            />
-
-            <div v-if="team.autoCycles.length > 0" class="teleop-predict-bar">
-              <span class="predict-label">
-                <span class="material-icons" style="font-size: 14px;">speed</span>
-                {{ t('scouting.auto_cycle_time') }}:
-              </span>
-              <span
-                class="predict-val"
-                :class="{ 'is-insufficient': getTeamAutoCycleTime(team) === null }"
-              >
-                {{
-                  getTeamAutoCycleTime(team) !== null
-                    ? t('scouting.predict_cycle_value', { sec: getTeamAutoCycleTime(team) })
-                    : t('scouting.auto_cycle_insufficient')
-                }}
-              </span>
+          <!-- Match Info (Shared) -->
+          <section class="form-section">
+            <h3><span class="material-icons">push_pin</span> {{ t('scouting.match_info') }}</h3>
+            <div class="field-row" style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
+              <label class="field" style="flex: 1; min-width: 140px;">
+                <span>{{ t('scouting.match_number') }}</span>
+                <input v-model="matchNumber" type="text" inputmode="numeric" placeholder="1-999" class="numeric-input" :class="{ 'invalid-field': isInvalidFormat(matchNumber) }" />
+              </label>
+              <div class="setting-group" style="margin-bottom: 2px;">
+                <span style="font-size: 12px; color: var(--muted-foreground); margin-right: 8px;">{{ t('wizard.tournament_level') }}</span>
+                <div class="segmented-control">
+                  <button type="button" :class="{ active: currentTournamentLevel === 'QUALIFICATION' }" @click="currentTournamentLevel = 'QUALIFICATION'; matchSeries = '0'; hapticSelection()">
+                    <motion.span
+                      v-if="currentTournamentLevel === 'QUALIFICATION'"
+                      layout-id="scouting-level-pill"
+                      :transition="SPRING_LIQUID"
+                      class="seg-active-bg"
+                      :class="levelPillSquish !== 'none' ? `is-squishing-${levelPillSquish}` : ''"
+                      @animationend="levelPillSquish = 'none'"
+                      aria-hidden="true"
+                    />
+                    <span class="seg-label">{{ t('wizard.level_qual') }}</span>
+                  </button>
+                  <button type="button" :class="{ active: currentTournamentLevel === 'PLAYOFF' }" @click="currentTournamentLevel = 'PLAYOFF'; hapticSelection()">
+                    <motion.span
+                      v-if="currentTournamentLevel === 'PLAYOFF'"
+                      layout-id="scouting-level-pill"
+                      :transition="SPRING_LIQUID"
+                      class="seg-active-bg is-playoff"
+                      :class="levelPillSquish !== 'none' ? `is-squishing-${levelPillSquish}` : ''"
+                      @animationend="levelPillSquish = 'none'"
+                      aria-hidden="true"
+                    />
+                    <span class="seg-label">{{ t('wizard.level_playoff') }}</span>
+                  </button>
+                </div>
+              </div>
+              <MotionCollapse axis="horizontal" :open="currentTournamentLevel === 'PLAYOFF'">
+                <label class="field" style="width: 110px; flex-shrink: 0;">
+                  <span>{{ t('scouting.match_series') }}</span>
+                  <input v-model="matchSeries" type="number" min="0" inputmode="numeric" placeholder="0" class="numeric-input" />
+                </label>
+              </MotionCollapse>
             </div>
+          </section>
+        </LayoutGroup>
+      </div>
+
+      <div class="teams-grid" :class="{ 'alliance-grid': scoutMode === 'alliance' }">
+        <div
+          v-for="(team, index) in (scoutMode === 'single' ? teamsData.slice(0, 1) : teamsData)"
+          :key="index"
+          :ref="(el) => setTeamColRef(index, el)"
+          class="team-column"
+        >
+          <section class="form-section phase-team-info" :ref="(el) => setAssemblyRef(`team-info-${index}`, el)">
+            <div class="field-row">
+              <label class="field">
+                <div class="team-field-head">
+                  <div class="team-field-title-group">
+                    <MotionPresence>
+                      <motion.span
+                        v-if="scoutMode === 'alliance'"
+                        key="slot-badge"
+                        class="team-slot-badge"
+                        style="transform-origin: left center"
+                        :initial="{ opacity: 0, scale: 0.9, x: -6 }"
+                        :animate="{ opacity: 1, scale: 1, x: 0 }"
+                        :exit="{ opacity: 0, scale: 0.9, transition: { duration: 0.22, ease: EASE_LIQUID } }"
+                        :transition="SPRING_LIQUID"
+                      >
+                          {{ index === 0 ? t('scouting.team_1') : t('scouting.team_2') }}<template v-if="team.teamNumber"> · #{{ team.teamNumber }}</template>
+                        </motion.span>
+                      </MotionPresence>
+                      <span>{{ t('scouting.team_number') }}</span>
+                    </div>
+                    <PitStatusIndicator v-if="parseInt(team.teamNumber) > 0" :team-number="parseInt(team.teamNumber)" :show-label="true" />
+                  </div>
+                  <input v-model="team.teamNumber" type="text" inputmode="numeric" placeholder="e.g. 12345" class="numeric-input" :class="{ 'invalid-field': isInvalidFormat(team.teamNumber) }" />
+                  <MotionCollapse :open="Boolean(getPitSummary(team.teamNumber))">
+                    <div class="pit-quick-hint" style="font-size: 11px; color: var(--status-info); margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
+                      <div style="display: inline-flex; align-items: center; gap: 4px;">
+                        <span class="material-icons" style="font-size: 13px;">lightbulb</span>
+                        <span>{{ t('pit_scout.quick_summary_v2', { drivetrain: formatDrivetrain(getPitSummary(team.teamNumber)?.drivetrain), ball: formatBallCompat(getPitSummary(team.teamNumber)?.ballCompatibility), auto: getPitSummary(team.teamNumber)?.autoScore ?? 0, teleop: getPitSummary(team.teamNumber)?.teleopCycles ?? 0, endgame: getPitSummary(team.teamNumber)?.claimedEndgameScore ?? 0 }) }}</span>
+                      </div>
+                      <div v-if="getPitSummary(team.teamNumber)?.chassisSize || getPitSummary(team.teamNumber)?.flowerMechanism" class="pit-spec-chips">
+                        <span v-if="getPitSummary(team.teamNumber)?.chassisSize" class="pit-spec-chip">
+                          {{ t('pit_scout.detail_card.spec_chassis_size', { val: formatChassisSize(getPitSummary(team.teamNumber)?.chassisSize) }) }}
+                        </span>
+                        <span v-if="getPitSummary(team.teamNumber)?.flowerMechanism" class="pit-spec-chip">
+                          {{ t('pit_scout.detail_card.spec_flower', { val: formatFlowerMech(getPitSummary(team.teamNumber)?.flowerMechanism) }) }}
+                        </span>
+                      </div>
+                    </div>
+                  </MotionCollapse>
+                  <MotionCollapse :open="recordStore.bannedTeams.includes(parseInt(team.teamNumber))">
+                    <span class="banned-warning">
+                      <span class="material-icons" style="font-size: 14px; vertical-align: middle;">warning</span> 
+                      {{ t('scouting.banned_warning') }}
+                    </span>
+                  </MotionCollapse>
+                </label>
+              </div>
+
+              <!-- Team Tags Directly on Scouting Form -->
+              <MotionCollapse :open="parseInt(team.teamNumber) > 0">
+                <div class="team-tags-section">
+                  <div class="team-tags-header">
+                    <span class="material-icons" style="font-size: 15px;">label</span>
+                    <span>{{ t('scouting.team_tags') }} (#{{ team.teamNumber }})</span>
+                  </div>
+                  <TagPicker
+                    :event-id="props.eventId"
+                    :team-number="parseInt(team.teamNumber)"
+                  />
+                </div>
+              </MotionCollapse>
+            </section>
+
+          <!-- Autonomous -->
+          <section v-if="assemblyStage >= 1" class="form-section phase-section phase-auto" :ref="(el) => setAssemblyRef(`auto-${index}`, el)">
+              <PhaseCycleTracker
+                phase="auto"
+                :title="t('scouting.autonomous')"
+                icon="smart_toy"
+                :rate-text="t('scouting.auto_balls_rate')"
+                v-model="team.autoCycles"
+                v-model:missed-value="team.autoMissedCycles"
+                v-model:timestamps-value="team.autoCycleTimestamps"
+                @change="syncAutoBalls(team)"
+              />
+
+              <MotionCollapse :open="team.autoCycles.length > 0">
+                <div class="teleop-predict-bar">
+                  <span class="predict-label">
+                    <span class="material-icons" style="font-size: 14px;">speed</span>
+                    {{ t('scouting.auto_cycle_time') }}:
+                  </span>
+                  <span
+                    class="predict-val"
+                    :class="{ 'is-insufficient': getTeamAutoCycleTime(team) === null }"
+                  >
+                    {{
+                      getTeamAutoCycleTime(team) !== null
+                        ? t('scouting.predict_cycle_value', { sec: getTeamAutoCycleTime(team) })
+                        : t('scouting.auto_cycle_insufficient')
+                    }}
+                  </span>
+                </div>
+              </MotionCollapse>
 
             <!-- Auto Toggles (Leave & Park) -->
             <div class="biobuzz-toggles-grid" style="margin-top: 12px;">
@@ -718,7 +1266,7 @@ const wrapperClass = computed(() => {
           </section>
 
           <!-- TeleOp (Cycle Tracker) -->
-          <section class="form-section phase-section phase-teleop">
+          <section v-if="assemblyStage >= 1" class="form-section phase-section phase-teleop" :ref="(el) => setAssemblyRef(`teleop-${index}`, el)">
             <PhaseCycleTracker
               phase="teleop"
               :title="t('scouting.teleop')"
@@ -729,22 +1277,24 @@ const wrapperClass = computed(() => {
               v-model:timestamps-value="team.teleopCycleTimestamps"
             />
 
-            <div v-if="team.teleopCycles.length > 0" class="teleop-predict-bar">
-              <span class="predict-label">
-                <span class="material-icons" style="font-size: 14px;">speed</span>
-                {{ t('scouting.predict_cycle_time') }}:
-              </span>
-              <span
-                class="predict-val"
-                :class="{ 'is-insufficient': getTeamPredictCycleTime(team) === null }"
-              >
-                {{
-                  getTeamPredictCycleTime(team) !== null
-                    ? t('scouting.predict_cycle_value', { sec: getTeamPredictCycleTime(team) })
-                    : t('scouting.predict_cycle_insufficient')
-                }}
-              </span>
-            </div>
+            <MotionCollapse :open="team.teleopCycles.length > 0">
+              <div class="teleop-predict-bar">
+                <span class="predict-label">
+                  <span class="material-icons" style="font-size: 14px;">speed</span>
+                  {{ t('scouting.predict_cycle_time') }}:
+                </span>
+                <span
+                  class="predict-val"
+                  :class="{ 'is-insufficient': getTeamPredictCycleTime(team) === null }"
+                >
+                  {{
+                    getTeamPredictCycleTime(team) !== null
+                      ? t('scouting.predict_cycle_value', { sec: getTeamPredictCycleTime(team) })
+                      : t('scouting.predict_cycle_insufficient')
+                  }}
+                </span>
+              </div>
+            </MotionCollapse>
 
             <!-- Custom Fields (TeleOp) -->
             <DynamicFieldsRenderer
@@ -756,14 +1306,16 @@ const wrapperClass = computed(() => {
           </section>
 
           <!-- Endgame -->
-          <section class="form-section phase-section phase-endgame">
+          <section v-if="assemblyStage >= 2" class="form-section phase-section phase-endgame" :ref="(el) => setAssemblyRef(`endgame-${index}`, el)">
             <h3 class="phase-title"><span class="material-icons phase-title-icon">flag</span> {{ t('scouting.endgame') }}</h3>
             <p class="endgame-subtitle">{{ t('scouting.endgame_sub') }}</p>
 
-            <div v-if="allianceFlowerCapWarning" class="endgame-warn-banner">
-              <span class="material-icons" style="font-size: 16px;">warning_amber</span>
-              <span>{{ t('scouting.flower_alliance_cap_warning') }}</span>
-            </div>
+            <MotionCollapse :open="Boolean(allianceFlowerCapWarning)">
+              <div class="endgame-warn-banner">
+                <span class="material-icons" style="font-size: 16px;">warning_amber</span>
+                <span>{{ t('scouting.flower_alliance_cap_warning') }}</span>
+              </div>
+            </MotionCollapse>
 
             <div class="biobuzz-endgame-steppers">
               <!-- Flower Nectars (0..8, +2/ball) -->
@@ -927,7 +1479,7 @@ const wrapperClass = computed(() => {
             />
           </section>
           
-          <div class="total-score-inline">
+          <div v-if="assemblyStage >= 2" class="total-score-inline">
             <span class="total-label">{{ t('scouting.total_score') }}</span>
             <span class="total-value">{{ calcTeamTotal(team) }}</span>
           </div>
@@ -935,29 +1487,56 @@ const wrapperClass = computed(() => {
       </div>
 
       <!-- Submit area -->
-      <div class="submit-area">
-        <div class="submit-status-msg" v-if="submitStatus === 'success'"><span class="material-icons">check_circle</span> {{ t('scouting.submitted') }}</div>
-        <div class="submit-status-msg error" v-else-if="submitStatus === 'error'"><span class="material-icons">error</span> {{ submitErrorMsg || t('scouting.submit_failed') }}</div>
-        <div v-else></div>
+      <div v-if="assemblyStage >= 2" class="submit-area" :ref="(el) => setAssemblyRef('submit-area', el)">
+        <MotionPresence mode="popLayout">
+          <motion.div v-if="submitStatus === 'success'" key="submit-success" class="submit-status-msg" v-bind="INLINE_REVEAL">
+            <span class="material-icons">check_circle</span> {{ t('scouting.submitted') }}
+          </motion.div>
+          <motion.div v-else-if="submitStatus === 'error'" key="submit-error" class="submit-status-msg error" v-bind="INLINE_REVEAL">
+            <span class="material-icons">error</span> {{ submitErrorMsg || t('scouting.submit_failed') }}
+          </motion.div>
+          <div v-else key="submit-empty"></div>
+        </MotionPresence>
 
         <div style="display: flex; gap: 12px;">
           <button v-if="editRecord" type="button" class="btn-cancel" @click="$emit('cancelEdit')">
             <span class="material-icons">close</span> Cancel
           </button>
 
-          <button 
-            type="submit" 
-            :disabled="submitting" 
-            class="btn-submit" 
-            :class="{ 'btn-edit-mode': !!editRecord }"
+          <button
+            ref="submitBtnRef"
+            type="submit"
+            :disabled="submitting"
+            class="btn-submit"
+            :class="{
+              'btn-edit-mode': !!editRecord,
+              'is-submit-success': submitStatus === 'success',
+              'is-submit-error': submitStatus === 'error'
+            }"
           >
-            <span class="material-icons" v-if="!submitting">{{ editRecord ? 'edit' : 'cloud_upload' }}</span>
-            <template v-if="editRecord">
-              {{ submitting ? t('scouting.saving') : t('history.btn_save') }}
-            </template>
-            <template v-else>
-              {{ submitting ? t('scouting.saving') : t('scouting.submit') }}
-            </template>
+            <span
+              ref="submitFillRef"
+              class="btn-submit-liquid-fill"
+              aria-hidden="true"
+            ></span>
+            <span class="btn-submit-content">
+              <MotionPresence mode="wait" :initial="false">
+                <motion.span
+                  v-if="!submitting"
+                  :key="submitStatus === 'success' ? 'check' : (editRecord ? 'edit' : 'cloud_upload')"
+                  class="material-icons"
+                  v-bind="ICON_SWAP"
+                >
+                  {{ submitStatus === 'success' ? 'check' : (editRecord ? 'edit' : 'cloud_upload') }}
+                </motion.span>
+              </MotionPresence>
+              <template v-if="editRecord">
+                {{ submitting ? t('scouting.saving') : t('history.btn_save') }}
+              </template>
+              <template v-else>
+                {{ submitting ? t('scouting.saving') : t('scouting.submit') }}
+              </template>
+            </span>
           </button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -106,9 +107,16 @@ describe('FormulaEditorPanel.vue', () => {
     expect(w.find('.formula-status-badge.is-valid').exists()).toBe(true)
     expect(w.emitted('validation-change')?.[0]?.[0]).toMatchObject({ valid: true })
 
-    // Team 27570 is auto-selected from availableTeams; switch to sample to verify sample context preview
-    const select = w.find('.preview-team-select')
-    await select.setValue('sample')
+    // Team 27570 is auto-selected from availableTeams; switch to sample via LiquidSelect to verify sample context preview
+    expect(w.find('select').exists()).toBe(false)
+    const select = w.find('button.preview-team-select')
+    expect(select.exists()).toBe(true)
+    await select.trigger('click')
+    await nextTick()
+    const sampleOpt = w.find('[role="listbox"] [role="option"][data-value="sample"]')
+    expect(sampleOpt.exists()).toBe(true)
+    await sampleOpt.trigger('click')
+    await nextTick()
     // sample opr.np = 48.5 => base_metric = 58.5 => * 2 = 117
     expect(w.find('.preview-value').text()).toBe('117')
 

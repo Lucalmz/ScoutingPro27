@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { EASE_BLOOM, EASE_OUT, isReducedMotionPreferred } from '@/utils/motion'
 import type {
   AllianceOdds,
   PlayoffAlliance,
@@ -20,6 +21,68 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const tableRegionRef = ref<HTMLElement | null>(null)
+const finalsGridRef = ref<HTMLElement | null>(null)
+let hasCompletedFirstRender = false
+let activeAnims: Animation[] = []
+
+const ROW_REVEAL_MS = 380
+const RECALC_CROSSFADE_MS = 340
+
+function cancelActiveAnims(): void {
+  for (const anim of activeAnims) {
+    if (anim && typeof anim.cancel === 'function') {
+      anim.cancel()
+    }
+  }
+  activeAnims = []
+}
+
+function animateFirstMatrixRender(): void {
+  cancelActiveAnims()
+  if (isReducedMotionPreferred() || !tableRegionRef.value) return
+
+  const easing = `cubic-bezier(${EASE_BLOOM.join(', ')})`
+  const rowEls = Array.from(tableRegionRef.value.querySelectorAll<HTMLTableRowElement>('tbody tr')).slice(0, 10)
+  rowEls.forEach((tr, r) => {
+    if (typeof tr.animate !== 'function') return
+    const anim = tr.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, 8px, 0) scale(0.985)' },
+        { opacity: 1, transform: 'translate3d(0, 0px, 0) scale(1)' }
+      ],
+      {
+        duration: ROW_REVEAL_MS,
+        delay: r * 45,
+        easing,
+        fill: 'backwards'
+      }
+    )
+    if (anim) activeAnims.push(anim)
+  })
+}
+
+function animateRecalcCrossfade(): void {
+  cancelActiveAnims()
+  if (isReducedMotionPreferred()) return
+
+  const easing = `cubic-bezier(${EASE_OUT.join(', ')})`
+  const targets = [tableRegionRef.value, finalsGridRef.value].filter(
+    (el): el is HTMLElement => Boolean(el)
+  )
+  for (const el of targets) {
+    if (typeof el.animate !== 'function') continue
+    const anim = el.animate(
+      [{ opacity: 0.65 }, { opacity: 1 }],
+      {
+        duration: RECALC_CROSSFADE_MS,
+        easing
+      }
+    )
+    if (anim) activeAnims.push(anim)
+  }
+}
 
 interface MatrixRow extends AllianceOdds {
   rosterTeams: number[]
@@ -49,6 +112,32 @@ function heatStyle(prob: number, rgb = '57, 255, 20'): Record<string, string> {
 function pct(prob: number): string {
   return `${(prob * 100).toFixed(1)}%`
 }
+
+onMounted(() => {
+  if (props.simulation && rows.value.length > 0 && !hasCompletedFirstRender) {
+    hasCompletedFirstRender = true
+    void nextTick(() => animateFirstMatrixRender())
+  }
+})
+
+watch(
+  () => props.simulation,
+  async (sim, prevSim) => {
+    if (!sim || rows.value.length === 0) return
+    await nextTick()
+    if (!hasCompletedFirstRender) {
+      hasCompletedFirstRender = true
+      animateFirstMatrixRender()
+    } else if (sim !== prevSim) {
+      animateRecalcCrossfade()
+    }
+  },
+  { flush: 'post' }
+)
+
+onUnmounted(() => {
+  cancelActiveAnims()
+})
 </script>
 
 <template>
@@ -69,12 +158,13 @@ function pct(prob: number): string {
 
     <template v-else>
       <div
+        ref="tableRegionRef"
         class="po-table-region"
         role="region"
         tabindex="0"
         :aria-label="t('playoff.matrix_title')"
       >
-        <table class="po-table po-matrix-table">
+        <table class="po-table po-matrix-table tabular-nums">
           <thead>
             <tr>
               <th>{{ t('playoff.col_alliance') }}</th>
@@ -96,7 +186,11 @@ function pct(prob: number): string {
               @click="emit('selectAlliance', highlightedAlliance === row.allianceNumber ? null : row.allianceNumber)"
             >
               <th>{{ t('playoff.alliance_short', { num: row.allianceNumber }) }}</th>
-              <td :data-label="t('playoff.col_roster')" style="font-family: var(--font-mono); font-size: 12px;">
+              <td
+                :data-label="t('playoff.col_roster')"
+                class="tabular-nums"
+                style="font-family: var(--font-sans); font-weight: 600; font-size: 12px; color: var(--g-200);"
+              >
                 {{ row.rosterTeams.length > 0 ? row.rosterTeams.map((n) => `#${n}`).join(' · ') : '—' }}
               </td>
               <td :data-label="t('playoff.col_title_prob')" :style="heatStyle(row.titleProb, '57, 255, 20')">
@@ -127,7 +221,7 @@ function pct(prob: number): string {
         <div v-if="simulation.topFinalsMatchups.length === 0" class="po-hint-text" style="margin-top: 6px;">
           {{ t('playoff.no_top_finals') }}
         </div>
-        <div v-else class="po-top-finals-grid">
+        <div v-else ref="finalsGridRef" class="po-top-finals-grid tabular-nums">
           <div
             v-for="m in simulation.topFinalsMatchups"
             :key="`${m.allianceA}-${m.allianceB}`"

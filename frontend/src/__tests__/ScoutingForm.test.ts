@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { mount, flushPromises, VueWrapper } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
@@ -5,6 +8,7 @@ import { nextTick } from 'vue'
 import ScoutingForm from '../components/scouting/ScoutingForm.vue'
 import { useRecordStore } from '../stores/records'
 import type { ScoutingRecord } from '../../types'
+import { installLiquidOriginTracker, resetLiquidOriginTracker } from '../utils/liquidOrigin'
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -696,5 +700,419 @@ describe('ScoutingForm', () => {
         vi.useRealTimers()
       }
     })
+  })
+
+  describe('Phase 3 & 5.3 Liquid Motion (Split/Merge VT, SPDT, Submit Feedback)', () => {
+    const docAny = document as Document & { startViewTransition?: any }
+    const origStartVT = docAny.startViewTransition
+    const origMatchMedia = window.matchMedia
+    const origDocAnimate = document.documentElement.animate
+    const origElAnimate = HTMLElement.prototype.animate
+
+    function mockRect(el: Element | null | undefined, rect: Partial<DOMRect> = {}) {
+      if (!el) return
+      const left = rect.left ?? 0
+      const top = rect.top ?? 0
+      const width = rect.width ?? 100
+      const height = rect.height ?? 40
+      const full: DOMRect = {
+        left,
+        top,
+        width,
+        height,
+        right: rect.right ?? left + width,
+        bottom: rect.bottom ?? top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({})
+      }
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(full)
+    }
+
+    function setupMockVt() {
+      const deferreds: Array<{
+        resolveReady: () => void
+        resolveFinished: () => void
+        skipTransition: ReturnType<typeof vi.fn>
+      }> = []
+
+      const spy = vi.fn((cb: () => Promise<void> | void) => {
+        let resolveReady!: () => void
+        let resolveFinished!: () => void
+        const skipTransition = vi.fn()
+        const ready = new Promise<void>((r) => {
+          resolveReady = r
+        })
+        const finished = new Promise<void>((r) => {
+          resolveFinished = r
+        })
+        deferreds.push({ resolveReady, resolveFinished, skipTransition })
+        const updateCallbackDone = Promise.resolve(cb())
+        return { ready, updateCallbackDone, finished, skipTransition }
+      })
+
+      docAny.startViewTransition = spy
+      return { spy, deferreds }
+    }
+
+    beforeEach(() => {
+      delete docAny.startViewTransition
+      delete document.documentElement.dataset.transitionType
+      delete document.documentElement.dataset.vtScope
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }))
+    })
+
+    afterEach(() => {
+      if (origStartVT === undefined) delete docAny.startViewTransition
+      else docAny.startViewTransition = origStartVT
+      window.matchMedia = origMatchMedia
+      document.documentElement.animate = origDocAnimate
+      HTMLElement.prototype.animate = origElAnimate
+      delete document.documentElement.dataset.transitionType
+      delete document.documentElement.dataset.vtScope
+      resetLiquidOriginTracker()
+    })
+
+    it('runs 700ms pure-compositor spring FLIP + droplet emergence for Single <-> Alliance without startViewTransition or clip-path', async () => {
+      const { spy: startVtSpy } = setupMockVt()
+      const elAnimateCalls: Array<{
+        el: HTMLElement
+        keyframes: Keyframe[]
+        options: KeyframeAnimationOptions
+      }> = []
+      HTMLElement.prototype.animate = vi.fn(function (
+        this: HTMLElement,
+        keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+        options?: number | KeyframeAnimationOptions
+      ) {
+        elAnimateCalls.push({
+          el: this,
+          keyframes: Array.isArray(keyframes) ? keyframes : [],
+          options: (typeof options === 'object' && options ? options : {}) as KeyframeAnimationOptions
+        })
+        return { cancel: vi.fn(), finished: Promise.resolve() } as unknown as Animation
+      })
+
+      const wrapper = track(mount(ScoutingForm, { attachTo: document.body, props: defaultProps }))
+      await nextTick()
+
+      const makeFullRect = (left: number, top: number, width: number, height: number): DOMRect => ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({})
+      } as DOMRect)
+
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const isAlliance = wrapper.find('.scouting-wrapper').classes().includes('alliance-mode')
+        if (this.classList.contains('scouting-wrapper')) {
+          return isAlliance ? makeFullRect(20, 10, 1240, 600) : makeFullRect(210, 10, 860, 600)
+        }
+        if (this.classList.contains('team-column')) {
+          const cols = wrapper.findAll('.team-column').map((w) => w.element)
+          const idx = cols.indexOf(this)
+          if (idx === 0) {
+            return isAlliance ? makeFullRect(40, 80, 580, 480) : makeFullRect(230, 80, 812, 480)
+          }
+          if (idx === 1) {
+            return makeFullRect(640, 80, 580, 480)
+          }
+        }
+        return makeFullRect(0, 0, 100, 40)
+      })
+
+      const modeBtns = wrapper.findAll('.settings-section .segmented-control button')
+      const slider = wrapper.find('.mode-pill-slider')
+      expect(modeBtns).toHaveLength(2)
+      expect(slider.exists()).toBe(true)
+      expect(slider.classes()).not.toContain('is-alliance')
+      expect(wrapper.findAll('.team-column')).toHaveLength(1)
+      expect(wrapper.findAll('.team-header')).toHaveLength(0)
+
+      // Split: Single -> Alliance
+      await modeBtns[1].trigger('click')
+      await flushPromises()
+      await nextTick()
+
+      expect(startVtSpy).not.toHaveBeenCalled()
+      expect(document.documentElement.hasAttribute('data-transition-type')).toBe(false)
+      expect(slider.classes()).toContain('is-alliance')
+
+      const splitCols = wrapper.findAll('.team-column')
+      expect(splitCols).toHaveLength(2)
+      expect(wrapper.findAll('.team-slot-badge')).toHaveLength(2)
+      expect(wrapper.findAll('.team-header')).toHaveLength(0)
+      expect((wrapper.find('.scouting-wrapper').element as HTMLElement).style.viewTransitionName || '').toBe('')
+      expect((splitCols[0].element as HTMLElement).style.viewTransitionName || '').toBe('')
+
+      const team0Anim = elAnimateCalls.find((c) => c.el === splitCols[0].element)
+      const team1Anim = elAnimateCalls.find((c) => c.el === splitCols[1].element)
+      const wrapperAnim = elAnimateCalls.find((c) => c.el.classList.contains('scouting-wrapper'))
+
+      // Pure GPU compositor path skips clipping the huge outer wrapper
+      expect(wrapperAnim).toBeUndefined()
+
+      expect(team0Anim).toBeDefined()
+      expect(team0Anim!.options.duration).toBe(700)
+      expect(String(team0Anim!.options.easing)).toContain('linear(')
+      expect(team0Anim!.keyframes[0]?.transform).toBe('translate3d(190px, 0px, 0)')
+      expect(team0Anim!.keyframes[1]?.transform).toBe('translate3d(0px, 0px, 0)')
+
+      expect(team1Anim).toBeDefined()
+      expect(team1Anim!.options.duration).toBe(700)
+      expect(String(team1Anim!.options.easing)).toContain('linear(')
+      expect(team1Anim!.keyframes[0]?.transform).toBe('translate3d(-36px, 0, 0) scale(0.94, 0.985)')
+      expect(team1Anim!.keyframes[0]?.opacity).toBe(0)
+      expect(team1Anim!.keyframes[1]?.transform).toBe('translate3d(0px, 0, 0) scale(1, 1)')
+      expect(team1Anim!.keyframes[1]?.opacity).toBe(1)
+
+      // Merge back: Alliance -> Single glides smoothly at 700ms spring
+      elAnimateCalls.length = 0
+      await modeBtns[0].trigger('click')
+      await flushPromises()
+      await nextTick()
+
+      expect(startVtSpy).not.toHaveBeenCalled()
+      expect(slider.classes()).not.toContain('is-alliance')
+      expect(wrapper.findAll('.team-column')).toHaveLength(1)
+      expect(wrapper.findAll('.team-slot-badge')).toHaveLength(0)
+
+      const mergeTeam0Anim = elAnimateCalls.find((c) => c.el === wrapper.findAll('.team-column')[0].element)
+      expect(mergeTeam0Anim).toBeDefined()
+      expect(mergeTeam0Anim!.options.duration).toBe(700)
+      expect(String(mergeTeam0Anim!.options.easing)).toContain('linear(')
+      expect(mergeTeam0Anim!.keyframes[0]?.transform).toBe('translate3d(-190px, 0px, 0)')
+    })
+
+    it('uses vertical top-down spring emergence for Team 2 on narrow stacked viewports', async () => {
+      const elAnimateCalls: Array<{
+        el: HTMLElement
+        keyframes: Keyframe[]
+        options: KeyframeAnimationOptions
+      }> = []
+      HTMLElement.prototype.animate = vi.fn(function (
+        this: HTMLElement,
+        keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+        options?: number | KeyframeAnimationOptions
+      ) {
+        elAnimateCalls.push({
+          el: this,
+          keyframes: Array.isArray(keyframes) ? keyframes : [],
+          options: (typeof options === 'object' && options ? options : {}) as KeyframeAnimationOptions
+        })
+        return { cancel: vi.fn(), finished: Promise.resolve() } as unknown as Animation
+      })
+
+      const wrapper = track(mount(ScoutingForm, { attachTo: document.body, props: defaultProps }))
+      await nextTick()
+
+      const makeFullRect = (left: number, top: number, width: number, height: number): DOMRect => ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({})
+      } as DOMRect)
+
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('team-column')) {
+          const cols = wrapper.findAll('.team-column').map((w) => w.element)
+          const idx = cols.indexOf(this)
+          if (idx === 0) return makeFullRect(16, 100, 340, 400)
+          if (idx === 1) return makeFullRect(16, 520, 340, 400)
+        }
+        return makeFullRect(16, 10, 360, 600)
+      })
+
+      await wrapper.findAll('.settings-section .segmented-control button')[1].trigger('click')
+      await flushPromises()
+      await nextTick()
+
+      const cols = wrapper.findAll('.team-column')
+      expect(cols).toHaveLength(2)
+      const team1Anim = elAnimateCalls.find((c) => c.el === cols[1].element)
+      expect(team1Anim).toBeDefined()
+      expect(team1Anim!.options.duration).toBe(700)
+      expect(team1Anim!.keyframes[0]?.transform).toBe('translate3d(0, -24px, 0) scale(0.985, 0.94)')
+      expect(team1Anim!.keyframes[1]?.transform).toBe('translate3d(0px, 0px, 0) scale(1, 1)')
+    })
+
+    it('skips WAAPI calls when reduced-motion is preferred while switching Single <-> Alliance cleanly', async () => {
+      const animateSpy = vi.fn()
+      HTMLElement.prototype.animate = animateSpy
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }))
+
+      const wrapperReduced = track(mount(ScoutingForm, { props: defaultProps }))
+      await nextTick()
+      await wrapperReduced.findAll('.settings-section .segmented-control button')[1].trigger('click')
+      await flushPromises()
+      expect(animateSpy).not.toHaveBeenCalled()
+      expect(wrapperReduced.findAll('.team-column')).toHaveLength(2)
+    })
+
+    it('applies SPDT liquid stretch classes when toggling between red and blue and clears on animationend', async () => {
+      const wrapper = track(mount(ScoutingForm, { props: defaultProps }))
+      const labels = wrapper.findAll('.spdt-labels span')
+      const thumb = wrapper.find('.spdt-thumb')
+      expect(thumb.exists()).toBe(true)
+
+      await labels[0].trigger('click') // none -> red
+      expect(wrapper.find('.spdt-switch').classes()).toContain('pos-red')
+      expect(thumb.classes()).not.toContain('stretch-to-red')
+
+      await labels[1].trigger('click') // red -> blue
+      expect(wrapper.find('.spdt-switch').classes()).toContain('pos-blue')
+      expect(thumb.classes()).toContain('stretch-to-blue')
+
+      await thumb.trigger('animationend')
+      expect(thumb.classes()).not.toContain('stretch-to-blue')
+
+      await labels[0].trigger('click') // blue -> red
+      expect(wrapper.find('.spdt-switch').classes()).toContain('pos-red')
+      expect(thumb.classes()).toContain('stretch-to-red')
+    })
+
+    it('runs circular success fill from pointerdown origin (without round), icon swap, 2s retract, and horizontal shake on error', async () => {
+      vi.useFakeTimers()
+      installLiquidOriginTracker()
+
+      const animateCalls: Array<{
+        el: HTMLElement
+        keyframes: Keyframe[]
+        options: KeyframeAnimationOptions
+      }> = []
+      HTMLElement.prototype.animate = vi.fn(function (
+        this: HTMLElement,
+        keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+        options?: number | KeyframeAnimationOptions
+      ) {
+        const entry = {
+          el: this,
+          keyframes: (Array.isArray(keyframes) ? keyframes : []) as Keyframe[],
+          options: (typeof options === 'object' && options ? options : {}) as KeyframeAnimationOptions
+        }
+        animateCalls.push(entry)
+        return { cancel: vi.fn(), finished: Promise.resolve() } as unknown as Animation
+      })
+
+      const wrapper = track(mount(ScoutingForm, { attachTo: document.body, props: defaultProps }))
+      await nextTick()
+
+      const submitBtn = wrapper.find('button.btn-submit')
+      const fillEl = wrapper.find('.btn-submit-liquid-fill')
+      expect(submitBtn.exists()).toBe(true)
+      expect(fillEl.exists()).toBe(true)
+
+      // 1. Invalid submit triggers horizontal shake on .btn-submit (360ms, transform only)
+      await wrapper.find('form.scouting-form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.find('.submit-status-msg.error').exists()).toBe(true)
+      const shakeCall = animateCalls.find((c) => c.el === submitBtn.element)
+      expect(shakeCall).toBeDefined()
+      expect(shakeCall!.options.duration).toBe(360)
+      expect(shakeCall!.keyframes.map((k) => k.transform)).toEqual([
+        'translateX(0px)',
+        'translateX(-6px)',
+        'translateX(6px)',
+        'translateX(-4px)',
+        'translateX(4px)',
+        'translateX(0px)'
+      ])
+
+      // 2. Valid submit with pointerdown origin triggers circular clip-path fill (420ms, no round) + icon swap + 2s retract
+      animateCalls.length = 0
+      mockRect(submitBtn.element, { left: 100, top: 400, width: 180, height: 48 })
+      await wrapper.find('input[placeholder="1-999"]').setValue('4')
+      await wrapper.findAll('.spdt-labels span')[0].trigger('click')
+      await wrapper.find('input[placeholder="e.g. 12345"]').setValue('27570')
+
+      const EvtCtor = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent
+      document.dispatchEvent(
+        new EvtCtor('pointerdown', { bubbles: true, cancelable: true, clientX: 130, clientY: 424 })
+      )
+
+      await wrapper.find('form.scouting-form').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.emitted('submit')).toHaveLength(1)
+      expect(submitBtn.classes()).toContain('is-submit-success')
+      expect(submitBtn.find('.material-icons').text()).toBe('check')
+
+      const fillCall = animateCalls.find((c) => c.el === fillEl.element)
+      expect(fillCall).toBeDefined()
+      expect(fillCall!.options.duration).toBe(420)
+      expect(fillCall!.keyframes[0].clipPath).toBe('circle(0px at 30px 24px)')
+      expect(String(fillCall!.keyframes[1].clipPath)).toMatch(/^circle\(\d+px at 30px 24px\)$/)
+      expect(String(fillCall!.keyframes[1].clipPath)).not.toContain('round')
+
+      // Advance 2000ms -> fill flows back over 340ms (LIQUID_MS.exit) and status resets
+      animateCalls.length = 0
+      vi.advanceTimersByTime(2000)
+      await flushPromises()
+
+      expect(submitBtn.classes()).not.toContain('is-submit-success')
+      const retractCall = animateCalls.find((c) => c.el === fillEl.element)
+      expect(retractCall).toBeDefined()
+      expect(retractCall!.options.duration).toBe(340)
+      expect(retractCall!.keyframes[1].clipPath).toBe('circle(0px at 30px 24px)')
+    })
+  })
+
+  it('removes root keyframe animation fill-mode blocker for tab leave fade and wires directional assembly groups', () => {
+    const testDir = path.dirname(fileURLToPath(import.meta.url))
+    const cssSrc = fs.readFileSync(path.resolve(testDir, '../components/scouting/ScoutingForm.css'), 'utf-8')
+    const vueSrc = fs.readFileSync(path.resolve(testDir, '../components/scouting/ScoutingForm.vue'), 'utf-8')
+
+    // Positive precondition: .scouting-wrapper rule exists in ScoutingForm.css
+    const wrapperRuleMatch = cssSrc.match(/\.scouting-wrapper\s*\{[^}]*\}/)
+    expect(wrapperRuleMatch).not.toBeNull()
+    // Regression guard: never apply fill-mode animation on .scouting-wrapper root, which overrides Vue Transition leave opacity
+    expect(wrapperRuleMatch![0]).not.toMatch(/tactical-stagger-rise|\banimation\s*:/)
+
+    // Progressive 3-stage hydration + WAAPI directional assembly without fill: 'forwards'/'both'
+    expect(vueSrc).toContain('assemblyStage >= 1')
+    expect(vueSrc).toContain('assemblyStage >= 2')
+    expect(vueSrc).toContain("runModuleAssemble('top-controls', 'top'")
+    expect(vueSrc).toContain("runModuleAssemble('team-info-0', 'left'")
+    expect(vueSrc).toContain("runModuleAssemble('auto-0', 'right'")
+    expect(vueSrc).toContain("runModuleAssemble('teleop-0', 'left'")
+    expect(vueSrc).toContain("runModuleAssemble('endgame-0', 'bottom'")
+    expect(vueSrc).toContain("runModuleAssemble('submit-area', 'bottom'")
+    const assembleFnBlock = vueSrc.slice(
+      vueSrc.indexOf('function runModuleAssemble'),
+      vueSrc.indexOf('function trackWillChange')
+    )
+    expect(assembleFnBlock).toContain("fill: 'backwards'")
+    expect(assembleFnBlock).not.toContain("fill: 'forwards'")
+    expect(assembleFnBlock).not.toContain("fill: 'both'")
+
+    // Positive DOM precondition: all assembly sections mount synchronously under test mode
+    const wrapper = track(mount(ScoutingForm, { props: defaultProps }))
+    expect(wrapper.find('.scouting-wrapper').exists()).toBe(true)
+    expect(wrapper.find('.scout-top-controls').exists()).toBe(true)
+    expect(wrapper.find('.phase-team-info').exists()).toBe(true)
+    expect(wrapper.find('.phase-auto').exists()).toBe(true)
+    expect(wrapper.find('.phase-teleop').exists()).toBe(true)
+    expect(wrapper.find('.phase-endgame').exists()).toBe(true)
+    expect(wrapper.find('.submit-area').exists()).toBe(true)
   })
 })

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
 import type { AiProtocol, AiProviderProfile } from '@/types'
 import { PROTOCOL_META } from '@/components/ai/presets'
+import { SPRING_SNAPPY } from '@/utils/motion'
 
 defineProps<{
   profiles: AiProviderProfile[]
@@ -29,35 +31,44 @@ const { t } = useI18n()
       </button>
     </div>
 
-    <div class="profiles-list">
-      <div v-if="profiles.length === 0" class="profiles-empty">
-        {{ t('ai.no_profiles_hint') }}
-      </div>
-      <div
-        v-for="p in profiles"
-        :key="p.id"
-        class="profile-item"
-        :class="{ active: !isCreatingNew && editingProfileId === p.id, current: p.isActive }"
-        @click="emit('select', p)"
-      >
-        <div class="profile-item-top">
-          <span class="proto-tag" :class="`proto-${p.protocol.toLowerCase()}`">{{ PROTOCOL_META[p.protocol].badge }}</span>
-          <span class="profile-item-name">{{ p.name }}</span>
-          <span v-if="p.isActive" class="active-dot" :title="t('ai.active_profile_badge')"></span>
+    <LayoutGroup id="ai-profile-roster">
+      <div class="profiles-list">
+        <div v-if="profiles.length === 0" class="profiles-empty">
+          {{ t('ai.no_profiles_hint') }}
         </div>
-        <div class="profile-item-bottom">
-          <span class="profile-item-model">{{ p.modelName || t('ai.model_unset') }}</span>
-          <button
-            type="button"
-            class="btn-delete-profile"
-            :title="t('ai.delete_profile')"
-            @click.stop="emit('delete', p.id)"
-          >
-            <span class="material-icons">delete_outline</span>
-          </button>
+        <div
+          v-for="p in profiles"
+          :key="p.id"
+          class="profile-item"
+          :class="{ active: !isCreatingNew && editingProfileId === p.id, current: p.isActive }"
+          @click="emit('select', p)"
+        >
+          <motion.span
+            v-if="!isCreatingNew && editingProfileId === p.id"
+            layout-id="ai-roster-active-pill"
+            :transition="SPRING_SNAPPY"
+            class="profile-active-bg"
+            aria-hidden="true"
+          />
+          <div class="profile-item-top profile-item-content">
+            <span class="proto-tag" :class="`proto-${p.protocol.toLowerCase()}`">{{ PROTOCOL_META[p.protocol].badge }}</span>
+            <span class="profile-item-name">{{ p.name }}</span>
+            <span v-if="p.isActive" class="active-dot" :title="t('ai.active_profile_badge')"></span>
+          </div>
+          <div class="profile-item-bottom profile-item-content">
+            <span class="profile-item-model">{{ p.modelName || t('ai.model_unset') }}</span>
+            <button
+              type="button"
+              class="btn-delete-profile"
+              :title="t('ai.delete_profile')"
+              @click.stop="emit('delete', p.id)"
+            >
+              <span class="material-icons">delete_outline</span>
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </LayoutGroup>
   </aside>
 </template>
 
@@ -118,6 +129,7 @@ const { t } = useI18n()
 }
 
 .profile-item {
+  position: relative;
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
@@ -126,7 +138,9 @@ const { t } = useI18n()
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .profile-item:hover {
@@ -136,7 +150,21 @@ const { t } = useI18n()
 
 .profile-item.active {
   border-color: var(--status-ai);
+  background: transparent;
+}
+
+.profile-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: color-mix(in srgb, var(--status-ai-bg) 70%, var(--surface));
+  pointer-events: none;
+  z-index: 0;
+}
+
+.profile-item-content {
+  position: relative;
+  z-index: 1;
 }
 
 .profile-item-top {

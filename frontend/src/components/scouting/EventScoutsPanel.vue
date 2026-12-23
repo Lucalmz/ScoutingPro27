@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { ICON_SWAP, LIQUID_BUD } from '@/utils/motion'
 import type { ScoutingEvent, ConnectionTransportInfo, CustomTurnConfig } from '@/types'
 import { useEventStore } from '@/stores/events'
 import { useRecordStore } from '@/stores/records'
@@ -538,6 +541,22 @@ async function handleRemoveMember(scoutId: string, scoutName: string) {
   }
 }
 
+const scoutRowBud = {
+  initial: {
+    ...LIQUID_BUD.initial,
+    clipPath: 'inset(0 100% 0 0 round 16px)'
+  },
+  animate: {
+    ...LIQUID_BUD.animate,
+    clipPath: 'inset(0 0% 0 0 round 12px)'
+  },
+  exit: {
+    ...LIQUID_BUD.exit,
+    clipPath: 'inset(0 100% 0 0 round 16px)'
+  },
+  transition: LIQUID_BUD.transition
+}
+
 function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boolean) {
   messageTargetScout.value = {
     id: scoutId,
@@ -562,6 +581,7 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
         </div>
       </div>
 
+      <!-- 原因：FTC 配置区无密码字段，保持原 div 容器 -->
       <div class="settings-form">
         <div class="form-group">
           <label>{{ t('event.ftc_season_year') }}</label>
@@ -595,7 +615,8 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
         </div>
       </div>
 
-      <div class="settings-form">
+      <!-- 原因：Chromium 要求 password 输入框位于 <form> 内否则输出 [DOM] 控制台警告；保留 type="button" 与 @click 兼容单测和防双提交 -->
+      <form class="settings-form" @submit.prevent="saveTurnSettings">
         <div class="form-group">
           <label>{{ t('event.turn_urls_label') }}</label>
           <textarea
@@ -626,6 +647,7 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
               :type="showTurnCredential ? 'text' : 'password'"
               v-model="turnCredential"
               :placeholder="t('event.turn_credential_placeholder')"
+              autocomplete="off"
               :disabled="isSavingTurn"
               data-testid="turn-credential-input"
             />
@@ -635,8 +657,17 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
               @click="showTurnCredential = !showTurnCredential"
               :disabled="isSavingTurn"
             >
-              <span class="material-icons" style="font-size: 18px;">
-                {{ showTurnCredential ? 'visibility_off' : 'visibility' }}
+              <span class="icon-swap-slot">
+                <MotionPresence mode="popLayout">
+                  <motion.span
+                    :key="showTurnCredential ? 'off' : 'on'"
+                    class="material-icons"
+                    style="font-size: 18px;"
+                    v-bind="ICON_SWAP"
+                  >
+                    {{ showTurnCredential ? 'visibility_off' : 'visibility' }}
+                  </motion.span>
+                </MotionPresence>
               </span>
             </button>
           </div>
@@ -645,6 +676,7 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
 
         <div class="turn-actions-row">
           <button
+            type="button"
             class="btn-primary"
             @click="saveTurnSettings"
             :disabled="isSavingTurn"
@@ -655,6 +687,7 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
             {{ isSavingTurn ? t('common.saving') : t('event.turn_btn_save') }}
           </button>
           <button
+            type="button"
             class="btn-secondary-outline"
             @click="resetTurnSettings"
             :disabled="isSavingTurn || !hasActiveCustomTurn"
@@ -664,7 +697,7 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
             {{ t('event.turn_btn_reset_default') }}
           </button>
         </div>
-      </div>
+      </form>
     </div>
 
     <div class="settings-panel">
@@ -708,49 +741,67 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
     </div>
 
     <ul class="scouts-list">
-      <li v-for="s in uniqueScouts" :key="s.id" class="scout-item">
-        <div class="scout-left">
-          <span
-            class="status-dot"
-            :class="s.isOnline ? 'dot-online' : 'dot-offline'"
-            :title="s.isOnline ? t('event.status_online') : t('event.status_offline')"
-          />
-          <span class="scout-name">{{ s.name }}</span>
-          <span v-if="s.role === 'host'" class="badge-role">{{ t('event.role_host') }}</span>
-          <span
-            v-if="s.isOnline && s.role !== 'host'"
-            class="scout-transport-pill"
-            :class="[getScoutTransportClass(s.transportInfo), { 'virtual-tunnel': isScoutVirtualTunnel(s.transportInfo) }]"
-            :title="getScoutTransportTooltip(s.transportInfo)"
-          >
-            <span class="material-icons scout-transport-icon">{{ getScoutTransportIcon(s.transportInfo) }}</span>
-            <span class="scout-transport-label">{{ getScoutTransportLabel(s.transportInfo) }}</span>
-            <span
-              v-if="s.transportInfo?.rttMs !== null && s.transportInfo?.rttMs !== undefined"
-              class="scout-transport-rtt"
-            >
-              {{ s.transportInfo.rttMs }}ms
+      <MotionPresence>
+        <motion.li
+          v-for="s in uniqueScouts"
+          :key="s.id"
+          layout="position"
+          v-bind="scoutRowBud"
+          class="scout-item"
+        >
+          <div class="scout-left">
+            <span class="status-dot-slot">
+              <MotionPresence mode="popLayout">
+                <motion.span
+                  :key="s.isOnline ? 'online' : 'offline'"
+                  class="status-dot"
+                  :class="s.isOnline ? 'dot-online' : 'dot-offline'"
+                  :title="s.isOnline ? t('event.status_online') : t('event.status_offline')"
+                  v-bind="ICON_SWAP"
+                />
+              </MotionPresence>
             </span>
-          </span>
-          <span class="scout-record-count">
-            {{ t('event.scouts_records_count', { count: s.recordCount }) }}
-          </span>
-        </div>
-        <div class="scout-actions">
-          <button @click="sendDirectMessage(s.id, s.name, s.isOnline)" class="btn-msg">
-            <span class="material-icons" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">mail</span>
-            {{ t('event.send_message') }}
-          </button>
-          <button
-            v-if="eventStore.isHost && s.role !== 'host'"
-            @click="handleRemoveMember(s.id, s.name)"
-            class="btn-remove-scout"
-            :title="t('event.remove_scout')"
-          >
-            <span class="material-icons" style="font-size: 16px; vertical-align: middle;">delete_outline</span>
-          </button>
-        </div>
-      </li>
+            <span class="scout-name">{{ s.name }}</span>
+            <span v-if="s.role === 'host'" class="badge-role">{{ t('event.role_host') }}</span>
+            <MotionPresence mode="popLayout">
+              <motion.span
+                v-if="s.isOnline && s.role !== 'host'"
+                :key="`${getScoutTransportClass(s.transportInfo)}-${isScoutVirtualTunnel(s.transportInfo)}`"
+                class="scout-transport-pill"
+                :class="[getScoutTransportClass(s.transportInfo), { 'virtual-tunnel': isScoutVirtualTunnel(s.transportInfo) }]"
+                :title="getScoutTransportTooltip(s.transportInfo)"
+                v-bind="ICON_SWAP"
+              >
+                <span class="material-icons scout-transport-icon">{{ getScoutTransportIcon(s.transportInfo) }}</span>
+                <span class="scout-transport-label">{{ getScoutTransportLabel(s.transportInfo) }}</span>
+                <span
+                  v-if="s.transportInfo?.rttMs !== null && s.transportInfo?.rttMs !== undefined"
+                  class="scout-transport-rtt"
+                >
+                  {{ s.transportInfo.rttMs }}ms
+                </span>
+              </motion.span>
+            </MotionPresence>
+            <span class="scout-record-count">
+              {{ t('event.scouts_records_count', { count: s.recordCount }) }}
+            </span>
+          </div>
+          <div class="scout-actions">
+            <button @click="sendDirectMessage(s.id, s.name, s.isOnline)" class="btn-msg">
+              <span class="material-icons" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">mail</span>
+              {{ t('event.send_message') }}
+            </button>
+            <button
+              v-if="eventStore.isHost && s.role !== 'host'"
+              @click="handleRemoveMember(s.id, s.name)"
+              class="btn-remove-scout"
+              :title="t('event.remove_scout')"
+            >
+              <span class="material-icons" style="font-size: 16px; vertical-align: middle;">delete_outline</span>
+            </button>
+          </div>
+        </motion.li>
+      </MotionPresence>
     </ul>
 
     <OfflineSyncModal v-model:visible="showOfflineSyncModal" :event-id="event?.id" />
@@ -783,7 +834,14 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   color: var(--foreground);
   font-size: 13px;
   cursor: pointer;
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-refresh-scouts:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .btn-refresh-scouts:hover {
@@ -815,11 +873,22 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   border: 1px solid var(--border);
   border-radius: 12px;
   margin-bottom: 8px;
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    border-color 200ms var(--motion-ease-out),
+    background-color 200ms var(--motion-ease-out),
+    transform 200ms var(--motion-ease-out);
 }
 
-.scout-item:hover {
-  border-color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .scout-item:hover {
+    transform: translateY(-1px);
+    background: color-mix(in srgb, var(--g-50) 3%, var(--card));
+    border-color: var(--border-strong);
+  }
+}
+
+.scout-item:active {
+  transform: scale(0.985);
 }
 
 .scout-left {
@@ -887,6 +956,16 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   border-color: var(--status-ai-border);
 }
 
+.status-dot-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+}
+
 .status-dot {
   width: 8px;
   height: 8px;
@@ -894,8 +973,8 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
 }
 
 .dot-online {
-  background: var(--primary);
-  box-shadow: var(--glow-online);
+  background: #39FF14;
+  box-shadow: 0 0 0 1px var(--g-900);
 }
 
 .dot-offline {
@@ -934,7 +1013,14 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   font-weight: 600;
   display: inline-flex;
   align-items: center;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-msg:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .btn-msg:hover {
@@ -958,7 +1044,15 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   border-radius: 8px;
   color: var(--muted-foreground);
   cursor: pointer;
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-remove-scout:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .btn-remove-scout:hover {
@@ -1006,6 +1100,15 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
 .password-input-row input {
   flex: 1;
 }
+.icon-swap-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
 .btn-toggle-secret {
   display: inline-flex;
   align-items: center;
@@ -1016,6 +1119,13 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   border-radius: 4px;
   color: var(--muted-foreground);
   cursor: pointer;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+.btn-toggle-secret:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .btn-toggle-secret:hover:not(:disabled) {
   border-color: var(--primary);
@@ -1039,6 +1149,13 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   color: var(--foreground);
   font-weight: 600;
   cursor: pointer;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+.btn-secondary-outline:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .btn-secondary-outline:hover:not(:disabled) {
   border-color: var(--primary);
@@ -1074,6 +1191,13 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   font-weight: 600;
   cursor: pointer;
   margin-top: 8px;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    filter var(--motion-duration-fast) var(--motion-ease-out),
+    opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+.btn-primary:active:not(:disabled) {
+  transform: scale(0.96);
 }
 .btn-primary:disabled {
   opacity: 0.6;

@@ -1,6 +1,9 @@
 import { setActivePinia, createPinia } from 'pinia'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useRecordStore } from '../stores/records'
+import { useInboxStore } from '../stores/inbox'
+import { useUserStore } from '../stores/user'
+import { useEventStore } from '../stores/events'
 import * as api from '../services/api'
 import * as ftcApi from '../services/ftcApi'
 import type { ScoutingRecord } from '../types'
@@ -570,8 +573,11 @@ describe('Records Store', () => {
     expect(res.recordsToPush.map(r => r.id)).toEqual(['r_local_2'])
   })
 
-  it('migrateScoutId automatically resolves conflict when conflicting records merge to the same user', async () => {
+  it('migrateScoutId migrates scoutId and surfaces self-duplicate conflict until one copy is deleted', async () => {
     const store = useRecordStore()
+    const userStore = useUserStore()
+    const inboxStore = useInboxStore()
+    userStore.$patch({ user: { id: 'alice_main_id', username: 'Alice-Main', token: 'tok-alice' } })
 
     // Alice-Phone and Alice-Main both scouted Match 1 Team 9999 (flagged as conflict)
     const rPhone = { ...createDummyRecord('r_phone', 9999, 10, 10, 10, 'alice_phone_id'), matchNumber: 1, isConflict: true, version: 2 }
@@ -581,12 +587,19 @@ describe('Records Store', () => {
     // Execute identity migration: Alice-Phone merged into Alice-Main
     store.migrateScoutId('alice_phone_id', 'alice_main_id', 'Alice-Main')
 
-    // Conflict should be automatically cleared because both records are now owned by the same scout
+    // Both active records still coexist for the same match+team, so conflict stays active for manual cleanup
     const recPhoneAfter = store.records.find(r => r.id === 'r_phone')
     const recMainAfter = store.records.find(r => r.id === 'r_main')
     expect(recPhoneAfter?.scoutId).toBe('alice_main_id')
-    expect(recPhoneAfter?.isConflict).toBe(false)
-    expect(recMainAfter?.isConflict).toBe(false)
+    expect(recPhoneAfter?.isConflict).toBe(true)
+    expect(recMainAfter?.isConflict).toBe(true)
+    expect(inboxStore.messages.some(m => m.type === 'conflict' && m.conflictMatchNumber === 1 && m.conflictTeamNumber === 9999)).toBe(true)
+
+    // Deleting one duplicate resolves the conflict on the remaining record
+    vi.mocked(api.saveRecord).mockResolvedValue(undefined)
+    await store.deleteRecord('r_phone')
+    expect(store.records.find(r => r.id === 'r_main')?.isConflict).toBe(false)
+    expect(store.conflictCoords.size).toBe(0)
   })
 
   it('migrateEventId migrates currentEventId, records, and tags to real UUID', () => {
@@ -693,6 +706,85 @@ describe('Records Store', () => {
     expect(localStorage.getItem('sp27_advancement_evt-A')).toBeNull()
     expect(localStorage.getItem('sp27_official_matches_evt-A')).toBeNull()
     expect(localStorage.getItem('sp27_banned_teams_evt-A')).toBeNull()
+  })
+
+  it('targets conflict Inbox alerts only to involved authors and Host, notifies online second submitter, detects same-scout duplicates, and deduplicates fetchRecords reloads', async () => {
+    vi.mocked(api.saveRecord).mockResolvedValue(undefined)
+
+    // 1. Online second submitter (Bob) receives Inbox alert immediately on addRecord()
+    const userStore = useUserStore()
+    const eventStore = useEventStore()
+    const inboxStore = useInboxStore()
+    const store = useRecordStore()
+    userStore.$patch({ user: { id: 'bob', username: 'Bob', token: 'tok-bob' } })
+    eventStore.$patch({
+      events: [{ id: 'e1', name: 'E1', inviteCode: 'E1CODE', hostId: 'host_u' }],
+      currentEvent: { id: 'e1', name: 'E1', inviteCode: 'E1CODE', hostId: 'host_u' }
+    })
+
+    await store.addRecord({ ...createDummyRecord('r_a', 27570, 10, 10, 10, 'alice'), matchNumber: 7 })
+    expect(inboxStore.messages).toHaveLength(0)
+
+    await store.addRecord({ ...createDummyRecord('r_b', 27570, 12, 12, 12, 'bob'), matchNumber: 7 })
+    expect(inboxStore.messages).toHaveLength(1)
+    expect(inboxStore.messages[0]).toMatchObject({
+      type: 'conflict',
+      conflictMatchNumber: 7,
+      conflictTeamNumber: 27570,
+      eventId: 'e1'
+    })
+
+    // 2. Same payload loaded by bystander scout (charlie) MUST NOT emit conflict alert,
+    //    while Host (host_u) DOES receive it (positive control on identical payload).
+    const conflictingPayload = [
+      { ...createDummyRecord('r_a', 27570, 10, 10, 10, 'alice'), matchNumber: 7, version: 2 },
+      { ...createDummyRecord('r_b', 27570, 12, 12, 12, 'bob'), matchNumber: 7, version: 2 }
+    ]
+    vi.mocked(api.listRecords).mockResolvedValue(conflictingPayload)
+
+    setActivePinia(createPinia())
+    const charlieUser = useUserStore()
+    const charlieEvent = useEventStore()
+    const charlieInbox = useInboxStore()
+    const charlieRecords = useRecordStore()
+    charlieUser.$patch({ user: { id: 'charlie', username: 'Charlie', token: 'tok-c' } })
+    charlieEvent.$patch({
+      events: [{ id: 'e1', name: 'E1', inviteCode: 'E1CODE', hostId: 'host_u' }],
+      currentEvent: { id: 'e1', name: 'E1', inviteCode: 'E1CODE', hostId: 'host_u' }
+    })
+    await charlieRecords.fetchRecords('e1')
+    expect(charlieRecords.conflictCoords.size).toBe(1) // positive control: conflict state derived
+    expect(charlieInbox.messages).toHaveLength(0)
+
+    setActivePinia(createPinia())
+    const hostUser = useUserStore()
+    const hostEvent = useEventStore()
+    const hostInbox = useInboxStore()
+    const hostRecords = useRecordStore()
+    hostUser.$patch({ user: { id: 'host_u', username: 'Host', token: 'tok-h' } })
+    hostEvent.$patch({
+      events: [{ id: 'e1', name: 'E1', inviteCode: 'E1CODE', hostId: 'host_u' }],
+      currentEvent: { id: 'e1', name: 'E1', inviteCode: 'E1CODE', hostId: 'host_u' }
+    })
+    await hostRecords.fetchRecords('e1')
+    expect(hostInbox.messages).toHaveLength(1)
+    expect(hostInbox.messages[0]?.id).toBe('conflict:e1:QUALIFICATION:7:27570:r_a,r_b')
+
+    // Repeated fetchRecords MUST deduplicate deterministically
+    await hostRecords.fetchRecords('e1')
+    expect(hostInbox.messages).toHaveLength(1)
+
+    // 3. Same-scout duplicate submission sets isConflict=true and uses duplicate_self_detected_body
+    await hostRecords.addRecord({ ...createDummyRecord('self_1', 11111, 5, 5, 5, 'host_u'), matchNumber: 9 })
+    await hostRecords.addRecord({ ...createDummyRecord('self_2', 11111, 6, 6, 6, 'host_u'), matchNumber: 9 })
+    expect(hostRecords.records.find(r => r.id === 'self_1')?.isConflict).toBe(true)
+    expect(hostRecords.records.find(r => r.id === 'self_2')?.isConflict).toBe(true)
+    const selfAlert = hostInbox.messages.find(m => m.conflictMatchNumber === 9 && m.conflictTeamNumber === 11111)
+    expect(selfAlert).toBeDefined()
+    expect(selfAlert?.body).not.toBe(hostInbox.messages.find(m => m.conflictMatchNumber === 7)?.body)
+
+    await hostRecords.deleteRecord('self_2')
+    expect(hostRecords.records.find(r => r.id === 'self_1')?.isConflict).toBe(false)
   })
 })
 

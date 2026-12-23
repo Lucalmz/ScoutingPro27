@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidModal from '@/components/common/LiquidModal.vue'
+import { BLUR_CROSSFADE, INLINE_REVEAL, SPRING_GENTLE, SPRING_LIQUID } from '@/utils/motion'
 import type {
   CustomFieldDefinition,
   CustomFieldTarget
@@ -191,192 +195,249 @@ function closeModal() {
 </script>
 
 <template>
-  <div v-if="visible" class="cf-modal-backdrop" @click.self="closeModal">
-    <div class="cf-modal-card">
-      <!-- 头部 -->
-      <div class="cf-modal-header">
-        <div class="header-left">
-          <span class="material-icons header-icon">tune</span>
-          <h3>{{ t('custom_fields.builder_title') }}</h3>
+  <LiquidModal
+    :open="visible"
+    size="large"
+    overlay-class="cf-modal-backdrop"
+    card-class="cf-modal-card"
+    max-width="780px"
+    :z-index="1050"
+    border-radius="16px"
+    :disable-teleport-in-test="true"
+    @close="closeModal"
+  >
+        <!-- 头部 -->
+        <div class="cf-modal-header" data-bloom-item>
+          <div class="header-left">
+            <span class="material-icons header-icon">tune</span>
+            <h3>{{ t('custom_fields.builder_title') }}</h3>
+          </div>
+          <button class="btn-close" @click="closeModal">
+            <span class="material-icons">close</span>
+          </button>
         </div>
-        <button class="btn-close" @click="closeModal">
-          <span class="material-icons">close</span>
-        </button>
-      </div>
 
-      <!-- Tab 切换 -->
-      <div class="cf-tabs">
-        <button
-          type="button"
-          class="cf-tab-btn"
-          :class="{ 'is-active': activeTab === 'MATCH' }"
-          @click="activeTab = 'MATCH'; isEditing = false; showTemplatesDrawer = false;"
-        >
-          <span class="material-icons">sports_score</span>
-          {{ t('custom_fields.tab_match') }}
-        </button>
-        <button
-          type="button"
-          class="cf-tab-btn"
-          :class="{ 'is-active': activeTab === 'PIT' }"
-          @click="activeTab = 'PIT'; isEditing = false; showTemplatesDrawer = false;"
-        >
-          <span class="material-icons">engineering</span>
-          {{ t('custom_fields.tab_pit') }}
-        </button>
-        <button
-          type="button"
-          class="cf-tab-btn"
-          :class="{ 'is-active': activeTab === 'TEAM' }"
-          @click="activeTab = 'TEAM'; isEditing = false; showTemplatesDrawer = false;"
-        >
-          <span class="material-icons">functions</span>
-          {{ t('custom_fields.tab_team') }}
-        </button>
-      </div>
-
-      <!-- 字段管理主区域 -->
-      <div class="cf-modal-body">
-        <!-- 模板导入抽屉 -->
-        <div v-if="showTemplatesDrawer" class="templates-drawer">
-          <div class="templates-header">
-            <h4>{{ t('custom_fields.templates_title') }}</h4>
-            <button type="button" class="btn-back" @click="showTemplatesDrawer = false">
-              <span class="material-icons">arrow_back</span>
-              {{ t('custom_fields.btn_back_list') }}
+        <!-- Tab 切换 -->
+        <LayoutGroup id="cf-manager-tabs">
+          <div class="cf-tabs" data-bloom-item>
+            <button
+              type="button"
+              class="cf-tab-btn"
+              :class="{ 'is-active': activeTab === 'MATCH' }"
+              @click="activeTab = 'MATCH'; isEditing = false; showTemplatesDrawer = false;"
+            >
+              <span class="material-icons">sports_score</span>
+              <span>{{ t('custom_fields.tab_match') }}</span>
+              <motion.span
+                v-if="activeTab === 'MATCH'"
+                layout-id="cf-manager-tab-indicator"
+                :transition="SPRING_LIQUID"
+                class="cf-tab-indicator"
+                aria-hidden="true"
+              />
+            </button>
+            <button
+              type="button"
+              class="cf-tab-btn"
+              :class="{ 'is-active': activeTab === 'PIT' }"
+              @click="activeTab = 'PIT'; isEditing = false; showTemplatesDrawer = false;"
+            >
+              <span class="material-icons">engineering</span>
+              <span>{{ t('custom_fields.tab_pit') }}</span>
+              <motion.span
+                v-if="activeTab === 'PIT'"
+                layout-id="cf-manager-tab-indicator"
+                :transition="SPRING_LIQUID"
+                class="cf-tab-indicator"
+                aria-hidden="true"
+              />
+            </button>
+            <button
+              type="button"
+              class="cf-tab-btn"
+              :class="{ 'is-active': activeTab === 'TEAM' }"
+              @click="activeTab = 'TEAM'; isEditing = false; showTemplatesDrawer = false;"
+            >
+              <span class="material-icons">functions</span>
+              <span>{{ t('custom_fields.tab_team') }}</span>
+              <motion.span
+                v-if="activeTab === 'TEAM'"
+                layout-id="cf-manager-tab-indicator"
+                :transition="SPRING_LIQUID"
+                class="cf-tab-indicator"
+                aria-hidden="true"
+              />
             </button>
           </div>
-          <div class="templates-list">
-            <div v-for="tpl in FORMULA_TEMPLATES" :key="tpl.id" class="template-card">
-              <div class="template-info">
-                <div class="template-title-row">
-                  <span class="template-name">{{ tpl.name }}</span>
-                  <span class="cf-badge-phase">{{ tpl.target }}</span>
-                  <span class="cf-badge-type">{{ tpl.fieldType }}</span>
-                </div>
-                <p class="template-desc">{{ tpl.description }}</p>
-                <code v-if="tpl.formulaExpr" class="template-expr">{{ tpl.formulaExpr }}</code>
-              </div>
-              <button
-                type="button"
-                class="btn-import-tpl"
-                :disabled="isSaving || existingKeySet.has(`${tpl.target}:${tpl.fieldKey}`)"
-                @click="importTemplate(tpl)"
-              >
-                {{ existingKeySet.has(`${tpl.target}:${tpl.fieldKey}`) ? t('custom_fields.template_added') : t('custom_fields.btn_import_template') }}
-              </button>
-            </div>
-          </div>
-        </div>
+        </LayoutGroup>
 
-        <!-- 字段列表视图 -->
-        <div v-else-if="!isEditing" class="fields-list-view">
-          <div class="list-action-bar">
-            <span class="list-summary">
-              {{ t('custom_fields.configured_count', { count: targetFields.length }) }}
-            </span>
-            <div class="action-bar-btns">
-              <button type="button" class="btn-templates" @click="showTemplatesDrawer = true">
-                <span class="material-icons">auto_awesome</span>
-                {{ t('custom_fields.btn_import_templates') }}
-              </button>
-              <button class="btn-create-field" @click="openCreateDrawer">
-                <span class="material-icons">add</span>
-                {{ t('custom_fields.btn_create') }}
-              </button>
-            </div>
-          </div>
-
-          <div v-if="targetFields.length === 0" class="cf-empty-state">
-            <span class="material-icons empty-icon">layers_clear</span>
-            <p>{{ t('custom_fields.empty_state_title') }}</p>
-            <span class="empty-hint">{{ t('custom_fields.empty_state_hint') }}</span>
-          </div>
-
-          <div v-else class="cf-cards-grid">
-            <div
-              v-for="(f, idx) in targetFields"
-              :key="f.id"
-              class="cf-card"
-              :class="{ 'is-inactive': !f.isActive }"
+        <!-- 字段管理主区域 -->
+        <div class="cf-modal-body" data-bloom-item>
+          <MotionPresence mode="popLayout">
+            <!-- 模板导入抽屉 -->
+            <motion.div
+              v-if="showTemplatesDrawer"
+              key="cf-templates-drawer"
+              class="templates-drawer"
+              v-bind="BLUR_CROSSFADE"
             >
-              <div class="cf-card-left">
-                <div class="cf-card-title-row">
-                  <span class="cf-card-title">{{ f.name }}</span>
-                  <span class="cf-badge-phase">{{ t(`custom_fields.badge_phase_${f.phase}`) || f.phase }}</span>
-                  <span class="cf-badge-type">{{ t(`custom_fields.badge_type_${f.fieldType}`) || f.fieldType }}</span>
-                  <span v-if="f.aggregationMode" class="cf-badge-agg">{{ f.aggregationMode }}</span>
-                  <span v-if="f.displayFormat && f.displayFormat !== 'number'" class="cf-badge-fmt">{{ f.displayFormat }}</span>
-                  <span v-if="f.unit" class="cf-badge-unit">{{ f.unit }}</span>
+              <div class="templates-header">
+                <h4>{{ t('custom_fields.templates_title') }}</h4>
+                <button type="button" class="btn-back" @click="showTemplatesDrawer = false">
+                  <span class="material-icons">arrow_back</span>
+                  {{ t('custom_fields.btn_back_list') }}
+                </button>
+              </div>
+              <div class="templates-list">
+                <div v-for="tpl in FORMULA_TEMPLATES" :key="tpl.id" class="template-card">
+                  <div class="template-info">
+                    <div class="template-title-row">
+                      <span class="template-name">{{ tpl.name }}</span>
+                      <span class="cf-badge-phase">{{ tpl.target }}</span>
+                      <span class="cf-badge-type">{{ tpl.fieldType }}</span>
+                    </div>
+                    <p class="template-desc">{{ tpl.description }}</p>
+                    <code v-if="tpl.formulaExpr" class="template-expr">{{ tpl.formulaExpr }}</code>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-import-tpl"
+                    :disabled="isSaving || existingKeySet.has(`${tpl.target}:${tpl.fieldKey}`)"
+                    @click="importTemplate(tpl)"
+                  >
+                    {{ existingKeySet.has(`${tpl.target}:${tpl.fieldKey}`) ? t('custom_fields.template_added') : t('custom_fields.btn_import_template') }}
+                  </button>
                 </div>
-                <div class="cf-card-sub">
-                  <code>{{ f.fieldKey }}</code>
-                  <span v-if="f.fieldType === 'formula' && f.formulaExpr" class="formula-expr-preview">
-                    {{ f.formulaExpr }}
-                  </span>
-                  <span v-if="f.required" class="required-text">{{ t('custom_fields.badge_required') }}</span>
+              </div>
+            </motion.div>
+
+            <!-- 字段列表视图 -->
+            <motion.div
+              v-else-if="!isEditing"
+              key="cf-fields-list"
+              class="fields-list-view"
+              v-bind="BLUR_CROSSFADE"
+            >
+              <div class="list-action-bar">
+                <span class="list-summary">
+                  {{ t('custom_fields.configured_count', { count: targetFields.length }) }}
+                </span>
+                <div class="action-bar-btns">
+                  <button type="button" class="btn-templates" @click="showTemplatesDrawer = true">
+                    <span class="material-icons">auto_awesome</span>
+                    {{ t('custom_fields.btn_import_templates') }}
+                  </button>
+                  <button class="btn-create-field" @click="openCreateDrawer">
+                    <span class="material-icons">add</span>
+                    {{ t('custom_fields.btn_create') }}
+                  </button>
                 </div>
               </div>
 
-              <div class="cf-card-actions">
-                <!-- 排序微调按键 -->
-                <div class="order-btns">
-                  <button
-                    class="btn-icon"
-                    :disabled="idx === 0"
-                    :title="t('custom_fields.order_up')"
-                    @click="handleMove(f, 'up')"
-                  >
-                    <span class="material-icons">keyboard_arrow_up</span>
-                  </button>
-                  <button
-                    class="btn-icon"
-                    :disabled="idx === targetFields.length - 1"
-                    :title="t('custom_fields.order_down')"
-                    @click="handleMove(f, 'down')"
-                  >
-                    <span class="material-icons">keyboard_arrow_down</span>
-                  </button>
+              <MotionPresence mode="popLayout">
+                <motion.div
+                  v-if="targetFields.length === 0"
+                  key="cf-empty-state"
+                  class="cf-empty-state"
+                  v-bind="INLINE_REVEAL"
+                >
+                  <span class="material-icons empty-icon">layers_clear</span>
+                  <p>{{ t('custom_fields.empty_state_title') }}</p>
+                  <span class="empty-hint">{{ t('custom_fields.empty_state_hint') }}</span>
+                </motion.div>
+
+                <div v-else key="cf-cards-grid" class="cf-cards-grid">
+                <motion.div
+                  v-for="(f, idx) in targetFields"
+                  :key="f.id"
+                  layout
+                  :transition="SPRING_GENTLE"
+                  class="cf-card"
+                  :class="{ 'is-inactive': !f.isActive }"
+                >
+                  <div class="cf-card-left">
+                    <div class="cf-card-title-row">
+                      <span class="cf-card-title">{{ f.name }}</span>
+                      <span class="cf-badge-phase">{{ t(`custom_fields.badge_phase_${f.phase}`) || f.phase }}</span>
+                      <span class="cf-badge-type">{{ t(`custom_fields.badge_type_${f.fieldType}`) || f.fieldType }}</span>
+                      <span v-if="f.aggregationMode" class="cf-badge-agg">{{ f.aggregationMode }}</span>
+                      <span v-if="f.displayFormat && f.displayFormat !== 'number'" class="cf-badge-fmt">{{ f.displayFormat }}</span>
+                      <span v-if="f.unit" class="cf-badge-unit">{{ f.unit }}</span>
+                    </div>
+                    <div class="cf-card-sub">
+                      <code>{{ f.fieldKey }}</code>
+                      <span v-if="f.fieldType === 'formula' && f.formulaExpr" class="formula-expr-preview">
+                        {{ f.formulaExpr }}
+                      </span>
+                      <span v-if="f.required" class="required-text">{{ t('custom_fields.badge_required') }}</span>
+                    </div>
+                  </div>
+
+                  <div class="cf-card-actions">
+                    <!-- 排序微调按键 -->
+                    <div class="order-btns">
+                      <button
+                        class="btn-icon"
+                        :disabled="idx === 0"
+                        :title="t('custom_fields.order_up')"
+                        @click="handleMove(f, 'up')"
+                      >
+                        <span class="material-icons">keyboard_arrow_up</span>
+                      </button>
+                      <button
+                        class="btn-icon"
+                        :disabled="idx === targetFields.length - 1"
+                        :title="t('custom_fields.order_down')"
+                        @click="handleMove(f, 'down')"
+                      >
+                        <span class="material-icons">keyboard_arrow_down</span>
+                      </button>
+                    </div>
+
+                    <!-- 激活/停用 Switch -->
+                    <label class="switch-toggle" :title="f.isActive ? t('custom_fields.active_status') : t('custom_fields.inactive_status')">
+                      <input
+                        type="checkbox"
+                        :checked="f.isActive"
+                        @change="handleToggleActive(f)"
+                      />
+                      <span class="slider" />
+                    </label>
+
+                    <!-- 编辑 -->
+                    <button class="btn-icon edit-btn" :title="t('common.edit')" @click="openEditDrawer(f)">
+                      <span class="material-icons">edit</span>
+                    </button>
+
+                    <!-- 删除 -->
+                    <button class="btn-icon del-btn" :title="t('common.delete')" @click="handleDeleteField(f)">
+                      <span class="material-icons">delete</span>
+                    </button>
+                  </div>
+                </motion.div>
                 </div>
+              </MotionPresence>
+            </motion.div>
 
-                <!-- 激活/停用 Switch -->
-                <label class="switch-toggle" :title="f.isActive ? t('custom_fields.active_status') : t('custom_fields.inactive_status')">
-                  <input
-                    type="checkbox"
-                    :checked="f.isActive"
-                    @change="handleToggleActive(f)"
-                  />
-                  <span class="slider" />
-                </label>
-
-                <!-- 编辑 -->
-                <button class="btn-icon edit-btn" :title="t('common.edit')" @click="openEditDrawer(f)">
-                  <span class="material-icons">edit</span>
-                </button>
-
-                <!-- 删除 -->
-                <button class="btn-icon del-btn" :title="t('common.delete')" @click="handleDeleteField(f)">
-                  <span class="material-icons">delete</span>
-                </button>
-              </div>
-            </div>
-          </div>
+            <!-- 字段构建抽屉 / 表单 -->
+            <motion.div
+              v-else
+              key="cf-builder-form"
+              v-bind="BLUR_CROSSFADE"
+            >
+              <CustomFieldBuilderForm
+                :event-id="eventId"
+                :active-tab="activeTab"
+                :editing-field="editingField"
+                :is-saving="isSaving"
+                :existing-fields="allEventFields"
+                @save="handleSaveField"
+                @cancel="cancelDrawer"
+              />
+            </motion.div>
+          </MotionPresence>
         </div>
-
-        <!-- 字段构建抽屉 / 表单 -->
-        <CustomFieldBuilderForm
-          v-else
-          :event-id="eventId"
-          :active-tab="activeTab"
-          :editing-field="editingField"
-          :is-saving="isSaving"
-          :existing-fields="allEventFields"
-          @save="handleSaveField"
-          @cancel="cancelDrawer"
-        />
-      </div>
-    </div>
-  </div>
+  </LiquidModal>
 </template>
 
 <style scoped>
@@ -453,6 +514,7 @@ function closeModal() {
 }
 
 .cf-tab-btn {
+  position: relative;
   flex: 1;
   height: 46px;
   background: transparent;
@@ -467,14 +529,22 @@ function closeModal() {
   gap: 8px;
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              border-color var(--motion-duration-fast) var(--motion-ease-out),
               color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .cf-tab-btn.is-active {
   color: var(--primary);
-  border-bottom-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+
+.cf-tab-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  background: var(--primary);
+  pointer-events: none;
 }
 
 .cf-modal-body {
