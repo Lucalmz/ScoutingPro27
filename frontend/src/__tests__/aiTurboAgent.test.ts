@@ -19,7 +19,8 @@ import {
   executeReadTool,
   executeTurboActions,
   findTargetMatchRecord,
-  getToolsForMode
+  getToolsForMode,
+  rollbackUndoSnapshot
 } from '@/components/ai/turboAgent'
 import { exportThreadToMarkdown } from '@/components/ai/exportThread'
 import AiCopilotDock from '@/components/ai/AiCopilotDock.vue'
@@ -735,5 +736,260 @@ describe('Turbo Agent Native Tools, Risk Tiers, Atomicity, Undo & Navigation', (
       URL.createObjectURL = origCreateObjectURL
       URL.revokeObjectURL = origRevoke
     }
+  })
+
+  it('hardens preflight staging, contract checks, custom field rollback ID remapping, and tag color undo', async () => {
+    const userStore = useUserStore()
+    userStore.$patch({ user: { id: 'u-host', username: 'captain', token: 'jwt-hardening' } })
+    const eventStore = useEventStore()
+    eventStore.currentEvent = { id: 'evt-hard', name: 'Hardening', hostId: 'u-host', season: 2026 } as any
+    const recordStore = useRecordStore()
+    const customFieldsStore = useCustomFieldsStore()
+    const aiStore = useAiStore()
+
+    // Stateful mock backend for custom fields (enforces 404 on unknown ID) and tags/records
+    let cfSeq = 0
+    const serverFields = new Map<string, Record<string, any>>()
+    const putIds: string[] = []
+    const deleteIds: string[] = []
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase()
+      if (url.endsWith('/custom-fields') && method === 'POST') {
+        const body = JSON.parse(String(init?.body || '{}'))
+        const id = `cf-${++cfSeq}`
+        const created = { id, eventId: 'evt-hard', orderSeq: serverFields.size, isActive: true, ...body }
+        serverFields.set(id, created)
+        return new Response(JSON.stringify(created), { status: 201, headers: { 'Content-Type': 'application/json' } })
+      }
+      const cfItemMatch = url.match(/\/custom-fields\/([^/]+)$/)
+      if (cfItemMatch && method === 'PUT') {
+        const id = decodeURIComponent(cfItemMatch[1]!)
+        putIds.push(id)
+        if (!serverFields.has(id)) {
+          return new Response(JSON.stringify({ error: 'Custom field not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } })
+        }
+        const patch = JSON.parse(String(init?.body || '{}'))
+        const updated = { ...serverFields.get(id), ...patch, id }
+        serverFields.set(id, updated)
+        return new Response(JSON.stringify(updated), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (cfItemMatch && method === 'DELETE') {
+        const id = decodeURIComponent(cfItemMatch[1]!)
+        deleteIds.push(id)
+        if (!serverFields.has(id)) {
+          return new Response(JSON.stringify({ error: 'Custom field not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } })
+        }
+        serverFields.delete(id)
+        return new Response(JSON.stringify({ success: true, id }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.includes('/tags') && method === 'POST') {
+        const body = JSON.parse(String(init?.body || '{}'))
+        return new Response(
+          JSON.stringify({
+            id: 'tg-fast',
+            eventId: 'evt-hard',
+            teamNumber: 27570,
+            tag: body.tag,
+            color: body.color,
+            isPreset: false,
+            createdBy: 'u-host'
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      return new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    // 1. Same-batch match record create -> update (moving coordinates) -> delete succeeds atomically
+    const matchChainRes = await executeAtomicToolBatch({
+      eventId: 'evt-hard',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [
+        { type: 'create_match_record', matchNumber: 3, teamNumber: 27570, autoLeave: true, teleopBalls: 4 },
+        { type: 'update_match_record', matchNumber: 3, teamNumber: 27570, patch: { matchNumber: 7, notes: 'moved' } },
+        { type: 'delete_match_record', matchNumber: 7, teamNumber: 27570 }
+      ]
+    })
+    expect(matchChainRes.allSucceeded).toBe(true)
+    expect(recordStore.activeRecords).toHaveLength(0)
+
+    // 2. Same-batch double delete and delete -> update fail in PREFLIGHT with zero mutations
+    recordStore.records = [{
+      id: 'rec-seed',
+      eventId: 'evt-hard',
+      scoutId: 'u-host',
+      scoutName: 'captain',
+      matchNumber: 5,
+      teamNumber: 27570,
+      autoScore: 3,
+      teleopScore: 8,
+      endgameScore: 0,
+      totalScore: 11,
+      notes: 'seed',
+      rawData: JSON.stringify({ autoLeave: true, teleopCycles: [4] }),
+      syncStatus: 'SYNCED',
+      createdAt: '',
+      updatedAt: '',
+      isBroken: false,
+      isDeleted: false,
+      version: 1
+    }]
+    expect(recordStore.activeRecords).toHaveLength(1)
+
+    const doubleDelRes = await executeAtomicToolBatch({
+      eventId: 'evt-hard',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [
+        { type: 'set_my_team', teamNumber: 27570 },
+        { type: 'delete_match_record', recordId: 'rec-seed' },
+        { type: 'delete_match_record', recordId: 'rec-seed' }
+      ]
+    })
+    expect(doubleDelRes.allSucceeded).toBe(false)
+    expect(doubleDelRes.rolledBack).toBe(false)
+    expect(aiStore.getMyTeamNumber('evt-hard')).toBeNull()
+    expect(recordStore.activeRecords).toHaveLength(1)
+
+    const delThenUpdRes = await executeAtomicToolBatch({
+      eventId: 'evt-hard',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [
+        { type: 'set_my_team', teamNumber: 19600 },
+        { type: 'delete_match_record', matchNumber: 5, teamNumber: 27570 },
+        { type: 'update_match_record', matchNumber: 5, teamNumber: 27570, patch: { notes: 'after delete' } }
+      ]
+    })
+    expect(delThenUpdRes.allSucceeded).toBe(false)
+    expect(delThenUpdRes.rolledBack).toBe(false)
+    expect(aiStore.getMyTeamNumber('evt-hard')).toBeNull()
+    expect(recordStore.activeRecords).toHaveLength(1)
+
+    // 3. Duplicate (target, fieldKey) fails in preflight (both same-batch and vs existing store)
+    const dupBatchCf = await executeAtomicToolBatch({
+      eventId: 'evt-hard',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [
+        { type: 'set_my_team', teamNumber: 27570 },
+        { type: 'create_custom_field', name: 'A', target: 'MATCH', fieldType: 'number', fieldKey: 'dup_key' },
+        { type: 'create_custom_field', name: 'B', target: 'MATCH', fieldType: 'number', fieldKey: 'dup_key' }
+      ]
+    })
+    expect(dupBatchCf.allSucceeded).toBe(false)
+    expect(dupBatchCf.rolledBack).toBe(false)
+    expect(aiStore.getMyTeamNumber('evt-hard')).toBeNull()
+    expect(customFieldsStore.getFields('evt-hard')).toHaveLength(0)
+
+    customFieldsStore.fieldsByEvent['evt-hard'] = [{
+      id: 'cf-team-existing',
+      eventId: 'evt-hard',
+      name: 'Team Power',
+      target: 'TEAM',
+      phase: 'overall',
+      fieldKey: 'team_power',
+      fieldType: 'formula',
+      formulaExpr: 'avgTotal',
+      required: false,
+      orderSeq: 0,
+      isActive: true
+    }]
+    expect(customFieldsStore.getFields('evt-hard')).toHaveLength(1)
+
+    const dupExistingCf = await executeAtomicToolBatch({
+      eventId: 'evt-hard',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [
+        { type: 'create_custom_field', name: 'Team Power Dup', target: 'TEAM', fieldType: 'formula', fieldKey: 'team_power', formulaExpr: 'avgTotal' }
+      ]
+    })
+    expect(dupExistingCf.allSucceeded).toBe(false)
+    expect(dupExistingCf.rolledBack).toBe(false)
+
+    // 4. update_custom_field rejecting non-formula fieldType on TEAM target fails in preflight
+    const badTeamTypeRes = await executeAtomicToolBatch({
+      eventId: 'evt-hard',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [
+        { type: 'update_custom_field', fieldKey: 'team_power', patch: { fieldType: 'number' } }
+      ]
+    })
+    expect(badTeamTypeRes.allSucceeded).toBe(false)
+    expect(badTeamTypeRes.rolledBack).toBe(false)
+    expect(badTeamTypeRes.results[0]?.error).toContain('formula')
+
+    // 5. rollbackUndoSnapshot remaps recreated custom field ID (cf-1 -> cf-2) across create -> update -> delete
+    customFieldsStore.fieldsByEvent['evt-hard'] = []
+    putIds.length = 0
+    deleteIds.length = 0
+    const cfChainBatch = await executeAtomicToolBatch({
+      eventId: 'evt-hard',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [
+        { type: 'create_custom_field', name: 'Eff', target: 'MATCH', fieldType: 'formula', fieldKey: 'eff_remap', formulaExpr: 'match.autoScore + match.teleopScore' },
+        { type: 'update_custom_field', fieldKey: 'eff_remap', patch: { name: 'Eff V2', formulaExpr: 'match.autoScore * 2' } },
+        { type: 'delete_custom_field', fieldKey: 'eff_remap' }
+      ]
+    })
+    expect(cfChainBatch.allSucceeded).toBe(true)
+    expect(cfSeq).toBe(1) // created as cf-1
+    expect(serverFields.size).toBe(0)
+    expect(cfChainBatch.undoSnapshot).toBeDefined()
+
+    putIds.length = 0
+    deleteIds.length = 0
+    const rollbackRes = await rollbackUndoSnapshot(cfChainBatch.undoSnapshot!)
+    expect(rollbackRes).toEqual({ ok: true })
+    expect(cfSeq).toBe(2) // recreated as cf-2
+    expect(putIds).toEqual(['cf-2'])
+    expect(deleteIds).toEqual(['cf-2'])
+    expect(serverFields.size).toBe(0)
+    expect(customFieldsStore.getFields('evt-hard')).toHaveLength(0)
+
+    // 6. add_tag color overwrite captures previous color and restores it on rollback
+    recordStore.teamTags = [{
+      id: 'tg-fast',
+      eventId: 'evt-hard',
+      teamNumber: 27570,
+      tag: 'fast',
+      color: 'red',
+      isPreset: false,
+      createdBy: 'u-host'
+    }]
+    const tagBatch = await executeAtomicToolBatch({
+      eventId: 'evt-hard',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [{ type: 'add_tag', teamNumber: 27570, tag: 'fast', color: 'green' }]
+    })
+    expect(tagBatch.allSucceeded).toBe(true)
+    expect(recordStore.teamTags.find(t => t.tag === 'fast')?.color).toBe('green')
+    expect(tagBatch.undoSnapshot).toBeDefined()
+
+    const tagRollback = await rollbackUndoSnapshot(tagBatch.undoSnapshot!)
+    expect(tagRollback).toEqual({ ok: true })
+    expect(recordStore.teamTags.find(t => t.tag === 'fast')?.color).toBe('red')
   })
 })

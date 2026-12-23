@@ -622,14 +622,23 @@ class AiVoiceRelayUnitTest {
         // 1. OpenAI Realtime: batched response.function_call_arguments.done suppresses turn_complete on response.done
         // and defers response.create until all calls in batch receive tool_result!
         List<JsonObject> oaUpstream = new CopyOnWriteArrayList<>();
+        CountDownLatch oaSessionUpdateArrived = new CountDownLatch(1);
+        CountDownLatch oaToolOutputArrived = new CountDownLatch(1);
         CountDownLatch oaResponseCreateArrived = new CountDownLatch(1);
+        CountDownLatch gemToolResponseArrived = new CountDownLatch(1);
+        CountDownLatch dupToolResultArrived = new CountDownLatch(1);
         Javalin mockWs = Javalin.create(cfg -> {
             cfg.routes.ws("/v1/realtime", ws -> {
                 ws.onConnect(ctx -> ctx.send("{\"type\":\"session.created\"}"));
                 ws.onMessage(ctx -> {
                     JsonObject obj = JsonParser.parseString(ctx.message()).getAsJsonObject();
                     oaUpstream.add(obj);
-                    if ("response.create".equals(obj.get("type").getAsString())) {
+                    String msgType = obj.get("type").getAsString();
+                    if ("session.update".equals(msgType)) {
+                        oaSessionUpdateArrived.countDown();
+                    } else if ("conversation.item.create".equals(msgType)) {
+                        oaToolOutputArrived.countDown();
+                    } else if ("response.create".equals(msgType)) {
                         oaResponseCreateArrived.countDown();
                     }
                 });
@@ -640,6 +649,8 @@ class AiVoiceRelayUnitTest {
                     oaUpstream.add(obj);
                     if (obj.has("setup")) {
                         ctx.send("{\"setupComplete\":{}}");
+                    } else if (obj.has("toolResponse")) {
+                        gemToolResponseArrived.countDown();
                     }
                 });
             });
@@ -647,8 +658,11 @@ class AiVoiceRelayUnitTest {
                 ws.onMessage(ctx -> {
                     JsonObject obj = JsonParser.parseString(ctx.message()).getAsJsonObject();
                     oaUpstream.add(obj);
-                    if ("interaction.create".equals(obj.get("event_type").getAsString())) {
+                    String eventType = obj.get("event_type").getAsString();
+                    if ("interaction.create".equals(eventType)) {
                         ctx.send("{\"event_type\":\"interaction.created\",\"id\":\"dup-tools-1\"}");
+                    } else if ("input.tool_result".equals(eventType)) {
+                        dupToolResultArrived.countDown();
                     }
                 });
             });
@@ -667,6 +681,9 @@ class AiVoiceRelayUnitTest {
             oa.connect();
             assertThat(oaEvents.poll(5, TimeUnit.SECONDS).get("type").getAsString()).isEqualTo("ready");
 
+            // Why: `ready` fires via runAfterPendingSends right after the client flushes bytes,
+            // which can race the mock Jetty server thread executing ws.onMessage and appending to oaUpstream.
+            assertThat(oaSessionUpdateArrived.await(5, TimeUnit.SECONDS)).isTrue();
             // Verify session.update included tools and tool_choice: "auto"
             JsonObject sessUpdate = oaUpstream.stream()
                     .filter(f -> "session.update".equals(f.get("type").getAsString()))
@@ -694,7 +711,8 @@ class AiVoiceRelayUnitTest {
             // Sending first tool_result must NOT trigger response.create yet
             oaUpstream.clear();
             oa.sendToolResult("c1", "get_team_profile", JsonParser.parseString("{\"ok\":true}"));
-            Thread.sleep(80);
+            assertThat(oaToolOutputArrived.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(oaResponseCreateArrived.await(80, TimeUnit.MILLISECONDS)).isFalse();
             assertThat(oaUpstream).anyMatch(f -> "conversation.item.create".equals(f.get("type").getAsString()));
             assertThat(oaUpstream).noneMatch(f -> "response.create".equals(f.get("type").getAsString()));
 
@@ -747,7 +765,7 @@ class AiVoiceRelayUnitTest {
 
             oaUpstream.clear();
             gem.sendToolResult("g2", "get_event_overview", JsonParser.parseString("{\"teams\":40}"));
-            Thread.sleep(80);
+            assertThat(gemToolResponseArrived.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(oaUpstream).anyMatch(f -> f.has("toolResponse")
                     && "g2".equals(f.getAsJsonObject("toolResponse").getAsJsonArray("functionResponses").get(0).getAsJsonObject().get("id").getAsString()));
             gem.close();
@@ -777,7 +795,7 @@ class AiVoiceRelayUnitTest {
 
             oaUpstream.clear();
             dup.sendToolResult("d1", "get_team_profile", JsonParser.parseString("{\"ok\":true}"));
-            Thread.sleep(80);
+            assertThat(dupToolResultArrived.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(oaUpstream).anyMatch(f -> "input.tool_result".equals(f.get("event_type").getAsString())
                     && "d1".equals(f.get("call_id").getAsString()));
             dup.close();

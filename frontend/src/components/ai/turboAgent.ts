@@ -1329,6 +1329,17 @@ function preflightValidateBatch(
     return simCustomFields
   }
 
+  // Why: mirror sequential match-record mutations during atomic preflight validation so
+  // same-batch create -> update/delete resolves cleanly, while duplicate deletes or
+  // delete -> update fail upfront with zero mutations applied instead of throwing at runtime.
+  let simMatchRecords: ScoutingRecord[] | null = null
+  const getSimMatchRecords = (): ScoutingRecord[] => {
+    if (simMatchRecords === null) {
+      simMatchRecords = recordStore.records.map(r => ({ ...r }))
+    }
+    return simMatchRecords
+  }
+
   const errors: Array<{ index: number; type: string; summary: string; error: string }> = []
 
   for (let i = 0; i < actions.length; i++) {
@@ -1373,13 +1384,36 @@ function preflightValidateBatch(
         const matchNumber = Math.round(toFiniteNumber(action.matchNumber, 0))
         if (teamNumber <= 0 || matchNumber <= 0) {
           errors.push({ index: i, type: action.type, summary, error: isZh ? '缺少有效场次号或队号' : 'Invalid matchNumber or teamNumber' })
+          break
         }
+        const built = buildMatchRawDataAndScores(action)
+        getSimMatchRecords().push({
+          id: `__staged_rec_${i}`,
+          eventId,
+          scoutId: userId,
+          scoutName: '',
+          matchNumber: built.matchNumber,
+          teamNumber: built.teamNumber,
+          autoScore: built.autoScore,
+          teleopScore: built.teleopScore,
+          endgameScore: built.endgameScore,
+          totalScore: built.totalScore,
+          notes: built.notes,
+          rawData: built.rawData,
+          syncStatus: 'PENDING',
+          createdAt: '',
+          updatedAt: '',
+          isBroken: built.isBroken,
+          isDeleted: false,
+          version: 0
+        })
         break
       }
 
       case 'update_match_record':
       case 'delete_match_record': {
-        const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)
+        const stagedRecords = getSimMatchRecords()
+        const target = findTargetMatchRecord(stagedRecords, eventId, action, userId)
         if (!target) {
           errors.push({ index: i, type: action.type, summary, error: isZh ? '未找到匹配的比赛记录' : 'Target match record not found' })
         } else if (!isHost && target.scoutId && target.scoutId !== userId) {
@@ -1391,6 +1425,20 @@ function preflightValidateBatch(
               ? '权限不足：非 Host 只能修改/删除本人提交的记录'
               : 'Permission denied: only the record author or event Host can edit/delete this record'
           })
+        } else if (action.type === 'update_match_record') {
+          const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
+          const built = buildMatchRawDataAndScores(patch, extractExistingMatchRaw(target))
+          target.matchNumber = built.matchNumber
+          target.teamNumber = built.teamNumber
+          target.autoScore = built.autoScore
+          target.teleopScore = built.teleopScore
+          target.endgameScore = built.endgameScore
+          target.totalScore = built.totalScore
+          target.notes = built.notes
+          target.rawData = built.rawData
+          target.isBroken = built.isBroken
+        } else {
+          target.isDeleted = true
         }
         break
       }
@@ -1446,6 +1494,17 @@ function preflightValidateBatch(
         const phase = VALID_PHASES.has(action.phase) ? (action.phase as CustomFieldPhase) : 'overall'
         const formulaExpr = fieldType === 'formula' ? String(action.formulaExpr || '').trim() : null
         const stagedFields = getSimCustomFields()
+        if (stagedFields.some(f => f.target === target && f.fieldKey.toLowerCase() === fieldKey.toLowerCase())) {
+          errors.push({
+            index: i,
+            type: action.type,
+            summary,
+            error: isZh
+              ? `自定义字段 key "${fieldKey}" 在 ${target} 下已存在`
+              : `Field key "${fieldKey}" already exists for target ${target}`
+          })
+          break
+        }
         if (fieldType === 'formula') {
           if (!formulaExpr) {
             errors.push({ index: i, type: action.type, summary, error: isZh ? 'formula 类型必须提供 formulaExpr' : 'formulaExpr is required for formula fieldType' })
@@ -1488,9 +1547,26 @@ function preflightValidateBatch(
           break
         }
         const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
-        const nextType = VALID_FIELD_TYPES.has(patch.fieldType) ? (patch.fieldType as CustomFieldType) : targetField.fieldType
+        if (targetField.target === 'TEAM' && patch.fieldType !== undefined && String(patch.fieldType).toLowerCase() !== 'formula') {
+          errors.push({
+            index: i,
+            type: action.type,
+            summary,
+            error: isZh
+              ? 'TEAM 目标自定义字段必须为 formula 类型'
+              : "TEAM custom fields must have fieldType 'formula'"
+          })
+          break
+        }
+        const nextType: CustomFieldType = targetField.target === 'TEAM'
+          ? 'formula'
+          : (VALID_FIELD_TYPES.has(patch.fieldType) ? (patch.fieldType as CustomFieldType) : targetField.fieldType)
         const nextExpr = patch.formulaExpr !== undefined ? String(patch.formulaExpr || '').trim() : targetField.formulaExpr
         if (nextType === 'formula') {
+          if (!nextExpr) {
+            errors.push({ index: i, type: action.type, summary, error: isZh ? 'formula 类型必须提供 formulaExpr' : 'formulaExpr is required for formula fieldType' })
+            break
+          }
           const check = validateFormulaGraph(
             { ...targetField, ...patch, id: targetField.id, target: targetField.target, fieldType: 'formula', formulaExpr: nextExpr },
             stagedFields
@@ -1767,6 +1843,26 @@ export async function rollbackUndoSnapshot(
   const customFieldsStore = useCustomFieldsStore()
   const aiStore = useAiStore()
   const playoffStore = usePlayoffStore()
+  // Why: when rolling back a create -> update -> delete chain in reverse order, re-creating the
+  // deleted custom field yields a fresh server ID; remap subsequent update/delete entries to that ID
+  // so rollback never hits 404 or leaves behind an orphaned recreated field.
+  const remappedCustomFieldIds = new Map<string, string>()
+  const resolveCurrentFieldId = (
+    eventId: string,
+    originalId: string,
+    fieldKey?: string,
+    target?: CustomFieldTarget
+  ): string => {
+    const mapped = remappedCustomFieldIds.get(originalId)
+    if (mapped) return mapped
+    const fields = customFieldsStore.getFields(eventId)
+    if (fields.some(f => f.id === originalId)) return originalId
+    if (fieldKey) {
+      const byKey = fields.find(f => f.fieldKey === fieldKey && (!target || f.target === target))
+      if (byKey) return byKey.id
+    }
+    return originalId
+  }
 
   try {
     for (let i = snapshot.entries.length - 1; i >= 0; i--) {
@@ -1848,19 +1944,24 @@ export async function rollbackUndoSnapshot(
           break
         }
         case 'custom_field_delete': {
-          await customFieldsStore.deleteField(entry.eventId, entry.fieldId)
+          const targetId = resolveCurrentFieldId(entry.eventId, entry.fieldId)
+          await customFieldsStore.deleteField(entry.eventId, targetId)
           break
         }
         case 'custom_field_restore': {
           const payload = buildCustomFieldUndoPayload(entry.field)
           if (entry.existed) {
-            await customFieldsStore.updateField(entry.eventId, entry.field.id, {
+            const targetId = resolveCurrentFieldId(entry.eventId, entry.field.id, entry.field.fieldKey, entry.field.target)
+            await customFieldsStore.updateField(entry.eventId, targetId, {
               ...payload,
-              id: entry.field.id,
+              id: targetId,
               eventId: entry.field.eventId
             })
           } else {
-            await customFieldsStore.createField(entry.eventId, payload)
+            const recreated = await customFieldsStore.createField(entry.eventId, payload)
+            if (entry.field.id && recreated?.id && recreated.id !== entry.field.id) {
+              remappedCustomFieldIds.set(entry.field.id, recreated.id)
+            }
           }
           break
         }
@@ -2015,12 +2116,24 @@ export async function executeAtomicToolBatch(
           const alreadyExists = recordStore.teamTags.find(
             t => (!t.eventId || t.eventId === eventId) && t.teamNumber === teamNumber && t.tag.toLowerCase() === tag.toLowerCase()
           )
+          let pushedUndo = false
           if (!alreadyExists) {
             undoEntries.push({ kind: 'tag_remove', eventId, teamNumber, tag })
+            pushedUndo = true
+          } else if (alreadyExists.color !== color) {
+            undoEntries.push({
+              kind: 'tag_add',
+              eventId,
+              teamNumber,
+              tag: alreadyExists.tag,
+              color: alreadyExists.color,
+              isPreset: alreadyExists.isPreset
+            })
+            pushedUndo = true
           }
           const res = await recordStore.addTag(eventId, teamNumber, tag, color)
           if (!res.success) {
-            if (!alreadyExists) undoEntries.pop()
+            if (pushedUndo) undoEntries.pop()
             failedSummary = isZh ? `为 #${teamNumber} 添加标签「${tag}」` : `Add tag "${tag}" to #${teamNumber}`
             failedErr = res.error || 'Failed to add tag'
           } else {
@@ -2098,7 +2211,12 @@ export async function executeAtomicToolBatch(
         }
 
         case 'update_match_record': {
-          const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)!
+          const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)
+          if (!target) {
+            failedSummary = isZh ? '更新比赛记录' : 'Update match record'
+            failedErr = isZh ? '未找到匹配的比赛记录' : 'Target match record not found'
+            break
+          }
           undoEntries.push({ kind: 'match_record_restore', record: clonePlain(target) })
           const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
           const existingRaw = extractExistingMatchRaw(target)
@@ -2125,7 +2243,12 @@ export async function executeAtomicToolBatch(
         }
 
         case 'delete_match_record': {
-          const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)!
+          const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)
+          if (!target) {
+            failedSummary = isZh ? '删除比赛记录' : 'Delete match record'
+            failedErr = isZh ? '未找到匹配的比赛记录' : 'Target match record not found'
+            break
+          }
           undoEntries.push({ kind: 'match_record_restore', record: clonePlain(target) })
           const res = await recordStore.deleteRecord(target.id)
           if (!res.success) {
@@ -2388,7 +2511,12 @@ export async function executeAtomicToolBatch(
           const existingFields = customFieldsStore.getFields(eventId)
           const targetField =
             (action.id && existingFields.find(f => f.id === String(action.id))) ||
-            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))!
+            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))
+          if (!targetField) {
+            failedSummary = isZh ? '更新自定义字段' : 'Update custom field'
+            failedErr = isZh ? '未找到目标自定义字段' : 'Target custom field not found'
+            break
+          }
           undoEntries.push({
             kind: 'custom_field_restore',
             eventId,
@@ -2396,7 +2524,9 @@ export async function executeAtomicToolBatch(
             existed: true
           })
           const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
-          const nextType = VALID_FIELD_TYPES.has(patch.fieldType) ? (patch.fieldType as CustomFieldType) : targetField.fieldType
+          const nextType: CustomFieldType = targetField.target === 'TEAM'
+            ? 'formula'
+            : (VALID_FIELD_TYPES.has(patch.fieldType) ? (patch.fieldType as CustomFieldType) : targetField.fieldType)
           const nextExpr = patch.formulaExpr !== undefined ? String(patch.formulaExpr || '').trim() : targetField.formulaExpr
 
           const updated = await customFieldsStore.updateField(eventId, targetField.id, {
@@ -2431,7 +2561,12 @@ export async function executeAtomicToolBatch(
           const existingFields = customFieldsStore.getFields(eventId)
           const targetField =
             (action.id && existingFields.find(f => f.id === String(action.id))) ||
-            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))!
+            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))
+          if (!targetField) {
+            failedSummary = isZh ? '删除自定义字段' : 'Delete custom field'
+            failedErr = isZh ? '未找到目标自定义字段' : 'Target custom field not found'
+            break
+          }
           undoEntries.push({
             kind: 'custom_field_restore',
             eventId,
