@@ -277,4 +277,29 @@ describe('CustomFieldsManagerModal & CustomFieldBuilderForm', () => {
     const exprEl = builder.find('.formula-textarea').element as HTMLTextAreaElement
     expect(exprEl.value.length).toBeGreaterThan(0)
   })
+
+  it('applies large v-liquid-bloom (700ms) and data-bloom-item stagger on CustomFieldsManagerModal', () => {
+    const animateCalls: Array<{ el: Element; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = function (_keyframes: any, options?: any) {
+      animateCalls.push({ el: this, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }
+
+    try {
+      const store = useCustomFieldsStore()
+      vi.spyOn(store, 'fetchFields').mockResolvedValue([])
+      vi.spyOn(store, 'getFields').mockReturnValue([])
+
+      const wrapper = track(mount(CustomFieldsManagerModal, {
+        props: { visible: true, eventId: 'evt-1' },
+        global: { plugins: [createTestI18n()] }
+      }))
+
+      expect(animateCalls.some((c) => c.el.classList.contains('cf-modal-card') && c.options?.duration === 700)).toBe(true)
+      expect(wrapper.findAll('[data-bloom-item]').length).toBe(3)
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
+  })
 })

@@ -447,4 +447,61 @@ describe('OfflineSyncModal.vue (CRDT-native without hostSeq)', () => {
       clientWrapper.unmount()
     }
   })
+
+  it('renders scaleX progress bar during scan and triggers 320ms scaleY liquid bounce on completion', async () => {
+    const animateCalls: Array<{ el: Element; keyframes: Keyframe[]; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = function (keyframes: any, options?: any) {
+      animateCalls.push({ el: this, keyframes, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }
+
+    try {
+      const userStore = useUserStore()
+      const eventStore = useEventStore()
+      userStore.user = { id: 'host-1', username: 'HostOne', token: 'tok' }
+      eventStore.events = [testEvent]
+      eventStore.currentEvent = testEvent
+
+      const wrapper = track(mount(OfflineSyncModal, {
+        props: { visible: true, eventId: testEvent.id }
+      }))
+
+      expect(animateCalls.some((c) => c.el.classList.contains('offline-sync-modal') && c.options?.duration === 700)).toBe(true)
+      expect(wrapper.findAll('[data-bloom-item]').length).toBeGreaterThanOrEqual(3)
+
+      // Switch to Import tab and scan a package file
+      const tabs = wrapper.findAll('.tab-btn')
+      await tabs[1]!.trigger('click')
+
+      const pkgJson = offlineSync.createSyncPackage({
+        packetType: 'CLIENT_PUSH',
+        eventId: testEvent.id,
+        eventName: 'CNCMPLB',
+        sender: { userId: 'scout-1', username: 'Alice', role: 'SCOUT' },
+        target: { recipientType: 'HOST' },
+        records: [makeRecord({ id: 'rec-prog-1', scoutId: 'scout-1' })]
+      })
+      const file = new File([pkgJson], 'progress_test.info', { type: 'application/json' })
+      const fileInput = wrapper.find('input[type="file"][accept=".info,.event,.json"]')
+      Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true })
+      await fileInput.trigger('change')
+
+      await vi.waitFor(() => {
+        expect(wrapper.find('.sync-progress-fill').exists()).toBe(true)
+        expect((wrapper.find('.sync-progress-fill').element as HTMLElement).style.transform).toBe('scaleX(1)')
+      }, { timeout: 1000 })
+
+      const bounceCall = animateCalls.find((c) => c.el.classList.contains('sync-progress-track'))
+      expect(bounceCall).toBeDefined()
+      expect(bounceCall!.options?.duration).toBe(320)
+      expect(bounceCall!.keyframes).toEqual([
+        { transform: 'scaleY(1)' },
+        { transform: 'scaleY(1.6)' },
+        { transform: 'scaleY(1)' }
+      ])
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
+  })
 })

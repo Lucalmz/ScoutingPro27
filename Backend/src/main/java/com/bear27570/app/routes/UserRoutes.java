@@ -3,6 +3,7 @@ package com.bear27570.app.routes;
 import com.bear27570.app.dao.UserDao;
 import com.bear27570.app.db.UserDeterministicIdMigrator;
 import com.bear27570.app.model.User;
+import com.bear27570.app.service.CrdtProjectionService;
 import com.bear27570.app.util.DbUtil;
 import com.bear27570.app.util.JwtUtil;
 import com.bear27570.app.util.UserUtil;
@@ -239,17 +240,20 @@ public class UserRoutes {
                                 newHashedPassword = BCrypt.hashpw(newPassword, BCrypt.gensalt(12));
                             }
 
-                            // User ID is IMMUTABLE: do not change ID or cascade migrate ID across tables
+                            // 为什么改名时 userId 严格不可变：SP27_REC_V1 签名绑定 scoutId（不含 scoutName），
+                            // 保持 userId 不变即可在不持有用户私钥的情况下让历史记录签名全部持续有效。
                             if (newHashedPassword != null) {
                                 handle.execute("UPDATE users SET username = ?, password = ? WHERE id = ?", targetUsername, newHashedPassword, oldId);
                             } else {
                                 handle.execute("UPDATE users SET username = ? WHERE id = ?", targetUsername, oldId);
                             }
 
-                            // Update scout_name in local records for UI consistency, bumping version & updated_at so synced peers receive updates
+                            // Update scout_name in local records for UI consistency, bumping version & updated_at so synced peers receive updates.
+                            // 必须在同一事务内同步改写 event_crdt_state 快照中的展示名，否则下次 hydrateFromH2 会把关系表覆盖回旧用户名。
                             handle.execute("UPDATE scouting_records SET scout_name = ?, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetUsername, oldId);
                             handle.execute("UPDATE scout_assignments SET scout_name = ?, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetUsername, oldId);
                             handle.execute("UPDATE pit_scouting_records SET scout_name = ?, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetUsername, oldId);
+                            CrdtProjectionService.syncUserRenameInCrdtSnapshots(handle, oldId, targetUsername);
                             User u = dao.findById(oldId);
                             return u != null ? u : new User(oldId, targetUsername);
                         });

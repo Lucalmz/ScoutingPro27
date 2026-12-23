@@ -16,21 +16,21 @@
 | 全局约定 | `[62, 86]` | 全局鉴权、JWT 规范、异常映射与前端 API 客户端约定 | `ApiRoutes.java`, `JwtUtil.java`, `services/api.ts`, `prometheus-sync/crdt/crdtApi` |
 | §0 | `[10, 58]` | 快速导航目录与多 Agent 并行改码分片地图 | `CONTRACT.md` |
 | §1 | `[90, 156]` | 用户与鉴权模块（注册/登录/校验/改名/账号合并） | `UserRoutes.java`, `UserDao.java`, `stores/user.ts` |
-| §2 | `[160, 213]` | 系统与网络模块（网卡探测/防火墙/日志/测试清理） | `SystemRoutes.java`, `NetworkUtil.java` |
-| §3 | `[217, 363]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `prometheus-sync/{sync,webrtc}/*`, `services/scoutingSync/*` |
-| §4 | `[366, 459]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
-| §5 | `[463, 495]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
-| §6 | `[499, 561]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
-| §7 | `[565, 707]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
-| §8 | `[711, 824]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
-| §9 | `[828, 986]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
-| §10 | `[990, 1046]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
-| §11 | `[1049, 1229]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1233, 1647]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1651, 1680]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1684, 1738]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1742, 1904]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[1908, 2017]` | 前端持久化存储、Pinia Stores、路由、i18n 与离线同步格式 | `stores/*`, `router/index.ts`, `i18n.ts`, `offlineSync.ts` |
+| §2 | `[160, 220]` | 系统与网络模块（网卡探测/防火墙/日志/测试清理） | `SystemRoutes.java`, `NetworkUtil.java` |
+| §3 | `[224, 376]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `prometheus-sync/{sync,webrtc}/*`, `services/scoutingSync/*` |
+| §4 | `[380, 474]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
+| §5 | `[478, 510]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
+| §6 | `[514, 576]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
+| §7 | `[580, 727]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
+| §8 | `[731, 844]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
+| §9 | `[848, 1006]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
+| §10 | `[1010, 1068]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
+| §11 | `[1072, 1252]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
+| §12 | `[1256, 1682]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1686, 1717]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1721, 1775]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1779, 1941]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[1945, 2083]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -38,8 +38,8 @@
 | :--- | :--- | :--- |
 | **全局鉴权 / JWT** | `routes/ApiRoutes.java`, `util/JwtUtil.java` | `services/api.ts`, `utils/errorHelper.ts` |
 | **§1 用户与鉴权** | `routes/UserRoutes.java`, `model/User.java`, `dao/UserDao.java`, `db/UserDeterministicIdMigrator.java` | `services/api.ts`, `stores/user.ts`, `utils/userId.ts`, `types/index.ts` |
-| **§2 系统与网络** | `routes/SystemRoutes.java`, `util/NetworkUtil.java`, `util/PortForwardingService.java` | `services/api.ts` |
-| **§3 信令与 WebRTC** | `routes/SignalingRoutes.java`, `routes/WebRtcRoutes.java` | `prometheus-sync/{sync,webrtc,clock,transport,utils}/*`, `services/scoutingSync/{adapters,photoChannelPlugin,useScoutingSyncBindings,index}.ts`, `stores/connection.ts`, `views/useEventWebRtcBridge.ts`, `types/index.ts` |
+| **§2 系统与网络** | `routes/SystemRoutes.java`, `util/NetworkUtil.java`, `util/PortForwardingService.java` | `services/{api,devLogHost}.ts` |
+| **§3 信令与 WebRTC** | `routes/SignalingRoutes.java`, `routes/WebRtcRoutes.java` | `prometheus-sync/{sync,webrtc,clock,transport,utils}/*`, `services/scoutingSync/{adapters,photoChannelPlugin,devLogChannelPlugin,useScoutingSyncBindings,index}.ts`, `services/devLogClient.ts`, `stores/connection.ts`, `views/useEventWebRtcBridge.ts`, `types/index.ts` |
 | **§4 赛事与成员** | `routes/EventRoutes.java`, `model/{ScoutingEvent,TurnServerConfig,EventMember}.java`, `dao/EventDao.java` | `services/api.ts`, `stores/events.ts`, `types/index.ts` |
 | **§5 战队标签** | `routes/TeamTagRoutes.java`, `model/TeamTag.java` | `services/api.ts`, `types/index.ts` |
 | **§6 赛程与排班** | `routes/ScheduleRoutes.java`, `model/{MatchScheduleItem,ScoutAssignment}.java` | `services/api.ts`, `stores/schedule.ts`, `types/index.ts` |
@@ -48,9 +48,9 @@
 | **§9 自定义字段与公式** | `routes/CustomFieldRoutes.java`, `model/CustomFieldDefinition.java`, `dao/CustomFieldDao.java`, `util/FormulaValidator.java` | `services/api.ts`, `stores/customFields.ts`, `utils/formula/{types,tokenizer,parser,functions,evaluator,dependencyGraph,dataSources,templates,index}.ts`, `shared/formula-conformance-cases.json` |
 | **§10 CRDT 快照与投影** | `routes/CrdtRoutes.java`, `service/CrdtProjectionService.java` | `prometheus-sync/crdt/*`, `services/scoutingSync/{crdtSchema,recordSignature,crdtStoreBridge,index}.ts` |
 | **§11 FTC 代理与晋级分** | `routes/FtcProxyRoutes.java`, `util/{FtcApiClient,AdvancementCalculator}.java` | `services/api.ts`, `services/ftcApi.ts`, `utils/analytics/advancement.ts`, `types/index.ts` |
-| **§12 AI 路由与中继** | `routes/AiRoutes.java`, `routes/ai/{AiProfileRoutes,AiStreamAndProbeRoutes,AiThreadRoutes,AiVoiceRoutes,AiUrlGuard,AiSchemaBootstrap}.java`, `util/AiClient.java`, `util/ai/{AiProxyResolver,AiStreamSupport,AiVoiceRelaySession,AbstractVoiceWsRelay,GeminiLiveRelaySession,OpenAiRealtimeRelaySession,OpenAiProtocolAdapter,GeminiProtocolAdapter,AnthropicProtocolAdapter}.java`, `model/{AiProviderProfile,AiSettings,AiChatThread,AiChatSession}.java`, `dao/{AiProviderProfileDao,AiSettingsDao,AiChatThreadDao,AiChatSessionDao}.java` | `stores/ai.ts`, `stores/aiModules/{aiDockState,aiProfiles,aiThreads,aiStreaming}.ts`, `components/ai/{constants,personas,presets,protocolCatalog,keyMatcher,contextBuilder,useAiChatStream,teamMatcher,exportThread,turboAgent}.ts`, `components/ai/voice/{useAiVoiceSession,voiceCatalog,audioEngine}.ts`, `components/ai/workspace/AiContextRibbon.vue`, `components/ai/**/*.vue`, `types/index.ts` |
+| **§12 AI 路由与中继** | `routes/AiRoutes.java`, `routes/ai/{AiProfileRoutes,AiStreamAndProbeRoutes,AiThreadRoutes,AiVoiceRoutes,AiUrlGuard,AiSchemaBootstrap}.java`, `util/AiClient.java`, `util/ai/{AiProxyResolver,AiStreamSupport,AiVoiceRelaySession,AbstractVoiceWsRelay,GeminiLiveRelaySession,GeminiLiveInteractionsRelaySession,OpenAiRealtimeRelaySession,OpenAiProtocolAdapter,GeminiProtocolAdapter,AnthropicProtocolAdapter}.java`, `model/{AiProviderProfile,AiSettings,AiChatThread,AiChatSession}.java`, `dao/{AiProviderProfileDao,AiSettingsDao,AiChatThreadDao,AiChatSessionDao}.java` | `stores/ai.ts`, `stores/aiModules/{aiDockState,aiProfiles,aiThreads,aiStreaming}.ts`, `components/ai/{constants,personas,presets,protocolCatalog,keyMatcher,contextBuilder,useAiChatStream,teamMatcher,exportThread,turboAgent}.ts`, `components/ai/voice/{useAiVoiceSession,voiceCatalog,audioEngine}.ts`, `components/ai/workspace/AiContextRibbon.vue`, `components/ai/**/*.vue`, `types/index.ts` |
 | **§13–§15 桌面/配置/DB** | `Main.java`, `SplashScreen.java`, `db/{AppConfig,JdbiConfig}.java`, `ui/{CustomTitleBar,WindowResizer}.java`, `Backend/src/main/resources/db/V*.sql` | `utils/desktopShell.ts` |
-| **§16 路由/存储/工具/分析/Pit Hub** | — | `router/index.ts`, `i18n.ts`, `locales/{en,zh}.json`, `types/{playoff,pitBox}.ts`, `services/cadAssetStorage.ts`, `stores/{navigation,inbox,toast,playoff,pitBox}.ts`, `components/{playoff,pitbox}/*`, `utils/{identityStore,tournament,bragIndex,errorHelper,csvExport,pwaUpdater,offlineSync}.ts`, `utils/cad/{cadParseCore,cadThreeMfParser,cadParseWorker,cadWorkerRunner,cadModelLoader,cadKinematics,cadSceneOptimizer}.ts`, `utils/pitbox/{batteryEngine,nextMatchEngine}.ts`, `utils/analytics/{npOpr,rankings,predictCycleTime,audit,playoffBracketTemplates,playoffEngine,playoffWorker,playoffAsyncRunner}.ts` |
+| **§16 路由/动效/存储/分析/Pit Hub** | — | `router/index.ts`, `i18n.ts`, `locales/{en,zh}.json`, `types/{playoff,pitBox}.ts`, `services/cadAssetStorage.ts`, `stores/{navigation,inbox,toast,playoff,pitBox}.ts`, `components/{playoff,pitbox}/*`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `directives/liquidBloom.ts`, `composables/useLiquidMorph.ts`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation,identityStore,tournament,bragIndex,errorHelper,csvExport,pwaUpdater,offlineSync}.ts`, `utils/cad/{cadParseCore,cadThreeMfParser,cadParseWorker,cadWorkerRunner,cadModelLoader,cadKinematics,cadSceneOptimizer}.ts`, `utils/pitbox/{batteryEngine,nextMatchEngine}.ts`, `utils/analytics/{npOpr,rankings,predictCycleTime,audit,playoffBracketTemplates,playoffEngine,playoffWorker,playoffAsyncRunner}.ts` |
 
 - **测试目录、质量门禁与分工契约**：
   - **后端测试 (`Backend/src/test/java/com/bear27570/app/`)**：按模块对应 `db/`、`routes/`（含 `RouteTestSupport.java` 与 `*RoutesTest.java`）、`service/`、`ui/`、`util/`；JaCoCo 构建期门禁 `LINE COVEREDRATIO >= 0.76`（`Backend/pom.xml`）。
@@ -63,7 +63,7 @@
 > - **默认鉴权**：所有 `/api/*` 请求默认必须携带 `Authorization: Bearer <jwt_token>`；缺失、签名/Claim 无效、或 `scope === "webrtc:handshake"` 返回 `401 Unauthorized`（纯文本 `"Missing or invalid token"` / `"Invalid or expired token"` / `"User does not exist or database was reset; please log in again"`）。`OPTIONS` 预检请求直接放行。
 > - **免鉴权白名单**：
 >   - `GET /api/user/check`、`POST /api/user/verify-token`、`POST /api/user/register`、`POST /api/user/login`（过滤器按路径精确匹配放行）
->   - `GET /api/system/network-info`、`POST /api/system/open-firewall-cmd`（免 JWT 鉴权，但严格限制本机回环地址 `127.0.0.1`/`::1`，局域网远端调用返回 `403`）、`POST /api/system/log`
+>   - `GET /api/system/network-info`、`POST /api/system/open-firewall-cmd`（免 JWT 鉴权，但严格限制本机回环地址 `127.0.0.1`/`::1`，局域网远端调用返回 `403`）、`POST /api/system/log`、`POST /api/system/log-batch`（后两者仅 `!AppConfig.isProd()` 开发/测试环境开放，`PROD` 返回 `404`）
 >   - `GET /api/events/{eventId}/pit/photos/{key}`（仅 `GET`，供原生 `<img>` 标签加载）
 >   - `POST /api/test/cleanup`（鉴权过滤器无条件放行；仅在 `ENABLE_TEST_CLEANUP` 环境变量或 `-DENABLE_TEST_CLEANUP` JVM 属性 `trim()` 后忽略大小写等于 `"true"` 时注册路由，未开启时返回 `404`）
 >   - `POST /api/test/shutdown`（仅在 `ENABLE_TEST_CLEANUP=true` 时注册路由并加入免鉴权白名单；未开启时无 Token 返回 `401`，携带有效 Token 返回 `404`）
@@ -81,7 +81,7 @@
 >
 > **前端 API 客户端约定（`frontend/src/services/api.ts` & `prometheus-sync/crdt/crdtApi`）**
 > - **Base URL**：所有 HTTP 请求经由相对路径 `/api` 发起；自动从 `localStorage['scoutingpro-user']` 读取 `token` 写入 `Authorization: Bearer <token>`，超时默认 `8000ms`（超时抛出 `LocalApiTimeoutError`）。
-> - **静态云端托管降级**：当 `window.location.hostname` 匹配 `github.io` / `pages.dev` / `vercel.app` / `netlify.app` / `gitlab.io`，或探测到 `404` HTML 响应时，切换至 `handleStaticHostFallback`（`/user/merge`、`/users/merge`、`/records`（`POST`/`PUT`）、`/pit-records`（`POST`/`PUT`）、`/pit/records`（`POST`/`PUT`）与 `/pit/photos` 上传显式 reject 以回退 WebRTC；其余读/登录接口返回零延迟合成响应）。
+> - **静态云端托管降级**：当 `window.location.hostname` 匹配 `github.io` / `pages.dev` / `vercel.app` / `netlify.app` / `gitlab.io`，或探测到 `404` HTML 响应时，切换至 `handleStaticHostFallback`（`/user/merge`、`/users/merge`、`/records`（`POST`/`PUT`）、`/pit-records`（`POST`/`PUT`）、`/pit/records`（`POST`/`PUT`）、`/pit/photos` 上传与 `/system/log*` 显式 reject 以避免伪造成功；其余读/登录接口返回零延迟合成响应）。
 > - **透明续期**：`api.ts` 与 `crdtApi.ts` 均读取响应头 `x-refreshed-token`，若存在则原地更新 `localStorage['scoutingpro-user'].token`。
 > - **401 自动登出豁免**：除 `/user/rename`、`/user/login`、`/webrtc/verify-ticket`、`/users/merge`、`/user/merge` 外，`api.ts` 与 `crdtApi.ts`（`GET/PUT /api/events/{eventId}/crdt-state`）收到 `401` 均清除 `localStorage['scoutingpro-user']` 并派发 `window` 事件 `'auth-unauthorized'` 触发登出。
 
@@ -136,7 +136,7 @@
   - 错误码：`400` (`"Invalid JSON body"` / `"username and password required"`), `401` (`"Invalid credentials"`), `500` (`"Internal Server Error"`)
 
 ### `POST /api/user/rename`
-- **说明**：修改当前登录用户的用户名及/或密码（`userId` 不可变；事务内锁 `DbUtil.RECORD_WRITE_LOCK` 级联更新 `scouting_records`、`scout_assignments`、`pit_scouting_records` 中的 `scout_name` 与 `updated_at`，并自增 `scouting_records` 和 `pit_scouting_records` 的 `version`）。
+- **说明**：修改当前登录用户的用户名及/或密码（`userId` 不可变；事务内锁 `DbUtil.RECORD_WRITE_LOCK` 级联更新 `scouting_records`、`scout_assignments`、`pit_scouting_records` 中的 `scout_name` 与 `updated_at`，并自增 `scouting_records` 和 `pit_scouting_records` 的 `version`；**同时调用 `CrdtProjectionService.syncUserRenameInCrdtSnapshots` 同步更新 `event_crdt_state` 快照中对应的 `scoutName` 与 `version` 并保持原 ECDSA 签名不变**，避免进页水合被旧快照回滚）。
 - **Request**：
   ```ts
   interface RenameUserBody {
@@ -150,7 +150,7 @@
   - *前端兼容*：`api.ts` `UpdateProfileParams` 保留历史可选字段 `newId?: string`，后端忽略该字段。
 
 ### `POST /api/user/merge`（别名：`POST /api/users/merge`）
-- **说明**：将当前登录账号（`sourceId`）的所有赛事归属、侦察记录、排班、标签、AI 会话等通过 `UserDeterministicIdMigrator.mergeUserInto` 原子级联迁移至目标已注册账号（`targetUsername`），并返回目标账号 Token。若 `target.id === sourceId`，校验密码后直接幂等返回目标账号与新 Token。
+- **说明**：将当前登录账号（`sourceId`）的所有赛事归属、侦察记录、排班、标签、AI 会话等通过 `UserDeterministicIdMigrator.mergeUserInto` 原子级联迁移至目标已注册账号（`targetUsername`），**清空已变更 `scout_id` 比赛记录上绑定的旧 `author_pub_key`/`author_sig` 并同步更新 `event_crdt_state` 快照**（由前端水合自动补签），返回目标账号 Token。若 `target.id === sourceId`，校验密码后直接幂等返回目标账号与新 Token。
 - **Request**：`{ targetUsername: string; targetPassword: string }`（后端仅对 `targetUsername` 执行 `trim()`，`targetPassword` 保留原始首尾空白字符以与 `/register`、`/login` 一致）
 - **Response**：`AuthUserResponse` (`{ id: string; username: string; token: string }`)
   - 错误码：`400` (`"Invalid JSON body"` / `"targetUsername and targetPassword required"`), `401` (`"Unauthorized"` / `"Invalid target account password"`), `404` (`"Target user not found"`), `500` (`"Internal Server Error: ..."`)
@@ -178,6 +178,7 @@
     macFirewallCommand: string;
     joinBaseUrl: string;
     joinBaseUrlIpv6?: string; // 仅当 primaryIpv6 非空时返回
+    devLogEnabled: boolean;   // !AppConfig.isProd()：仅源码开发/测试环境为 true，正式打包 PROD 恒为 false
   }
   ```
 
@@ -197,10 +198,16 @@
   - 错误码：`403` (`{ error: "Firewall configuration is restricted to local host loopback" }`)
 
 ### `POST /api/system/log`
-- **说明**：将远端客户端文本日志以单行 `[ISO_LOCAL_DATE_TIME] [RemoteClient-<ip>] <escapedBody>` 格式追加写入主机 `<logDir>/scoutingpro_*.log`（免鉴权；单次请求上限 `16,384` 字符，且自动将 `\r\n`/`\r`/`\n` 转义为字面量 `\n` 防止日志伪造与大包刷盘 DoS）。
+- **说明**：仅 `!AppConfig.isProd()` 开放（免 JWT 鉴权）；将远端客户端文本日志以单行 `[ISO_LOCAL_DATE_TIME] [RemoteClient-<ip>] <escapedBody>` 格式追加写入主机 `<logDir>/scoutingpro_*.log`（单次请求上限 `16,384` 字符，且自动将 `\r\n`/`\r`/`\n` 转义为字面量 `\n` 防止日志伪造与大包刷盘 DoS）。正式打包发行版（`PROD`）直接返回 `404`。
 - **Request**：`Body: string`（纯文本，`<= 16,384` 字符）
-- **Response**：`{ success: true }`
-  - 错误码：`400` (`{ error: "Log payload exceeds 16 KB limit" }`)
+- **Response**：`200` `{ success: true }`
+  - 错误码：`400` (`{ error: "Log payload exceeds 16 KB limit" }`)、`404`（`PROD` 构建禁用：`{ error: "Remote log upload is disabled in production builds" }`）
+
+### `POST /api/system/log-batch`
+- **说明**：仅 `!AppConfig.isProd()` 开放（免 JWT 鉴权），供 Host 开发调试宿主代理上传移动端 PWA 批量诊断日志；每条非空记录按 `[ISO_LOCAL_DATE_TIME] [MobilePWA-<source>] <escapedLine>` 追加写入 `<logDir>/scoutingpro_*.log`（换行转义为 `\n`，`source` 剥离 `[`/`]`/换行并截断至 `64` 字符、缺省回退客户端 IP/`"client"`；单条超 `4,096` 字符截断并追加 `"...(truncated)"`）。正式打包发行版（`PROD`）直接返回 `404`。
+- **Request**：`{ source?: string; entries: string[] }`（整包 JSON `<= 65,536` 字符，`entries.length <= 100`）
+- **Response**：`200` `{ success: true, written: number }`（空请求体返回 `{ success: true, written: 0 }`）
+  - 错误码：`400`（`{ error: "Log batch payload exceeds 64 KB limit" }` / `"Invalid JSON body"` / `"entries array is required"` / `"Log batch exceeds max entries limit"`）、`404`（`PROD` 构建禁用：`{ error: "Remote log upload is disabled in production builds" }`）
 
 ### `POST /api/test/cleanup`（仅 `ENABLE_TEST_CLEANUP=true`）
 - **说明**：按用户名数组级联删除其主持的 `events`（依赖 DB `ON DELETE CASCADE`）与 `users` 记录（免鉴权；未开启时返回 `404`）。
@@ -241,32 +248,35 @@
 ### WebRTC 混合信令、主备选举与 P2P DataChannel 协议（`prometheus-sync/{sync,webrtc}/*`, `frontend/src/services/scoutingSync/*`）
 1. **双栈信令信道（`signaling.ts` & `SyncNamespaceConfig`）**：
    - **命名空间与 Topic 派生**：所有 Topic 前缀、PBKDF2/HKDF Salt、DataChannel 标签与持久化存储键均收口至 `prometheus-sync/sync/namespaceConfig`（`SyncNamespaceConfig`，默认 `scoutingpro27` 保持 100% 线协议与本地存储兼容）：`roomHash = sha256Hex(room + topicHashSuffix)`，信令 Topic 为 `${topicPrefix}/${roomHash}`，保留信标 Topic 为 `${topic}/epoch-beacon`（MQTT `retain: true, qos: 1`）。
-   - **内置公网 MQTT Failover**：`emqx` (`wss://broker.emqx.io:8084/mqtt`) → `hivemq` (`wss://broker.hivemq.com:8884/mqtt`) → `mosquitto` (`wss://test.mosquitto.org:8081/mqtt`)；支持 `localStorage[storageKeys.customBroker]`（默认 `'sp27-custom-broker'`）或 `'lan'`（原生 WS `/ws/signal/{room}`）。MQTT 模式下自动挂载伴随局域网 WS 桥（`/ws/signal/{room}`）实现双发与 180ms SUBACK 兜底。
-   - **安全信封与硬隔离**：每条信令自动注入 `sender` (`clientId`)、`timestamp`、`nonce` 与基于房间派生的 HMAC-SHA256 `signature`；接收端通过 `NonceLruCache(5000, ±15min)` 防重放并拦截 `SyncHostAdapters.webrtc.blockedSignalingTypes`（Scouting 默认注入 22 种业务消息禁止走信令）。
+   - **内置公网 MQTT Failover 与 Native LAN WS 退避自愈**：`emqx` (`wss://broker.emqx.io:8084/mqtt`) → `hivemq` (`wss://broker.hivemq.com:8884/mqtt`) → `mosquitto` (`wss://test.mosquitto.org:8081/mqtt`)；支持 `localStorage[storageKeys.customBroker]`（默认 `'sp27-custom-broker'`）或 `'lan'`（原生 WS `/ws/signal/{room}`）。MQTT 模式下自动挂载伴随局域网 WS 桥（`/ws/signal/{room}`）实现双发与 180ms SUBACK 兜底。Native LAN WS 断开后无论当次重连是否曾成功 `open`，均以封顶指数退避（`min(10s, 1s * 2^attempt)`）持续重连；未显式配置 `customBroker` 时，若 LAN WS 首次建连失败、重连在 `open` 前关闭，或卡在 `CONNECTING` 超过 `2500ms`（蜂窝网黑洞私网 IP），自动挂载内置公网 MQTT 兜底并与 LAN WS 同步双发（由 `NonceLruCache` 去重），待 LAN WS 恢复且兜底 MQTT 尚未连通时自动关闭未连通 MQTT 客户端。
+   - **安全信封与硬隔离**：每条信令自动注入 `sender` (`clientId`)、`timestamp`、`nonce` 与基于房间派生的 HMAC-SHA256 `signature`；接收端通过 `NonceLruCache(5000, ±15min)` 防重放并拦截 `SyncHostAdapters.webrtc.blockedSignalingTypes`（Scouting 默认注入 25 种业务/开发日志消息禁止走信令）。
    - **信令白名单 (`ALLOWED_SIGNAL_TYPES`)**：`offer`, `answer`, `candidate`, `host_hello`, `client_hello`, `host_probe`, `host_heartbeat`, `host_takeover`, `HOST_LEAVING`, `key_exchange`, `sas_challenge`, `sas_verified`, `sas_rejected`, `sas_retry`, `host_discovery`, `epoch_witness`, `epoch_superseded`（另允许含 `offer`/`answer`/`candidate`/`encrypted` 载荷的帧）。
    - **保留任期信标 (`EpochBeaconPayload`)**：`{ type: 'epoch_beacon', inviteCode, hostEpoch, hostSessionId, hostDeviceId, hostUserId, authoritativeEventId, eventName, extra?, publishedAt, sender, signature? }`（绕过 15 分钟 Nonce 过期，仅校验 HMAC；业务扩展字段如 `ftcYear`/`ftcEventCode` 经 `extra` 承载并在序列化层保持顶层兼容）。
 2. **主备选举、Ports & Adapters 与 Epoch Fencing（`hostElection.ts` / `epochStore.ts` / `SyncHostAdapters`）**：
-   - `prometheus-sync/{sync,webrtc,crdt,clock}` 通过 `prometheus-sync/sync/adapters`（`SyncHostAdapters`）与外部业务解耦：身份票据（`getIdentity` / `getHandshakeTicket` / `verifyTicket` / `verifyToken` / `authenticateCredentials`）、平台能力（`isMobileDevice` / `isStaticCloudHost` / `getNetworkInfo` / `registerBeforeLogoutHook`）、设备信任（`getOrCreateDeviceIdentity` / `evaluatePeerKeyTrust` / `savePeerTrustRecord`）、CRDT 快照传输（`fetchSnapshot` / `pushSnapshot`）与自定义 DataChannel 消息插件（`WebRtcCustomMessageHandler`）均由宿主应用在启动期注入（Scouting 业务侧在 `main.ts` 调用 `installScoutingSyncRuntime()`）。
+   - `prometheus-sync/{sync,webrtc,crdt,clock}` 通过 `prometheus-sync/sync/adapters`（`SyncHostAdapters`）与外部业务解耦：身份票据（`getIdentity` / `getHandshakeTicket` / `verifyTicket` / `verifyToken` / `authenticateCredentials`）、平台能力（`isMobileDevice` / `isStaticCloudHost` / `getNetworkInfo` / `registerBeforeLogoutHook`）、设备信任（`getOrCreateDeviceIdentity` / `evaluatePeerKeyTrust` / `savePeerTrustRecord`）、CRDT 快照传输（`fetchSnapshot` / `pushSnapshot`）、自定义 DataChannel 消息插件（`WebRtcCustomMessageHandler`）、静默日志消息类型白名单（`webrtc.silentLogMessageTypes`，Scouting 默认注入 `['DEV_LOG_BATCH', 'DEV_LOG_ACK']`）以及 Host 入站授权守卫（`webrtc.isInboundMessageAuthorized`，Scouting 默认在 `isHostMode` 下拦截非 Host 对端发送的 `CUSTOM_FIELD_UPDATE`/`ASSIGNMENT_UPDATE`，并在 `useScoutingSyncBindings` 回调入口双检）均由宿主应用在启动期注入（Scouting 业务侧在 `main.ts` 调用 `installScoutingSyncRuntime()`）。
    - 仅桌面端可成为 Host（`platform.isMobileDevice()` 强制禁止）。启动时先进入 `1500ms` `host_probe` + `host_discovery` 探测窗口；无人应答则按 `priorMax` / 跨设备升任递增 `hostEpoch` 并发布 `host_hello` + `epoch_beacon`。
    - **确定性权威比较器 (`compareHostAuthority`)**：先比 `hostEpoch`（大者胜），平局比 `sessionId` 字典序（小者先占胜），再比 `deviceId` 字典序（小者胜）。落败方收到 `epoch_superseded` 或更高权威心跳后立即降级为 Standby/Client。
    - **优雅退场 (`HOST_LEAVING`)**：Host 调用 `disconnect()` 时广播 `{ type: 'HOST_LEAVING', hostSessionId, deviceId }` 并关闭所有 `clients`/`stagedClients` 连接；Client 收到后立即 `hardResetChannels()`、置状态为 `offline` 并触发 `onActiveHostLeft`。
-3. **ECDH + SAS 信任门禁（`sasManager.ts`）**：
-   - 首连执行 ECDH 密钥交换并可选校验证书票据；未在 `localStorage['scoutingpro_verified_sas_<inviteCode>_<pubHex>']` 或 IndexedDB 信任库记录的对端进入 `PENDING_VERIFICATION` 状态，所有入站/出站业务帧入队门禁，直至双方用户 `confirmSas` 放行或 `rejectSas` 立即断开。
+3. **ECDH + SAS 信任门禁（`sasManager.ts` / `hostTrustVerifier.ts` / `clientTrustHelper.ts`）**：
+   - 首连执行可选 ECDH 密钥交换并可选校验证书票据；纯 HTTP LAN 非安全上下文客户端因禁用 `crypto.subtle` 会发送由 SHA-256 拼接的确定性降级公钥（非合法 P-256 曲线点），Host 侧将 WebCrypto ECDH 派生（失败时清空旧共享密钥以防加密发送不可解密的 Answer）与基于纯 JS SHA-256 的 SAS 指纹计算解耦，保证双端 SAS 一致并正常进入 TOFU/SAS 校验；未在 `localStorage['scoutingpro_verified_sas_<inviteCode>_<pubHex>']` 或 IndexedDB 信任库记录的对端进入 `PENDING_VERIFICATION` 状态，所有入站/出站业务帧入队门禁，直至双方用户 `confirmSas` 放行或 `rejectSas` 立即断开。
 4. **虚拟 DataChannel、自愈、ICE 优先级保留与心跳韧性（`virtualDataChannel.ts` / `selfHealing.ts` / `iceCandidateOptimizer.ts` / `clientHeartbeat.ts`）**：
    - 原生 UDP 打洞超时时，通过 `SignalingChannel` 传输 ECDH AES-256-GCM 密文 `{ encrypted, clientSessionId }`（内层接受 `{ vdc: 'open' | 'data', sessionId, payload? }`）；原生通道恢复后支持 `startDrain(5000, 1000)` 无感热切回。
    - `selfHealing.ts`：网络 `online` 与页面 `visible` 恢复时受 `THROTTLE_MS = 1200`、`RESUME_DEBOUNCE_MS = 500` 及 `connecting < 15000ms` 保护；Host 侧 `handleOnline` 保留 `connected`/`waiting`/`connecting` 态，`handleResume` 保留除 `offline`/`long_offline` 外的全部状态，严禁拆房重连。
-   - `iceCandidateOptimizer.ts`：接收端（`clientSession.ts` / `hostSession.ts`）处理远端候选时必须传入 `{ preserveRemoteSrflxTier: true }`，保留发送端显式标注的代理出口降权（IPv4 `typePref = 80`，IPv6 `115`/`95`）与国内直连提权（IPv4 `95`，IPv6 `126`/`105`），同时继续清洗 TUN 虚拟 `raddr` 与 `network-cost <= 50`；`synthesizeSymmetricNatPortCandidates` 对 `incomingTypePref <= 80` 的降权代理出口候选将预测端口上限压制在 `< 80`（`Math.max(20, incomingTypePref - 2) = 78`），避免预测端口反超代理出口基准或国内直连候选。
-   - `clientHeartbeat.ts`：原生通道单次 `PING` 超时按已观测 RTT 自适应缩放（`clamp(round(rttMs * 4 + 1200), 1800, 4500)` ms）；`handlePong` 即使在 `PING` 已超时出表后仍更新 `lastPongReceivedAt`、重置连续丢包计数并恢复 `degraded -> connected`；突发大数据发送期间若 `bufferedAmount` 或发送队列长度存在前向排空进展（`madeDrainProgress`），将连续未回包计数封顶于 `HEARTBEAT_DEGRADE_MISSES (2)`，防止误触发 `heartbeat_timeout (8)` 重建，而对完全僵死零进展的 SCTP 仍如期触发重建。
-   - `useSyncRoomRuntime.ts` / `useScoutingSyncBindings.ts`（`views/useEventWebRtcBridge.ts` 薄门面，瞬时降级/拥塞恢复门控）：通用房间运行时 `useSyncRoomRuntime` 与 Scouting Pinia 绑定层 `useScoutingSyncBindings` 上下分层；Client/Standby 收到 `degraded` 时仅保守调用 `setCrdtTransportActive(eventId, false)`，保留 `openCrdtPeers` 与 `hostChannelNeedsFullSync`；同一 `'host'` DataChannel 保持打开（`openCrdtPeers.has('host') && !hostChannelNeedsFullSync`）且由 `degraded`/`unstable` 恢复至 `connected` 时，仅恢复 `setCrdtTransportActive(eventId, true)`、更新本地 CRDT 投影状态（`degraded -> connected` 时调用 `syncRecordsFromCrdt`）并刷新离线 Pit/照片队列，不重复触发 `REQUEST_SYNC` 与 `triggerFullSyncWithPeer('host')`；仅在真实 `onPeerDataChannelClose('host')` 或 `offline`/`long_offline` 后重连才重置 `hostChannelNeedsFullSync = true` 并执行全量重同步。
+   - `iceCandidateOptimizer.ts`：接收端（`clientSession.ts` / `hostSession.ts`）处理远端候选时必须传入 `{ preserveRemoteSrflxTier: true }`，保留发送端显式标注的代理出口降权（IPv4 `typePref = 80`，IPv6 `115`/`95`）与国内直连提权（IPv4 `95`，IPv6 `126`/`105`），同时继续清洗 TUN 虚拟 `raddr` 与 `network-cost <= 50`；`synthesizeSymmetricNatPortCandidates` 对 `incomingTypePref <= 80` 的降权代理出口候选将预测端口上限压制在 `< 80`（`Math.max(20, incomingTypePref - 2) = 78`），避免预测端口反超代理出口基准或国内直连候选；`classifyCandidatePair` 将非 TUN 私有 IPv4 的 `host`/`prflx` 互连归类为 `lan_p2p`，避免局域网直连触发多余静默升级探测。
+   - `clientHeartbeat.ts` & `clientSession.ts`：原生通道单次 `PING` 超时按已观测 RTT 自适应缩放（`clamp(round(rttMs * 4 + 1200), 1800, 4500)` ms）；`handlePong` 即使在 `PING` 已超时出表后仍更新 `lastPongReceivedAt`、重置连续丢包计数并恢复 `degraded -> connected`；突发大数据发送期间若 `bufferedAmount` 或发送队列长度存在前向排空进展（`madeDrainProgress`），将连续未回包计数封顶于 `HEARTBEAT_DEGRADE_MISSES (2)`，防止误触发 `heartbeat_timeout (8)` 重建，而对完全僵死零进展的 SCTP 仍如期触发重建；当 `SignalingChannel.isUsingMqttFallbackOnly()` 为 `true`（LAN 不可达且正使用公网 MQTT 兜底）时跳过局域网 HTTP 握手票据请求以消除超时等待与 `Failed to fetch` 告警。
+   - `useSyncRoomRuntime.ts` / `useScoutingSyncBindings.ts`（`views/useEventWebRtcBridge.ts` 薄门面，瞬时降级/拥塞恢复门控）：通用房间运行时 `useSyncRoomRuntime` 与 Scouting Pinia 绑定层 `useScoutingSyncBindings` 上下分层；`onPeerDataChannelOpen('host')` 在时钟校准窗口结束延迟触发时若本轮已刚同步且仍处于 `connected` 态则不重置 `hostChannelNeedsFullSync = true`，防止把随后同通道瞬时 `degraded`/`unstable -> connected` 恢复误判为需全量重同步；Client/Standby 收到 `degraded` 时仅保守调用 `setCrdtTransportActive(eventId, false)`，保留 `openCrdtPeers` 与 `hostChannelNeedsFullSync`；同一 `'host'` DataChannel 保持打开（`openCrdtPeers.has('host') && !hostChannelNeedsFullSync`）且由 `degraded`/`unstable` 恢复至 `connected` 时，仅恢复 `setCrdtTransportActive(eventId, true)`、更新本地 CRDT 投影状态（`degraded -> connected` 时调用 `syncRecordsFromCrdt`）并刷新离线 Pit/照片队列，不重复触发 `REQUEST_SYNC` 与 `triggerFullSyncWithPeer('host')`；仅在真实 `onPeerDataChannelClose('host')` 或 `offline`/`long_offline` 后重连才重置 `hostChannelNeedsFullSync = true` 并执行全量重同步。
 5. **DataChannel 协议分层、双车道优先级与 CRDT 分片（`prometheus-sync/sync/protocol` + `types/index.ts` `WebRtcMessage`）**：
    - 底层协议（`SyncControlMessage`、`SyncSessionControlMessage`、`WebRtcDirectMessage`、`WebRtcEventMetadata<TMeta>`、`SyncCustomMessage`、`SyncWireMessage<TCustom>`）定义在 `prometheus-sync/sync/protocol`；Scouting 业务消息（`ScoutingBusinessMessage`）保留在 `types/index.ts` 并组合成 `WebRtcMessage`。
    - `DataChannelSender` 与 `messageDispatcher.ts`：单帧上限 `MAX_PAYLOAD_SIZE = 64 KiB`、背压超时 `5000ms`；维护 `highQueue`/`queue` 双车道 FIFO 队列，将 `PING`/`PONG`/`CLOCK_SYNC_REQ`/`CLOCK_SYNC_RES`/`FORCE_CLOCK_RESYNC` 路由至 `high` 优先级抢占大块业务分片；小控制帧（`<= 4096B`）放宽控制面背压上限至 `64 KiB`（`BUFFER_HIGH_WATERMARK * 2`），其余帧沿用 `32 KiB / 16 KiB` 水位线并在 `while (needsWait())` 循环中复检缓冲与中止状态；派发层通过 `sender.isAborted() || sender.getChannel() !== dc` 校验通道实例一致性。
    - CRDT 分片与同步超时（`crdtChunker.ts` / `webrtcCrdtSynchronizer.ts`）：`CRDT_MAX_FRAME_BYTES = 16 KiB`、`CRDT_CHUNK_DATA_CHARS = 12 KiB`（按 UTF-8 字节安全切分且不拆断代理对，确保慢速 VPN 下控制帧可平滑插队）；`createWebRtcCrdtSynchronizerHub` 默认请求超时 `requestTimeoutSeconds = 12`（12 秒）。
    - 同步与记录：`REQUEST_SYNC`、`SYNC_DATA`、`ACK_SYNC`（含 `stampedRecords`、`rejectedRecordIds`）、`CRDT_SYNC_MSG`、`CRDT_SYNC_CHUNK`
    - 时钟校准：`CLOCK_SYNC_REQ`、`CLOCK_SYNC_RES`、`FORCE_CLOCK_RESYNC`、`PING`、`PONG`
-   - 照片分片：`PIT_PHOTO_UPLOAD`、`PIT_PHOTO_CHUNK`（接收端上限 `totalChunks <= 500`、5 分钟分片超时清理，通过 `scoutingPhotoChannelPlugin` 注册于 `services/scoutingSync/photoChannelPlugin.ts`）、`PIT_PHOTO_ACK`
+   - 照片分片：`PIT_PHOTO_UPLOAD`、`PIT_PHOTO_CHUNK`（接收端上限 `totalChunks <= 500`、5 分钟分片超时清理、`MAX_PHOTO_CHUNK_TRANSFERS = 64` 且按 `${senderId}::${transferId}` 隔离分片缓冲；Host 端统一强制绑定 `ctx.getCurrentEventId()` 防止跨赛事写文件；手机端 `flushOfflinePhotos` 在 `isUsingMqttFallbackOnly() === true` 或本批次首次 HTTP 遇网络/超时错误时短路直走 WebRTC 分片，避免蜂窝网下 `N × 8s` 串行超时；通过 `scoutingPhotoChannelPlugin` 注册于 `services/scoutingSync/photoChannelPlugin.ts`）、`PIT_PHOTO_ACK`
+   - **WebRTC `CRDT_SYNC_MSG` 入站表级权限净化（`recordSignature.ts#sanitizeIncomingCrdtSyncBody`）**：除 `member_identities` 与 `scouting_records` 外，Host 模式下对非 Host 对端（`boundSenderUserId !== eventHostId`）额外拦截只读配置表（`custom_fields`、`schedules`、`assignments`）、跨赛事 `eventId` 行、越权软删他人 `pit_records` 及违反创建者/字符/`isPreset`/单队 15 标签上限的 `team_tags` 变更，防止恶意或脏缓存客户端借 Host JWT 洗白落库。
    - 赛程/Pit/标签/自定义字段：`REQUEST_SCHEDULE_SYNC`、`SCHEDULE_FULL_SYNC`、`SCHEDULE_BATCH_SYNC`、`ASSIGNMENT_UPDATE`、`PIT_SCOUT_UPDATE`、`PIT_SCOUT_FULL_SYNC`、`PIT_SCOUT_BATCH_SYNC`、`PIT_SCOUT_ACK`、`REQUEST_PIT_SYNC`、`OFFICIAL_ROSTER_SYNC`、`TEAM_TAGS_UPDATE`、`REQUEST_TAGS_SYNC`、`TAGS_FULL_SYNC`、`CUSTOM_FIELDS_FULL_SYNC`、`CUSTOM_FIELD_UPDATE`、`REQUEST_CUSTOM_FIELDS_SYNC`
    - 身份/会话/消息：`EVENT_METADATA`、`IDENTITY_MIGRATION`、`ACK_MIGRATION`、`SESSION_CONFLICT`、`TAKEOVER_REQUEST`、`TAKEOVER_PROMPT`、`TAKEOVER_DECISION`、`SESSION_KICKED`、`TAKEOVER_SUCCESS`、`MERGE_ACCOUNT_REQUEST`、`MERGE_ACCOUNT_RESPONSE`、`DIRECT_MESSAGE`
+   - 仅开发期移动 PWA 日志回传（无 UI 入口）：`DEV_LOG_CONFIG`、`DEV_LOG_BATCH`、`DEV_LOG_ACK`（注册于 `services/scoutingSync/devLogChannelPlugin.ts`，已列入 `SCOUTING_BLOCKED_SIGNALING_TYPES` 禁止走外部 MQTT 信令，且 `DEV_LOG_BATCH`/`DEV_LOG_ACK` 列入 `SCOUTING_SILENT_LOG_MESSAGE_TYPES` 并由 `devLogClient.ts` 自过滤传输噪音，防止“采集→发送→打印→再采集”的 250ms 自激放大循环）。
+     - **安全边界与构建期剥离取舍**：正式安装包构建（`.github/workflows/build-installer.yml`）与线上 GitHub Pages PWA 构建（`.github/workflows/deploy-pwa.yml`）均注入 `VITE_DISABLE_HOST_DEV_LOG=true`，在编译阶段通过 dead-code elimination 彻底剥离 `services/devLogHost.ts`（Host 指令下发与 `/api/system/log-batch` 上报逻辑），且打包后端 `AppConfig.isProd() === true` 使 `/api/system/network-info` 返回 `devLogEnabled: false`、`/api/system/log*` 返回 `404`。线上共享 PWA 仅保留零界面、默认完全休眠的被动受控客户端 `services/devLogClient.ts`（不拦截 `console`、不写入 IndexedDB、不激活 `prometheus-sync` 诊断）：仅当当前连接的桌面 Host 处于本地源码开发态且后端确认 `devLogEnabled === true` 时，Host 在收到对端 `REQUEST_SYNC` 后定向下发 `DEV_LOG_CONFIG { enabled: true, hostSessionId, leaseTtlMs: 900_000 }`，客户端方写入带 15 分钟 TTL（上限 60 分钟）的 `sp27_dev_log_lease`、捕获控制台日志（支持 `%c` 样式剥离）并经停等确认协议（单批 `<= 20` 条且 `<= 4 KiB`）回传至主机 `log/scoutingpro_*.log`；若带租约的客户端重连至未下发开启指令的正式版/非开发 Host 超过 `8000ms`（`NON_DEV_HOST_REVOKE_MS`），或收到 `DEV_LOG_CONFIG { enabled: false }`，立即自动撤销租约并清空 IndexedDB 与诊断捕获。
 
 
 ### WebRTC Signaling Envelope & DataChannel `WebRtcMessage` Union
@@ -359,7 +369,11 @@ export type WebRtcMessage =
   | { type: 'TAKEOVER_SUCCESS'; authCode?: string; message?: string }
   | { type: 'MERGE_ACCOUNT_REQUEST'; requestId: string; targetUsername: string; targetPassword: string; sourceUserId: string; sourceUsername: string; authCode?: string }
   | { type: 'MERGE_ACCOUNT_RESPONSE'; requestId: string; success: boolean; newId?: string; newUsername?: string; token?: string; error?: string; authCode?: string }
-  | { type: 'DIRECT_MESSAGE'; id?: string; messageId?: string; targetId: string; targetName?: string; senderId?: string; senderName?: string; title: string; body: string; authCode?: string };
+  | { type: 'DIRECT_MESSAGE'; id?: string; messageId?: string; targetId: string; targetName?: string; senderId?: string; senderName?: string; title: string; body: string; authCode?: string }
+  // Dev-only remote mobile log bridge (zero UI, stripped when VITE_DISABLE_HOST_DEV_LOG=true)
+  | { type: 'DEV_LOG_CONFIG'; enabled: boolean; hostSessionId?: string; leaseTtlMs?: number; authCode?: string }
+  | { type: 'DEV_LOG_BATCH'; batchId: string; deviceId?: string; scoutName?: string; entries: Array<{ seq: number; ts: string; level: 'log' | 'info' | 'warn' | 'error'; tag?: string; msg: string }>; authCode?: string }
+  | { type: 'DEV_LOG_ACK'; batchId: string; ackedUpToSeq: number; success: boolean; authCode?: string };
 ```
 ---
 
@@ -400,10 +414,10 @@ interface ScoutingEvent {
   - 错误码：`400` (`"Invalid JSON body"` / `"Event name is required"` / `"Event name cannot exceed 100 characters"`)
 
 ### `POST /api/events/join`
-- **说明**：凭邀请码（`trim().toUpperCase()`）加入赛事；若本地数据库不存在该邀请码，自动创建占位符用户 `external_host`（`"External Host"`）及临时外部赛事存根 `ext_<INVITECODE>`（`name = "Remote Event (<CODE>)"`）并加入。
+- **说明**：凭邀请码（`trim().toUpperCase()`，须匹配 `/^[A-Za-z0-9_\-]{1,32}$/`）加入赛事；若本地数据库不存在该邀请码，自动创建占位符用户 `external_host`（`"External Host"`）及临时外部赛事存根 `ext_<INVITECODE>`（`name = "Remote Event (<CODE>)"`）并加入。
 - **Request**：`{ inviteCode: string }`
 - **Response**：`ScoutingEvent`
-  - 错误码：`400` (`"Invalid JSON body"` / `"Missing inviteCode"`)
+  - 错误码：`400` (`"Invalid JSON body"` / `"Missing inviteCode"` / `"Invalid inviteCode"`)
 
 ### `DELETE /api/events/{id}`
 - **说明**：若调用者为赛事 Host 则彻底删除赛事；若为普通成员则仅移除 `event_users` 关联；赛事不存在时幂等返回 `204`。
@@ -412,8 +426,9 @@ interface ScoutingEvent {
   - 错误码：`400` (`"Event ID required"`), `401` (`"Unauthorized"`)
 
 ### `POST /api/events/external-sync`
-- **说明**：将从远端 Host 同步来的权威赛事元数据写入本地数据库（不存在 `hostId` 时自动创建 `"Host <prefix>"` 占位符用户，`name` 为空时回退 `"Event <CODE>"` 并截断至 `<= 100` 字符，同时加密或清空 `customTurnConfig`），在通过归属与邀请码不可变校验后，仅允许解绑未设密占位符或同一调用者持有的本地临时存根（`ext_*` 且非他方已设密本地用户托管，或 `hostId === "external_host"`）的 `invite_code` 并原子过户（`reparentEventData`）12 张关联表（`scouting_records`, `pit_scouting_records`, `event_official_teams`, `match_schedules`, `scout_assignments`, `team_tags`, `banned_teams`, `event_users`, `ai_chat_sessions`, `ai_chat_threads`, `event_custom_fields`, `event_crdt_state`）及物理目录 `pit_photos/<eventId>` 到权威 `eventId`（冲突行去重删除）；绝不允许将 `evt-*` 权威赛事作为临时存根解绑夺权。
+- **说明**：将从远端 Host 同步来的权威赛事元数据写入本地数据库（校验 `id` 匹配 `/^[a-zA-Z0-9_\-]{1,128}$/`、`inviteCode` 匹配 `/^[A-Za-z0-9_\-]{1,32}$/`；不存在 `hostId` 时自动创建 `"Host <prefix>"` 占位符用户，`name` 为空时回退 `"Event <CODE>"` 并截断至 `<= 100` 字符，同时加密或清空 `customTurnConfig`），在通过归属与邀请码不可变校验后，仅允许解绑未设密占位符或同一调用者持有的本地临时存根（`ext_*` 且非他方已设密本地用户托管，或 `hostId === "external_host"`）的 `invite_code` 并原子过户（`reparentEventData`）12 张关联表及带路径防穿越校验的物理目录 `pit_photos/<eventId>` 到权威 `eventId`（`pit_scouting_records` 冲突按较高 `version` 保留；`event_crdt_state` 调用 `CrdtProjectionService.reparentCrdtState` 重写快照内部 `eventId` 单元格并与既有权威快照执行 HLC 合并，保留离线 `pit_batteries`/`pit_ops_state`，同时兼容非数组历史占位 JSON）；绝不允许将 `evt-*` 权威赛事作为临时存根解绑夺权。
   - **`inviteCode` 全局不可变与防夺权约束**：赛事 `inviteCode` 一经生成，**任何人（含赛事 Host 本人）均不可修改**——若目标 `id` 已存在且传入不同的 `inviteCode`，直接拒绝（`400 "Event inviteCode is immutable and cannot be changed"`）；若同 `inviteCode` 已被其他非存根权威赛事占用，无论调用者是否为 Host 均拒绝解绑覆盖（`403 "Event inviteCode is immutable; cannot overwrite invite code of an existing event"`）；若目标 `id` 已存在且非占位符存根，禁止修改 `hostId`（`403 "Cannot hijack host ownership of an existing event"`），且原 `hostId` 为本机已设密注册账号时非 Host 禁止修改（`403 "Only the event host can modify an authoritative local event"`）。
+  - **前端调用边界**：仅运行独立本地 H2 后端的桌面端节点（`isDesktopHost() && !isStaticCloudHost()`，如备用 Host）在收到 `EVENT_METADATA` 或 Witness 元数据时调用 `POST /api/events/external-sync` 持久化权威赛事与清理 `ext_` 存根；手机端或同源局域网客户端直接加载 Host 的页面，收到 `EVENT_METADATA` 后仅在前端内存与 IndexedDB/CRDT 中采纳权威赛事，不再回打 Host 后端触发 `403` 防夺权告警或蜂窝切网超时。
 - **Request**：`Body: ScoutingEvent`（必填非空 `id`、`inviteCode`）
 - **Response**：`ScoutingEvent`
   - 错误码：`400` (`"Invalid event payload"` / `"Event inviteCode is immutable and cannot be changed"`), `401` (`"Unauthorized"`), `403` (`"Cannot hijack host ownership of an existing event"` / `"Only the event host can modify an authoritative local event"` / `"Event inviteCode is immutable; cannot overwrite invite code of an existing event"`)
@@ -530,7 +545,7 @@ interface ScoutAssignment {
 
 - **设计取舍（一等 `series` 复合键、ID 向后兼容与排序规则）**：
   - FTC 官方 Playoff（双败淘汰或 BO3 系列赛）在不同 `series` 下会重复出现 `matchNumber = 1, 2...`。若仅按 `(event_id, tournament_level, match_number)` 建唯一约束会导致后续场次覆盖前者、排班串台，故 Flyway `V11` 将赛程与排班唯一键分别升级为 `(event_id, match_number, tournament_level, series)` 与 `(event_id, match_number, tournament_level, series, station)`；查询统一按 `QUALIFICATION -> PLAYOFF -> OTHER`、`series ASC`、`match_number ASC` 排序。
-  - 缺省 `id` 生成与客户端 CRDT/Store 键约定：`series > 0` 时使用 `${eventId}_${tournamentLevel}_S${series}_${matchNumber}`（或 `_${station}`），`series === 0` 时保留旧版 `${eventId}_${tournamentLevel}_${matchNumber}`（或 `_${station}`），确保现有资格赛快照与老客户端完全兼容；`tournamentLevel === 'QUALIFICATION'` 时强制将 `series` 规范化为 `0`，负 `series` 返回 `400 ("series must be >= 0")`。
+  - **缺省 `id` 生成与客户端 CRDT/Store 键约定**：`series > 0` 时使用 `${eventId}_${tournamentLevel}_S${series}_${matchNumber}`（或 `_${station}`），`series === 0` 时保留旧版 `${eventId}_${tournamentLevel}_${matchNumber}`（或 `_${station}`），`CrdtProjectionService.projectSchedules` 已与 `ScheduleRoutes` 统一为不含 `_M` 的命名约定，确保现有资格赛快照与老客户端完全兼容；`tournamentLevel === 'QUALIFICATION'` 时强制将 `series` 规范化为 `0`，负 `series` 返回 `400 ("series must be >= 0")`。
 
 ### `GET /api/events/{id}/schedule`
 - **Request**：`Path: { id: string }` → **Response**：`{ schedules: MatchScheduleItem[]; assignments: ScoutAssignment[] }`（均按级别优先级 → `series ASC` → `matchNumber ASC` 排序）
@@ -662,8 +677,13 @@ interface ScoutingFormData {
      - **Pass 2（成员背书）**：凡由可信 Host 公钥对 `SP27_ID_V1` 有效签发 `hostSig` 的 `member_identities` 行，绑定 `(userId, signingPubKeyHex)`。
   3. 约束：若记录已存在且已有 `authorPubKey`，新签名公钥必须等于原公钥或为 Host 公钥；若原记录无公钥（未签名），仅当 `(scoutId, pubKey)` 已锚定于 `member_identities` 或使用 Host 公钥时允许补签；禁止同公钥跨 `scoutId` 冒用（Host 公钥除外）。
 
-### 7.3 LWW 冲突裁决与入库副作用 (`RecordDao.upsert`)
-- **LWW 优先级**：`src.version > target.version`，若相等则比较 `src.updated_at > target.updated_at`，仍相等则比较 `src.scout_id >= target.scout_id`。
+### 7.3 LWW 冲突裁决、同场同队并存设计与入库副作用 (`RecordDao.upsert`)
+- **LWW 优先级（同一 `record.id` 内）**：`src.version > target.version`，若相等则比较 `src.updated_at > target.updated_at`，仍相等则比较 `src.scout_id >= target.scout_id`。
+- **多人同场同队故意不强行合并与精准冲突闭环（`records.ts` / `HistoryList.vue` / `rankings.ts` / `npOpr.ts`）**：
+  - `scouting_records` 关系表与 TinyBase 表均以每条记录独立的随机 UUID `id` 为主键/`rowId`（刻意不建 `(event_id, match_number, team_number)` 唯一约束）。同一 `(eventId, tournamentLevel, series, matchNumber, teamNumber)` 下若存在多于 1 条未删除记录（`records.length > 1`，**同时涵盖多名侦察员冲突与同一侦察员多端/账号合并产生的本人重复提交**），记录**并存保留**，避免跨作者合并撕裂 `SP27_REC_V1` ECDSA 签名或在一方输错场号/队号时覆盖正确记录。
+  - 前端仅在内存纯派生 `isConflict` 标红（不改动他人记录的 `version`/`updatedAt`）；`addRecord`、`fetchRecords`、`syncRecordsFromCrdt`、`bulkSync`、`migrateScoutId`、`migrateEventId` 均触发 `emitInboxAlertsForConflictCoords`，**仅向涉事 `scoutId` 与赛事 Host 发送**（杜绝无关旁观者误收），并使用确定性消息 ID `conflict:<coord>:<sortedRecordIds>` 在重载/重拉时幂等去重。
+  - `HistoryList.vue` 在卡片操作栏为**本人记录（或 Host 视角下任意记录）**提供带确认弹窗的软删除按钮（`recordStore.deleteRecord`），便于在确实重记同一场时直接删除多余记录并自动消解对端 `isConflict`；`ScoutingForm` / `useMobileWizardForm` 编辑查重校验目标记录原属主 `targetScoutId`。
+  - 排行榜与 NP-OPR 在只读计算阶段临时按最新 `updatedAt` 去重以防重复计分。
 - **未来时钟钳位**：传入 `updatedAt > CURRENT_TIMESTAMP + 5s` 时，服务端钳位为 `CURRENT_TIMESTAMP`。
 - **签名列保留**：更新时 `author_pub_key` / `author_sig` / `host_sig` 使用 `COALESCE(NULLIF(TRIM(src...), ''), target...)`，空值不会覆盖已有签名。
 - **用户占位与自动入赛**：`POST /api/records` 与 `POST /api/records/sync` 在 `scoutId` 非空时自动调用 `ensureScoutUserPlaceholder` 与 `eventDao.joinEvent`。
@@ -689,7 +709,7 @@ interface ScoutingFormData {
   - 错误码：`400` (`"Invalid JSON body"` / `"Sync failed: ..."`), `403` (`"Not a member of event: ..."` / `"Record belongs to another event"` / `"Cannot sync records belonging to another scout"` / `"Cannot modify another scout's record"` / ECDSA 拒绝原因：`"Invalid ECDSA signature"` / `"Signed record is missing scoutId"` / `"Cannot alter the author of an existing record"` / `"Author public key mismatch for existing record"` / `"Cannot retroactively sign another scout's unsigned record"` / `"Author public key is not bound to scoutId"` / `"Author public key is already bound to another scout"`)
 
 #### `POST /api/records/migrate-scout`
-- **说明**：将指定赛事下 `oldScoutId` 的比赛记录、排班、Pit 记录、标签及成员关系迁移至 `newScoutId`（仅赛事 Host 或该赛事成员本人迁移自身 `callerId === oldScoutId` 可调用，禁止仅凭 `callerId === newScoutId` 接管他人数据；若 `newScoutId` 为无密码占位符账号则同步更新其 `username` 为 `newScoutName`，绝不修改已设密账号用户名；仅当 `oldScoutId` 为无密码占位符账号或当前调用者本人自迁移时级联执行 `UserDeterministicIdMigrator.mergeUserInto`，绝不通过赛事 Host 权限全局删除其他已设密注册用户）。
+- **说明**：将指定赛事下 `oldScoutId` 的比赛记录、排班、Pit 记录、标签及成员关系迁移至 `newScoutId`（仅赛事 Host 或该赛事成员本人迁移自身 `callerId === oldScoutId` 可调用，禁止仅凭 `callerId === newScoutId` 接管他人数据；若 `oldScoutId !== newScoutId` 则清空变更记录上绑定的旧 `author_pub_key`/`author_sig` 并同步更新 `event_crdt_state` 快照；若 `newScoutId` 为无密码占位符账号则同步更新其 `username` 为 `newScoutName`，绝不修改已设密账号用户名；仅当 `oldScoutId` 为无密码占位符账号或当前调用者本人自迁移时级联执行 `UserDeterministicIdMigrator.mergeUserInto`，绝不通过赛事 Host 权限全局删除其他已设密注册用户）。
 - **Request**：`{ eventId: string; oldScoutId: string; newScoutId: string; newScoutName: string }`
 - **Response**：`200 ("OK")`
   - 错误码：`400` (`"Invalid JSON body"` / `"eventId, oldScoutId, newScoutId, and newScoutName required"`), `401` (`"Unauthorized"`), `403` (`"Only event host or the migrating scout can migrate records"`), `404` (`"Event not found"`), `500` (`"Migrate scout failed: ..."`)
@@ -1021,10 +1041,13 @@ interface FormulaValidationErrorResponse {
 
 #### `PUT /api/events/{eventId}/crdt-state`
 - **说明**：保存 `snapshot` 至 `event_crdt_state` 并按 `dirtyRows`（或 `fullProjection === true`，或首次写入且 `dirtyRows` 为空）事务投影至关系表。
-  - **Epoch / Revision 与 Host 独占抬升规则 (`CrdtProjectionService.java`)**：
+  - **Epoch / Revision、服务端 HLC 合并与 Host 独占抬升规则 (`CrdtProjectionService.java`)**：
     - `requestedEpoch = Math.max(1, hostEpoch)`；若 `< DB.hostEpoch` 返回 `409 (stale_epoch)`。
     - **非 Host 严禁抬升 `hostEpoch`**：当 `eventHostId` 为本机已设密注册账号（`isRegisteredUserWithPassword(eventHostId) == true`）且请求方非该 Host（`!callerUserId.equals(eventHostId)`）时，若 `requestedEpoch > currentEpoch` 直接拒绝并返回 `403 Forbidden`（`"Only the event host can advance hostEpoch"`），防止普通成员恶意抬高纪元锁死真 Host（`409`）。
-    - 若 `requestedEpoch == DB.hostEpoch && snapshotRevision > 0 && snapshotRevision < DB.snapshotRevision` 返回 `409 (stale_revision)`。
+    - 若 `requestedEpoch == DB.hostEpoch && snapshotRevision > 0 && snapshotRevision < DB.snapshotRevision` 返回 `409 (stale_revision)`（有意保留 `snapshotRevision === 0` 无版本写入与同修订号并发写入兼容既有调用）。
+    - **并发同版本自动合并推进**：在非 Host 净化后、写库与关系投影前，对 `previousSnapshotEl` 与入站快照执行 `mergeTinyBaseSnapshotsByHlc`（`scouting_records` 与 `member_identities` 为防止撕裂 ECDSA 签名采用**整行原子择优**；其余 8 张表按单元格 TinyBase 16 字符 HLC 合并，平局 `>= 0` 以入站为准兼容静态 HLC 测试夹具）。若为同 `hostEpoch` 同 `snapshotRevision (>0)` 并发写入或从旧快照补回了任何缺失/较新单元格，将 `effectiveRev` 推进至 `existing.snapshotRevision + 1` 并在响应返回 `merged: true`。
+    - **关系表 `version` LWW 守卫与复合键 PK 碰撞自愈**：`projectScoutingRecords` 与 `projectPitAndPhotos` 均跳过 `incomingVersion < existingDbVersion` 的降级覆写（`>=` 正常放行以支持同版本跨端 Pit 合并投影）；`pit_scouting_records`、`team_tags`、`match_schedules`、`scout_assignments` 在按复合唯一键 `MERGE` 前通过 `resolveSafeCompositeRowPk` 消除跨赛事或同赛事异键的主键 `id` 碰撞，避免整包事务 `500` 回滚。
+    - **前端卸载增量与 `409` 自愈 (`prometheus-sync/crdt/*`)**：`crdtApi.saveCrdtState` 在 JSON UTF-8 体积 `> 60 KiB` 时自动将 `keepalive` 降级为 `false`（规避 Fetch 64 KiB 硬上限同步抛 `TypeError`）；`crdtPersistence` 在 `keepalive: true` 且服务端已有基准快照（`snapshotRevision > 0`）时仅裁剪脏行子树并附带 `isDelta: true`，并在 `pagehide`/`visibilitychange(hidden)` 提前刷盘；收到 `409 stale_revision` 时先回退乐观 `+1` 并触发 `hydrateFromH2()` 合并远端快照后再重排 `scheduleFlush()`（`MAX_STALE_RETRIES = 3`）；收到 `200 { merged: true }` 时异步回拉 `hydrateFromH2()` 吸收对端并发单元格。前端 `hydrateAndBindEventCrdt` 在 `h2Res.loaded === true` 时仅将版本化表（`scouting_records`、`pit_records`）中严格更高 `version` 的关系表行反向合入 CRDT 并自动补签因改 `scoutId`/过户清空签名的本人记录，不复活无版本号表或高版本软删墓碑。
     - 首次写入（`existing == null`）：`effectiveRev = Math.max(1L, snapshotRevision)`（即使传入 `0` 也返回 `1`）；新纪元跃迁（`requestedEpoch > existing.hostEpoch`）：`effectiveRev = Math.max(snapshotRevision, existing.snapshotRevision + 1)`。
   - **非 Host 快照强一致净化与只读表隔离（`member_identities`、`scouting_records`、`custom_fields`、`schedules`、`assignments`、`team_tags`、`pit_records`）**：
     - `member_identities`：当 `eventHostId` 为本机已设密注册账号时，严禁非 Host 成员注入自签名 Host 主密钥引导锚点（仅在从机冷备库 `eventHostId` 为无密码占位符且尚未钉住任何 Host 公钥时，允许引导唯一一条合法自签名 Host 锚点）；非 Host 仅可写入本人的无 `hostSig` 设备公钥行（`userId === callerUserId` 且不覆盖已有 `hostSig`）或经可信 Host 公钥有效背书（`SP27_ID_V1` 验签通过）的身份行；篡改或省略他人既有身份锚点自动回滚为库内可信行。
@@ -1038,10 +1061,10 @@ interface FormulaValidationErrorResponse {
     - **CRDT 离线公式环容错**：`projectCustomFields` 对离线同步的公式强制校验语法、注入、DoS 与命名空间白名单，但有意容忍多端离线编辑合入的潜在公式环并落盘持久化（前端求值器运行期通过 `CIRCULAR_DEPENDENCY_RUNTIME` 安全降级，避免单条坏公式阻塞整包 CRDT 同步）。
   - **Pit 投影归一化**：`projectPitAndPhotos` 写入 `pit_scouting_records` 前统一调用 `PitScoutRoutes.normalizePitRecord` 执行 BIOBUZZ 终局与总分归一化。
   - **`dirtyRows` 键名**：必须严格使用 snake_case（`scouting_records`, `pit_records`, `pit_photo_keys`, `team_tags`, `custom_fields`, `schedules`, `assignments`）。
-- **Request**：`{ hostEpoch?: number; snapshotRevision?: number; fullProjection?: boolean; snapshot?: unknown[] | string; crdtSnapshotJson?: unknown[] | string; dirtyRows?: Record<string, string[]> }`
+- **Request**：`{ hostEpoch?: number; snapshotRevision?: number; fullProjection?: boolean; isDelta?: boolean; snapshot?: unknown[] | string; crdtSnapshotJson?: unknown[] | string; dirtyRows?: Record<string, string[]> }`
 - **Response**：
-  - `200 OK`: `{ saved: true, stale: false, eventId, hostEpoch, snapshotRevision, projectedCounts: { pit_records, team_tags, custom_fields, schedules, assignments, scouting_records } }`
-  - `409 Conflict`: `{ saved: false, stale: true, error: 'stale_epoch' | 'stale_revision', eventId, hostEpoch, snapshotRevision }`
+  - `200 OK`: `{ saved: true, stale: false, merged: boolean, eventId, hostEpoch, snapshotRevision, projectedCounts: { pit_records, team_tags, custom_fields, schedules, assignments, scouting_records } }`
+  - `409 Conflict`: `{ saved: false, stale: true, merged: false, error: 'stale_epoch' | 'stale_revision', eventId, hostEpoch, snapshotRevision }`
   - 错误码：`400` (`{ error: "Invalid eventId" | "Request body must be a JSON object" | "Invalid JSON body" | "snapshot array is required" }`), `403` (`"Not a member of this event"` / `"Only the event host can advance hostEpoch"`)
 
 ---
@@ -1399,16 +1422,27 @@ interface AiSettings { // 旧版兼容模型
   - **前端兼容注意**：`useAiChatStream.ts` 解析 `usage` 时同时兼容 camelCase (`promptTokens`) 与 snake_case (`prompt_tokens`)，且采用 `requestAnimationFrame` 合并高频 delta。
 
 ### `WS /ws/ai/voice`
-- **说明**：AI Copilot 原生全双工实时语音中继通道（Jetty WS 单帧上限 `2 MB`、空闲超时 `15 min`，每 20s 自动 Ping 保活）。建立连接后须在 **`10s`** 内发送首帧 `start` 完成 JWT 鉴权与档案绑定；后端在服务端解密 Key，按协议路由至 Google Gemini Live (`BidiGenerateContent` v1beta，默认 `gemini-4-live`，16kHz PCM16 上行 / 24kHz PCM16 下行) 或 OpenAI Realtime (`/v1/realtime`，GA 默认 `gpt-realtime` / 含 `preview` 模型自动附加 `OpenAI-Beta: realtime=v1`，24kHz PCM16 上下行)，并复用 `AiProxyResolver` 与 `AiUrlGuard.isSafeUrl` / `isSafeWebSocketUrl`。
+- **说明**：AI Copilot 原生全双工实时语音中继通道（Jetty WS 单帧上限 `2 MB`、空闲超时 `15 min`，每 20s 自动 Ping 保活）。建立连接后须在 **`10s`** 内发送首帧 `start` 完成 JWT 鉴权与档案绑定；后端在服务端解密 Key，按协议路由至：
+  - Google Gemini Live (`BidiGenerateContent` v1beta，GA 默认 `gemini-live-1`，16kHz PCM16 上行 / 24kHz PCM16 下行)，或
+  - Google Live Interactions API (`/v1beta/interactions/live`，当模型含 `duplex` 如 `gemini-live-duplex-1` 时自动切换，16kHz PCM16 上行 / 24kHz PCM16 下行)，或
+  - OpenAI Realtime (`/v1/realtime`，GA 默认 `gpt-realtime` / 含 `preview` 模型自动附加 `OpenAI-Beta: realtime=v1`，24kHz PCM16 上下行)，
+  并复用 `AiProxyResolver` 与 `AiUrlGuard.isSafeUrl` / `isSafeWebSocketUrl`。
 - **Live 模型解析优先级 (`resolveEffectiveLiveModel`)**：
   1. `start.model` 非空时优先使用；
   2. 否则仅当 `profile.modelName` 含 `live` / `native-audio`（Gemini）或含 `realtime`（OpenAI）时继承；
-  3. 否则回退至 `gemini-4-live`（Gemini）或 `gpt-realtime`（OpenAI）。
-- **Gemini 4 Live 跨代兼容与设计取舍**：
-  - **统一推理级别 (`thinkingLevel`)**：`gemini-4-live` 将低延迟对话与后台多步推演合并至单一模型端点。当 `start.thinkingLevel` 为 `'low'` / `'medium'` / `'high'` 时，向 `generationConfig.thinkingConfig` 下发对应大写 `thinkingLevel`（`"LOW" | "MEDIUM" | "HIGH"`）；当为 `'minimal'`（默认极速模式）或未指定时，**显式省略 `thinkingConfig`**，既可保持 ~0.39s 首音响应，也避免反代或旧端拒绝 `"MINIMAL"` 枚举。对旧版 `*-extended-thinking`（如 `gemini-3.8-live-extended-thinking`）自动钳位至 `LOW | MEDIUM | HIGH`（拒绝 `minimal`）；对 `gemini-3.8-live` / `gemini-3.1-*` / `gemini-2.5-*` 等旧非思考模型严格省略 `thinkingConfig`。
-  - **通话中动态上下文刷新 (`context_update`)**：针对 Gemini 4+ Live 模型的活跃通话，前端监听上下文切换（Focus 战队、人设、数据源开关）并在 450ms 防抖后发送 `context_update`，后端将其映射为 `BidiGenerateContentClientMessage.contextUpdate.systemInstruction`（对旧版 3.x/2.x Gemini 模型静默降级为 no-op，避免上游协议报错；OpenAI Realtime 通过 `session.update` 同步刷新 `instructions`）。
-  - **会话恢复 (`sessionResumption`)**：前端追踪服务端推送的 `session_resumption`（仅在 `resumable === true` 且 `handle` 非空时更新），在 `go_away` 续接或异常断线重试时通过 `start.resumptionHandle` 传递至 `setup.sessionResumption.handle` 并跳过重复 `seedInitialHistory()`；若续接在 `ready` 前即握手报错，自动丢弃过期句柄以回退全新会话。
-  - **前端偏好版本迁移 (`VOICE_PREFS_VERSION = 2`)**：`localStorage['sp27_ai_voice_prefs']` 若缺少 `prefsVersion >= 2` 且 `geminiModel === 'gemini-3.8-live'`，在加载时一次性自动升级为 `'gemini-4-live'`；显式在 v2+ 切回旧模型后不再覆盖。
+  3. 否则回退至 `gemini-live-1`（Gemini）或 `gpt-realtime`（OpenAI）。
+- **Gemini Live 1 / Duplex 1 / 4 Live 跨代兼容与设计取舍**：
+  - **统一推理级别 (`thinkingLevel`) 与思考摘要 (`includeThoughts`)**：`gemini-live-1` 与 `gemini-4-live` 将低延迟对话与后台多步推演合并至统一端点。当 `start.thinkingLevel` 为 `'low'` / `'medium'` / `'high'` 时，向 `generationConfig.thinkingConfig` 下发对应大写 `thinkingLevel`（`"LOW" | "MEDIUM" | "HIGH"`）与 `includeThoughts: true`；当为 `'minimal'`（默认极速模式）或未指定时，**显式省略 `thinkingConfig`**，既保持最低首音延迟，也避免反代或旧端拒绝 `"MINIMAL"` 枚举。对旧版 `*-extended-thinking`（如 `gemini-3.8-live-extended-thinking`）自动钳位至 `LOW | MEDIUM | HIGH` 并附带 `includeThoughts: true`；对 `gemini-3.8-live` / `gemini-3.1-*` / `gemini-2.5-*` 等旧非思考模型严格省略 `thinkingConfig`。
+  - **Duplex 1 双轨协议路由 (`GeminiLiveInteractionsRelaySession`)**：`gemini-live-duplex-1` 不支持 `BidiGenerateContent`，必须经由 `/v1beta/interactions/live` 建立会话：
+    1. 建连发送 `{"event_type":"interaction.create","model":"gemini-live-duplex-1","store":false,...}`（强制 `store: false`，`generation_config.thinking_level` 为 `'low' | 'medium' | 'high'` 默认 `'medium'`，`speech_config: [{"voice": "<voice>"}]`，默认音色 `Fola`）；若有历史上下文，仅在建连时通过 `input: { input_mode: "silent", turns: [...] }` 静默注入；
+    2. 断线/到期重连时发送 `{"event_type":"interaction.connect","id":"<interactionId>"}`；
+    3. `ready` 发出后启动 **200ms 零填充 PCM16 静音保活调度器**（间隔 `>= 180ms` 无麦克风上行帧时自动发送 `6400` 字节零填充 `input.audio.append`），防止静音或静音键期间推理卡死或触发 60s `session_idle_timeout`；
+    4. 由于 Duplex 1 不支持通话中离散文本注入（`input.text`）与 `system_instruction` 热更新（`interaction.update`），前端隐藏通话中文字框与 VAD/PTT 切换并将 `sendTextInCall` / `context_update` / `sendAudioEnd` 降级为 no-op；
+    5. 由于 Duplex 1 直连 WebSocket 不下发 `output.interrupted`，`ready` 携带 `duplex: true`，前端 `PcmAudioPlayer` 启用 **280ms 浅缓冲上限**（`maxBufferedSeconds = 0.28`），确保边听边说插话响应延迟可控；
+    6. 上游 `event_type` 帧（`interaction.created`/`connected`、`step.delta`、`output.audio.delta`、`output.transcript.start|delta|stop`、`interaction.status_update`、`output.interrupted`、`interaction.requires_reconnection`）统一归一化为 `AiVoiceServerFrame`。
+  - **通话中动态上下文刷新 (`context_update`)**：针对 `gemini-live-1+` 与 `gemini-4-live+`（非 Duplex）的活跃通话，前端监听上下文切换（Focus 战队、人设、数据源开关）并在 450ms 防抖后发送 `context_update`，后端映射为 `BidiGenerateContentClientMessage.contextUpdate.systemInstruction`（对 Duplex 1 及旧版 3.x/2.x Gemini 模型静默降级为 no-op；OpenAI Realtime 通过 `session.update` 同步刷新 `instructions`）。
+  - **会话恢复 (`sessionResumption`)**：前端追踪服务端推送的 `session_resumption`（仅在 `resumable === true` 且 `handle` 非空时更新），在 `go_away` 续接或异常断线重试时通过 `start.resumptionHandle` 传递至 `setup.sessionResumption.handle`（`BidiGenerateContent`）或 `interaction.connect.id`（Live Interactions API）并跳过重复注入历史；若续接在 `ready` 前即握手报错，自动丢弃过期句柄以回退全新会话。
+  - **前端偏好版本迁移 (`VOICE_PREFS_VERSION = 3`)**：`localStorage['sp27_ai_voice_prefs']` 若 `prefsVersion < 3` 且 `geminiModel` 为旧默认 `'gemini-3.8-live'` 或 `'gemini-4-live'`，在加载时一次性自动升级为 `'gemini-live-1'`；显式在 v3+ 切回旧模型后不再覆盖。
 - **Client → Server JSON 帧**：
   ```ts
   type AiVoiceClientFrame =
@@ -1418,18 +1452,18 @@ interface AiSettings { // 旧版兼容模型
         profileId?: string;
         provider?: 'GEMINI' | 'OPENAI' | string;
         model?: string;
-        voice?: string;        // GEMINI 默认 'Kore'；OPENAI 默认 'alloy'
-        inputMode?: 'vad' | 'ptt'; // 默认 'vad'；OPENAI 'ptt' 模式将 turn_detection 设为 null
-        thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high'; // GEMINI 4+ / extended-thinking 推理深度
-        resumptionHandle?: string; // 上一会话的 sessionResumptionUpdate.newHandle 续接令牌
+        voice?: string;        // GEMINI 默认 'Kore'（Duplex 默认 'Fola'）；OPENAI 默认 'alloy'
+        inputMode?: 'vad' | 'ptt'; // 默认 'vad'；OPENAI 'ptt' 模式将 turn_detection 设为 null；Duplex 1 恒为连续流
+        thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high'; // GEMINI Live 1 / 4+ / Duplex 1 / extended-thinking 推理深度
+        resumptionHandle?: string; // 上一会话的 sessionResumptionUpdate.newHandle 或 interaction.id 续接令牌
         systemPrompt?: string; // 含赛事上下文与人设的完整系统提示词
         history?: Array<{ role: 'user' | 'assistant' | 'model'; content: string }>; // 最多截取最近 12 轮 / 12,000 字符（传 resumptionHandle 时跳过重复注入）
       }
     | { type: 'audio'; data: string }            // Base64 Raw PCM16 Little-Endian Mono
-    | { type: 'audio_end'; commit?: boolean }    // 暂停拾音 / PTT 结束提交（默认 commit = true；OpenAI 仅 'ptt' 模式发送 commit+response.create）
+    | { type: 'audio_end'; commit?: boolean }    // 暂停拾音 / PTT 结束提交（默认 commit = true；OpenAI 仅 'ptt' 模式发送 commit+response.create；Duplex 1 忽略）
     | { type: 'mode'; inputMode: 'vad' | 'ptt' } // 通话中动态切换 OpenAI Realtime 的 VAD/PTT 模式
-    | { type: 'text'; text: string }             // 通话中静默补充文字指令
-    | { type: 'context_update'; systemPrompt: string } // 通话中热更新系统提示词（Gemini 4+ contextUpdate / OpenAI session.update）
+    | { type: 'text'; text: string }             // 通话中静默补充文字指令（Duplex 1 忽略）
+    | { type: 'context_update'; systemPrompt: string } // 通话中热更新系统提示词（Gemini Live 1/4+ contextUpdate / OpenAI session.update；Duplex 1 忽略）
     | { type: 'interrupt' }                      // 主动打断 AI 当前语音输出
     | { type: 'stop' };                          // 主动结束并关闭会话
   ```
@@ -1441,16 +1475,17 @@ interface AiSettings { // 旧版兼容模型
         engine: 'gemini-live' | 'openai-realtime';
         model: string;
         voice: string;
+        duplex?: boolean; // Gemini Live Duplex 1 为 true，触发前端 280ms 浅播放缓冲与全双工 UI
         inputSampleRate: 16000 | 24000;
         outputSampleRate: 24000;
       }
     | { type: 'audio'; data: string; sampleRate: number; mimeType: string }
-    | { type: 'reasoning'; text: string }        // 可选：Gemini Live `part.thought === true` 后台思考摘要（写入消息 reasoning，不混入字幕）
+    | { type: 'reasoning'; text: string }        // 可选：Gemini Live `part.thought === true` / `step.delta(thought)` 后台思考摘要（写入消息 reasoning，不混入字幕）
     | { type: 'transcript'; role: 'user' | 'assistant'; text: string; interim: boolean; replace?: boolean; final?: boolean }
     | { type: 'interrupted' }
     | { type: 'status'; interactionStatus: 'IN_PROGRESS' | 'IDLE' | string }
     | { type: 'turn_complete'; turnComplete?: boolean; generationComplete?: boolean; interactionStatus?: string }
-    | { type: 'session_resumption'; handle: string; resumable: true } // Gemini Live 可恢复检查点令牌
+    | { type: 'session_resumption'; handle: string; resumable: true } // Gemini Live 可恢复检查点令牌 / interaction.id
     | { type: 'go_away'; timeLeft?: string }
     | { type: 'usage'; usage: { promptTokens: number; completionTokens: number; totalTokens: number; thoughtsTokens?: number } }
     | { type: 'error'; code: string; message: string };
@@ -1655,12 +1690,14 @@ interface AiContextConfig {
 ### `JCEF Shell Query: ?shell=desktop`（仅 Windows 桌面壳）
 - **说明**：`Main.buildLocalAppUrl(port, hasCustomTitleBar)` 在 Windows 桌面端（`hasCustomTitleBar = true`，使用无边框 `JFrame` + Swing `CustomTitleBar` + `WindowResizer`，`1024x768`，`#0B0E10` 背景，`24px` 圆角、`MAXIMIZED_BOTH` 时取消圆角）启动内嵌浏览器时加载 `http://localhost:<port>/index.html?shell=desktop`；macOS / Linux 使用系统原生标题栏（`hasCustomTitleBar = false`，macOS 额外追加 `--no-sandbox` 防止 `NSWindowStyleMaskBorderless` SIGTRAP），加载 `http://localhost:<port>/index.html`（不带 `shell` 参数）。
 - **前端识别与表现**：`frontend/src/utils/desktopShell.ts#hasDesktopTitleBar()` 通过 `new URLSearchParams(window.location.search).get('shell') === 'desktop'` 判定；返回 `true` 时，`DashboardView.vue` 为 `.topbar` 添加 `.is-desktop-shell` 并用 `.page-heading` 替代 `.brand` Logo，`EventView.vue` 隐藏 `.event-brand-logo`，避免与桌面自定义标题栏重复展示品牌元素。
+- **标题栏结构不变量**：`CustomTitleBar` 高 28px、背景 `#07090A`（比网页 topbar 的 `#0B0E10` 深一级，不画底线，以色阶分层，避免与网页页头形成两条同色叠栏）；WEST 品牌区仅含 14px Logo + “ScoutingPro 27”（`#8A959D`），全部子组件挂拖拽监听；CENTER 为空白拖拽 `JPanel`；EAST 为 44×28 的最小化/最大化/关闭按钮。动效：悬停 200ms ease-out 渐变、最大化↔还原图标 200ms 交叉淡化、窗口失焦/获焦 200ms 渐变降亮度；按下态瞬时切换。由 `CustomTitleBarDragTest` 守护拖拽行为。
 
-### `JCEF & E2E Bridges: window.__rtcDisconnect` / `__rtcSimulateNetworkDrop` / `__sp27E2eBridge`
+### `JCEF & E2E Bridges: window.__rtcDisconnect` / `__sp27FlushAndDisconnect` / `__rtcSimulateNetworkDrop` / `__sp27E2eBridge`
 - **说明**：
-  - `window.__rtcDisconnect()`：在 `frontend/src/stores/connection.ts` 中绑定 `() => svc?.disconnect()`。桌面主窗口关闭（`windowClosing`）时，Swing 宿主通过 `browser.executeJavaScript("if (window.__rtcDisconnect) { window.__rtcDisconnect(); }", browser.getURL(), 0)` 触发前端立即广播 `HOST_LEAVING` 并主动断开 WebRTC / 信令连接，随后等待 `150ms` 再销毁 CEF 与 Javalin 实例。
+  - `window.__rtcDisconnect()`：在 `frontend/src/stores/connection.ts` 中绑定 `() => svc?.disconnect()`，立即广播 `HOST_LEAVING` 并断开 WebRTC / 信令连接。
+  - `window.__sp27FlushAndDisconnect()`：在 `frontend/src/services/scoutingSync/adapters.ts` 安装；桌面主窗口关闭（`windowClosing`）时，Swing 宿主通过 `Main.awaitFrontendShutdownFlush` 触发该函数（先调 `__rtcDisconnect()` 断连信令，再 `await flushAllCrdtToH2({ keepalive: false })` 刷盘全部防抖 CRDT 脏行，最后输出控制台标记 `[SP27_SHUTDOWN_FLUSH_DONE]` 释放 `CountDownLatch`，保证至少 `150ms` 排空窗口、最多等待 `2500ms` 超时兜底），随后再销毁 CEF 与 Javalin/H2。
   - `window.__rtcSimulateNetworkDrop()`（测试辅助 Hook）：在 `frontend/src/stores/connection.ts` 中绑定，仅关闭底层 `DataChannel`（不关闭信令连接），供 E2E 模拟断网重连测试使用。
-  - `window.__sp27E2eBridge`（含 `sendForgedRecordAttacks`）与 `__LAST_CRDT_FUTURE_SKEW__` / `__LAST_CRDT_SECURITY_REJECTS__`：仅在 `import.meta.env.DEV || import.meta.env.VITE_ENABLE_E2E_BRIDGE === 'true'` 编译期门禁为真时挂载至 `window`（`useEventWebRtcBridge.ts`），生产打包（`npm run build`）完全剔除，严禁暴露给线上 PWA 或桌面正式版。
+  - `window.__sp27E2eBridge`（含 `sendForgedRecordAttacks`、`sendUnauthorizedTableAttack`、`addBatteryForTest`、`seedLargeRecordsForTest`）与 `__LAST_CRDT_FUTURE_SKEW__` / `__LAST_CRDT_SECURITY_REJECTS__`（含 `rejectedTableMutations`）：仅在 `import.meta.env.DEV || import.meta.env.VITE_ENABLE_E2E_BRIDGE === 'true'` 编译期门禁为真时挂载至 `window`（`useEventWebRtcBridge.ts` / `useScoutingSyncBindings.ts`），生产打包（`npm run build`）完全剔除，严禁暴露给线上 PWA 或桌面正式版。
 
 ### `JCEF Bridge: CefDisplayHandler.onConsoleMessage`
 - **说明**：JCEF 拦截前端所有 `console.log / warn / error` 输出，自动格式化为 `[<ISO_LOCAL_DATE_TIME>] [Frontend-Console] (<source>:<line>) <message>` 并追加落盘至桌面端 `<logDir>/scoutingpro_*.log`（`<logDir>` 解析规则见 `§14`）。
@@ -1953,7 +1990,34 @@ interface AiContextConfig {
   - `/dashboard` (`name: 'dashboard'`, `depth: 1`) → `DashboardView.vue`
   - `/event/:eventId` (`name: 'event'`, `depth: 2`, `props: true`) → `EventView.vue`
   - `/event/:eventId/team/:teamNumber` (`name: 'team-detail'`, `depth: 3`, `props: true`) → `TeamDetailView.vue`
-- **视图转场（`transitionState.ts` + `router.beforeResolve`）**：基于 `document.startViewTransition` 与 `document.documentElement.dataset.{direction, transitionType, toType, fromType}`；从 `event` 返回 `dashboard` 时自动触发 `event-card-<eventId>` 共享元素转场。
+- **视图转场（`transitionState.ts` + `router.beforeResolve`）**：基于 `canUseViewTransition()`（遵守 `prefers-reduced-motion: reduce` 与 `document.hidden`）及 `document.documentElement.dataset.{direction, transitionType, toType, fromType}`；通过全局单调递增 `claimGlobalVtEpoch()` / `getGlobalVtEpoch()` 协调路由级与局部/`user-profile` 转场（启动根级 VT 前调用 `skipActiveLocalViewTransition()` 清理活跃局部 VT，旧转场异步 `finished` 严格校验自身 `epoch` 与实例身份防止竞态误删新转场 `dataset`，并辅以 `router.onError` + `1200ms` failsafe）。从 `dashboard` 进入 `event` 或从 `event` 返回 `dashboard` 时同时触发 `event-card-shell`（整张 `.event-card` ↔ `.event-stage-shell`，前进 `540ms` 统一壳体与标题时长消除拖尾 / `460ms var(--motion-ease-liquid)` 收回，保持静态 `12px` `image-pair` 裁切以消除每帧位图圆角重栅格化，`z-index: 20`）与 `event-card-title`（前进 `540ms var(--motion-ease-spring-smooth)` 展开 / `540ms var(--motion-ease-liquid)` 收回，`mix-blend-mode: normal`，`z-index: 9999`）共享元素转场，期间强制屏蔽 `EventView` 内部 `topbar`/`topbar-right`/`tab-bar`/`tab-indicator`/`tab-content` 的 VT 名称以保持完整舞台留在 `event-card-shell` 内裁切收缩，非选中 `page-view` 在底层退隐缩放（`1 -> 0.975`）；**Dashboard → EventView 共享飞行四拍零重叠与按需锁定挂载**：`DashboardView.vue` 在空闲期预热轻量化 `EventView.vue` 壳层，`EventView.vue` 将 `ScoutingForm`/`MobilePhaseWizardForm` 与全部隐藏弹窗（`SasVerificationModal`、`SessionConflictModal`、`TakeoverPromptModal`、`RenameModal`、`OfflineSyncModal`、`MobileQrModal`、`AiSettingsModal`）异步化并通过首次打开锁存（`dockMounted`/`aiSettingsMounted`/`renameMounted` 等）按需挂载；`transitionState.ts` 新增 `isSharedDashboardEnter`、`markSharedDashboardEnter`、`beginRouteTransition`、`endRouteTransition` 与 `waitForRouteTransition(850)`（由 `router.beforeResolve` 绑定 `thisTransition.finished`，Promise 置于模块级避免 Vue `reactive` 代理），`EventView.vue` 严格执行四拍：① **飞行期**仅挂载 `.topbar`（飞行标题）、`.tab-bar` 与轻量 `.stage-flight-placeholder`（优先内存读取 `event` 跳过 `restoreFromCache`/`fetchEvents`）；② **框架稳定缓冲**（VT 结束后 `2 rAF + 80ms` 零 JS 争抢）；③ **当前 Tab 刷入**（单独 `preloadTab(activeTab)` 后置 `stageReady = true`，桌面 `ScoutingForm` 触发 3 阶段拼装，其余 Tab 播放 `420ms EASE_BLOOM` 纯合成层入场并清理 `will-change`）；④ **入场后两级水合**（让步 `440ms` 等入场播完再拉取 Tier 1 当前首屏核心数据，再让步 `160ms` 加载 Tier 2 非当前 Tab 状态、CRDT、WebRTC、离线补传与 AI 配置，随后空闲预热其余非 WebGL Tab；中途卸载通过 `pendingTimers`/`idlePreloadCleanup` 彻底取消）；`Login <-> Dashboard` `root` 转场采用方向深度位移（入场 `440ms EASE_BLOOM`，出场 `280ms EASE_OUT`，`±32px` + `scale(0.988)` + `blur(3px -> 0px)`）；同赛事 `event <-> team-detail` 内部滑出抽屉跳过根级 VT 以保持背景交互与滚动上下文，抽屉挂载时对 `.team-detail-view` 施加 `640ms EASE_BLOOM` 纯合成层张力形变（`translate3d(0, 18px, 0) scaleY(1.02 -> 1)` + `opacity`，移除大尺寸 `clip-path`）。
+- **前端动效约束、实心液体体系与性能优先（`utils/motion.ts` + `utils/viewTransition.ts` + `utils/liquidOrigin.ts` + `utils/liquidDetach.ts` + `components/common/LiquidModal.vue` + `components/common/LiquidMorphPopover.vue` + `components/common/InboxWidget.vue` + `directives/liquidBloom.ts` + `components/common/MotionCollapse.vue`）**：
+  - **200ms 时长下限及核心令牌（`utils/motion.ts` + `assets/main.css`）**：
+    - 全仓可见动画/过渡时长下限为 `200ms`（`0.2s`，`MIN_MOTION_MS = 200` / `MIN_MOTION_S = 0.2`），由 `motionDurationFloor.test.ts` 与 `motionDurationScanner.ts`（已识别 `--motion-liquid-*` 及 `--motion-morph-*` 变量）守卫。短于 `200ms` 的过渡在赛场强光与手机端难以感知；高频点击的 `PhaseCycleTracker` HIT/MISS 靶区采用 `200ms` 配合 `--motion-ease-out`，保留即时按压响应；全局实心按钮按压使用独立 CSS `scale: 0.97`（不覆盖定位用 `transform: translateX/Y(-50%)`，并排除分段控件按钮以防点击瞬间缩水干扰矩形测量）。
+    - **Solid Liquid 核心令牌（缓舒弹簧化）**：缓动 `EASE_LIQUID = [0.65, 0, 0.35, 1]`、`EASE_LIQUID_LEAD = [0.2, 0.9, 0.1, 1]`、`EASE_BLOOM = [0.16, 1, 0.3, 1]`，配合纯 CSS/WAAPI 物理采样弹簧曲线 `SPRING_LINEAR_CARD`（`--motion-ease-spring-card`，`ζ=0.62` ~8.3% 弹性过冲，用于模式分离、弹窗 FLIP、开关滑块）与 `SPRING_LINEAR_SMOOTH`（`--motion-ease-spring-smooth`，`ζ=0.76` ~2.5% 微过冲，符合抽屉/页面 `≤ 0.04` 约束，用于 Tab 条、面板与抽屉）；`motion-v` 弹簧 `SPRING_SNAPPY`（`0.24s, bounce: 0.14`）、`SPRING_LIQUID`（`visualDuration: 0.62, bounce: 0.14`）、`SPRING_CRISP`（`0.62s, bounce: 0.04`）、`SPRING_PAGE`（`0.60s, bounce: 0.04`）、`SPRING_GENTLE`（`0.68s, bounce: 0.04`，收敛 Dock 展开/侧栏/列表回流以符合页面与抽屉 `≤ 0.04`；`LIQUID_BUD` 单独保留内联 `0.68s, bounce: 0.12` 以维持小胶囊徽标手感）；已真删除未使用的 `SPRING_EXPAND`；时长常量 `LIQUID_MS = { tab: 540, tabContentDelay: 60, split: 700, modal: 700, modalSmall: 520, sheet: 640, disclosure: 480, disclosureExit: 340, popover: 480, popoverExit: 340, exit: 340, stagger: 55, listStagger: 40, listStaggerMax: 8 }`；同步写入 CSS 变量 `--motion-liquid-{tab: 540ms, split: 700ms, modal: 700ms, sheet: 640ms, disclosure: 480ms, disclosure-exit: 340ms, exit: 340ms}`、共用盒模型变形令牌 `--motion-morph-{duration: 480ms, exit-duration: 340ms, color-duration: 320ms, content-duration: 320ms, content-exit-duration: 200ms, content-delay: 120ms, ease: var(--motion-ease-bloom)}` 与 `--motion-duration-{normal: 340ms, slow: 640ms, page: 620ms, shared: 660ms, profile: 580ms}`（`@media (prefers-reduced-motion: reduce)` 下统一降级为 `200ms` / `delay: 0ms`）。
+    - **统一弹窗/抽屉/折叠与共用 Inbox-Bloom 盒模型变形体系**：`MODAL_CARD`（入场 `0.64s`、`bounce: 0.12`，退场 `0.34s`）、`MODAL_BACKDROP`（入场 `0.48s` / 退场 `0.34s`）；`SHEET_BOTTOM` / `DRAWER_RIGHT`（入场 `0.62s` / 退场 `0.38s`）搭配挂载 WAAPI `640ms SPRING_LINEAR_SMOOTH` **纯合成层 `transform + opacity`** 边缘张力形变（移动端 `translate3d(0, 18px, 0) scaleY(1.02 -> 1)`，桌面端 `translate3d(20px, 0, 0) scaleX(0.975 -> 1)`，全面消除全高 `100vh clip-path` 与大面积 `box-shadow` 逐帧软件栅格化，并统一在 `.finished`/`cancel` 清理 `will-change`）。
+    - **共用盒模型变形（`InboxWidget.vue` + `LiquidMorphPopover.vue` + `MotionCollapse.vue`）与设计取舍**：① **共用令牌与节律**：`InboxWidget.vue` 与新建单根透传组件 `components/common/LiquidMorphPopover.vue` 共用同一组 `--motion-morph-*` 令牌与 `--motion-ease-bloom` 曲线（展开 `480ms` / 收起 `340ms` / 色彩 `320ms`，内容延迟淡入 `320ms`、关闭先行快退 `200ms`；`InboxWidget` 大面板保留 `240ms` 内容延迟，`LiquidMorphPopover` 默认 `120ms`）。② **`LiquidMorphPopover.vue`（按钮触发浮层）**：替代 `AiContextRibbon`、`AiModelQuickSwitcher`、`RankingsTableToolbar`、`AiChatComposer`（thinking 及 `@`/`/` 补全）与 `AiVoiceCallOverlay`（Model / Voice / Thinking Level / STT Source 4 处设置下拉）中的百分比 `clipPath` 预设与原生 `<select>`；测量最终自然盒模型后，从触发器几何推算的小胶囊种子直接对绝对定位脱流壳体做 `width / height / border-radius / box-shadow / transform` 连续变形，期间锁定 `.liquid-morph-inner` 为目标内容宽并加 `contain: layout style`，避免文字压扁、框内逐帧重排、整页回流与阴影裁切，且中途点击由 CSS 原生平滑折返（`MODE === 'test'` 下同步直出）；取舍上未采用会冻结整页交互的 View Transition。③ **`MotionCollapse.vue`（含迁移接入的 `AiModelChipInput` `.fetched-models-drawer` 与 `AiVoiceCallOverlay` `.voice-settings-panel`）**：保留文档流友好的 CSS Grid `0fr <-> 1fr` 与等比 `scale(0.985 -> 1)` + `±6px` 位移（避免内联盒模型测量抖动），对齐共用 `--motion-morph-*` 时长与 `bloom` 曲线，种子改用平滑 `round 14px`（消除 `999px` 收尾直角突变），内容打开延迟 `80ms` 淡入、关闭先行 `200ms` 淡出；同时新增可选 `allowOverflowWhenOpen` 与 `forceOverflow`（在展开落定或内部打开浮层时放行 `overflow: visible` 与 `clip-path: none`，关闭前重提交 `inset(0)` 避免跳变），避免裁切内部 `LiquidMorphPopover`。④ **`createLiquidPopoverMotion`（供 `AiTeamHoverCard` 与 `MobileStatusPill` 非 VT 降级使用）**：同步对齐 `480ms` / `340ms` `EASE_BLOOM`、平滑 `14px` 种子圆角、`0.08s` 透明度延迟与负 `inset(-20% ...)` 阴影保护。⑤ **已真删除退役**：`utils/liquidDisclosure.ts`、`utils/liquidSeparation.ts`、`playLiquidDropletMorph`、`playLiquidSeparation`、`playLiquidTriggerRecoil` 及 `MotionCollapse` 的 `neck` / `trigger` prop 保持零残留；仅保留 `useLiquidMorph` 与 `LIQUID_BUD`/`LIQUID_PUSH`。
+  - **豁免清单**：① `prefers-reduced-motion: reduce` 媒体查询块内的降级时长；② `delay` / `stagger`；③ `0ms` 瞬时离散切换（如 `z-index 0ms step-start`）；④ 直接操控或实时数据跟随（如拖拽、语音音量 orb、CAD 关节 rAF、`OfflineSyncModal` 进度条 `scaleX`、`RankingsTable` `AnimatedNumber` `useTween(360)`）；⑤ 局部 VT 期间被伪元素遮盖的 `motion-v` 瞬时状态切换（`VT_INSTANT_TRANSITION = { duration: 0 }`；上述 ④⑤ 需标注 `motion-exempt: <原因>`）。
+  - **点击原点追踪、纯合成层按钮分离（Button-Detach）与液体绽放指令（`utils/liquidOrigin.ts` + `utils/liquidDetach.ts` + `components/common/LiquidModal.vue` + `directives/liquidBloom.ts`）**：
+    - `main.ts` 全局安装幂等 `installLiquidOriginTracker()`，通过 `{ capture: true, passive: true }` 的 `pointerdown` 记录 `{ x, y, t }` 并快照最近触发交互元素（含 `rect`、`borderRadius`、`backgroundColor` 与 `borderColor`），并在 `Enter` / `Space` `keydown` 时清空原点；`consumeLiquidOrigin(800)` / `consumeLiquidTrigger(800)` / `peekLiquidTrigger(800)` 读取并消费 `800ms` 内有效激活数据，超时、缺失或键盘触发返回 `null` 并退回居中绽放。
+    - **弹窗方向锚定轻弹落定（Directional Lift & Crisp Settle，`utils/liquidDetach.ts` + `components/common/LiquidModal.vue` + `AiSettingsModal.vue` + `PlayoffMatchInspectorModal.vue`）**：`openLiquidDetach` / `closeLiquidDetach` / `useLiquidDetach`（兼容点击后立即卸载的菜单触发器快照 `snapped.rect`）不调用会冻结整屏交互的 `startViewTransition`，也不挂载顶层 SVG 液滴叠层或扭曲触发按钮形状；弹窗入场零等待从 `opacity: 0, scale(0.94)` + 朝向触发器钳制微位移（`dx ∈ [-32, 32]px`、`dy ∈ [-24, 24]px`，居中心触发回退 `dy = 12px`）配合柔化锚点 `transformOrigin`（钳制在 `[20%, 80%]`）以 `EASE_BLOOM` 立即轻弹落定（`large` `380ms` + 前 `6` 个 `[data-bloom-item]` `70 + index * 35ms`、`260ms` 上浮显影 / `small` `300ms` 无子项错峰，`MobileQrModal` 二维码显影同步调整为 `delay: 140ms, duration: 340ms`；遮罩同步 `260ms EASE_OUT`）；关闭时 `240ms EASE_OUT` 向触发按钮回缩 `55%` 位移 + `scale(0.96)` 并恢复焦点，中途打断同步清理 WAAPI 句柄（设计取舍：彻底退役按钮 SVG 液滴分离以消除按钮失去 `:hover` 变灰后描边残留高亮及 `280ms` 空白等待期）。`useUserProfileTransition.ts` 与 `MobileStatusPill.vue` 共享的 `buildLiquidVtOpenFrames` / `buildLiquidVtCloseFrames` 几何计算内联于 `liquidDetach.ts`（`resolveVtArcTrajectory`），保持四拍/三拍连续减速 VT 轨迹不依赖已退役的 `liquidSeparation.ts`。
+    - 全局注册 `v-liquid-bloom="'large' | 'small'"`（默认 `'large'`）：在非 VT/非减动效下执行**纯 GPU 合成层原点 FLIP-Bloom**（设置 `transform-origin: ox oy`，卡片从 `translate3d(dx, dy, 0) scale(0.88)`、`opacity: 0` 以 `SPRING_LINEAR_CARD` 在 `700ms`/`520ms` 弹开落定，**全面移除全弹窗 `clipPath: circle(...)` 逐帧软件遮罩栅格化**；仅 `'large'` 对前 `6` 个 `[data-bloom-item]` 子节点施加 `140 + index * 55`ms、`400ms` 交错显影；动画结束自动清理 `will-change`，卸载时 `cancel()`）。
+  - **局部 VT 工具（`utils/viewTransition.ts`）**：
+    - 导出 `VT_INSTANT_TRANSITION`、`clampMotionMs`、`canUseViewTransition`、`claimGlobalVtEpoch`、`getGlobalVtEpoch`、`registerExternalLocalVtSkip`、`skipActiveLocalViewTransition`、`runLocalViewTransition`、`animateVtPseudo`、`rectFrame`、`liquidDragFrames`。
+    - `LocalTransitionType` 联合类型为 `'tab-switch' | 'liquid-split' | 'liquid-merge' | 'liquid-expand' | 'liquid-modal-open' | 'liquid-modal-close' | 'scout-split' | 'scout-merge' | 'image-zoom'`。局部 VT 在 `<html>` 写入 `data-vt-scope="local"` 与 `data-transition-type`，在 `App.vue` 严禁在 `html[data-vt-scope='local']` 与 `::view-transition-*` 之间加后代空格（由 `viewTransition.test.ts` 静态门禁守卫），屏蔽壳层与非当前类型目标的 `view-transition-name`。**严禁在 `startViewTransition` `update` 回调内部 `await requestAnimationFrame` 或 `setTimeout` 轮询**。
+  - **主视图、Tab 工作台平移、多组拼装、排行榜接力与 Inbox 直接变形清单**：
+    - **EventView 经典高光条 + 100% 工作台连续平移（`EventView.vue` + `EventView.css`）**：废弃并移除 `.tab-pill-glider` 圆角底块、`color-mix` 透明背景混合与 `.tab-btn-label`，恢复通栏同宽 `2px` `--primary` (`#39FF14`) 底部高光条 `.tab-indicator`（`bottom: -1px; height: 2px; z-index: 3`），使用单合成层 `transform: translate3d(calc(var(--tab-index) * 100%), 0, 0)` 配合 `540ms var(--motion-ease-spring-smooth)` 平滑滑行。桌面端 `.tab-t2-forward-*` / `.tab-t2-back-*`（`600ms`）与移动端 `.tab-mob-forward-*` / `.tab-mob-back-*`（`580ms`）采用全宽 `translate3d(±100%, 0, 0)` 同步双向平移（新页 `z-index: 2` `opacity: 0.25 -> 1`，旧页 `z-index: 1` `opacity: 1 -> 0` over `460ms`/`440ms`）配合 `KeepAlive` 与 `contain: layout style`，并通过 `@before-leave="onTabBeforeLeave"` / `@after-leave="onTabAfterLeave"` / `@leave-cancelled="onTabAfterLeave"` 锁定已滚动离开页面的视觉 `top: ${baseTop - scrollTop}px` 并重置滚动条，零 `startViewTransition` 冻结。
+    - **ScoutingForm 离场淡出修复、三段式多组拼装与 Single↔Alliance `0.7s` 弹簧重构（`ScoutingForm.vue` + `ScoutingForm.css`）**：移除 `.scouting-wrapper` 根节点的 `animation: tactical-stagger-rise ... both` 关键帧锁定（避免 CSS `forwards` 层叠优先级压制 Vue `<Transition>` 离场 `opacity`/`transform`）；从 Dashboard 首次进入时由 `assemblyStage`（`0` Top/TeamInfo -> `1` Auto/Teleop `baseWait+80ms` -> `2` Endgame/Submit `baseWait+160ms`）分 3 帧挂载并以 WAAPI `fill: 'backwards'` + `SPRING_LINEAR_CARD` 执行多组方向性拼装动效（上 `560ms` / 左 `580ms` / 右 `600ms` / 左 `600ms` / 下 `620ms,580ms`，`editRecord`、`assignedTask` 或再次 `onActivated` 直接收口至 `2`，测试与减动效同步直达 `2`）。移除 `.team-column` 外层 `<MotionPresence mode="popLayout">` 与逐帧 `clipPath`，改为原生 `<div class="team-column">` 配合 `switchScoutMode` **700ms (`LIQUID_MS.split`) `SPRING_LINEAR_CARD` 纯合成层 GPU FLIP + Team 2 弹簧浮现**（桌面横向 `translate3d(-36px,0,0) scale(0.94,0.985)`，窄屏纵向 `translate3d(0,-24px,0) scale(0.985,0.94)`）；`.mode-pill-slider`（`440ms`）与 `.spdt-thumb`（`460ms`）同步升级 `--motion-ease-spring-card`。
+    - **RankingsTable 与 HistoryList 统一定频右侧逐条滑入接力（`composables/useRightSlideCascade.ts` + `RankingsTable.vue` + `HistoryList.vue`）**：
+      - 两表共用 `useRightSlideCascade`（`RIGHT_SLIDE_CASCADE`: `baseDelayMs = 240ms`, 固定单条步进 `stepMs = 85ms`, `durationMs = 540ms`, `maxVisibleItems = 20`, `SPRING_LINEAR_SMOOTH`, `fill: 'backwards'`），在首屏加载与 `KeepAlive` `onActivated` 重入时按真实可见/近视口范围逐条从右向左 `translate3d(84px, -6px, 0) scaleY(0.94) -> 0, 1` 顺延展开；**刻意不按列表总长度压缩也不对可见行设低上限封顶截断**，保证少条目与多条目下相邻两行加载间隔严格恒定为 `85ms`、`240ms` 起步延迟确保面板先随工作台平移动效滑入视野再清晰显现列表伸长，且滚出视口下方的超长余项不挂 `opacity: 0` 延时阻塞快速下滑；`prefers-reduced-motion: reduce` 与后台 CRDT 增量刷新均跳过接力。
+      - `RankingsTable.vue`：实时刷新由同步计算的 `sortedOrderKey` 绑定 `:layout-dependency="`${sortTriggerSeq}-${sortedOrderKey}`"` 在同帧触发 `index < 40` 的 `<motion.tr layout="position">` 行间 FLIP 换位，并在用户切换排序/筛选或实时名次变化时立即 `cancelCascade()` 解除仍在排队的入场延迟，确保 `.rank-delta-pill`（`▲N`/`▼N`）与换位动画不被 `fill: 'backwards'` 遮挡；动画结束释放内联 `transform` 保证双列 `position: sticky` 冻结列不被破坏。
+      - `HistoryList.vue`：卸载 `<transition-group>` 旧 `appear` + `translateY(8px)` 竖向淡入，仅保留本地 `addRecord`（`LIQUID_BUD`）与本地 `deleteRecord`（`LIQUID_BUD.exit`）单条动效；CRDT 后台同步增量更新维持零动画。
+    - **InboxWidget 恢复直接盒模型变形（`InboxWidget.vue`）**：卸载 `<LayoutGroup id="inbox-morph"><motion.div layout>`、`BLUR_CROSSFADE` 与 `LIQUID_BUD`/`ICON_SWAP` 弹簧，恢复 `.inbox-morph-container` 无回弹直接 CSS 圆形 (`56×56px, 50%`) ↔ 面板 (`350×430px, 16px`) 连续变形（`width/height/border-radius/box-shadow` `480ms var(--motion-ease-bloom)`，`background-color/border-color` `320ms var(--motion-ease-bloom)`）与 `.fade`/`.fade-delay`（`320ms`，进延迟 `240ms`，出 `200ms` 满足时长下限）。
+    - **AI Copilot Dock、Playoff 与全局动效算力收口**：`AiCopilotDock.css` 移除 `container-type: inline-size` 上的 `width/top/right/bottom` CSS 过渡，改为 `AiCopilotDock.vue` 展开/收起触发时通过 `flush: 'pre'` 单次测量执行 `640ms` `SPRING_LINEAR_SMOOTH` 纯合成层 FLIP，仅触发一次 `ResizeObserver` 避免逐帧 Markdown 重排；`PlayoffBracketTree.vue` 列/胜者线揭晓与 `PlayoffProbabilityMatrix.vue`（由 ~80 单元格压缩为 ≤10 行逐行入场 stagger，`380ms`）改用纯 `transform + opacity`；`PlayoffSimulatorView.css` 移除 `.po-bracket-canvas` 的 `width` 过渡与 `.po-editor-aside` 移动端的 `padding` 过渡（仅保留 `grid-template-rows` 与合成层属性）；`AiEmptyState.vue` 停止空闲 `.empty-hero-badge .material-icons` 无限 `ai-badge-breath` 循环动画；`EventView.css` `.copilot-stream-dot` 移除 `box-shadow` 发光；`PhaseCycleTracker.vue` HIT/MISS 靶区及 `DashboardView.css` `.event-card` 移除 `box-shadow` 过渡避免逐帧阴影重绘；`ConnectionStatus.vue` 停止空闲 `.waiting .status-icon` 的无限 `pulse` 定时器；`ImagePreviewModal.vue`（开图 `600ms` / 关图 `360ms`）、`MobileStatusPill.vue`、`TagPicker.vue` 与 `PlayoffAllianceEditor.vue` 保留各自专用局部 VT。
+    - **已真删除退役（生产代码零残留）**：`.tab-pill-glider` / `.tab-btn-label`（`EventView.vue` / `EventView.css`）、`event-tab-pill`、`.tab-active-bg` / `layout-id="event-tab-active-bg"`、`.po-seg-active-bg`（`PlayoffSimulatorView` 仅保留 `po-seg-indicator` 搭配 `SPRING_LIQUID`）、`.liquid-detach-shell` 整屏 VT 规则（由纯 GPU WAAPI 接管）、`utils/liquidSeparation.ts`、`playLiquidDropletMorph` 与顶层 SVG 液滴桥接（`svg[data-liquid-bridge]` / `[data-liquid-overlay-host]`）、`tactical-stagger-rise` 对 `.scouting-wrapper` 根节点的 `forwards` 锁定、`InboxWidget` 外层 `LayoutGroup`/`BLUR_CROSSFADE` 替换壳、`SPRING_EXPAND`（`utils/motion.ts`）、`.accordion-collapse-wrapper`/`.accordion-inner-content`（`RenameModal.vue`）、`AiContextRibbon.vue` 原生 `<select class="persona-select">` 与 `onPersonaSelectChange`，以及 `AiVoiceCallOverlay.vue` 设置抽屉内 4 个原生 `<select>` 与 `.voice-setting-row select`。
+  - **核心设计取舍与有意不做（边界）**：
+    - **实心液体与算力边界（Compositor-First）**：弹窗、抽屉与全局遮罩全量清除 `backdrop-filter` 磨砂与大面积高饱和发光外晕、禁用 SVG `goo` 滤镜，并严格避免在含数十/上百表单控件或 `box-shadow` 的大容器上叠加动态 `clip-path`、`width/height`、`border-radius` 动画或 `MotionPresence mode="popLayout"`（仅在右下角微尺寸独立浮动角标 `InboxWidget` `.inbox-morph-container` 上保留直接盒模型形变，以兼顾手感与极低局部重绘面积），将重渲染从单核 CPU 布局/软件栅格化彻底卸载至 GPU 合成层。
+    - **List/Table 与高频交互节制**：`HistoryList.vue` CRDT 后台增量同步**零动画**（仅首屏 `40ms` stagger 与本地增删）；`RankingsTable` 排序 FLIP 上限 `40` 行；`PhaseCycleTracker`、白板拖拽、3D CAD `rAF` 与语音音量 orb 排除 VT；`PlayoffSimulatorView` 子 Tab 与 `MobilePhaseWizardForm` 不用 VT 以避免伪元素栈冲突或丢焦点；`ConnectionStatus.vue` 仅对 `unstable` 瞬态闪烁提示，常态 `waiting` 保持静态避免空闲帧计时器耗电。
 - **国际化（`i18n.ts`）**：`vue-i18n`（`legacy: false`），词典文件位于 `frontend/src/locales/en.json` 与 `frontend/src/locales/zh.json`，默认 `'en'`，通过 `switchLanguage('en' | 'zh')` 同步更新 `localStorage['app-locale']` 与 `document.documentElement.lang`。
 
 ### `16.3 全局浏览器存储键汇总 (localStorage / sessionStorage / IndexedDB)`
@@ -1980,6 +2044,7 @@ interface AiContextConfig {
 | `localStorage` | `sp27_ai_dock_open` / `sp27_ai_dock_width` / `sp27_ai_dock_expanded` / `sp27_ai_my_team_by_event` / `sp27_ai_active_profile_id` / `sp27_ai_voice_prefs` / `sp27_ai_mode` / `sp27_ai_thinking_mode` | `stores/aiModules/{aiDockState,aiProfiles}.ts`, `voiceCatalog.ts` | AI 侧边栏布局、我方队号、激活档案 ID、语音偏好、Ask/Turbo 模式与按次思考深度 |
 | `localStorage` | `sp27-cloud-pwa-url` / `sp27-custom-broker` / `sp27-disable-turn` | `MobileQrModal.vue`, `signaling.ts`, `clientSession.ts` | 云端 PWA 地址、自定义 MQTT/WS 信令、禁用 TURN 开关 |
 | `localStorage` | `sp27_device_identity` / `scoutingpro_verified_sas_<inviteCode>_<pubHex>` / `scoutingpro_verified_sas_<inviteCode>_<userId>_<pubHex>` / `sp27_epoch_<INVITE_CODE>` | `crdtStore.ts`, `sasManager.ts`, `epochStore.ts` | 设备标识、已验证 SAS 与 Host Epoch 缓存 |
+| `localStorage` | `sp27_dev_log_lease` | `services/devLogClient.ts` | 仅开发期由开发机 Host 授权的移动 PWA 临时日志采集租约 `{ inviteCode, hostSessionId?, expiresAt, bootCount? }`（默认 15 分钟 TTL、按 `bootCount * 1_000_000` 递增 `seq` 防止跨刷新主键/去重冲突、重连非开发主机 8 秒自动失效清除，正式环境永不签发） |
 | `sessionStorage` | `sp27_nav_pos_<eventId>` | `stores/navigation.ts` | 页面跳转滚动位置与 Tab 上下文 |
 | `sessionStorage` | `sp27-active-broker` | `LoginView.vue`, `QrScannerModal.vue`, `webrtc/index.ts` | 当前会话激活的信令 Broker 地址 |
 | `sessionStorage` | `sp27_sw_reloaded_at` | `utils/pwaUpdater.ts` | PWA Service Worker 自动更新防循环重载冷却时间戳 |
@@ -1987,6 +2052,7 @@ interface AiContextConfig {
 | `IndexedDB` | `sp27_crdt_<eventId>` | `services/crdt/crdtPersistence.ts` | TinyBase MergeableStore 本地持久化 |
 | `IndexedDB` | `ScoutingPro_MobileMedia` | `services/mobilePhotoCache.ts` | 移动端 Pit 照片离线二进制缓存（复用单例 IDB 连接，内存缓存限 `24` 条 LRU，已同步照片按需读取） |
 | `IndexedDB` | `sp27_cad_assets_v1` | `services/cadAssetStorage.ts`, `stores/pitBox.ts` | Pit Hub 离线 3D CAD 模型二进制（`.glb`/`.gltf`/`.fbx`/`.3mf`/`.stl`/`.obj`）与 SHA-256 去重缓存（复用单例 IDB 连接） |
+| `IndexedDB` | `ScoutingPro_DevLogs` (`log_entries`) | `services/devLogClient.ts` | 仅开发期由开发机 Host 激活后缓存待上传移动 PWA 日志（上限 `1500` 条，默认休眠零写入，撤销或过期时全库清空） |
 
 ### `16.4 离线包导出格式 (frontend/src/utils/offlineSync.ts) 与共享前端工具 (frontend/src/utils/)`
 - **离线包导出格式 (`offlineSync.ts` / `stores/playoff.ts`)**：

@@ -2,25 +2,28 @@ package com.bear27570.app.util.ai;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 
 import java.net.http.WebSocket;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Bidirectional WebSocket relay for Google Gemini Live API ({@code BidiGenerateContent}).
  * <p>
- * Supports Gemini 4 Live ({@code gemini-4-live}) unified fast-dialogue + configurable
- * {@code thinkingLevel}, mid-session {@code contextUpdate} instruction refreshes,
- * {@code sessionResumptionUpdate} handle tracking/resumption, sliding-window compression,
- * audio/text/transcript/thought streaming, barge-in interruptions, and legacy 3.8/3.1/2.5 compatibility.
+ * Supports Gemini Live 1 ({@code gemini-live-1}, GA default) and Gemini 4 Live ({@code gemini-4-live})
+ * unified fast-dialogue + configurable {@code thinkingLevel} (with {@code includeThoughts: true}),
+ * mid-session {@code contextUpdate} instruction refreshes, {@code sessionResumptionUpdate} handle
+ * tracking/resumption, sliding-window compression, audio/text/transcript/thought streaming,
+ * barge-in interruptions, and legacy 3.8/3.1/2.5 compatibility.
  */
 public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
-    /** Default unified Gemini 4 Live model ID (ultra-low-latency dialogue + optional thinking). */
-    public static final String DEFAULT_LIVE_MODEL = "gemini-4-live";
+    /** Default unified Gemini Live 1 model ID (GA low-latency dialogue + configurable thinking). */
+    public static final String DEFAULT_LIVE_MODEL = "gemini-live-1";
     /** Default HD preset voice for Gemini Live sessions. */
     public static final String DEFAULT_VOICE = "Kore";
     private static final String DEFAULT_WS_ENDPOINT =
@@ -32,6 +35,7 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
     private final List<Map<String, String>> history;
     private final String thinkingLevel;
     private final String resumptionHandle;
+    private final List<JsonObject> tools;
     private final AtomicBoolean readyEmitted = new AtomicBoolean(false);
 
     /**
@@ -71,6 +75,24 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
             Integer proxyPort,
             RelayEventListener listener
     ) {
+        this(baseUrl, rawApiKey, modelName, voiceName, systemPrompt, history,
+                thinkingLevel, resumptionHandle, null, proxyHost, proxyPort, listener);
+    }
+
+    public GeminiLiveRelaySession(
+            String baseUrl,
+            String rawApiKey,
+            String modelName,
+            String voiceName,
+            String systemPrompt,
+            List<Map<String, String>> history,
+            String thinkingLevel,
+            String resumptionHandle,
+            List<JsonObject> tools,
+            String proxyHost,
+            Integer proxyPort,
+            RelayEventListener listener
+    ) {
         super(resolveWebSocketUrl(baseUrl), rawApiKey, proxyHost, proxyPort, listener);
         String resolvedModel = (modelName != null && !modelName.isBlank()) ? modelName.trim() : DEFAULT_LIVE_MODEL;
         // Strip resource prefix if caller passed `models/...`; setup re-attaches it canonically.
@@ -85,6 +107,7 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
         this.resumptionHandle = (resumptionHandle != null && !resumptionHandle.isBlank())
                 ? resumptionHandle.trim()
                 : null;
+        this.tools = tools != null ? List.copyOf(tools) : List.of();
     }
 
     /**
@@ -103,8 +126,26 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
     }
 
     /**
-     * Identifies Gemini 4+ Live models that share a unified endpoint for fast dialogue,
-     * configurable {@code thinkingLevel}, and mid-session {@code contextUpdate} frames.
+     * Identifies unified Gemini Live models ({@code gemini-live-1+}, {@code gemini-4-live+})
+     * that support configurable {@code thinkingLevel} and mid-session {@code contextUpdate} frames
+     * over {@code BidiGenerateContent}. Excludes full-duplex models that require the Live Interactions API.
+     */
+    public static boolean isUnifiedLiveModel(String modelName) {
+        if (modelName == null || modelName.isBlank()) {
+            return false;
+        }
+        String lower = modelName.trim().toLowerCase(Locale.ROOT);
+        if (lower.startsWith("models/")) {
+            lower = lower.substring(7);
+        }
+        if (lower.contains("duplex")) {
+            return false;
+        }
+        return lower.matches("^gemini-live-([1-9][0-9]*)(?:[.-].*)?$") || isGemini4OrNewerLiveModel(lower);
+    }
+
+    /**
+     * Identifies Gemini 4+ Live models (e.g. {@code gemini-4-live}) for backwards compatibility.
      */
     public static boolean isGemini4OrNewerLiveModel(String modelName) {
         if (modelName == null || modelName.isBlank()) {
@@ -135,7 +176,7 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
             return bUrl;
         }
 
-        // Default to v1beta because Live BidiGenerateContent and Gemini 4 Live features target v1beta.
+        // Default to v1beta because Live BidiGenerateContent and Gemini Live 1 / 4 Live features target v1beta.
         String apiVersion = "v1beta";
         String prefix = bUrl;
         if (bUrl.endsWith("/v1alpha")) {
@@ -171,8 +212,9 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
      * Thinking configuration rules differ across Live model generations:
      * <ul>
      *   <li>{@code *-extended-thinking} (Gemini 3.8): requires {@code thinkingLevel} in {@code LOW|MEDIUM|HIGH}.</li>
-     *   <li>{@code gemini-4-live} (Gemini 4+): unified endpoint; attaches {@code thinkingConfig} when {@code LOW|MEDIUM|HIGH}
-     *       is chosen and omits it in minimal/fast mode for lowest latency and reverse-proxy safety.</li>
+     *   <li>{@code gemini-live-1} / {@code gemini-4-live}: unified endpoints; attach {@code thinkingConfig}
+     *       (with {@code includeThoughts: true}) when {@code LOW|MEDIUM|HIGH} is chosen and omit it
+     *       in minimal/fast mode for lowest latency and reverse-proxy safety.</li>
      *   <li>Legacy non-thinking models (3.8 standard / 3.1 / 2.5): must omit {@code thinkingConfig} or server errors.</li>
      * </ul>
      */
@@ -198,10 +240,12 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
         if (lowerModel.contains("extended-thinking")) {
             JsonObject thinkingConfig = new JsonObject();
             thinkingConfig.addProperty("thinkingLevel", thinkingLevel != null ? thinkingLevel : "LOW");
+            thinkingConfig.addProperty("includeThoughts", true);
             generationConfig.add("thinkingConfig", thinkingConfig);
-        } else if (isGemini4OrNewerLiveModel(model) && thinkingLevel != null) {
+        } else if (isUnifiedLiveModel(model) && thinkingLevel != null) {
             JsonObject thinkingConfig = new JsonObject();
             thinkingConfig.addProperty("thinkingLevel", thinkingLevel);
+            thinkingConfig.addProperty("includeThoughts", true);
             generationConfig.add("thinkingConfig", thinkingConfig);
         }
         setup.add("generationConfig", generationConfig);
@@ -225,6 +269,17 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
             resumption.addProperty("handle", resumptionHandle);
         }
         setup.add("sessionResumption", resumption);
+
+        if (!tools.isEmpty()) {
+            JsonArray decls = GeminiProtocolAdapter.buildFunctionDeclarations(tools);
+            if (!decls.isEmpty()) {
+                JsonObject toolObj = new JsonObject();
+                toolObj.add("functionDeclarations", decls);
+                JsonArray toolsArr = new JsonArray();
+                toolsArr.add(toolObj);
+                setup.add("tools", toolsArr);
+            }
+        }
 
         // Proactive audio is permanently enabled on Gemini 3.8+/4 Live; omit `proactivity`
         // unless explicit video proactivity is added so legacy endpoints never reject `proactiveAudio`.
@@ -307,6 +362,14 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
             evt.addProperty("type", "usage");
             evt.add("usage", usage);
             listener.onEvent(evt);
+        }
+
+        if (root.has("toolCall") && root.get("toolCall").isJsonObject()) {
+            handleToolCall(root.getAsJsonObject("toolCall"));
+        }
+
+        if (root.has("toolCallCancellation") && root.get("toolCallCancellation").isJsonObject()) {
+            handleToolCallCancellation(root.getAsJsonObject("toolCallCancellation"));
         }
 
         String topInteractionStatus = AiStreamSupport.getNonEmptyString(root, "interactionStatus");
@@ -473,19 +536,87 @@ public final class GeminiLiveRelaySession extends AbstractVoiceWsRelay {
     }
 
     /**
-     * Pushes updated system instructions mid-session via Gemini 4 Live's {@code contextUpdate} frame,
+     * Pushes updated system instructions mid-session via unified Gemini Live's {@code contextUpdate} frame,
      * allowing coaches to toggle focus teams or context sections without reconnecting the call.
-     * Guarded to Gemini 4+ models because legacy 3.x/2.5 endpoints do not accept {@code contextUpdate}.
+     * Guarded to {@code gemini-live-1+} / {@code gemini-4-live+} models because legacy 3.x/2.5 endpoints
+     * do not accept {@code contextUpdate}.
      */
     @Override
     public void updateContext(String newSystemPrompt) {
-        if (isClosed() || newSystemPrompt == null || newSystemPrompt.isBlank() || !isGemini4OrNewerLiveModel(model)) {
+        if (isClosed() || newSystemPrompt == null || newSystemPrompt.isBlank() || !isUnifiedLiveModel(model)) {
             return;
         }
         JsonObject contextUpdate = new JsonObject();
         contextUpdate.add("systemInstruction", buildTextContent(newSystemPrompt.trim()));
         JsonObject wrapper = new JsonObject();
         wrapper.add("contextUpdate", contextUpdate);
+        sendJson(wrapper);
+    }
+
+    private void handleToolCall(JsonObject toolCall) {
+        if (!toolCall.has("functionCalls") || !toolCall.get("functionCalls").isJsonArray()) {
+            return;
+        }
+        JsonArray calls = new JsonArray();
+        for (JsonElement el : toolCall.getAsJsonArray("functionCalls")) {
+            if (!el.isJsonObject()) continue;
+            JsonObject fc = el.getAsJsonObject();
+            String name = AiStreamSupport.getNonEmptyString(fc, "name");
+            if (name == null) continue;
+            String id = AiStreamSupport.getNonEmptyString(fc, "id");
+            if (id == null) {
+                id = "gem-live-" + UUID.randomUUID().toString().substring(0, 8);
+            }
+            JsonObject call = new JsonObject();
+            call.addProperty("callId", id);
+            call.addProperty("name", name);
+            if (fc.has("args") && !fc.get("args").isJsonNull()) {
+                call.add("arguments", fc.get("args").deepCopy());
+            } else {
+                call.add("arguments", new JsonObject());
+            }
+            calls.add(call);
+        }
+        if (!calls.isEmpty()) {
+            JsonObject evt = new JsonObject();
+            evt.addProperty("type", "tool_calls");
+            evt.add("calls", calls);
+            listener.onEvent(evt);
+        }
+    }
+
+    private void handleToolCallCancellation(JsonObject cancellation) {
+        if (!cancellation.has("ids") || !cancellation.get("ids").isJsonArray()) {
+            return;
+        }
+        JsonArray ids = cancellation.getAsJsonArray("ids").deepCopy();
+        if (!ids.isEmpty()) {
+            JsonObject evt = new JsonObject();
+            evt.addProperty("type", "tool_call_cancelled");
+            evt.add("ids", ids);
+            listener.onEvent(evt);
+        }
+    }
+
+    @Override
+    public void sendToolResult(String callId, String name, JsonElement result) {
+        if (isClosed() || callId == null || callId.isBlank()) return;
+        JsonObject responseObj = new JsonObject();
+        responseObj.add("output", result != null ? result : JsonNull.INSTANCE);
+
+        JsonObject fnResp = new JsonObject();
+        fnResp.addProperty("id", callId.trim());
+        fnResp.addProperty("name", name != null ? name.trim() : "");
+        fnResp.add("response", responseObj);
+
+        JsonArray fnResps = new JsonArray();
+        fnResps.add(fnResp);
+
+        JsonObject toolResponse = new JsonObject();
+        toolResponse.add("functionResponses", fnResps);
+
+        JsonObject wrapper = new JsonObject();
+        wrapper.add("toolResponse", toolResponse);
         sendJson(wrapper);
     }
 

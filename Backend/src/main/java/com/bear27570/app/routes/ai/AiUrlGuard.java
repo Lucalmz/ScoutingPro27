@@ -11,14 +11,18 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Shared SSRF validation, API key masking, and JSON coercion utilities for AI route handlers.
  */
 public final class AiUrlGuard {
+    private static final Pattern TOOL_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{1,64}$");
+
     private AiUrlGuard() {}
 
     public static String asString(Object val) {
@@ -150,6 +154,176 @@ public final class AiUrlGuard {
             }
         }
         return msgList;
+    }
+
+    public static List<Map<String, Object>> parseRichMessagesArray(JsonObject body) {
+        List<Map<String, Object>> msgList = new ArrayList<>();
+        if (body == null || !body.has("messages") || body.get("messages").isJsonNull()) {
+            return msgList;
+        }
+        if (!body.get("messages").isJsonArray()) {
+            throw new IllegalArgumentException("Field 'messages' must be an array");
+        }
+        JsonArray arr = body.getAsJsonArray("messages");
+        for (JsonElement el : arr) {
+            if (!el.isJsonObject()) {
+                throw new IllegalArgumentException("Each item in 'messages' must be an object");
+            }
+            JsonObject msgObj = el.getAsJsonObject();
+            String rawRole = getOptionalString(msgObj, "role");
+            String role = rawRole != null ? rawRole.trim().toLowerCase(Locale.ROOT) : "user";
+            if (!"user".equals(role) && !"assistant".equals(role) && !"system".equals(role) && !"tool".equals(role)) {
+                throw new IllegalArgumentException("Unsupported message role: " + role);
+            }
+            String content = getOptionalString(msgObj, "content");
+            String reasoning = getOptionalString(msgObj, "reasoning");
+            String thinkingSignature = getOptionalString(msgObj, "thinkingSignature");
+            String toolCallId = getOptionalString(msgObj, "toolCallId");
+            String toolName = getOptionalString(msgObj, "toolName");
+
+            if ("tool".equals(role) && (toolCallId == null || toolCallId.isBlank())) {
+                throw new IllegalArgumentException("Message with role 'tool' requires non-empty 'toolCallId'");
+            }
+
+            List<JsonObject> toolCalls = null;
+            if (msgObj.has("toolCalls") && !msgObj.get("toolCalls").isJsonNull()) {
+                if (!msgObj.get("toolCalls").isJsonArray()) {
+                    throw new IllegalArgumentException("Field 'toolCalls' must be an array");
+                }
+                toolCalls = new ArrayList<>();
+                for (JsonElement tcEl : msgObj.getAsJsonArray("toolCalls")) {
+                    if (!tcEl.isJsonObject()) {
+                        throw new IllegalArgumentException("Each item in 'toolCalls' must be an object");
+                    }
+                    JsonObject tcObj = tcEl.getAsJsonObject();
+                    String tcId = getOptionalString(tcObj, "id");
+                    String tcName = getOptionalString(tcObj, "name");
+                    if (tcId == null || tcId.isBlank()) {
+                        throw new IllegalArgumentException("Tool call 'id' is required");
+                    }
+                    if (tcName == null || tcName.isBlank()) {
+                        throw new IllegalArgumentException("Tool call 'name' is required");
+                    }
+                    JsonObject normalizedTc = new JsonObject();
+                    normalizedTc.addProperty("id", tcId.trim());
+                    normalizedTc.addProperty("name", tcName.trim());
+
+                    if (!tcObj.has("arguments") || tcObj.get("arguments").isJsonNull()) {
+                        normalizedTc.addProperty("arguments", "{}");
+                    } else if (tcObj.get("arguments").isJsonObject()) {
+                        normalizedTc.addProperty("arguments", tcObj.get("arguments").getAsJsonObject().toString());
+                    } else if (tcObj.get("arguments").isJsonPrimitive() && tcObj.get("arguments").getAsJsonPrimitive().isString()) {
+                        normalizedTc.addProperty("arguments", tcObj.get("arguments").getAsString());
+                    } else {
+                        throw new IllegalArgumentException("Tool call 'arguments' must be a JSON object or string");
+                    }
+
+                    String thoughtSig = getOptionalString(tcObj, "thoughtSignature");
+                    if (thoughtSig != null && !thoughtSig.isBlank()) {
+                        normalizedTc.addProperty("thoughtSignature", thoughtSig);
+                    }
+                    Boolean malformed = getOptionalBoolean(tcObj, "malformed");
+                    if (malformed != null && malformed) {
+                        normalizedTc.addProperty("malformed", true);
+                    }
+                    String parseError = getOptionalString(tcObj, "parseError");
+                    if (parseError != null) {
+                        normalizedTc.addProperty("parseError", parseError);
+                    }
+                    toolCalls.add(normalizedTc);
+                }
+            }
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("role", role);
+            if (content != null) {
+                item.put("content", content);
+            }
+            if (reasoning != null && !reasoning.isEmpty()) {
+                item.put("reasoning", reasoning);
+            }
+            if (thinkingSignature != null && !thinkingSignature.isEmpty()) {
+                item.put("thinkingSignature", thinkingSignature);
+            }
+            if (toolCalls != null && !toolCalls.isEmpty()) {
+                item.put("toolCalls", toolCalls);
+            }
+            if (toolCallId != null && !toolCallId.isBlank()) {
+                item.put("toolCallId", toolCallId.trim());
+            }
+            if (toolName != null && !toolName.isBlank()) {
+                item.put("toolName", toolName.trim());
+            }
+            msgList.add(item);
+        }
+        return msgList;
+    }
+
+    public static List<JsonObject> parseToolsArray(JsonObject body) {
+        if (body == null || !body.has("tools") || body.get("tools").isJsonNull()) {
+            return List.of();
+        }
+        if (!body.get("tools").isJsonArray()) {
+            throw new IllegalArgumentException("Field 'tools' must be an array");
+        }
+        List<JsonObject> tools = new ArrayList<>();
+        for (JsonElement el : body.getAsJsonArray("tools")) {
+            if (!el.isJsonObject()) {
+                throw new IllegalArgumentException("Each item in 'tools' must be an object");
+            }
+            JsonObject obj = el.getAsJsonObject();
+            String name = getOptionalString(obj, "name");
+            if (name == null || !TOOL_NAME_PATTERN.matcher(name.trim()).matches()) {
+                throw new IllegalArgumentException("Tool 'name' must match ^[a-zA-Z0-9_-]{1,64}$");
+            }
+            String desc = getOptionalString(obj, "description");
+            if (desc == null) {
+                throw new IllegalArgumentException("Tool 'description' must be a string");
+            }
+            JsonObject params;
+            if (!obj.has("parameters") || obj.get("parameters").isJsonNull()) {
+                params = new JsonObject();
+                params.addProperty("type", "object");
+                params.add("properties", new JsonObject());
+            } else if (obj.get("parameters").isJsonObject()) {
+                params = obj.getAsJsonObject("parameters").deepCopy();
+            } else {
+                throw new IllegalArgumentException("Tool 'parameters' must be a JSON Schema object");
+            }
+            JsonObject normalized = new JsonObject();
+            normalized.addProperty("name", name.trim());
+            normalized.addProperty("description", desc);
+            normalized.add("parameters", params);
+            tools.add(normalized);
+        }
+        return tools;
+    }
+
+    public static JsonElement parseToolChoice(JsonObject body) {
+        if (body == null || !body.has("toolChoice") || body.get("toolChoice").isJsonNull()) {
+            return null;
+        }
+        JsonElement el = body.get("toolChoice");
+        if (el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+            String val = el.getAsString().trim().toLowerCase(Locale.ROOT);
+            if (!"auto".equals(val) && !"none".equals(val) && !"required".equals(val)) {
+                throw new IllegalArgumentException("Field 'toolChoice' string must be 'auto', 'none', or 'required'");
+            }
+            return new com.google.gson.JsonPrimitive(val);
+        }
+        if (el.isJsonObject()) {
+            JsonObject obj = el.getAsJsonObject();
+            String type = getOptionalString(obj, "type");
+            String name = getOptionalString(obj, "name");
+            if (!"tool".equals(type) || name == null || !TOOL_NAME_PATTERN.matcher(name.trim()).matches()) {
+                throw new IllegalArgumentException("Field 'toolChoice' object must be { type: 'tool', name: string }");
+            }
+            JsonObject normalized = new JsonObject();
+            normalized.addProperty("type", "tool");
+            normalized.addProperty("name", name.trim());
+            return normalized;
+        }
+        throw new IllegalArgumentException("Field 'toolChoice' must be 'auto', 'none', 'required', or { type: 'tool', name }");
     }
 
     public static String maskEncryptedKey(String encrypted) {

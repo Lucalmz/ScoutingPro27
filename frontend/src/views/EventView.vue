@@ -15,38 +15,97 @@ import { flushOfflinePhotos, isDesktopHost } from '@/services/photoStorage'
 import { useI18n } from 'vue-i18n'
 import type { ScoutingRecord } from '@/types'
 import ConnectionStatus from '@/components/common/ConnectionStatus.vue'
-import ScoutingForm from '@/components/scouting/ScoutingForm.vue'
-const PitScoutView = defineAsyncComponent(() => import('@/components/pit/PitScoutView.vue'))
-const RankingsTable = defineAsyncComponent(() => import('@/components/rankings/RankingsTable.vue'))
-const HistoryList = defineAsyncComponent(() => import('@/components/history/HistoryList.vue'))
-const AiChatView = defineAsyncComponent(() => import('@/components/ai/AiChatView.vue'))
-const AiCopilotDock = defineAsyncComponent(() => import('@/components/ai/AiCopilotDock.vue'))
-const AiSettingsModal = defineAsyncComponent(() => import('@/components/ai/AiSettingsModal.vue'))
+const loadScoutingForm = () => import('@/components/scouting/ScoutingForm.vue')
+const loadMobilePhaseWizardForm = () => import('@/components/scouting/mobile/MobilePhaseWizardForm.vue')
+const loadPitScoutView = () => import('@/components/pit/PitScoutView.vue')
+const loadRankingsTable = () => import('@/components/rankings/RankingsTable.vue')
+const loadHistoryList = () => import('@/components/history/HistoryList.vue')
+const loadAiChatView = () => import('@/components/ai/AiChatView.vue')
+const loadAiCopilotDock = () => import('@/components/ai/AiCopilotDock.vue')
+const loadAiSettingsModal = () => import('@/components/ai/AiSettingsModal.vue')
+const loadEventScoutsPanel = () => import('@/components/scouting/EventScoutsPanel.vue')
+const loadScheduleManager = () => import('@/components/schedule/ScheduleManager.vue')
+const loadTacticalWhiteboardView = () => import('@/components/whiteboard/TacticalWhiteboardView.vue')
+const loadPlayoffSimulatorView = () => import('@/components/playoff/PlayoffSimulatorView.vue')
+const loadPitBoxView = () => import('@/components/pitbox/PitBoxView.vue')
+const loadSasVerificationModal = () => import('@/components/common/SasVerificationModal.vue')
+const loadSessionConflictModal = () => import('@/components/common/SessionConflictModal.vue')
+const loadTakeoverPromptModal = () => import('@/components/common/TakeoverPromptModal.vue')
+const loadRenameModal = () => import('@/components/common/RenameModal.vue')
+const loadOfflineSyncModal = () => import('@/components/common/OfflineSyncModal.vue')
+const loadMobileQrModal = () => import('@/components/common/MobileQrModal.vue')
+
+const ScoutingForm = defineAsyncComponent(loadScoutingForm)
+const MobilePhaseWizardForm = defineAsyncComponent(loadMobilePhaseWizardForm)
+const PitScoutView = defineAsyncComponent(loadPitScoutView)
+const RankingsTable = defineAsyncComponent(loadRankingsTable)
+const HistoryList = defineAsyncComponent(loadHistoryList)
+const AiChatView = defineAsyncComponent(loadAiChatView)
+const AiCopilotDock = defineAsyncComponent(loadAiCopilotDock)
+const AiSettingsModal = defineAsyncComponent(loadAiSettingsModal)
 import { useAiStore } from '@/stores/ai'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { evictMobilePhotoMemoryCache } from '@/services/mobilePhotoCache'
 import { evictTrustedPeersMemoryCache } from '@/utils/identityStore'
 import { releaseCalibratedClock } from 'prometheus-sync/clock'
-const EventScoutsPanel = defineAsyncComponent(() => import('@/components/scouting/EventScoutsPanel.vue'))
-const ScheduleManager = defineAsyncComponent(() => import('@/components/schedule/ScheduleManager.vue'))
-const TacticalWhiteboardView = defineAsyncComponent(() => import('@/components/whiteboard/TacticalWhiteboardView.vue'))
+const EventScoutsPanel = defineAsyncComponent(loadEventScoutsPanel)
+const ScheduleManager = defineAsyncComponent(loadScheduleManager)
+const TacticalWhiteboardView = defineAsyncComponent(loadTacticalWhiteboardView)
 import type { WhiteboardInitialMatch } from '@/components/whiteboard/useTacticalWhiteboard'
-const PlayoffSimulatorView = defineAsyncComponent(() => import('@/components/playoff/PlayoffSimulatorView.vue'))
-const PitBoxView = defineAsyncComponent(() => import('@/components/pitbox/PitBoxView.vue'))
-import SasVerificationModal from '@/components/common/SasVerificationModal.vue'
-import SessionConflictModal from '@/components/common/SessionConflictModal.vue'
-import TakeoverPromptModal from '@/components/common/TakeoverPromptModal.vue'
-import RenameModal from '@/components/common/RenameModal.vue'
-const OfflineSyncModal = defineAsyncComponent(() => import('@/components/common/OfflineSyncModal.vue'))
-const MobileQrModal = defineAsyncComponent(() => import('@/components/common/MobileQrModal.vue'))
+const PlayoffSimulatorView = defineAsyncComponent(loadPlayoffSimulatorView)
+const PitBoxView = defineAsyncComponent(loadPitBoxView)
+const SasVerificationModal = defineAsyncComponent(loadSasVerificationModal)
+const SessionConflictModal = defineAsyncComponent(loadSessionConflictModal)
+const TakeoverPromptModal = defineAsyncComponent(loadTakeoverPromptModal)
+const RenameModal = defineAsyncComponent(loadRenameModal)
+const OfflineSyncModal = defineAsyncComponent(loadOfflineSyncModal)
+const MobileQrModal = defineAsyncComponent(loadMobileQrModal)
+
+const TAB_PRELOADERS: Partial<Record<EventTab, () => Promise<unknown>>> = {
+  scout: () => (isMobile.value ? loadMobilePhaseWizardForm() : loadScoutingForm()),
+  pit: loadPitScoutView,
+  pitbox: loadPitBoxView,
+  schedule: loadScheduleManager,
+  whiteboard: loadTacticalWhiteboardView,
+  rankings: loadRankingsTable,
+  playoff: loadPlayoffSimulatorView,
+  history: loadHistoryList,
+  ai: loadAiChatView,
+  scouts: loadEventScoutsPanel
+}
+const loadedTabs = new Set<EventTab>()
+const preloadedTabPromises = new Map<EventTab, Promise<void>>()
+
+function preloadTab(tab: EventTab): Promise<void> | null {
+  if (import.meta.env.MODE === 'test' || loadedTabs.has(tab)) return null
+  const loader = TAB_PRELOADERS[tab]
+  if (!loader) {
+    loadedTabs.add(tab)
+    return null
+  }
+  let pending = preloadedTabPromises.get(tab)
+  if (!pending) {
+    pending = loader()
+      .then(() => {
+        loadedTabs.add(tab)
+      })
+      .catch(() => {
+        preloadedTabPromises.delete(tab)
+      })
+    preloadedTabPromises.set(tab, pending)
+  }
+  return pending
+}
 import MobileBottomNav from '@/components/common/MobileBottomNav.vue'
 import MobileStatusPill from '@/components/common/MobileStatusPill.vue'
-import MobilePhaseWizardForm from '@/components/scouting/mobile/MobilePhaseWizardForm.vue'
 import { useIsMobile, isMobileDevice } from '@/composables/useIsMobile'
 import { useUserProfileTransition } from '@/composables/useUserProfileTransition'
 import { hasDesktopTitleBar } from '@/utils/desktopShell'
 import { transitionState } from '@/utils/transitionState'
 import { useToastStore } from '@/stores/toast'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { EASE_BLOOM, INLINE_REVEAL, isReducedMotionPreferred } from '@/utils/motion'
 import { useEventWebRtcBridge } from './useEventWebRtcBridge'
 import { useEventTransitions } from './useEventTransitions'
 
@@ -85,12 +144,62 @@ const { t } = useI18n()
 const showRenameModal = ref(false)
 const showOfflineSyncModal = ref(false)
 const showMobileQrModal = ref(false)
-const { openProfileModal } = useUserProfileTransition()
-function handleOpenRenameModal(e?: MouseEvent) {
+
+// Why: 所有侧栏与隐藏弹窗采用首次打开锁存挂载，未打开前绝不在进页期拉取异步 chunk 或执行组件 setup，
+// 首次打开后保持锁定为 true 以确保关闭退场动画完整播完。
+const dockMounted = ref(aiStore.isDockOpen)
+const aiSettingsMounted = ref(aiStore.settingsModalOpen)
+const renameMounted = ref(showRenameModal.value)
+const offlineSyncMounted = ref(showOfflineSyncModal.value)
+const mobileQrMounted = ref(showMobileQrModal.value)
+const sasMounted = ref(connStore.isSasModalOpen && Boolean(connStore.pendingSas))
+const conflictMounted = ref(Boolean(connStore.sessionConflict))
+const takeoverMounted = ref(Boolean(connStore.takeoverPrompt))
+
+watch(() => aiStore.isDockOpen, (v) => { if (v) dockMounted.value = true })
+watch(() => aiStore.settingsModalOpen, (v) => { if (v) aiSettingsMounted.value = true })
+watch(showRenameModal, (v) => { if (v) renameMounted.value = true })
+watch(showOfflineSyncModal, (v) => { if (v) offlineSyncMounted.value = true })
+watch(showMobileQrModal, (v) => { if (v) mobileQrMounted.value = true })
+watch(() => connStore.isSasModalOpen && Boolean(connStore.pendingSas), (v) => { if (v) sasMounted.value = true })
+watch(() => Boolean(connStore.sessionConflict), (v) => { if (v) conflictMounted.value = true })
+watch(() => Boolean(connStore.takeoverPrompt), (v) => { if (v) takeoverMounted.value = true })
+const { openProfileModal, isProfileTransitioning } = useUserProfileTransition()
+async function handleOpenRenameModal(e?: MouseEvent) {
   const triggerEl = (e?.currentTarget as HTMLElement | null) ?? null
+  if (!renameMounted.value) {
+    // Why: Preload and mount RenameModal (with visible=false) before startViewTransition so the
+    // very first click in EventView captures .rename-modal and .input-text-morph in the VT new snapshot.
+    try {
+      await loadRenameModal()
+    } catch {
+      // Allow defineAsyncComponent to handle chunk errors cleanly
+    }
+    renameMounted.value = true
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+  }
   openProfileModal((val) => {
     showRenameModal.value = val
   }, triggerEl)
+}
+
+function onTabBeforeLeave(el: Element) {
+  const htmlEl = el as HTMLElement
+  const scroller = contentRef.value
+  const st = scroller ? scroller.scrollTop : 0
+  if (scroller && st > 0) {
+    const parsedPad = parseFloat(getComputedStyle(scroller).paddingTop)
+    const baseTop = Number.isFinite(parsedPad) ? parsedPad : isMobile.value ? 40 : 24
+    htmlEl.style.top = `${baseTop - st}px`
+    scroller.scrollTop = 0
+  }
+}
+
+function onTabAfterLeave(el: Element) {
+  const htmlEl = el as HTMLElement
+  htmlEl.style.removeProperty('top')
 }
 
 // Entrance animation and layout refs
@@ -132,6 +241,9 @@ const {
 
 const {
   activeTab,
+  tabDirection,
+  activeTabIndex,
+  isSyncingTabQuery,
   tabs,
   switchTab,
   restorePosition,
@@ -141,13 +253,80 @@ const {
   router,
   eventId,
   contentRef,
+  tabBarRef,
   isMobile,
+  preloadTab,
   t
 })
 
 const workspaceRef = ref<HTMLElement | null>(null)
 const isTeamDetailOpen = computed(() => route.name === 'team-detail')
 let headerResizeObserver: ResizeObserver | null = null
+
+const deferEntrance = !isReducedMotionPreferred() && transitionState.isSharedDashboardEnter
+// Why: Dashboard -> EventView 共享标题飞行期间仅挂载轻量化页面框架（顶栏、飞行标题、Tab 栏与占位），
+// 等转场结束并稳定后再加载激活 Tab chunk 刷入入场动画，最后分两级拉取数据/CRDT/WebRTC，实现四拍零重叠。
+const stageReady = ref(!deferEntrance)
+let isUnmounted = false
+const pendingTimers = new Set<ReturnType<typeof setTimeout>>()
+let idlePreloadCleanup: (() => void) | null = null
+let deferredRevealAnim: Animation | null = null
+
+function waitDeferredMs(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      pendingTimers.delete(timer)
+      resolve()
+    }, ms)
+    pendingTimers.add(timer)
+  })
+}
+
+function waitAnimationFrames(count = 2): Promise<void> {
+  if (typeof requestAnimationFrame !== 'function') return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    let remaining = count
+    const tick = () => {
+      if (isUnmounted || --remaining <= 0) {
+        resolve()
+        return
+      }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+}
+
+function playDeferredStageReveal() {
+  if (!deferEntrance || isUnmounted) return
+  // Why: 桌面端 ScoutingForm 自身挂载即执行三段式多组拼装，避免叠加双重入场位移。
+  if (activeTab.value === 'scout' && !isMobile.value) return
+  const targetEl = contentRef.value?.firstElementChild as HTMLElement | null
+  if (!targetEl || typeof targetEl.animate !== 'function') return
+
+  deferredRevealAnim?.cancel()
+  targetEl.style.willChange = 'transform, opacity'
+  const anim = targetEl.animate(
+    [
+      { opacity: 0, transform: 'translate3d(0, 18px, 0) scale(0.988)' },
+      { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }
+    ],
+    {
+      duration: 420,
+      easing: `cubic-bezier(${EASE_BLOOM.join(', ')})`,
+      fill: 'none'
+    }
+  )
+  deferredRevealAnim = anim
+  void Promise.resolve(anim?.finished)
+    .catch(() => {})
+    .finally(() => {
+      if (deferredRevealAnim === anim) {
+        deferredRevealAnim = null
+      }
+      targetEl.style.removeProperty('will-change')
+    })
+}
 
 function syncWorkspaceTopOffset() {
   if (typeof document === 'undefined' || !workspaceRef.value) return
@@ -174,25 +353,25 @@ onMounted(async () => {
     return
   }
 
-  void nextTick(() => {
-    syncWorkspaceTopOffset()
-  })
-  if (typeof ResizeObserver !== 'undefined' && headerRef.value) {
-    headerResizeObserver = new ResizeObserver(() => {
-      syncWorkspaceTopOffset()
-    })
-    headerResizeObserver.observe(headerRef.value)
-  }
+  // Phase 0: Resolve event synchronously from memory whenever possible so Dashboard flight skips cache/fetch overhead.
+  let evt =
+    eventStore.currentEvent?.id === eventId.value
+      ? eventStore.currentEvent
+      : eventStore.events.find((e) => e.id === eventId.value)
 
-  eventStore.restoreFromCache()
-  try {
-    state.loading = true
-    let evt = eventStore.events.find((e) => e.id === eventId.value)
+  if (!evt) {
+    eventStore.restoreFromCache()
+    evt = eventStore.events.find((e) => e.id === eventId.value)
     if (!evt && eventStore.currentEvent?.id === eventId.value) {
       evt = eventStore.currentEvent
     }
+  }
+
+  try {
+    state.loading = !evt
     if (!evt) {
       await eventStore.fetchEvents(userStore.userId)
+      if (isUnmounted) return
       evt = eventStore.events.find((e) => e.id === eventId.value)
     }
     if (!evt && /^(evt-|ext_)/i.test(eventId.value)) {
@@ -218,20 +397,20 @@ onMounted(async () => {
     state.loading = false
   }
 
-  // Load records, tags, schedule, pit and playoff state
-  const evt = event.value
-  if (evt) {
-    await Promise.all([
-      recordStore.fetchRecords(eventId.value, evt.ftcYear, evt.ftcEventCode),
-      recordStore.fetchTags(eventId.value),
-      scheduleStore.loadSchedule(eventId.value),
-      pitStore.fetchPitData(eventId.value),
-      pitBoxStore.loadEventState(eventId.value, { loadCadBinary: activeTab.value === 'pitbox' })
-    ])
-    playoffStore.loadEventState(eventId.value)
-  }
+  window.addEventListener('beforeunload', handleAiBeforeUnload)
+  window.addEventListener('keydown', handleCopilotHotkeys)
+  window.addEventListener('resize', syncWorkspaceTopOffset)
 
-  await initEventCrdt()
+  // Beat 1: Wait for Dashboard shared title flight to finish (~540ms).
+  if (deferEntrance) {
+    await transitionState.waitForRouteTransition(850)
+    if (isUnmounted) return
+    // Beat 2: Settle buffer (2 rAF + 80ms) so ::view-transition tears down cleanly and shell stabilizes with zero JS contention.
+    await waitAnimationFrames(2)
+    if (isUnmounted) return
+    await waitDeferredMs(80)
+    if (isUnmounted) return
+  }
 
   const savedPos = navStore.getEventPosition(eventId.value)
   if (savedPos) {
@@ -248,7 +427,71 @@ onMounted(async () => {
     }
   }
 
-  // Set up WebRTC
+  // Beat 3: Preload only the active Tab chunk before revealing stageReady so reveal animation hits real DOM rather than an async fallback.
+  if (deferEntrance) {
+    await preloadTab(activeTab.value)
+    if (isUnmounted) return
+    stageReady.value = true
+    await nextTick()
+    if (isUnmounted) return
+    playDeferredStageReveal()
+  }
+
+  void nextTick(() => {
+    syncWorkspaceTopOffset()
+  })
+  if (typeof ResizeObserver !== 'undefined' && headerRef.value) {
+    headerResizeObserver = new ResizeObserver(() => {
+      syncWorkspaceTopOffset()
+    })
+    headerResizeObserver.observe(headerRef.value)
+  }
+  syncWorkspaceTopOffset()
+
+  // Beat 4: Let the 420ms reveal animation finish before fetching/parsing data (localhost 5ms JSON + OPR recalc must not preempt entrance frames).
+  if (deferEntrance) {
+    await waitDeferredMs(440)
+    if (isUnmounted) return
+  }
+
+  const activeAtHydrate = activeTab.value
+  const pitBoxLoadedInTier1 = activeAtHydrate === 'pitbox'
+  const playoffLoadedInTier1 = activeAtHydrate === 'playoff'
+
+  if (evt) {
+    const tier1Tasks: Promise<unknown>[] = [
+      recordStore.fetchRecords(eventId.value, evt.ftcYear, evt.ftcEventCode),
+      recordStore.fetchTags(eventId.value),
+      scheduleStore.loadSchedule(eventId.value),
+      pitStore.fetchPitData(eventId.value)
+    ]
+    if (pitBoxLoadedInTier1) {
+      tier1Tasks.push(pitBoxStore.loadEventState(eventId.value, { loadCadBinary: true }))
+    }
+    await Promise.all(tier1Tasks)
+    if (isUnmounted) return
+    if (playoffLoadedInTier1) {
+      playoffStore.loadEventState(eventId.value)
+    }
+  }
+
+  if (deferEntrance) {
+    await waitDeferredMs(160)
+    if (isUnmounted) return
+  }
+
+  if (evt) {
+    if (!pitBoxLoadedInTier1) {
+      void pitBoxStore.loadEventState(eventId.value, { loadCadBinary: false })
+    }
+    if (!playoffLoadedInTier1) {
+      playoffStore.loadEventState(eventId.value)
+    }
+  }
+
+  await initEventCrdt()
+  if (isUnmounted) return
+
   setupWebRTC()
 
   if (evt) {
@@ -256,14 +499,49 @@ onMounted(async () => {
     flushOfflinePhotos(evt.id)
   }
 
-  window.addEventListener('beforeunload', handleAiBeforeUnload)
-  window.addEventListener('keydown', handleCopilotHotkeys)
-  window.addEventListener('resize', syncWorkspaceTopOffset)
-  syncWorkspaceTopOffset()
   void aiStore.fetchProfiles()
+  if (import.meta.env.MODE !== 'test') {
+    // Why: Defer non-WebGL tab chunk preloads until browser idle after all 4 entrance beats settle;
+    // heavy WebGL pitbox loads lazily on tab hover/focus/click.
+    const scheduleIdlePreload = () => {
+      idlePreloadCleanup = null
+      if (isUnmounted) return
+      for (const tabKey of Object.keys(TAB_PRELOADERS) as EventTab[]) {
+        if (tabKey === 'pitbox') continue
+        void preloadTab(tabKey)
+      }
+    }
+    const win =
+      typeof window !== 'undefined'
+        ? (window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+            cancelIdleCallback?: (id: number) => void
+          })
+        : null
+    if (win && typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(scheduleIdlePreload, { timeout: 2500 })
+      idlePreloadCleanup = () => win.cancelIdleCallback?.(idleId)
+    } else {
+      const timerId = setTimeout(scheduleIdlePreload, 2500)
+      idlePreloadCleanup = () => clearTimeout(timerId)
+    }
+  }
 })
 
 onUnmounted(() => {
+  isUnmounted = true
+  for (const timer of pendingTimers) {
+    clearTimeout(timer)
+  }
+  pendingTimers.clear()
+  if (idlePreloadCleanup) {
+    idlePreloadCleanup()
+    idlePreloadCleanup = null
+  }
+  if (deferredRevealAnim) {
+    deferredRevealAnim.cancel()
+    deferredRevealAnim = null
+  }
   const leavingEventId = eventId.value
   window.removeEventListener('beforeunload', handleAiBeforeUnload)
   window.removeEventListener('keydown', handleCopilotHotkeys)
@@ -292,10 +570,11 @@ onUnmounted(() => {
 watch(
   () => route.query,
   (newQuery) => {
+    if (isSyncingTabQuery.value) return
     if (newQuery.tab && VALID_EVENT_TABS.includes(newQuery.tab as EventTab)) {
       if (newQuery.tab === 'ai' && !isMobile.value) {
         aiStore.setDockOpen(true)
-      } else {
+      } else if (newQuery.tab !== activeTab.value) {
         activeTab.value = newQuery.tab as EventTab
       }
     }
@@ -306,10 +585,20 @@ watch(
   () => playoffStore.focusTabSignal,
   (val) => {
     if (val > 0) {
-      switchTab('playoff')
+      void switchTab('playoff')
     }
   }
 )
+
+const HOT_TAB_NAMES = ['ScoutingForm', 'RankingsTable', 'ScheduleManager', 'HistoryList', 'PitScoutView']
+
+const tabTransitionName = computed(() => {
+  if (isMobile.value) {
+    if (tabDirection.value === 'rise') return 'tab-mob-rise'
+    return tabDirection.value === 'back' ? 'tab-mob-back' : 'tab-mob-forward'
+  }
+  return tabDirection.value === 'back' ? 'tab-t2-back' : 'tab-t2-forward'
+})
 
 watch(
   [() => connStore.isCongested, () => connStore.isStandbyHost],
@@ -372,6 +661,12 @@ const editingRecord = ref<any | null>(null)
 function handleEditRecord(record: any) {
   editingRecord.value = record
   activeTab.value = 'scout'
+}
+
+function handleDeleteRecord(record: ScoutingRecord) {
+  if (editingRecord.value?.id === record.id) {
+    editingRecord.value = null
+  }
 }
 
 async function goBack() {
@@ -485,15 +780,14 @@ async function handleTakeoverHost() {
         </button>
         <button
           class="user-tag-btn user-profile-btn"
-          :class="{ 'is-profile-open': showRenameModal }"
           @click="handleOpenRenameModal"
           :title="t('user.edit_nickname')"
-          :style="{ viewTransitionName: !showRenameModal ? 'user-profile-box' : 'none' }"
+          :style="{ viewTransitionName: isProfileTransitioning && !showRenameModal ? 'user-profile-box' : 'none' }"
         >
           <span class="material-icons" style="font-size: 18px; margin-right: 4px;">account_circle</span>
           <span
             class="username-text"
-            :style="{ viewTransitionName: !showRenameModal ? 'user-profile-text' : 'none' }"
+            :style="{ viewTransitionName: isProfileTransitioning && !showRenameModal ? 'user-profile-text' : 'none' }"
           >{{ userStore.username }}</span>
           <span class="material-icons edit-icon" style="font-size: 14px; margin-left: 4px;">edit</span>
         </button>
@@ -513,7 +807,7 @@ async function handleTakeoverHost() {
           <button
             type="button"
             class="copilot-settings-btn"
-            @click="aiStore.openSettingsModal()"
+            @click="void loadAiSettingsModal().then(() => aiStore.openSettingsModal())"
             :title="t('ai.config_title')"
           >
             <span class="material-icons" style="font-size: 16px;">settings</span>
@@ -525,33 +819,55 @@ async function handleTakeoverHost() {
     </header>
 
     <!-- Network Congestion Banner -->
-    <div v-if="connStore.isCongested" class="congestion-banner">
-      <span class="material-icons banner-icon">warning</span>
-      <span>{{ t('connection.congested_banner') }}</span>
-    </div>
+    <MotionPresence>
+      <motion.div
+        v-if="connStore.isCongested"
+        :initial="INLINE_REVEAL.initial"
+        :animate="INLINE_REVEAL.animate"
+        :exit="INLINE_REVEAL.exit"
+        :transition="INLINE_REVEAL.transition"
+        class="congestion-banner"
+      >
+        <span class="material-icons banner-icon">warning</span>
+        <span>{{ t('connection.congested_banner') }}</span>
+      </motion.div>
+    </MotionPresence>
 
     <!-- Standby Host Banner (Desktop only) -->
-    <div v-if="!isMobile && connStore.isStandbyHost" class="standby-host-banner">
-      <div class="standby-banner-left">
-        <span class="material-icons standby-icon">sensors</span>
-        <span class="standby-text">
-          {{ t('event.standby_banner_desc') }}
-        </span>
-      </div>
-      <button class="btn-takeover-host" :disabled="connStore.isTakingOver" @click="handleTakeoverHost">
-        <span class="material-icons" style="font-size: 16px; margin-right: 4px;">offline_bolt</span>
-        {{ connStore.isTakingOver ? t('event.taking_over') : t('event.takeover_as_host') }}
-      </button>
-    </div>
+    <MotionPresence>
+      <motion.div
+        v-if="!isMobile && connStore.isStandbyHost"
+        :initial="INLINE_REVEAL.initial"
+        :animate="INLINE_REVEAL.animate"
+        :exit="INLINE_REVEAL.exit"
+        :transition="INLINE_REVEAL.transition"
+        class="standby-host-banner"
+      >
+        <div class="standby-banner-left">
+          <span class="material-icons standby-icon">sensors</span>
+          <span class="standby-text">
+            {{ t('event.standby_banner_desc') }}
+          </span>
+        </div>
+        <button class="btn-takeover-host" :disabled="connStore.isTakingOver" @click="handleTakeoverHost">
+          <span class="material-icons" style="font-size: 16px; margin-right: 4px;">offline_bolt</span>
+          {{ connStore.isTakingOver ? t('event.taking_over') : t('event.takeover_as_host') }}
+        </button>
+      </motion.div>
+    </MotionPresence>
 
     <!-- Workspace Split: Left Main Stage + Right Persistent AI Copilot Dock -->
     <div ref="workspaceRef" class="event-workspace">
       <div class="event-main-stage">
-        <!-- Tab Bar -->
-        <nav ref="tabBarRef" class="tab-bar" :style="{ '--indicator-width': 100 / tabs.length + '%', viewTransitionName: 'event-tabs' }">
-          <div 
+        <!-- Tab Bar (Restored full-width bottom highlight bar, single GPU transform layer) -->
+        <nav ref="tabBarRef" class="tab-bar" :style="{ viewTransitionName: 'event-tabs' }">
+          <div
             class="tab-indicator"
-            :style="{ transform: `translateX(${tabs.findIndex((t) => t.key === activeTab) * 100}%)` }"
+            :style="{
+              '--tab-count': String(Math.max(1, tabs.length)),
+              '--tab-index': String(Math.max(0, activeTabIndex))
+            }"
+            aria-hidden="true"
           ></div>
           <button
             v-for="tab in tabs"
@@ -559,21 +875,28 @@ async function handleTakeoverHost() {
             :data-tab="tab.key"
             class="tab-btn"
             :class="{ active: activeTab === tab.key }"
+            @pointerenter="preloadTab(tab.key)"
+            @focus="preloadTab(tab.key)"
             @click="switchTab(tab.key)"
           >
             {{ tab.label }}
           </button>
         </nav>
 
-        <!-- Tab Content -->
+        <!-- Tab Content (Oversized horizontal workbench panning + KeepAlive cache for hot tabs) -->
         <main ref="contentRef" class="tab-content" :style="{ viewTransitionName: 'event-content' }">
-          <Transition 
-            name="tab-brush" 
-            mode="out-in"
+          <div v-if="!stageReady" class="stage-flight-placeholder" aria-busy="true"></div>
+          <Transition
+            v-else
+            :name="tabTransitionName"
+            @before-leave="onTabBeforeLeave"
+            @after-leave="onTabAfterLeave"
+            @leave-cancelled="onTabAfterLeave"
           >
-            <template v-if="activeTab === 'scout'">
+            <KeepAlive :include="HOT_TAB_NAMES" :max="5">
               <MobilePhaseWizardForm
-                v-if="isMobile"
+                v-if="activeTab === 'scout' && isMobile"
+                key="scout-mobile"
                 :event-id="eventId"
                 :scout-id="userStore.userId"
                 :scout-name="userStore.username"
@@ -583,7 +906,8 @@ async function handleTakeoverHost() {
                 @cancelEdit="editingRecord = null"
               />
               <ScoutingForm
-                v-else
+                v-else-if="activeTab === 'scout'"
+                key="scout"
                 :event-id="eventId"
                 :scout-id="userStore.userId"
                 :scout-name="userStore.username"
@@ -592,62 +916,78 @@ async function handleTakeoverHost() {
                 @submit="onRecordSubmitted"
                 @cancelEdit="editingRecord = null"
               />
-            </template>
-            <PitScoutView
-              v-else-if="activeTab === 'pit'"
-              :event-id="eventId"
-            />
-            <PitBoxView
-              v-else-if="activeTab === 'pitbox'"
-              :event-id="eventId"
-              @openWhiteboard="handleOpenWhiteboard"
-            />
-            <ScheduleManager
-              v-else-if="activeTab === 'schedule'"
-              :event="event"
-              :is-host="isHost"
-              @startScouting="handleStartScouting"
-              @openWhiteboard="handleOpenWhiteboard"
-            />
-            <TacticalWhiteboardView
-              v-else-if="activeTab === 'whiteboard'"
-              :event-id="eventId"
-              :initial-match="activeWhiteboardMatch"
-            />
-            <RankingsTable
-              v-else-if="activeTab === 'rankings'"
-              :rankings="recordStore.rankings"
-              :loading="recordStore.loading"
-            />
-            <PlayoffSimulatorView
-              v-else-if="activeTab === 'playoff'"
-              :event-id="eventId"
-              @openWhiteboard="handleOpenWhiteboard"
-            />
-            <HistoryList
-              v-else-if="activeTab === 'history'"
-              :records="eventStore.isHost ? recordStore.activeRecords : recordStore.myRecords(userStore.userId)"
-              :loading="recordStore.loading"
-              @editRecord="handleEditRecord"
-            />
-            <AiChatView v-else-if="activeTab === 'ai'" :event-id="route.params.eventId as string" />
-            <EventScoutsPanel v-else-if="activeTab === 'scouts'" :event="event" />
+              <PitScoutView
+                v-else-if="activeTab === 'pit'"
+                key="pit"
+                :event-id="eventId"
+              />
+              <PitBoxView
+                v-else-if="activeTab === 'pitbox'"
+                key="pitbox"
+                :event-id="eventId"
+                @openWhiteboard="handleOpenWhiteboard"
+              />
+              <ScheduleManager
+                v-else-if="activeTab === 'schedule'"
+                key="schedule"
+                :event="event"
+                :is-host="isHost"
+                @startScouting="handleStartScouting"
+                @openWhiteboard="handleOpenWhiteboard"
+              />
+              <TacticalWhiteboardView
+                v-else-if="activeTab === 'whiteboard'"
+                key="whiteboard"
+                :event-id="eventId"
+                :initial-match="activeWhiteboardMatch"
+              />
+              <RankingsTable
+                v-else-if="activeTab === 'rankings'"
+                key="rankings"
+                :rankings="recordStore.rankings"
+                :loading="recordStore.loading"
+              />
+              <PlayoffSimulatorView
+                v-else-if="activeTab === 'playoff'"
+                key="playoff"
+                :event-id="eventId"
+                @openWhiteboard="handleOpenWhiteboard"
+              />
+              <HistoryList
+                v-else-if="activeTab === 'history'"
+                key="history"
+                :records="eventStore.isHost ? recordStore.activeRecords : recordStore.myRecords(userStore.userId)"
+                :loading="recordStore.loading"
+                @editRecord="handleEditRecord"
+                @deleteRecord="handleDeleteRecord"
+              />
+              <AiChatView
+                v-else-if="activeTab === 'ai'"
+                key="ai"
+                :event-id="route.params.eventId as string"
+              />
+              <EventScoutsPanel
+                v-else-if="activeTab === 'scouts'"
+                key="scouts"
+                :event="event"
+              />
+            </KeepAlive>
           </Transition>
         </main>
       </div>
 
-      <AiCopilotDock v-if="!isMobile && eventId" :event-id="eventId" />
+      <AiCopilotDock v-if="stageReady && dockMounted && !isMobile && eventId" :event-id="eventId" />
       </div>
     </div>
 
-    <AiSettingsModal v-if="aiStore.settingsModalOpen" />
-    <SasVerificationModal />
-    <SessionConflictModal />
-    <TakeoverPromptModal />
-    <RenameModal v-model:visible="showRenameModal" :event-id="event?.id" />
-    <OfflineSyncModal v-model:visible="showOfflineSyncModal" :event-id="event?.id" />
+    <AiSettingsModal v-if="stageReady && aiSettingsMounted && eventId" />
+    <SasVerificationModal v-if="stageReady && sasMounted" />
+    <SessionConflictModal v-if="stageReady && conflictMounted" />
+    <TakeoverPromptModal v-if="stageReady && takeoverMounted" />
+    <RenameModal v-if="stageReady && renameMounted" v-model:visible="showRenameModal" :event-id="event?.id" />
+    <OfflineSyncModal v-if="stageReady && offlineSyncMounted" v-model:visible="showOfflineSyncModal" :event-id="event?.id" />
     <MobileQrModal
-      v-if="event"
+      v-if="stageReady && mobileQrMounted && event"
       v-model="showMobileQrModal"
       :invite-code="event.inviteCode"
     />

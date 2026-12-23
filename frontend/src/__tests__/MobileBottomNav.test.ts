@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, VueWrapper } from '@vue/test-utils'
@@ -31,6 +32,8 @@ vi.mock('vue-i18n', async (importOriginal) => {
 
 describe('MobileBottomNav.vue', () => {
   const wrappers: VueWrapper[] = []
+  const origMatchMedia = window.matchMedia
+  const origElAnimate = Element.prototype.animate
   const track = (w: VueWrapper) => {
     wrappers.push(w)
     return w
@@ -39,6 +42,12 @@ describe('MobileBottomNav.vue', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     document.body.innerHTML = ''
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
   })
 
   afterEach(() => {
@@ -46,6 +55,9 @@ describe('MobileBottomNav.vue', () => {
       wrappers.pop()!.unmount()
     }
     document.body.innerHTML = ''
+    window.matchMedia = origMatchMedia
+    Element.prototype.animate = origElAnimate
+    vi.restoreAllMocks()
   })
 
   it('renders and teleports nav to document.body with activeTab highlighted', () => {
@@ -61,6 +73,10 @@ describe('MobileBottomNav.vue', () => {
     const teleportedNav = document.body.querySelector('.mobile-bottom-nav')
     expect(teleportedNav).not.toBeNull()
 
+    const dockPill = teleportedNav!.querySelector('.nav-dock-pill') as HTMLElement | null
+    expect(dockPill).not.toBeNull()
+    expect(dockPill!.style.getPropertyValue('--nav-index')).toBe('0')
+
     const buttons = teleportedNav!.querySelectorAll('.nav-item-btn')
     expect(buttons.length).toBe(5) // scout, pit, schedule, rankings, more
 
@@ -68,6 +84,35 @@ describe('MobileBottomNav.vue', () => {
     expect(buttons[0].classList.contains('is-active')).toBe(true)
     expect(buttons[1].classList.contains('is-active')).toBe(false)
     expect(buttons[4].textContent).toContain('More')
+  })
+
+  it('tracks active slot index on .nav-dock-pill across primary tabs, secondary tabs, and More sheet', async () => {
+    const eventStore = useEventStore()
+    eventStore.currentEvent = { id: 'evt_1', name: 'Test Event', hostId: 'other_user' } as any
+
+    const wrapper = track(mount(MobileBottomNav, {
+      props: { activeTab: 'scout' }
+    }))
+
+    const dockPill = document.body.querySelector('.nav-dock-pill') as HTMLElement
+    expect(dockPill.style.getPropertyValue('--nav-index')).toBe('0')
+
+    await wrapper.setProps({ activeTab: 'rankings' })
+    await nextTick()
+    expect(dockPill.style.getPropertyValue('--nav-index')).toBe('3')
+
+    await wrapper.setProps({ activeTab: 'history' })
+    await nextTick()
+    expect(dockPill.style.getPropertyValue('--nav-index')).toBe('4')
+
+    await wrapper.setProps({ activeTab: 'pit' })
+    await nextTick()
+    expect(dockPill.style.getPropertyValue('--nav-index')).toBe('1')
+    const buttons = document.body.querySelectorAll('.nav-item-btn')
+    await (buttons[4] as HTMLButtonElement).click()
+    await nextTick()
+    expect(dockPill.style.getPropertyValue('--nav-index')).toBe('4')
+    expect(dockPill.classList.contains('is-more')).toBe(true)
   })
 
   it('emits update:activeTab when button is clicked', async () => {
@@ -176,5 +221,85 @@ describe('MobileBottomNav.vue', () => {
     expect(buttons.length).toBe(5)
     expect(buttons[4].textContent).toContain('Pit Hub')
     expect(buttons[4].classList.contains('is-active')).toBe(true)
+  })
+
+  it('stretches active dot into a pill on tab change and applies More sheet surface-tension WAAPI + item stagger', async () => {
+    const animateCalls: Array<{ el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+    Element.prototype.animate = vi.fn(function (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) {
+      animateCalls.push({
+        el: this,
+        keyframes: Array.isArray(keyframes) ? keyframes : [],
+        options: (typeof options === 'object' && options ? options : {}) as KeyframeAnimationOptions
+      })
+      return { cancel: vi.fn() } as unknown as Animation
+    })
+
+    const eventStore = useEventStore()
+    eventStore.currentEvent = { id: 'evt_1', name: 'Test Event', hostId: 'u1' } as any
+    Object.defineProperty(eventStore, 'isHost', { get: () => true })
+
+    const wrapper = track(mount(MobileBottomNav, {
+      props: { activeTab: 'scout' }
+    }))
+
+    expect(document.body.querySelector('.nav-active-dot-core')).not.toBeNull()
+
+    await wrapper.setProps({ activeTab: 'rankings' })
+    await nextTick()
+    await nextTick()
+
+    const dotCall = animateCalls.find((c) => c.el.classList.contains('nav-active-dot-core'))
+    expect(dotCall).toBeDefined()
+    expect(dotCall!.keyframes).toEqual([
+      { transform: 'scaleX(1) scaleY(1)', offset: 0 },
+      { transform: 'scaleX(2.6) scaleY(0.85)', offset: 0.4 },
+      { transform: 'scaleX(1) scaleY(1)', offset: 1 }
+    ])
+    expect(dotCall!.options.duration).toBe(360)
+
+    animateCalls.length = 0
+    const buttons = document.body.querySelectorAll('.nav-item-btn')
+    await (buttons[4] as HTMLButtonElement).click()
+    await nextTick()
+    await nextTick()
+
+    const sheetCall = animateCalls.find((c) => c.el.classList.contains('more-sheet-surface'))
+    expect(sheetCall).toBeDefined()
+    expect(sheetCall!.keyframes).toEqual([
+      { transform: 'translate3d(0, 18px, 0) scaleY(1.02)', opacity: 0.88 },
+      { transform: 'translate3d(0, 0px, 0) scaleY(1)', opacity: 1 }
+    ])
+    expect(sheetCall!.options.duration).toBe(640)
+
+    const itemCalls = animateCalls.filter(
+      (c) =>
+        c.el.classList.contains('sheet-user-card') ||
+        c.el.classList.contains('sheet-item-btn') ||
+        c.el.classList.contains('sheet-tool-row') ||
+        c.el.classList.contains('btn-sheet-exit')
+    )
+    expect(itemCalls.length).toBeGreaterThanOrEqual(8)
+    expect(itemCalls[0]!.options.delay).toBe(0)
+    expect(itemCalls[1]!.options.delay).toBe(40)
+    expect(itemCalls[8]!.options.delay).toBe(320)
+    if (itemCalls.length > 9) {
+      expect(itemCalls[9]!.options.delay).toBe(320)
+    }
+
+    // Reduced-motion guard skips WAAPI calls
+    await (buttons[4] as HTMLButtonElement).click()
+    await nextTick()
+    animateCalls.length = 0
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
+    await (buttons[4] as HTMLButtonElement).click()
+    await nextTick()
+    await nextTick()
+    expect(document.body.querySelector('.more-sheet-surface')).not.toBeNull()
+    expect(animateCalls).toHaveLength(0)
   })
 })

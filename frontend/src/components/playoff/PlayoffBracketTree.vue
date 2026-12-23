@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatMatchBadge } from '@/utils/tournament'
+import { EASE_BLOOM, SPRING_LINEAR_SMOOTH, isReducedMotionPreferred } from '@/utils/motion'
 import type {
   BracketSize,
   BracketSlotSource,
@@ -23,6 +24,7 @@ const props = defineProps<{
   projections: MatchProjection[]
   championAllianceNumber: number | null
   highlightedAlliance: number | null
+  isSimulating?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -37,10 +39,86 @@ const { t } = useI18n()
 const zoom = ref<number>(1)
 const hoveredMatchId = ref<string | null>(null)
 const canvasRef = ref<HTMLElement | null>(null)
+const winnerSvgRef = ref<SVGSVGElement | null>(null)
 const cardRefs = new Map<string, HTMLElement>()
 const connectorPaths = ref<ConnectorPath[]>([])
+const winnerConnectorPaths = computed<ConnectorPath[]>(() =>
+  connectorPaths.value.filter((conn) => !conn.isLoser)
+)
+const loserConnectorPaths = computed<ConnectorPath[]>(() =>
+  connectorPaths.value.filter((conn) => conn.isLoser)
+)
 const svgSize = ref<{ width: number; height: number }>({ width: 900, height: 600 })
 let resizeObserver: ResizeObserver | null = null
+let columnAnims: Animation[] = []
+let winnerConnectorAnims: Animation[] = []
+let hasMountedTree = false
+let sawSimulating = false
+
+const COLUMN_REVEAL_MS = 460
+const COLUMN_STAGGER_MS = 70
+const CONNECTOR_REVEAL_MS = 560
+
+function cancelAnimations(list: Animation[]): void {
+  for (const anim of list) {
+    if (anim && typeof anim.cancel === 'function') {
+      anim.cancel()
+    }
+  }
+}
+
+function revealBracketColumns(): void {
+  cancelAnimations(columnAnims)
+  columnAnims = []
+  if (isReducedMotionPreferred() || !canvasRef.value) return
+
+  const cols = canvasRef.value.querySelectorAll<HTMLElement>('.po-round-col, .po-finals-col')
+
+  cols.forEach((col) => {
+    if (typeof col.animate !== 'function') return
+    const colIdx = Number(col.dataset.roundColIdx ?? 0)
+    col.style.transformOrigin = 'left center'
+    const anim = col.animate(
+      [
+        { transform: 'translate3d(-18px, 0, 0) scaleX(0.97)', opacity: 0.2 },
+        { transform: 'translate3d(0px, 0, 0) scaleX(1)', opacity: 1 }
+      ],
+      {
+        duration: COLUMN_REVEAL_MS,
+        delay: Math.max(0, colIdx) * COLUMN_STAGGER_MS,
+        easing: SPRING_LINEAR_SMOOTH,
+        fill: 'backwards'
+      }
+    )
+    if (anim) {
+      columnAnims.push(anim)
+    }
+  })
+}
+
+function revealWinnerConnectors(delayMs = 0): void {
+  cancelAnimations(winnerConnectorAnims)
+  winnerConnectorAnims = []
+  const svgEl = winnerSvgRef.value
+  if (isReducedMotionPreferred() || !svgEl || typeof svgEl.animate !== 'function') return
+
+  const easing = `cubic-bezier(${EASE_BLOOM.join(', ')})`
+  const anim = svgEl.animate(
+    [
+      { transform: 'translate3d(-12px, 0, 0)', opacity: 0 },
+      { transform: 'translate3d(0px, 0, 0)', opacity: 1 }
+    ],
+    {
+      duration: CONNECTOR_REVEAL_MS,
+      delay: delayMs,
+      easing,
+      fill: 'backwards'
+    }
+  )
+  if (anim) {
+    winnerConnectorAnims.push(anim)
+  }
+}
 
 function setCardRef(matchId: string, el: unknown): void {
   if (el instanceof HTMLElement) {
@@ -78,6 +156,14 @@ const finalsMatches = computed(() =>
   props.projections
     .filter((p) => p.node.bracket === 'finals')
     .sort((a, b) => a.node.order - b.node.order)
+)
+const finalsColIdx = computed<number>(() =>
+  Math.max(upperRounds.value.length, lowerRounds.value.length)
+)
+const winnerSignature = computed<string>(() =>
+  props.projections
+    .map((p) => `${p.matchId}:${p.effectiveWinner ?? ''}:${p.sourceState}`)
+    .join('|')
 )
 
 function adjustZoom(delta: number): void {
@@ -274,8 +360,49 @@ watch(
   { flush: 'post' }
 )
 
+watch(
+  () => props.bracketSize,
+  async () => {
+    if (!hasMountedTree) return
+    await nextTick()
+    rebuildConnectors()
+    revealBracketColumns()
+    if (winnerConnectorPaths.value.length > 0) {
+      revealWinnerConnectors(120)
+    }
+  },
+  { flush: 'post' }
+)
+
+watch(
+  [winnerSignature, () => props.isSimulating],
+  async ([sig, simulating], [prevSig, prevSimulating]) => {
+    if (!hasMountedTree) return
+    if (simulating) {
+      sawSimulating = true
+      return
+    }
+    const finishedSim = Boolean(prevSimulating && !simulating) || sawSimulating
+    const winnersChanged = sig !== prevSig
+    if (!finishedSim && !winnersChanged) return
+    sawSimulating = false
+    await nextTick()
+    if (winnerConnectorPaths.value.length > 0) {
+      revealWinnerConnectors(0)
+    }
+  },
+  { flush: 'post' }
+)
+
 onMounted(() => {
-  void nextTick(() => rebuildConnectors())
+  void nextTick(() => {
+    rebuildConnectors()
+    revealBracketColumns()
+    if (winnerConnectorPaths.value.length > 0) {
+      revealWinnerConnectors(120)
+    }
+    hasMountedTree = true
+  })
   if (typeof ResizeObserver !== 'undefined' && canvasRef.value) {
     resizeObserver = new ResizeObserver(() => {
       rebuildConnectors()
@@ -285,6 +412,11 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  hasMountedTree = false
+  cancelAnimations(columnAnims)
+  cancelAnimations(winnerConnectorAnims)
+  columnAnims = []
+  winnerConnectorAnims = []
   resizeObserver?.disconnect()
   resizeObserver = null
 })
@@ -365,17 +497,33 @@ onUnmounted(() => {
         @transitionend="handleCanvasTransitionEnd"
       >
         <svg
-          v-if="connectorPaths.length > 0"
-          class="po-bracket-svg"
+          v-if="loserConnectorPaths.length > 0"
+          class="po-bracket-svg po-bracket-svg-losers"
           :viewBox="`0 0 ${svgSize.width} ${svgSize.height}`"
           aria-hidden="true"
         >
           <path
-            v-for="conn in connectorPaths"
+            v-for="conn in loserConnectorPaths"
+            :key="conn.key"
+            :d="conn.d"
+            class="po-bracket-connector is-loser"
+            :class="{ 'is-active': conn.isActive, 'is-muted': conn.isMuted }"
+          />
+        </svg>
+
+        <svg
+          v-if="winnerConnectorPaths.length > 0"
+          ref="winnerSvgRef"
+          class="po-bracket-svg po-bracket-svg-winners"
+          :viewBox="`0 0 ${svgSize.width} ${svgSize.height}`"
+          aria-hidden="true"
+        >
+          <path
+            v-for="conn in winnerConnectorPaths"
             :key="conn.key"
             :d="conn.d"
             class="po-bracket-connector"
-            :class="{ 'is-loser': conn.isLoser, 'is-active': conn.isActive, 'is-muted': conn.isMuted }"
+            :class="{ 'is-active': conn.isActive, 'is-muted': conn.isMuted }"
           />
         </svg>
 
@@ -388,7 +536,12 @@ onUnmounted(() => {
                 <span>{{ t('playoff.upper_bracket') }}</span>
               </div>
               <div class="po-rounds-row">
-                <div v-for="roundGroup in upperRounds" :key="`u-${roundGroup.round}`" class="po-round-col">
+                <div
+                  v-for="(roundGroup, colIdx) in upperRounds"
+                  :key="`u-${roundGroup.round}`"
+                  :data-round-col-idx="colIdx"
+                  class="po-round-col"
+                >
                   <article
                     v-for="proj in roundGroup.items"
                     :key="proj.matchId"
@@ -473,7 +626,7 @@ onUnmounted(() => {
                       >
                         {{ t('playoff.loser_drop_hint', { match: proj.matchId, target: proj.node.loserTo.matchId }) }}
                       </span>
-                      <span v-else-if="proj.node.loserTo" style="opacity: 0.72;">
+                      <span v-else-if="proj.node.loserTo">
                         {{ t('playoff.loser_drop_hint', { match: proj.matchId, target: proj.node.loserTo.matchId }) }}
                       </span>
                       <span v-else />
@@ -511,7 +664,12 @@ onUnmounted(() => {
                 <span>{{ t('playoff.lower_bracket') }}</span>
               </div>
               <div class="po-rounds-row">
-                <div v-for="roundGroup in lowerRounds" :key="`l-${roundGroup.round}`" class="po-round-col">
+                <div
+                  v-for="(roundGroup, colIdx) in lowerRounds"
+                  :key="`l-${roundGroup.round}`"
+                  :data-round-col-idx="colIdx"
+                  class="po-round-col"
+                >
                   <article
                     v-for="proj in roundGroup.items"
                     :key="proj.matchId"
@@ -590,7 +748,7 @@ onUnmounted(() => {
                       >
                         {{ t('playoff.official_comparison', { red: proj.officialResult.redScore, blue: proj.officialResult.blueScore }) }}
                       </span>
-                      <span v-else-if="proj.node.winnerTo" style="opacity: 0.72;">
+                      <span v-else-if="proj.node.winnerTo">
                         {{ t('playoff.winner_advance_hint', { match: proj.matchId, target: proj.node.winnerTo.matchId }) }}
                       </span>
                       <span v-else />
@@ -623,7 +781,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Grand Finals & Champion Podium -->
-          <section class="po-finals-col">
+          <section :data-round-col-idx="finalsColIdx" class="po-finals-col">
             <div class="po-lane-title">
               <span class="material-icons" style="font-size: 15px; color: var(--status-warning);" aria-hidden="true">emoji_events</span>
               <span>{{ t('playoff.finals_bracket') }}</span>

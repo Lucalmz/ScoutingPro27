@@ -113,17 +113,17 @@ const detailBragLabel = computed(() => {
 
       <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; background: var(--surface-recessed); border: 1px solid var(--border); border-radius: 8px; padding: 10px;">
         <div style="display: flex; flex-direction: column; gap: 2px;">
-          <span style="font-size: 11px; color: var(--muted-foreground);">{{ t('pit_scout.detail_card.claimed_calc_total') }}</span>
+          <span style="font-size: 12px; color: var(--g-300);">{{ t('pit_scout.detail_card.claimed_calc_total') }}</span>
           <span class="pit-score-val" style="font-size: 16px; font-weight: 700; color: var(--primary);">{{ unifiedTeam.pitRecord.claimedTotalScore }}</span>
-          <span style="font-size: 10px; color: var(--muted-foreground);">{{ t('pit_scout.detail_card.claimed_auto_teleop_endgame', { auto: unifiedTeam.pitRecord.claimedAutoScore, teleop: unifiedTeam.pitRecord.claimedTeleopScore, cycles: unifiedTeam.pitRecord.claimedTeleopCycles || 0, endgame: unifiedTeam.pitRecord.claimedEndgameScore || 0 }) }}</span>
+          <span class="pit-stat-detail">{{ t('pit_scout.detail_card.claimed_auto_teleop_endgame', { auto: unifiedTeam.pitRecord.claimedAutoScore, teleop: unifiedTeam.pitRecord.claimedTeleopScore, cycles: unifiedTeam.pitRecord.claimedTeleopCycles || 0, endgame: unifiedTeam.pitRecord.claimedEndgameScore || 0 }) }}</span>
         </div>
         <div style="display: flex; flex-direction: column; gap: 2px;">
-          <span style="font-size: 11px; color: var(--muted-foreground);">{{ t('pit_scout.detail_card.actual_max_total') }}</span>
+          <span style="font-size: 12px; color: var(--g-300);">{{ t('pit_scout.detail_card.actual_max_total') }}</span>
           <span class="pit-score-val" style="font-size: 16px; font-weight: 700; color: var(--foreground);">{{ unifiedTeam.maxTotalScore ?? '-' }}</span>
-          <span style="font-size: 10px; color: var(--muted-foreground);">{{ t('pit_scout.detail_card.actual_avg', { avg: unifiedTeam.avgTotalScore ?? '-' }) }}</span>
+          <span class="pit-stat-detail">{{ t('pit_scout.detail_card.actual_avg', { avg: unifiedTeam.avgTotalScore ?? '-' }) }}</span>
         </div>
         <div style="display: flex; flex-direction: column; gap: 4px;">
-          <span style="font-size: 11px; color: var(--muted-foreground);">{{ t('pit_scout.detail_card.brag_rating') }}</span>
+          <span style="font-size: 12px; color: var(--g-300);">{{ t('pit_scout.detail_card.brag_rating') }}</span>
           <span v-if="unifiedTeam.bragInfo" style="font-size: 12px; font-weight: 700;">
             {{ detailBragLabel }}
           </span>
@@ -172,9 +172,16 @@ const detailBragLabel = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 
+.pit-stat-detail {
+  font-size: 12px;
+  color: var(--g-200);
+  font-variant-numeric: tabular-nums;
+}
+
 .spec-badge {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   padding: 4px 10px;
   border-radius: 6px;
   background: var(--surface-recessed);
@@ -199,7 +206,7 @@ const detailBragLabel = computed(() => {
   align-items: center;
   padding: 2px 6px;
   border-radius: 9999px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -230,14 +237,21 @@ const detailBragLabel = computed(() => {
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
   box-shadow: var(--shadow-1);
 }
 
-.user-tag-btn:hover {
-  background: var(--status-success-bg);
-  border-color: var(--primary);
-  color: var(--primary);
-  box-shadow: var(--shadow-1);
+@media (hover: hover) and (pointer: fine) {
+  .user-tag-btn:hover {
+    background: var(--status-success-bg);
+    border-color: var(--primary);
+    color: var(--primary);
+    box-shadow: var(--shadow-1);
+  }
+}
+
+.user-tag-btn:active {
+  transform: scale(0.97);
 }
 </style>

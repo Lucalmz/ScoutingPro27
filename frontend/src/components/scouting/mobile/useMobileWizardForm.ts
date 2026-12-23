@@ -986,8 +986,11 @@ export function useMobileWizardForm(
       getRecordMatchSeries(props.editRecord) === curSeries
 
     if (!isEditingOriginalMatchAndTeam) {
+      // Why: validate against the edited record's owner (not props.scoutId) so a Host editing
+      // another scout's record checks duplicate collisions under that author's ID.
+      const targetScoutId = props.editRecord ? (props.editRecord.scoutId || props.scoutId) : props.scoutId
       const existing = recordStore.activeRecords.find(r => {
-        if (r.matchNumber !== matchNum || r.teamNumber !== teamNum || r.scoutId !== props.scoutId) return false
+        if (r.matchNumber !== matchNum || r.teamNumber !== teamNum || r.scoutId !== targetScoutId) return false
         if (props.editRecord && r.id === props.editRecord.id) return false
         return getRecordTournamentLevel(r) === curLevel && getRecordMatchSeries(r) === curSeries
       })

@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
 import { useToastStore } from '@/stores/toast'
 import type { AiChatMessage } from '@/types'
 import { renderMarkdown } from '@/utils/markdown'
 import { applyTeamChipsToHtml } from '@/components/ai/teamMatcher'
 import { stripTurboActionBlocks } from '@/components/ai/turboAgent'
 import { StreamingSpeechSynthesizer } from '@/components/ai/voice/audioEngine'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import { BLUR_CROSSFADE, ICON_SWAP, INLINE_REVEAL } from '@/utils/motion'
 
 const props = defineProps<{
   message: AiChatMessage
@@ -281,104 +285,155 @@ const durationText = computed(() => {
       @mouseover="onBubbleMouseOver"
       @mouseout="onBubbleMouseOut"
     >
-      <!-- Inline Edit Mode (User) -->
-      <div v-if="isEditing" class="inline-edit-box">
-        <textarea
-          ref="editTextareaRef"
-          v-model="editText"
-          class="inline-edit-textarea"
-          rows="3"
-          @keydown.ctrl.enter.prevent="submitEdit"
-          @keydown.meta.enter.prevent="submitEdit"
-          @keydown.esc="cancelEditing"
-        ></textarea>
-        <div class="inline-edit-actions">
-          <button type="button" class="btn-edit-cancel" @click="cancelEditing">{{ t('ai.btn_cancel_edit') }}</button>
-          <button type="button" class="btn-edit-resend" @click="submitEdit">{{ t('ai.btn_submit_edit') }}</button>
-        </div>
-      </div>
-
-      <!-- User Message -->
-      <div v-else-if="message.role === 'user'" class="user-text" v-html="renderedUserHtml"></div>
-
-      <!-- Assistant Message -->
-      <template v-else>
-        <!-- Deep Thinking Accordion -->
-        <div v-if="message.reasoning" class="thinking-accordion">
-          <button
-            type="button"
-            class="thinking-toggle"
-            :aria-expanded="thinkingExpanded"
-            @click="thinkingExpanded = !thinkingExpanded"
-          >
-            <span v-if="isReasoningPhase" class="thinking-pulse"></span>
-            <span class="material-icons" style="font-size: 14px;">psychology</span>
-            <span>
-              {{
-                isReasoningPhase
-                  ? t('ai.thinking_live', { sec: displayThinkingSec })
-                  : t('ai.thinking_done', { sec: displayThinkingSec })
-              }}
-            </span>
-            <span class="material-icons thinking-chevron">
-              {{ thinkingExpanded ? 'expand_less' : 'expand_more' }}
-            </span>
-          </button>
-          <div v-if="thinkingExpanded" class="thinking-body">{{ message.reasoning }}</div>
-        </div>
-
-        <!-- Waiting indicator before first token -->
-        <div v-if="isStreaming && !hasDisplayContent && !parsedAssistantDisplay.hasPendingBlock && !message.reasoning" class="thinking-toggle" style="padding: 2px 0;">
-          <span class="thinking-pulse"></span>
-          <span>{{ t('ai.generating') }}</span>
-        </div>
-
-        <!-- Rendered Markdown Answer -->
-        <div v-if="parsedAssistantDisplay.displayContent" class="markdown-body" v-html="renderedAssistantHtml"></div>
-        <span v-if="isStreaming && parsedAssistantDisplay.displayContent && !parsedAssistantDisplay.hasPendingBlock" class="streaming-caret" aria-hidden="true"></span>
-
-        <div v-if="isStreaming && parsedAssistantDisplay.hasPendingBlock" class="turbo-pending-chip">
-          <span class="thinking-pulse"></span>
-          <span class="material-icons" aria-hidden="true">bolt</span>
-          <span>{{ t('ai.turbo_preparing_actions') }}</span>
-        </div>
-
-        <div v-if="message.turboActions && message.turboActions.length > 0" class="turbo-receipt-card">
-          <div class="turbo-receipt-header">
-            <span class="material-icons" aria-hidden="true">bolt</span>
-            <span class="turbo-receipt-title">
-              {{ t('ai.turbo_receipt_title', { ok: turboSuccessCount, total: message.turboActions.length }) }}
-            </span>
-            <span v-if="turboActingUser" class="turbo-receipt-actor">
-              {{ t('ai.turbo_acted_as', { user: turboActingUser }) }}
-            </span>
+      <!-- Inline Edit Mode (User) / Message Content -->
+      <MotionPresence mode="popLayout">
+        <motion.div
+          v-if="isEditing"
+          key="msg-edit-box"
+          class="inline-edit-box"
+          v-bind="BLUR_CROSSFADE"
+        >
+          <textarea
+            ref="editTextareaRef"
+            v-model="editText"
+            class="inline-edit-textarea"
+            rows="3"
+            @keydown.ctrl.enter.prevent="submitEdit"
+            @keydown.meta.enter.prevent="submitEdit"
+            @keydown.esc="cancelEditing"
+          ></textarea>
+          <div class="inline-edit-actions">
+            <button type="button" class="btn-edit-cancel" @click="cancelEditing">{{ t('ai.btn_cancel_edit') }}</button>
+            <button type="button" class="btn-edit-resend" @click="submitEdit">{{ t('ai.btn_submit_edit') }}</button>
           </div>
-          <ul class="turbo-receipt-list">
-            <li
-              v-for="act in message.turboActions"
-              :key="act.id"
-              class="turbo-receipt-item"
-              :class="`is-${act.status}`"
+        </motion.div>
+
+        <!-- User Message -->
+        <motion.div
+          v-else-if="message.role === 'user'"
+          key="msg-user-text"
+          class="user-text"
+          v-bind="BLUR_CROSSFADE"
+          v-html="renderedUserHtml"
+        />
+
+        <!-- Assistant Message -->
+        <motion.div
+          v-else
+          key="msg-assistant-content"
+          class="assistant-content-wrap"
+          v-bind="BLUR_CROSSFADE"
+        >
+          <!-- Deep Thinking Accordion -->
+          <div v-if="message.reasoning" class="thinking-accordion">
+            <button
+              type="button"
+              class="thinking-toggle"
+              :aria-expanded="thinkingExpanded"
+              @click="thinkingExpanded = !thinkingExpanded"
             >
-              <span class="material-icons turbo-act-icon" aria-hidden="true">
-                {{ act.status === 'success' ? 'check_circle' : act.status === 'error' ? 'error' : 'hourglass_top' }}
+              <span v-if="isReasoningPhase" class="thinking-pulse"></span>
+              <span class="material-icons" style="font-size: 14px;">psychology</span>
+              <span>
+                {{
+                  isReasoningPhase
+                    ? t('ai.thinking_live', { sec: displayThinkingSec })
+                    : t('ai.thinking_done', { sec: displayThinkingSec })
+                }}
               </span>
-              <div class="turbo-act-body">
-                <div class="turbo-act-summary">{{ act.summary }}</div>
-                <div v-if="act.detail" class="turbo-act-detail">{{ act.detail }}</div>
-                <div v-if="act.error" class="turbo-act-error">{{ act.error }}</div>
+              <span
+                class="material-icons thinking-chevron"
+                :class="{ rotated: thinkingExpanded }"
+              >
+                expand_more
+              </span>
+            </button>
+            <MotionCollapse :open="thinkingExpanded">
+              <div class="thinking-body">{{ message.reasoning }}</div>
+            </MotionCollapse>
+          </div>
+
+          <!-- Waiting indicator before first token -->
+          <div v-if="isStreaming && !hasDisplayContent && !parsedAssistantDisplay.hasPendingBlock && !message.reasoning" class="thinking-toggle" style="padding: 2px 0;">
+            <span class="thinking-pulse"></span>
+            <span>{{ t('ai.generating') }}</span>
+          </div>
+
+          <!-- Rendered Markdown Answer -->
+          <div v-if="parsedAssistantDisplay.displayContent" class="markdown-body" v-html="renderedAssistantHtml"></div>
+          <span v-if="isStreaming && parsedAssistantDisplay.displayContent && !parsedAssistantDisplay.hasPendingBlock" class="streaming-caret" aria-hidden="true"></span>
+
+          <MotionPresence>
+            <motion.div
+              v-if="isStreaming && parsedAssistantDisplay.hasPendingBlock"
+              key="turbo-pending-chip"
+              class="turbo-pending-chip"
+              v-bind="INLINE_REVEAL"
+            >
+              <span class="thinking-pulse"></span>
+              <span class="material-icons" aria-hidden="true">bolt</span>
+              <span>{{ t('ai.turbo_preparing_actions') }}</span>
+            </motion.div>
+          </MotionPresence>
+
+          <MotionPresence>
+            <motion.div
+              v-if="message.turboActions && message.turboActions.length > 0"
+              key="turbo-receipt-card"
+              class="turbo-receipt-card"
+              v-bind="INLINE_REVEAL"
+            >
+              <div class="turbo-receipt-header">
+                <span class="material-icons" aria-hidden="true">bolt</span>
+                <span class="turbo-receipt-title">
+                  {{ t('ai.turbo_receipt_title', { ok: turboSuccessCount, total: message.turboActions.length }) }}
+                </span>
+                <span v-if="turboActingUser" class="turbo-receipt-actor">
+                  {{ t('ai.turbo_acted_as', { user: turboActingUser }) }}
+                </span>
               </div>
-            </li>
-          </ul>
-        </div>
+              <ul class="turbo-receipt-list">
+                <li
+                  v-for="act in message.turboActions"
+                  :key="act.id"
+                  class="turbo-receipt-item"
+                  :class="`is-${act.status}`"
+                >
+                  <span class="material-icons turbo-act-icon" aria-hidden="true">
+                    {{ act.status === 'success' ? 'check_circle' : act.status === 'error' ? 'error' : 'hourglass_top' }}
+                  </span>
+                  <div class="turbo-act-body">
+                    <div class="turbo-act-summary">{{ act.summary }}</div>
+                    <div v-if="act.detail" class="turbo-act-detail">{{ act.detail }}</div>
+                    <div v-if="act.error" class="turbo-act-error">{{ act.error }}</div>
+                  </div>
+                </li>
+              </ul>
+            </motion.div>
+          </MotionPresence>
 
-        <div v-if="message.stopped" class="msg-stopped-note">{{ t('ai.stopped_by_user') }}</div>
+          <MotionPresence>
+            <motion.div
+              v-if="message.stopped"
+              key="msg-stopped-note"
+              class="msg-stopped-note"
+              v-bind="INLINE_REVEAL"
+            >{{ t('ai.stopped_by_user') }}</motion.div>
+          </MotionPresence>
 
-        <div v-if="message.error" class="msg-error-banner">
-          <span class="material-icons" style="font-size: 15px;">error_outline</span>
-          <span>{{ message.error }}</span>
-        </div>
-      </template>
+          <MotionPresence>
+            <motion.div
+              v-if="message.error"
+              key="msg-error-banner"
+              class="msg-error-banner"
+              v-bind="INLINE_REVEAL"
+            >
+              <span class="material-icons" style="font-size: 15px;">error_outline</span>
+              <span>{{ message.error }}</span>
+            </motion.div>
+          </MotionPresence>
+        </motion.div>
+      </MotionPresence>
     </div>
 
     <!-- Bottom Action Bar & Usage Stats -->
@@ -411,7 +466,17 @@ const durationText = computed(() => {
           :title="t('ai.btn_copy')"
           @click="copyWholeMessage"
         >
-          <span class="material-icons">{{ copied ? 'check' : 'content_copy' }}</span>
+          <span class="icon-swap-slot">
+            <MotionPresence mode="popLayout">
+              <motion.span
+                :key="copied ? 'check' : 'copy'"
+                class="material-icons"
+                v-bind="ICON_SWAP"
+              >
+                {{ copied ? 'check' : 'content_copy' }}
+              </motion.span>
+            </MotionPresence>
+          </span>
         </button>
         <button
           v-if="canSpeakAloud && message.role === 'assistant' && hasDisplayContent"
@@ -446,22 +511,52 @@ const durationText = computed(() => {
     </div>
 
     <!-- Instant Contextual Follow-Up Chips -->
-    <div
-      v-if="isLatestAssistant && !isStreaming && followUpSuggestions && followUpSuggestions.length > 0"
-      class="followup-chips"
-    >
-      <button
-        v-for="s in followUpSuggestions"
-        :key="s.label"
-        type="button"
-        class="followup-chip"
-        @click="emit('sendFollowUp', s.prompt)"
+    <MotionPresence>
+      <motion.div
+        v-if="isLatestAssistant && !isStreaming && followUpSuggestions && followUpSuggestions.length > 0"
+        key="followup-chips"
+        class="followup-chips"
+        v-bind="INLINE_REVEAL"
       >
-        <span class="material-icons">subdirectory_arrow_right</span>
-        <span>{{ s.label }}</span>
-      </button>
-    </div>
+        <button
+          v-for="s in followUpSuggestions"
+          :key="s.label"
+          type="button"
+          class="followup-chip"
+          @click="emit('sendFollowUp', s.prompt)"
+        >
+          <span class="material-icons">subdirectory_arrow_right</span>
+          <span>{{ s.label }}</span>
+        </button>
+      </motion.div>
+    </MotionPresence>
   </article>
 </template>
 
 <style scoped src="./AiMessageItem.css"></style>
+<style scoped>
+/* Why: bounded position: relative slot keeps popLayout exiting icons anchored inside the button */
+.icon-swap-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+
+.btn-edit-cancel,
+.btn-edit-resend,
+.thinking-toggle {
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-edit-cancel:active:not(:disabled),
+.btn-edit-resend:active:not(:disabled) {
+  transform: scale(0.96);
+}
+</style>

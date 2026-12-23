@@ -5,6 +5,12 @@ import { useRecordStore } from '@/stores/records'
 import { useToastStore } from '@/stores/toast'
 import { hapticLight, hapticWarning } from '@/utils/haptics'
 import type { TeamTagItem } from '@/types'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import { SPRING_SNAPPY, TAG_CHIP_MOTION } from '@/utils/motion'
+import { useLiquidMorph } from '@/composables/useLiquidMorph'
+import { VT_INSTANT_TRANSITION } from '@/utils/viewTransition'
 
 const props = defineProps<{
   eventId: string
@@ -59,6 +65,45 @@ const isAdding = ref(false)
 const inputTag = ref('')
 const selectedColor = ref<typeof COLOR_OPTIONS[number]>('green')
 const isSubmitting = ref(false)
+
+const { liquidActive, split, merge } = useLiquidMorph()
+const addBtnRef = ref<HTMLElement | { $el?: HTMLElement } | null>(null)
+const inputRef = ref<HTMLInputElement | null>(null)
+const dotEls = ref<(HTMLElement | null)[]>([])
+
+function resolveEl(target: HTMLElement | { $el?: HTMLElement } | null): HTMLElement | null {
+  if (!target) return null
+  if (target instanceof HTMLElement) return target
+  return target.$el instanceof HTMLElement ? target.$el : null
+}
+
+function setDotRef(index: number, el: unknown) {
+  dotEls.value[index] = el instanceof HTMLElement ? el : null
+}
+
+async function openAdding() {
+  if (props.readonly || isAdding.value) return
+  await split({
+    type: 'liquid-split',
+    anchorEl: () => resolveEl(addBtnRef.value),
+    update: () => {
+      isAdding.value = true
+    },
+    pieces: () => [inputRef.value, ...dotEls.value]
+  })
+}
+
+async function closeAdding() {
+  if (!isAdding.value) return
+  await merge({
+    type: 'liquid-merge',
+    anchorEl: () => resolveEl(addBtnRef.value),
+    update: () => {
+      isAdding.value = false
+    },
+    pieces: () => [inputRef.value, ...dotEls.value]
+  })
+}
 
 // 当前队伍已有的标签
 const currentTags = computed<TeamTagItem[]>(() => {
@@ -159,7 +204,7 @@ async function handleAddCustomTag() {
       hapticLight()
       emit('tagAdded', res.tag)
       inputTag.value = ''
-      isAdding.value = false
+      await closeAdding()
     } else {
       hapticWarning()
       toastStore.showToast(res.error || t('tags.add_failed'), 'error')
@@ -219,44 +264,60 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
 <template>
   <div class="tag-picker-container">
     <!-- 当前已附带标签列表 -->
-    <TransitionGroup name="tag-badge" tag="div" class="tags-list">
-      <span
-        v-for="tag in currentTags"
-        :key="tag.id || tag.tag"
-        class="tag-badge"
-        :class="[`tag-${tag.color || 'blue'}`, { 'is-preset': tag.isPreset }]"
-      >
-        <span class="tag-text">{{ formatTagLabel(tag) }}</span>
-        <button
-          v-if="!readonly"
-          type="button"
-          class="btn-tag-remove"
-          :disabled="isSubmitting"
-          @click.stop="handleRemoveTag(tag.tag)"
-          :title="t('tags.remove')"
-          aria-label="Remove tag"
-        >
-          ×
-        </button>
-      </span>
+    <LayoutGroup :id="`tag-list-${eventId}-${teamNumber}`">
+      <div class="tags-list">
+        <MotionPresence mode="popLayout">
+          <motion.span
+            v-for="tag in currentTags"
+            :key="tag.id || tag.tag"
+            layout
+            :initial="TAG_CHIP_MOTION.initial"
+            :animate="TAG_CHIP_MOTION.animate"
+            :exit="TAG_CHIP_MOTION.exit"
+            :transition="SPRING_SNAPPY"
+            class="tag-badge"
+            :class="[`tag-${tag.color || 'blue'}`, { 'is-preset': tag.isPreset }]"
+          >
+            <span class="tag-text">{{ formatTagLabel(tag) }}</span>
+            <button
+              v-if="!readonly"
+              type="button"
+              class="btn-tag-remove"
+              :disabled="isSubmitting"
+              @click.stop="handleRemoveTag(tag.tag)"
+              :title="t('tags.remove')"
+              aria-label="Remove tag"
+            >
+              ×
+            </button>
+          </motion.span>
 
-      <!-- 添加标签按钮 / 展开面板 -->
-      <button
-        key="btn-add"
-        v-if="!readonly && !isAdding"
-        type="button"
-        class="btn-add-tag"
-        :disabled="isSubmitting || currentTags.length >= 15"
-        @click="isAdding = true"
-      >
-        <span class="material-icons" style="font-size: 14px">add</span>
-        {{ t('tags.add_tag') }}
-      </button>
-    </TransitionGroup>
+          <!-- 添加标签按钮 / 展开面板 -->
+          <motion.button
+            key="btn-add"
+            ref="addBtnRef"
+            v-if="!readonly && !isAdding"
+            layout
+            :initial="liquidActive ? false : { opacity: 0, scale: 0.9 }"
+            :animate="{ opacity: 1, scale: 1 }"
+            :exit="liquidActive ? undefined : { opacity: 0, scale: 0.9 }"
+            :transition="liquidActive ? VT_INSTANT_TRANSITION : SPRING_SNAPPY"
+            :style="{ viewTransitionName: !isAdding ? `tag-add-${teamNumber}` : 'none' }"
+            type="button"
+            class="btn-add-tag"
+            :disabled="isSubmitting || currentTags.length >= 15"
+            @click="openAdding"
+          >
+            <span class="material-icons" style="font-size: 14px">add</span>
+            {{ t('tags.add_tag') }}
+          </motion.button>
+        </MotionPresence>
+      </div>
+    </LayoutGroup>
 
     <!-- 添加标签交互面板 -->
-    <Transition name="tab-fade">
-      <div v-if="!readonly && isAdding" class="tag-edit-panel">
+    <MotionCollapse :open="!readonly && isAdding" :instant="liquidActive">
+      <div class="tag-edit-panel">
         <!-- 常用预设（BIOBUZZ 赛季违规与风控预设） -->
         <div class="presets-section">
           <span class="edit-label">{{ t('tags.presets') }}:</span>
@@ -279,26 +340,39 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
           <span class="edit-label">{{ t('tags.custom_tag') }}:</span>
           <div class="input-row">
             <input
+              ref="inputRef"
               v-model="inputTag"
               type="text"
               class="tag-input"
               maxlength="30"
+              :style="{ viewTransitionName: isAdding ? `tag-add-${teamNumber}` : 'none' }"
               :placeholder="t('tags.input_placeholder')"
               @keydown.enter.prevent="handleAddCustomTag"
             />
 
             <!-- 颜色选择器 -->
-            <div class="color-picker">
-              <button
-                v-for="col in COLOR_OPTIONS"
-                :key="col"
-                type="button"
-                class="color-dot"
-                :class="[`bg-${col}`, { selected: selectedColor === col }]"
-                @click="selectedColor = col"
-                :title="col"
-              />
-            </div>
+            <LayoutGroup :id="`tag-colors-${teamNumber}`">
+              <div class="color-picker">
+                <button
+                  v-for="(col, colIdx) in COLOR_OPTIONS"
+                  :key="col"
+                  :ref="(el) => setDotRef(colIdx, el)"
+                  type="button"
+                  class="color-dot"
+                  :class="[`bg-${col}`, { selected: selectedColor === col }]"
+                  :style="{ viewTransitionName: isAdding ? `tag-dot-${teamNumber}-${colIdx}` : 'none' }"
+                  @click="selectedColor = col"
+                  :title="col"
+                >
+                  <motion.span
+                    v-if="selectedColor === col"
+                    :layout-id="`tag-color-ring-${teamNumber}`"
+                    :transition="SPRING_SNAPPY"
+                    class="color-dot-ring"
+                  />
+                </button>
+              </div>
+            </LayoutGroup>
 
             <button
               type="button"
@@ -311,28 +385,30 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
             <button
               type="button"
               class="btn-cancel-add"
-              @click="isAdding = false"
+              @click="closeAdding"
             >
               {{ t('tags.cancel') }}
             </button>
           </div>
 
           <!-- 历史补全建议（V14）-->
-          <div v-if="tagSuggestions.length > 0" class="suggestions-row">
-            <span class="sugg-label">{{ t('tags.suggestions') }}:</span>
-            <button
-              v-for="sugg in tagSuggestions"
-              :key="sugg"
-              type="button"
-              class="sugg-chip"
-              @click="selectSuggestion(sugg)"
-            >
-              {{ sugg }}
-            </button>
-          </div>
+          <MotionCollapse :open="tagSuggestions.length > 0">
+            <div class="suggestions-row">
+              <span class="sugg-label">{{ t('tags.suggestions') }}:</span>
+              <button
+                v-for="sugg in tagSuggestions"
+                :key="sugg"
+                type="button"
+                class="sugg-chip"
+                @click="selectSuggestion(sugg)"
+              >
+                {{ sugg }}
+              </button>
+            </div>
+          </MotionCollapse>
         </div>
       </div>
-    </Transition>
+    </MotionCollapse>
   </div>
 </template>
 
@@ -344,6 +420,8 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
 }
 
 .tags-list {
+  /* Why: relative anchor keeps popLayout exiting tag chips positioned during sibling FLIP reflow */
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -372,11 +450,16 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
   cursor: pointer;
   padding: 0 0 0 2px;
   opacity: 0.65;
-  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-tag-remove:hover {
   opacity: 1;
+  transform: scale(1.18);
+}
+
+.btn-tag-remove:active:not(:disabled) {
+  transform: scale(0.88);
 }
 
 /* 色系（Pit Wall 语义规范） */
@@ -390,6 +473,7 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
 
 /* 添加标签按钮 */
 .btn-add-tag {
+  view-transition-class: liquid-piece;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -400,7 +484,7 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
   border-radius: 12px;
   font-size: 0.75rem;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-add-tag:hover:not(:disabled) {
@@ -491,6 +575,7 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
 }
 
 .tag-input {
+  view-transition-class: liquid-piece;
   flex: 1;
   min-width: 130px;
   padding: 6px 10px;
@@ -515,18 +600,27 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
 }
 
 .color-dot {
+  view-transition-class: liquid-piece;
+  position: relative;
   width: 16px;
   height: 16px;
   border-radius: 50%;
   border: 2px solid transparent;
   cursor: pointer;
   padding: 0;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .color-dot.selected {
-  transform: scale(1.25);
-  border-color: var(--g-50);
+  transform: scale(1.15);
+}
+
+.color-dot-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--g-50);
+  pointer-events: none;
 }
 
 .bg-green  { background: var(--status-success); }
@@ -567,7 +661,7 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
   border: 1px solid var(--border);
   font-size: 0.78rem;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-cancel-add:hover {
@@ -598,7 +692,7 @@ async function handleAddPresetTag(preset: typeof PRESET_TAGS[number]) {
   padding: 2px 7px;
   font-size: 0.72rem;
   cursor: pointer;
-  transition: color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .sugg-chip:hover {

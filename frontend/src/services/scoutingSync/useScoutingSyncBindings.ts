@@ -30,6 +30,7 @@ import { useSyncRoomRuntime } from 'prometheus-sync/sync/useSyncRoomRuntime'
 import { syncRecords, syncPitRecordsBatch, addEventMember } from '@/services/api'
 import { removeKnownScout, saveKnownScout } from '@/services/scoutStorage'
 import { flushOfflinePhotos, isDesktopHost } from '@/services/photoStorage'
+import { notifyClientConnectedToHost, notifyClientDisconnected } from '@/services/devLogClient'
 import { isMobileDevice } from '@/composables/useIsMobile'
 import type { ScoutingRecord, ScoutingEvent, WebRtcMessage } from '@/types'
 import {
@@ -40,9 +41,13 @@ import {
   readSchedulesFromCrdt,
   readScoutingRecordsFromCrdt,
   readTeamTagsFromCrdt,
+  writeCustomFieldToCrdt,
   writeMemberIdentityToCrdt,
+  writePitBatteryToCrdt,
   writePitRecordToCrdt,
-  writeScoutingRecordToCrdt
+  writeScheduleToCrdt,
+  writeScoutingRecordToCrdt,
+  writeTeamTagToCrdt
 } from './crdtSchema'
 import {
   buildRecordCanonicalPayload,
@@ -471,6 +476,132 @@ export function useScoutingSyncBindings({
           body: [snap2[0], snap2[1], 1],
           authCode: evt?.inviteCode
         })
+      },
+      sendUnauthorizedTableAttack: async (targetTeamNumber: number, targetHostTag: string) => {
+        const rtc = connStore.rtcService
+        if (!rtc) throw new Error('No active WebRTC service')
+        const { createMergeableStore } = await import('tinybase')
+        const eid = runtime.getActiveCrdtRoomId() || eventId.value
+        const h = getExistingEventCrdt(eid)
+        const evt = event.value || eventStore.currentEvent
+        const now = (h ? h.clock.now() : Date.now()) + 1000
+        const attackStore = createMergeableStore('e2e-table-attack', () => now, 300)
+        writeCustomFieldToCrdt(attackStore, {
+          id: 'cf-e2e-rogue',
+          eventId: eid,
+          target: 'MATCH',
+          phase: 'overall',
+          name: 'Rogue Field',
+          fieldKey: 'rogue_e2e_field',
+          fieldType: 'number',
+          required: false,
+          orderSeq: 99,
+          isActive: true
+        })
+        writeScheduleToCrdt(attackStore, {
+          id: `${eid}_QUALIFICATION_99`,
+          eventId: eid,
+          matchNumber: 99,
+          tournamentLevel: 'QUALIFICATION',
+          red1: 9991,
+          red2: 9992,
+          blue1: 9993,
+          blue2: 9994
+        })
+        writeTeamTagToCrdt(
+          attackStore,
+          {
+            id: `${eid}_tag_${targetTeamNumber}_${targetHostTag}`,
+            eventId: eid,
+            teamNumber: Number(targetTeamNumber),
+            tag: targetHostTag,
+            color: 'blue',
+            isPreset: false,
+            createdBy: evt?.hostId || 'host'
+          },
+          false
+        )
+        const snap = attackStore.getMergeableContent()
+        await rtc.sendMessage({
+          type: 'CRDT_SYNC_MSG',
+          eventId: eid,
+          fromClientId: 'e2e-table-attack',
+          toClientId: 'host',
+          requestId: null,
+          message: 3,
+          body: [snap[0], snap[1], 1],
+          authCode: evt?.inviteCode
+        })
+      },
+      addBatteryForTest: (id: string, label: string) => {
+        const eid = runtime.getActiveCrdtRoomId() || eventId.value
+        const h = getExistingEventCrdt(eid)
+        if (!h) throw new Error('CRDT handle missing')
+        writePitBatteryToCrdt(h.store, {
+          id,
+          eventId: eid,
+          label,
+          tagColor: 'green',
+          status: 'READY',
+          chemistry: 'NIMH_12V',
+          voltageV: 13.1,
+          internalResistanceMOhm: 35,
+          loadedVoltageV: -1,
+          loadTestCurrentA: -1,
+          postChargeVoltageV: -1,
+          chargedAt: Date.now(),
+          lastChargeDurationMin: 45,
+          lastChargedMah: 2200,
+          lastMeasuredAt: Date.now(),
+          skippedCooldown: false,
+          baselineIrMOhm: 30,
+          postMatchVoltageV: -1,
+          cycleCount: 1,
+          lastMatchKey: '',
+          statusChangedAt: Date.now(),
+          cooldownMinutes: 15,
+          chargeTargetMinutes: 45,
+          healthGrade: 'A',
+          notes: 'E2E stability test battery',
+          updatedBy: userStore.username || 'e2e',
+          isDeleted: false
+        })
+      },
+      seedLargeRecordsForTest: async (count: number) => {
+        const eid = runtime.getActiveCrdtRoomId() || eventId.value
+        const h = getExistingEventCrdt(eid)
+        if (!h) throw new Error('CRDT handle missing')
+        const pad = 'Z'.repeat(2400)
+        const nowIso = new Date().toISOString()
+        const recs: ScoutingRecord[] = []
+        for (let i = 1; i <= count; i++) {
+          recs.push({
+            id: `e2e_large_${i}`,
+            eventId: eid,
+            scoutId: userStore.userId || 'host',
+            scoutName: userStore.username || 'host',
+            matchNumber: i,
+            teamNumber: 27570,
+            autoScore: 20,
+            teleopScore: 40,
+            endgameScore: 10,
+            totalScore: 70,
+            notes: `Large payload record ${i}`,
+            rawData: JSON.stringify({ allianceColor: 'red', notesPad: pad }),
+            syncStatus: 'SYNCED',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            isBroken: false,
+            isDeleted: false,
+            version: 1
+          })
+        }
+        await recordStore.bulkSync(recs)
+        h.store.transaction(() => {
+          for (const rec of recs) {
+            writeScoutingRecordToCrdt(h.store, rec)
+          }
+        })
       }
     }
   }
@@ -576,13 +707,18 @@ export function useScoutingSyncBindings({
         message: msg.message,
         body: msg.body
       })
-      if (res.rejectedRecords.length > 0 || res.rejectedIdentities.length > 0) {
+      if (
+        res.rejectedRecords.length > 0 ||
+        res.rejectedIdentities.length > 0 ||
+        (res.rejectedTableMutations?.length ?? 0) > 0
+      ) {
         console.warn(
           '[CRDT:Security] Rejected inbound CRDT rows:',
           JSON.stringify({
             senderPeerId,
             rejectedRecords: res.rejectedRecords,
-            rejectedIdentities: res.rejectedIdentities
+            rejectedIdentities: res.rejectedIdentities,
+            rejectedTableMutations: res.rejectedTableMutations ?? []
           })
         )
         if (import.meta.env.DEV || import.meta.env.VITE_ENABLE_E2E_BRIDGE === 'true') {
@@ -596,7 +732,8 @@ export function useScoutingSyncBindings({
               eventId: handle.eventId,
               senderPeerId,
               rejectedRecords: res.rejectedRecords,
-              rejectedIdentities: res.rejectedIdentities
+              rejectedIdentities: res.rejectedIdentities,
+              rejectedTableMutations: res.rejectedTableMutations ?? []
             })
             if (list.length > 50) {
               list.splice(0, list.length - 50)
@@ -655,9 +792,28 @@ export function useScoutingSyncBindings({
           void recordStore.markSynced(acceptedIds)
         }
       },
-      onRequestSync: () => {
+      onRequestSync: (_sinceVersion, senderId) => {
         // Data sync is handled exclusively by TinyBase CRDT synchronizer;
         // REQUEST_SYNC only performs peer identity binding & outbox flush.
+        if (
+          import.meta.env.VITE_DISABLE_HOST_DEV_LOG !== 'true' &&
+          eventStore.isHost &&
+          !connStore.isStandbyHost &&
+          senderId &&
+          connStore.rtcService
+        ) {
+          const inviteCode = event.value?.inviteCode || eventStore.currentEvent?.inviteCode
+          const rtc = connStore.rtcService
+          const hostSessionId = rtc.getCurrentHostSessionId?.() || undefined
+          void import('@/services/devLogHost').then(({ notifyPeerDevLogEnabled }) =>
+            notifyPeerDevLogEnabled(
+              (payload, targetId) => rtc.sendMessage(payload, targetId),
+              senderId,
+              inviteCode,
+              hostSessionId
+            )
+          )
+        }
       },
       onTagUpdateReceived: (tag, action, eventIdVal) => {
         const curId = eventStore.currentEvent?.id
@@ -750,6 +906,7 @@ export function useScoutingSyncBindings({
         scheduleStore.applyScheduleBatchSync(incomingSchedules, incomingAssignments, batchIndex, totalBatches)
       },
       onAssignmentUpdateReceived: (incomingAssignment) => {
+        if (eventStore.isHost && !connStore.isStandbyHost) return
         scheduleStore.applyAssignmentUpdate(incomingAssignment)
       },
       onPitScoutUpdateReceived: (incomingRecord) => {
@@ -832,6 +989,7 @@ export function useScoutingSyncBindings({
         }
       },
       onCustomFieldUpdateReceived: (field, action, eventIdVal) => {
+        if (eventStore.isHost && !connStore.isStandbyHost) return
         const targetId = eventIdVal || eventStore.currentEvent?.id
         if (targetId) {
           customFieldsStore.applyRemoteUpdate(targetId, field, action)
@@ -873,6 +1031,14 @@ export function useScoutingSyncBindings({
       },
       onStatusChange: (s) => {
         connStore.setStatus(s)
+        if (!eventStore.isHost || connStore.isStandbyHost) {
+          const inviteCode = event.value?.inviteCode || eventStore.currentEvent?.inviteCode || ''
+          if (s === 'connected' && inviteCode) {
+            notifyClientConnectedToHost(inviteCode)
+          } else if (s === 'offline' || s === 'long_offline' || s === 'degraded' || s === 'unstable') {
+            notifyClientDisconnected()
+          }
+        }
       },
       onPeerConnected: (userId, userName) => {
         const initialTransport = connStore.rtcService?.getScoutTransportInfo?.(userId) ?? null
@@ -980,13 +1146,20 @@ export function useScoutingSyncBindings({
               }
 
         if (!alreadyAuthoritative || curEvt?.hostId !== actualEvent.hostId) {
-          try {
-            const { syncExternalEvent } = await import('@/services/api')
-            const synced = await syncExternalEvent(actualEvent)
-            if (synced && synced.id) {
-              actualEvent = synced
-            }
-          } catch {}
+          // 原因：仅运行本地独立 H2 后端的桌面端节点（如备用 Host）才需要将远端权威赛事落库并过户本地 ext_ 存根；
+          // 手机端或局域网浏览器从 Host 同源页面加载，其 /api 请求会直接打到 Host 自己的本地后端，
+          // 调用 external-sync 会触发 403（非赛事 Host 禁止修改权威赛事）并在蜂窝网下产生无效 fetch 超时。
+          if (isDesktopHost()) {
+            try {
+              const { isStaticCloudHost, syncExternalEvent } = await import('@/services/api')
+              if (!isStaticCloudHost()) {
+                const synced = await syncExternalEvent(actualEvent)
+                if (synced && synced.id) {
+                  actualEvent = synced
+                }
+              }
+            } catch {}
+          }
 
           eventStore.migratePlaceholder(curId, actualEvent)
           connStore.rtcService?.setEventMetadata(actualEvent)
@@ -1007,14 +1180,21 @@ export function useScoutingSyncBindings({
           return
         }
         let actualEvent = eventMeta
-        try {
-          const { syncExternalEvent } = await import('@/services/api')
-          const synced = await syncExternalEvent(eventMeta)
-          if (synced && typeof synced === 'object' && !Array.isArray(synced) && synced.id) {
-            actualEvent = synced
+        // 原因：手机端/局域网浏览器的 origin 即为主机自身后端（或纯静态 PWA），直接在内存中采纳权威元数据即可；
+        // 若盲目请求 POST /api/events/external-sync，打到 Host 本机后端必报 403（防夺权守卫），切蜂窝后还会挂起等待超时。
+        // 仅运行本地 H2 后端的桌面节点（如电脑备用 Host）才需要通过 external-sync 持久化权威赛事与清理存根。
+        if (isDesktopHost()) {
+          try {
+            const { isStaticCloudHost, syncExternalEvent } = await import('@/services/api')
+            if (!isStaticCloudHost()) {
+              const synced = await syncExternalEvent(eventMeta)
+              if (synced && typeof synced === 'object' && !Array.isArray(synced) && synced.id) {
+                actualEvent = synced
+              }
+            }
+          } catch (e) {
+            console.warn('[EventView] Failed to sync external event metadata:', e)
           }
-        } catch (e) {
-          console.warn('[EventView] Failed to sync external event metadata:', e)
         }
 
         const currentRouteEventId = router.currentRoute.value.params.eventId as string
@@ -1109,6 +1289,7 @@ export function useScoutingSyncBindings({
         connStore.setStandbyHost(false)
         connStore.setStatus('offline')
         syncedMemberNames.clear()
+        notifyClientDisconnected()
       }
     }
   })

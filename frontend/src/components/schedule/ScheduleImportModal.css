@@ -65,7 +65,8 @@
   align-items: center;
   justify-content: center;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-close:hover {
@@ -80,6 +81,7 @@
 }
 
 .tab-btn {
+  position: relative;
   flex: 1;
   padding: 12px 16px;
   background: transparent;
@@ -95,7 +97,8 @@
   border-bottom: 2px solid transparent;
   transition: color var(--motion-duration-fast) var(--motion-ease-out),
               background-color var(--motion-duration-fast) var(--motion-ease-out),
-              border-color var(--motion-duration-fast) var(--motion-ease-out);
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .tab-btn:hover {
@@ -104,8 +107,34 @@
 
 .tab-btn.active {
   color: var(--primary);
-  border-bottom-color: var(--primary);
+  border-bottom-color: transparent;
+  background: transparent;
+}
+
+.tab-active-pill {
+  position: absolute;
+  inset: 0;
+  border-bottom: 2px solid var(--primary);
   background: color-mix(in srgb, var(--primary) 6%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.tab-btn-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.import-panes-stage {
+  position: relative;
+}
+
+.tab-pane {
+  width: 100%;
 }
 
 .modal-body {
@@ -194,7 +223,8 @@
   justify-content: center;
   gap: 8px;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+              box-shadow var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-primary-action:hover:not(:disabled) {
@@ -229,7 +259,8 @@
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-file-upload:hover {

@@ -166,6 +166,90 @@ export function assembleSystemPrompt(params: {
   return parts.join('\n\n')
 }
 
+function buildStaticToolPolicySection(params: {
+  aiMode?: 'ask' | 'turbo'
+  isHost?: boolean
+  locale?: string
+}): string {
+  const isZh = isZhLocale(params.locale || 'zh')
+  const mode = params.aiMode || 'ask'
+
+  if (mode === 'turbo') {
+    const roleLabel = params.isHost
+      ? isZh
+        ? '赛事 Host（拥有全部数据管理与自定义字段权限）'
+        : 'Event Host (full data management & custom-field permissions)'
+      : isZh
+        ? '赛事成员 Scout（可新增记录、打标、编辑/删除本人记录及使用本机 Playoff 推演沙盘）'
+        : 'Event Member / Scout (can add tags, create pit/match records, edit/delete own records, and use local Playoff simulator)'
+
+    if (isZh) {
+      return [
+        '【⚡ TURBO 原生工具调用模式】',
+        `当前权限角色：${roleLabel}`,
+        '仅通过原生 Tool Calling 接口调用工具：',
+        '- 需要精确记录 ID、完整逐场细节或最新状态时，先调用只读查询工具（get_event_overview / get_team_profile / search_records / get_schedule / get_playoff_state）获取准确数据，切勿猜测 recordId 或字段 Key。',
+        '- 仅当用户明确要求修改数据、打标、禁选、排班、自定义字段或操作 Playoff 推演沙盘时调用写入工具；高风险删除或批量写入会由前端弹出确认卡片待用户确认。',
+        '- 若用户请求超出权限（如非 Host 请求禁选队伍、排班、管理自定义字段或修改他人记录），请明确告知权限限制，切勿伪造执行成功。',
+        '- 【Playoff 严格禁令】严禁在未经用户明确指定具体队号的情况下自动选联盟、自动排种子或编造队号调用 playoff_set_alliance！'
+      ].join('\n')
+    }
+    return [
+      '[⚡ TURBO NATIVE TOOL CALLING MODE]',
+      `Permission Role: ${roleLabel}`,
+      'Use native Tool Calling exclusively (do not emit raw code fences as fake actions):',
+      '- Call read-only query tools (get_event_overview / get_team_profile / search_records / get_schedule / get_playoff_state) whenever exact IDs, full match details, or fresh Playoff state are needed.',
+      '- Invoke write/sandbox tools ONLY when the user explicitly requests mutations or Playoff simulation actions; destructive or bulk writes will pause for user confirmation.',
+      '- If a request exceeds current permissions (e.g. non-Host requesting team ban, scout assignment, custom fields, or editing another scout’s record), explain the restriction clearly without fabricating execution.',
+      '- [STRICT PLAYOFF RULE] NEVER auto-pick alliances, auto-seed teams, or invent team numbers in playoff_set_alliance without explicit user-specified team numbers.'
+    ].join('\n')
+  }
+
+  if (isZh) {
+    return [
+      '【只读分析模式（Ask）】',
+      '仅可使用只读查询工具（get_event_overview / get_team_profile / search_records / get_schedule / get_playoff_state）按需检索赛事细节，严禁修改任何赛事数据或调用写入类工具。'
+    ].join('\n')
+  }
+  return [
+    '[READ-ONLY ANALYSIS MODE (Ask)]',
+    'Only read-only query tools (get_event_overview / get_team_profile / search_records / get_schedule / get_playoff_state) are enabled for on-demand lookup; never attempt data mutations.'
+  ].join('\n')
+}
+
+/**
+ * Builds the cache-stable static system prompt prefix (rules, persona, custom note, and tool policy).
+ * Contains zero mutable counts, entity dumps, or timestamps so Anthropic/OpenAI/Gemini prompt caching hits cleanly.
+ */
+export function buildStaticSystemPrefix(params: {
+  personaId?: string
+  profileSystemPrompt?: string
+  aiMode?: 'ask' | 'turbo'
+  isHost?: boolean
+  locale?: string
+}): string {
+  const base = assembleSystemPrompt({
+    personaId: params.personaId,
+    profileSystemPrompt: params.profileSystemPrompt,
+    locale: params.locale
+  })
+  const toolPolicy = buildStaticToolPolicySection({
+    aiMode: params.aiMode,
+    isHost: params.isHost,
+    locale: params.locale
+  })
+  return [base, toolPolicy].filter(s => Boolean(s && s.trim())).join('\n\n')
+}
+
+/**
+ * Formats the trailing dynamic event context snapshot (kept separate from the static prefix for caching).
+ */
+export function buildDynamicEventContext(params: {
+  dataContext?: string
+}): string {
+  return (params.dataContext || '').trim()
+}
+
 export const SLASH_COMMANDS: SlashCommandItem[] = [
   {
     command: '/pick',

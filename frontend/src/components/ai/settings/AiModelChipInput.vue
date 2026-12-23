@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
 import type { AiProtocol } from '@/types'
 import { isZhLocale } from '@/components/ai/constants'
 import { GEMINI_MODEL_TIERS } from '@/components/ai/presets'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { SPRING_CRISP } from '@/utils/motion'
 
 const props = defineProps<{
   modelValue: string
@@ -94,50 +98,59 @@ function onTriggerFetch() {
 
     <!-- Custom / Favorite Model Chips Pool -->
     <div v-if="customModels.length > 0" class="custom-model-chips">
-      <div
-        v-for="m in customModels"
-        :key="m"
-        class="model-chip"
-        :class="{ active: modelValue.trim() === m }"
-      >
-        <button type="button" class="model-chip-select" @click="emit('select-chip', m)">
-          {{ modelChipLabel(m) }}
-        </button>
-        <button
-          type="button"
-          class="model-chip-remove"
-          :title="t('ai.remove_custom_model')"
-          @click="emit('remove-chip', m)"
+      <MotionPresence>
+        <motion.div
+          v-for="m in customModels"
+          :key="m"
+          layout
+          :initial="{ opacity: 0, scale: 0.9 }"
+          :animate="{ opacity: 1, scale: 1 }"
+          :exit="{ opacity: 0, scale: 0.9 }"
+          :transition="SPRING_CRISP"
+          class="model-chip"
+          :class="{ active: modelValue.trim() === m }"
         >
-          ×
-        </button>
-      </div>
-    </div>
-
-    <!-- Live Fetched Models Popover List -->
-    <div v-if="showPicker && fetchedModels.length > 0" class="fetched-models-drawer">
-      <div class="fetched-header">
-        <input v-model="modelFilter" type="text" :placeholder="t('ai.filter_models_placeholder')" />
-        <button type="button" class="btn-close-picker" @click="emit('update:showPicker', false)">
-          <span class="material-icons">close</span>
-        </button>
-      </div>
-      <div class="fetched-list">
-        <div v-for="fm in filteredFetchedModels" :key="fm" class="fetched-row">
-          <button type="button" class="fetched-select" @click="emit('select-fetched', fm, false)">
-            {{ modelChipLabel(fm) }}
+          <button type="button" class="model-chip-select" @click="emit('select-chip', m)">
+            {{ modelChipLabel(m) }}
           </button>
           <button
             type="button"
-            class="fetched-pin"
-            :title="t('ai.pin_custom_model')"
-            @click="emit('select-fetched', fm, true)"
+            class="model-chip-remove"
+            :title="t('ai.remove_custom_model')"
+            @click="emit('remove-chip', m)"
           >
-            +
+            ×
+          </button>
+        </motion.div>
+      </MotionPresence>
+    </div>
+
+    <!-- Live Fetched Models Inline Collapse Drawer -->
+    <MotionCollapse :open="showPicker && fetchedModels.length > 0">
+      <div class="fetched-models-drawer" :style="{ transformOrigin: 'top center' }">
+        <div class="fetched-header">
+          <input v-model="modelFilter" type="text" :placeholder="t('ai.filter_models_placeholder')" />
+          <button type="button" class="btn-close-picker" @click="emit('update:showPicker', false)">
+            <span class="material-icons">close</span>
           </button>
         </div>
+        <div class="fetched-list">
+          <div v-for="fm in filteredFetchedModels" :key="fm" class="fetched-row">
+            <button type="button" class="fetched-select" @click="emit('select-fetched', fm, false)">
+              {{ modelChipLabel(fm) }}
+            </button>
+            <button
+              type="button"
+              class="fetched-pin"
+              :title="t('ai.pin_custom_model')"
+              @click="emit('select-fetched', fm, true)"
+            >
+              +
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
+    </MotionCollapse>
   </div>
 </template>
 
@@ -280,6 +293,7 @@ function onTriggerFetch() {
   background: var(--popover);
   margin-top: 4px;
   overflow: hidden;
+  transform-origin: top center;
 }
 
 .fetched-header {

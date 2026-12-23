@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, nextTick, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { SPRING_SNAPPY } from '@/utils/motion'
 import {
   getAccuracyPillClass,
   getCycleAccuracyText
@@ -53,18 +56,26 @@ defineExpose({
 
 <template>
   <div v-if="cycles.length > 0" class="cycles-history-wrapper">
+    <!-- Why: numeric pixel cap allows CSS max-height interpolation from 172px when expanding/collapsing cycles. -->
     <div
       ref="listRef"
       class="cycles-scroll-container cycle-history-list"
       :class="{ 'is-expanded': isExpanded, 'auto-cycle-list': props.phase === 'auto' }"
+      :style="{ maxHeight: isExpanded ? `${Math.max(cycles.length * 64 + 36, 240)}px` : '172px' }"
       @scroll="handleScroll"
     >
-      <div
-        v-for="(count, cIdx) in cycles"
-        :key="cIdx"
-        class="cycle-row-item cycle-history-item"
-        :class="{ 'is-active-row': cIdx === lastCycleIndex }"
-      >
+      <MotionPresence>
+        <motion.div
+          v-for="(count, cIdx) in cycles"
+          :key="cIdx"
+          layout="position"
+          :initial="{ opacity: 0, y: -8, scale: 0.97 }"
+          :animate="{ opacity: 1, y: 0, scale: 1 }"
+          :exit="{ opacity: 0, scale: 0.96 }"
+          :transition="SPRING_SNAPPY"
+          class="cycle-row-item cycle-history-item"
+          :class="{ 'is-active-row': cIdx === lastCycleIndex }"
+        >
         <div class="cycle-row-left">
           <span class="cycle-row-badge cycle-badge-index">{{ t('scouting.cycle_num', { num: cIdx + 1 }) }}</span>
           <span class="cycle-row-stat-text">
@@ -98,7 +109,8 @@ defineExpose({
             @click="emit('incrementCycle', cIdx)"
           >+</button>
         </div>
-      </div>
+        </motion.div>
+      </MotionPresence>
     </div>
   </div>
 
@@ -122,7 +134,6 @@ defineExpose({
   overflow-y: auto;
   padding-right: 4px;
   scroll-behavior: smooth;
-  transition: max-height var(--motion-duration-moderate) var(--motion-ease-out);
 }
 
 .cycles-scroll-container.auto-cycle-list {
@@ -130,7 +141,6 @@ defineExpose({
 }
 
 .cycles-scroll-container.is-expanded {
-  max-height: none;
   overflow-y: visible;
 }
 
@@ -225,7 +235,7 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .mini-counter-btn:not(:disabled):hover {

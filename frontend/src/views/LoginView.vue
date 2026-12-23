@@ -9,6 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { switchLanguage } from '@/i18n'
 import { isDesktopHost } from '@/services/photoStorage'
 import { useIsMobile } from '@/composables/useIsMobile'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
 import QrScannerModal from '@/components/common/QrScannerModal.vue'
 
 const router = useRouter()
@@ -205,8 +206,8 @@ async function handleLogin() {
           :disabled="submitted"
         />
 
-        <Transition name="field-expand">
-          <div v-if="isNewUser" class="expandable-field">
+        <MotionCollapse :open="Boolean(isNewUser)">
+          <div class="expandable-field">
             <label for="confirmPassword" style="margin-top: 16px;">{{ t('login.confirm_password') }}</label>
             <input
               id="confirmPassword"
@@ -217,7 +218,7 @@ async function handleLogin() {
               :disabled="submitted"
             />
           </div>
-        </Transition>
+        </MotionCollapse>
 
         <button type="submit" :disabled="!!(submitted || checkingUser || !username.trim() || !password.trim() || (isNewUser && !confirmPassword.trim()))">
           <span v-if="submitted || checkingUser" class="spinner"></span>
@@ -270,15 +271,22 @@ async function handleLogin() {
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
   width: auto;
   margin-top: 0;
 }
 
-.lang-btn:hover {
-  color: var(--foreground);
-  border-color: var(--primary);
-  background: var(--surface-elevated);
+@media (hover: hover) and (pointer: fine) {
+  .lang-btn:hover {
+    color: var(--foreground);
+    border-color: var(--primary);
+    background: var(--surface-elevated);
+  }
+}
+
+.lang-btn:active {
+  transform: scale(0.97);
 }
 
 .login-card {
@@ -291,7 +299,7 @@ async function handleLogin() {
   width: 100%;
   max-width: 420px;
   box-shadow: var(--shadow-3);
-  animation: login-card-enter var(--motion-duration-slow) var(--motion-ease-out) both;
+  animation: login-card-enter var(--motion-duration-slow) var(--motion-ease-bloom) both;
 }
 
 .invite-banner {
@@ -391,7 +399,7 @@ async function handleLogin() {
 @keyframes login-card-enter {
   0% {
     opacity: 0;
-    transform: translateY(28px) scale(0.95);
+    transform: translateY(20px) scale(0.96);
   }
   100% {
     opacity: 1;
@@ -399,30 +407,14 @@ async function handleLogin() {
   }
 }
 
-.field-expand-enter-active,
-.field-expand-leave-active {
-  transition: all var(--motion-duration-moderate) var(--motion-ease-out);
+.expandable-field {
   overflow: hidden;
-}
-
-.field-expand-enter-from,
-.field-expand-leave-to {
-  opacity: 0;
-  max-height: 0;
-  transform: translateY(-8px);
-}
-
-.field-expand-enter-to,
-.field-expand-leave-from {
-  opacity: 1;
-  max-height: 120px;
-  transform: translateY(0);
 }
 
 .logo-area {
   text-align: center;
   margin-bottom: 28px;
-  animation: tactical-stagger-rise var(--motion-duration-normal) var(--motion-ease-out) 80ms both;
+  animation: tactical-stagger-rise var(--motion-duration-normal) var(--motion-ease-bloom) 80ms both;
 }
 
 .login-brand-logo {
@@ -438,20 +430,20 @@ h1 {
   font-weight: 800;
   color: var(--g-50);
   margin: 0 0 4px;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .powered-by {
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: 12px;
   font-family: inherit;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   margin-top: 6px;
 }
 
 form {
-  animation: tactical-stagger-rise var(--motion-duration-normal) var(--motion-ease-out) 160ms both;
+  animation: tactical-stagger-rise var(--motion-duration-normal) var(--motion-ease-bloom) 160ms both;
 }
 
 label {
@@ -509,12 +501,15 @@ button[type="submit"] {
   gap: 8px;
 }
 
-button[type="submit"]:hover:not(:disabled) {
-  background: var(--s-300);
+@media (hover: hover) and (pointer: fine) {
+  button[type="submit"]:hover:not(:disabled) {
+    background: var(--s-300);
+  }
 }
 
 button[type="submit"]:active:not(:disabled) {
   background: var(--s-600);
+  transform: scale(0.97);
 }
 
 button[type="submit"]:disabled {

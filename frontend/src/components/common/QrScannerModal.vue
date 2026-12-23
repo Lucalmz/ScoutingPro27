@@ -4,6 +4,10 @@ import jsQR from 'jsqr'
 import { useToastStore } from '@/stores/toast'
 import { useI18n } from 'vue-i18n'
 import { hapticSuccess, hapticWarning, hapticLight } from '@/utils/haptics'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidModal from '@/components/common/LiquidModal.vue'
+import { BLUR_CROSSFADE } from '@/utils/motion'
 
 const props = defineProps<{
   modelValue: boolean
@@ -289,11 +293,18 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="modelValue" class="scanner-modal-backdrop" @click.self="close">
-      <div class="scanner-modal-dialog" role="dialog" aria-modal="true">
+  <LiquidModal
+    :open="modelValue"
+    size="large"
+    overlay-class="scanner-modal-backdrop"
+    card-class="scanner-modal-dialog"
+    max-width="400px"
+    :z-index="1000"
+    border-radius="18px"
+    @close="close"
+  >
         <!-- 头部 -->
-        <div class="scanner-header">
+        <div class="scanner-header" data-bloom-item>
           <div class="scanner-title-group">
             <span class="material-icons scanner-header-icon">qr_code_scanner</span>
             <h3>{{ t('qr_scanner.title') }}</h3>
@@ -316,38 +327,56 @@ onUnmounted(() => {
         </div>
 
         <!-- 取景器主体 -->
-        <div class="scanner-body">
-          <div v-if="hasCamera" class="viewfinder-container">
-            <video ref="videoRef" class="scanner-video" playsinline muted autoplay></video>
+        <div class="scanner-body" data-bloom-item>
+          <MotionPresence mode="popLayout">
+            <motion.div
+              v-if="hasCamera"
+              key="camera-view"
+              :initial="BLUR_CROSSFADE.initial"
+              :animate="BLUR_CROSSFADE.animate"
+              :exit="BLUR_CROSSFADE.exit"
+              :transition="BLUR_CROSSFADE.transition"
+              class="viewfinder-container"
+            >
+              <video ref="videoRef" class="scanner-video" playsinline muted autoplay></video>
 
-            <!-- 扫描框与激光线 -->
-            <div class="scanner-overlay-frame">
-              <div class="corner-border corner-tl"></div>
-              <div class="corner-border corner-tr"></div>
-              <div class="corner-border corner-bl"></div>
-              <div class="corner-border corner-br"></div>
-              <div class="laser-scan-line"></div>
-            </div>
+              <!-- 扫描框与激光线 -->
+              <div class="scanner-overlay-frame">
+                <div class="corner-border corner-tl"></div>
+                <div class="corner-border corner-tr"></div>
+                <div class="corner-border corner-bl"></div>
+                <div class="corner-border corner-br"></div>
+                <div class="laser-scan-line"></div>
+              </div>
 
-            <span class="scanner-instruction-pill">
-              {{ t('qr_scanner.hint') }}
-            </span>
-          </div>
+              <span class="scanner-instruction-pill">
+                {{ t('qr_scanner.hint') }}
+              </span>
+            </motion.div>
 
-          <!-- 摄像头权限被拒 / 不可用时的备选提示与相册上传 -->
-          <div v-else class="camera-denied-box">
-            <span class="material-icons error-camera-icon">videocam_off</span>
-            <h4>{{ t('qr_scanner.camera_unavailable_title') }}</h4>
-            <p>{{ cameraError }}</p>
-            <button type="button" class="btn-primary-album" @click="fileInputRef?.click()">
-              <span class="material-icons">photo_library</span>
-              <span>{{ t('qr_scanner.upload_photo') }}</span>
-            </button>
-          </div>
+            <!-- 摄像头权限被拒 / 不可用时的备选提示与相册上传 -->
+            <motion.div
+              v-else
+              key="camera-denied"
+              :initial="BLUR_CROSSFADE.initial"
+              :animate="BLUR_CROSSFADE.animate"
+              :exit="BLUR_CROSSFADE.exit"
+              :transition="BLUR_CROSSFADE.transition"
+              class="camera-denied-box"
+            >
+              <span class="material-icons error-camera-icon">videocam_off</span>
+              <h4>{{ t('qr_scanner.camera_unavailable_title') }}</h4>
+              <p>{{ cameraError }}</p>
+              <button type="button" class="btn-primary-album" @click="fileInputRef?.click()">
+                <span class="material-icons">photo_library</span>
+                <span>{{ t('qr_scanner.upload_photo') }}</span>
+              </button>
+            </motion.div>
+          </MotionPresence>
         </div>
 
         <!-- 底部相册图片选择 -->
-        <div class="scanner-footer">
+        <div class="scanner-footer" data-bloom-item>
           <input
             ref="fileInputRef"
             type="file"
@@ -360,9 +389,7 @@ onUnmounted(() => {
             <span>{{ t('qr_scanner.upload_photo') }}</span>
           </button>
         </div>
-      </div>
-    </div>
-  </Teleport>
+  </LiquidModal>
 </template>
 
 <style scoped>
@@ -388,19 +415,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   box-shadow: var(--shadow-3);
-  animation: scannerPop var(--motion-duration-moderate) var(--motion-ease-out);
   color: var(--foreground);
-}
-
-@keyframes scannerPop {
-  from {
-    opacity: 0;
-    transform: scale(0.92) translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
 }
 
 .scanner-header {
@@ -555,26 +570,28 @@ onUnmounted(() => {
   border-bottom-right-radius: 12px;
 }
 
-/* 激光扫描动画 */
+/* 激光扫描动画 (GPU transform-only) */
 .laser-scan-line {
   position: absolute;
+  top: 0;
   left: 4px;
   right: 4px;
   height: 2px;
   background: linear-gradient(90deg, transparent, var(--primary), transparent);
   animation: laserScan 2.4s var(--motion-ease-in-out) infinite alternate;
+  will-change: transform, opacity;
 }
 
 @keyframes laserScan {
   0% {
-    top: 8px;
+    transform: translate3d(0, 8px, 0);
     opacity: 0.3;
   }
   50% {
     opacity: 1;
   }
   100% {
-    top: calc(100% - 10px);
+    transform: translate3d(0, 210px, 0);
     opacity: 0.3;
   }
 }

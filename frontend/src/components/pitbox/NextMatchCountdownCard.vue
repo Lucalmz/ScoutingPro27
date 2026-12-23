@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePitBoxStore } from '@/stores/pitBox'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
 import { getCalibratedClockForEvent } from 'prometheus-sync/clock'
 import type { WhiteboardInitialMatch } from '@/components/whiteboard/useTacticalWhiteboard'
 import type { TimelineMatchEntry } from '@/utils/pitbox/nextMatchEngine'
@@ -230,34 +231,38 @@ function applyManualPace() {
           v-if="activeStats.rejectedOutliers.length > 0"
           type="button"
           class="btn-outlier-pill"
+          :aria-expanded="showOutlierDetails"
           data-testid="outlier-toggle-btn"
           @click="showOutlierDetails = !showOutlierDetails"
         >
           <span class="material-icons">filter_alt</span>
           <span>{{ t('pitbox.outliers_filtered_pill', { count: activeStats.rejectedOutliers.length }) }}</span>
+          <span class="material-icons chevron-mini" :class="{ rotated: showOutlierDetails }" aria-hidden="true">expand_more</span>
         </button>
       </div>
 
-      <div v-if="showOutlierDetails && activeStats.rejectedOutliers.length > 0" class="outlier-detail-list">
-        <div
-          v-for="item in activeStats.rejectedOutliers"
-          :key="`${item.fromKey}-${item.toKey}`"
-          class="outlier-detail-row"
-        >
-          {{
-            t('pitbox.outlier_item_desc', {
-              from: item.fromBadge,
-              to: item.toBadge,
-              actual: item.actualIntervalMin.toFixed(1),
-              sched: item.scheduledIntervalMin !== null ? item.scheduledIntervalMin.toFixed(1) : '--',
-              excess: item.excessMin.toFixed(1)
-            })
-          }}
+      <MotionCollapse :open="showOutlierDetails && activeStats.rejectedOutliers.length > 0">
+        <div class="outlier-detail-list">
+          <div
+            v-for="item in activeStats.rejectedOutliers"
+            :key="`${item.fromKey}-${item.toKey}`"
+            class="outlier-detail-row"
+          >
+            {{
+              t('pitbox.outlier_item_desc', {
+                from: item.fromBadge,
+                to: item.toBadge,
+                actual: item.actualIntervalMin.toFixed(1),
+                sched: item.scheduledIntervalMin !== null ? item.scheduledIntervalMin.toFixed(1) : '--',
+                excess: item.excessMin.toFixed(1)
+              })
+            }}
+          </div>
+          <div v-if="activeStats.naiveActualIntervalMin !== null" class="outlier-naive-note">
+            {{ t('pitbox.outlier_naive_note', { naive: activeStats.naiveActualIntervalMin.toFixed(1) }) }}
+          </div>
         </div>
-        <div v-if="activeStats.naiveActualIntervalMin !== null" class="outlier-naive-note">
-          {{ t('pitbox.outlier_naive_note', { naive: activeStats.naiveActualIntervalMin.toFixed(1) }) }}
-        </div>
-      </div>
+      </MotionCollapse>
     </div>
 
     <!-- Schedule Delay Calibration (CRDT Synced) -->
@@ -297,38 +302,42 @@ function applyManualPace() {
             v-if="teamUpcomingForecasts.length > 0"
             type="button"
             class="btn-forecast-toggle"
+            :aria-expanded="showForecastList"
             data-testid="forecast-toggle-btn"
             @click="showForecastList = !showForecastList"
           >
             <span class="material-icons">schedule</span>
             <span>{{ t('pitbox.upcoming_forecast_toggle', { count: teamUpcomingForecasts.length }) }}</span>
+            <span class="material-icons chevron-mini" :class="{ rotated: showForecastList }" aria-hidden="true">expand_more</span>
           </button>
         </div>
       </div>
 
-      <div v-if="showForecastList && teamUpcomingForecasts.length > 0" class="forecast-list-drawer" data-testid="upcoming-forecast-list">
-        <div v-for="entry in teamUpcomingForecasts" :key="entry.match.key" class="forecast-row">
-          <span class="forecast-badge" :class="entry.match.ourAlliance">{{ entry.match.badge }}</span>
-          <span class="forecast-sched">{{ t('pitbox.forecast_sched_time', { time: formatClockTime(entry.scheduledStartMs) }) }}</span>
-          <span class="forecast-arrow">→</span>
-          <span class="forecast-pred">{{ t('pitbox.forecast_pred_time', { time: formatClockTime(entry.predictedStartMs) }) }}</span>
-          <span
-            v-if="entry.delayMin !== null && entry.delayMin !== 0"
-            class="forecast-delta"
-            :class="{ late: entry.delayMin > 0, early: entry.delayMin < 0 }"
-          >
-            {{ entry.delayMin > 0 ? `+${entry.delayMin}m` : `${entry.delayMin}m` }}
-          </span>
+      <MotionCollapse :open="showForecastList && teamUpcomingForecasts.length > 0">
+        <div class="forecast-list-drawer" data-testid="upcoming-forecast-list">
+          <div v-for="entry in teamUpcomingForecasts" :key="entry.match.key" class="forecast-row">
+            <span class="forecast-badge" :class="entry.match.ourAlliance">{{ entry.match.badge }}</span>
+            <span class="forecast-sched">{{ t('pitbox.forecast_sched_time', { time: formatClockTime(entry.scheduledStartMs) }) }}</span>
+            <span class="forecast-arrow">→</span>
+            <span class="forecast-pred">{{ t('pitbox.forecast_pred_time', { time: formatClockTime(entry.predictedStartMs) }) }}</span>
+            <span
+              v-if="entry.delayMin !== null && entry.delayMin !== 0"
+              class="forecast-delta"
+              :class="{ late: entry.delayMin > 0, early: entry.delayMin < 0 }"
+            >
+              {{ entry.delayMin > 0 ? `+${entry.delayMin}m` : `${entry.delayMin}m` }}
+            </span>
+          </div>
+          <div v-if="activeStats?.projectedFinishMs" class="forecast-end-note">
+            {{
+              t('pitbox.forecast_level_end', {
+                level: activeStats.tournamentLevel,
+                time: formatClockTime(activeStats.projectedFinishMs)
+              })
+            }}
+          </div>
         </div>
-        <div v-if="activeStats?.projectedFinishMs" class="forecast-end-note">
-          {{
-            t('pitbox.forecast_level_end', {
-              level: activeStats.tournamentLevel,
-              time: formatClockTime(activeStats.projectedFinishMs)
-            })
-          }}
-        </div>
-      </div>
+      </MotionCollapse>
 
       <div class="delay-btn-row">
         <button type="button" class="btn-offset" @click="pitBoxStore.adjustDelayOffset(-5)">-5m</button>
@@ -342,30 +351,32 @@ function applyManualPace() {
       </div>
     </div>
 
-    <div v-if="showManualFallback" class="manual-fallback-drawer">
-      <div class="manual-row">
-        <label>{{ t('pitbox.manual_timer_min') }}</label>
-        <input v-model.number="manualMinutesInput" type="number" min="0" max="240" class="mini-num-input" />
-        <button type="button" class="btn-mini-ok" @click="pitBoxStore.setManualCountdownMinutes(manualMinutesInput)">
-          {{ t('pitbox.start_timer') }}
-        </button>
-        <button
-          v-if="pitBoxStore.opsState.manualTargetEpochMs > 0"
-          type="button"
-          class="btn-mini-ok"
-          @click="pitBoxStore.clearManualCountdown()"
-        >
-          {{ t('pitbox.clear') }}
-        </button>
+    <MotionCollapse :open="showManualFallback">
+      <div class="manual-fallback-drawer">
+        <div class="manual-row">
+          <label>{{ t('pitbox.manual_timer_min') }}</label>
+          <input v-model.number="manualMinutesInput" type="number" min="0" max="240" class="mini-num-input" />
+          <button type="button" class="btn-mini-ok" @click="pitBoxStore.setManualCountdownMinutes(manualMinutesInput)">
+            {{ t('pitbox.start_timer') }}
+          </button>
+          <button
+            v-if="pitBoxStore.opsState.manualTargetEpochMs > 0"
+            type="button"
+            class="btn-mini-ok"
+            @click="pitBoxStore.clearManualCountdown()"
+          >
+            {{ t('pitbox.clear') }}
+          </button>
+        </div>
+        <div class="manual-row">
+          <label>{{ t('pitbox.current_field_match') }}</label>
+          <input v-model.number="manualCurrMatchInput" type="number" min="0" max="999" class="mini-num-input" />
+          <label>{{ t('pitbox.avg_interval_min') }}</label>
+          <input v-model.number="manualIntervalInput" type="number" min="1" max="60" class="mini-num-input" />
+          <button type="button" class="btn-mini-ok" @click="applyManualPace">{{ t('pitbox.apply') }}</button>
+        </div>
       </div>
-      <div class="manual-row">
-        <label>{{ t('pitbox.current_field_match') }}</label>
-        <input v-model.number="manualCurrMatchInput" type="number" min="0" max="999" class="mini-num-input" />
-        <label>{{ t('pitbox.avg_interval_min') }}</label>
-        <input v-model.number="manualIntervalInput" type="number" min="1" max="60" class="mini-num-input" />
-        <button type="button" class="btn-mini-ok" @click="applyManualPace">{{ t('pitbox.apply') }}</button>
-      </div>
-    </div>
+    </MotionCollapse>
   </section>
 </template>
 
@@ -446,6 +457,12 @@ function applyManualPace() {
 @keyframes queuePulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.6; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phase-pill.phase-queueing {
+    animation: none;
+  }
 }
 
 .countdown-clock-row {
@@ -743,11 +760,20 @@ function applyManualPace() {
   color: var(--foreground);
   font-size: 11px;
   cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-outlier-pill .material-icons {
   font-size: 13px;
   color: var(--primary);
+}
+
+.chevron-mini {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.chevron-mini.rotated {
+  transform: rotate(180deg);
 }
 
 .outlier-detail-list {

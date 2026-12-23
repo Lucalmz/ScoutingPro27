@@ -3,7 +3,9 @@ import * as api from '@/services/api'
 import * as isMobileMod from '@/composables/useIsMobile'
 import * as identityStoreMod from '@/utils/identityStore'
 import { registerBeforeLogoutHook, useUserStore } from '@/stores/user'
+import { useEventStore } from '@/stores/events'
 import { useInboxStore } from '@/stores/inbox'
+import { flushAllCrdtToH2 } from 'prometheus-sync/crdt'
 import {
   configureSyncHostAdapters,
   type PartialSyncHostAdapters,
@@ -16,7 +18,9 @@ import {
 } from 'prometheus-sync/sync/namespaceConfig'
 import { setDiagnosticsAppName, setDiagnosticsEnabled } from 'prometheus-sync/utils/logger'
 import { ENABLE_DIAGNOSTICS } from '@/config/features'
+import { isDevLogCaptureActive } from '@/services/devLogClient'
 import { scoutingPhotoChannelPlugin } from './photoChannelPlugin'
+import { scoutingDevLogChannelPlugin } from './devLogChannelPlugin'
 import { CRDT_TABLES } from './crdtSchema'
 
 export const SCOUTING_NAMESPACE_CONFIG: SyncNamespaceConfig = createSyncNamespaceConfig('scoutingpro27')
@@ -43,7 +47,21 @@ export const SCOUTING_BLOCKED_SIGNALING_TYPES: readonly string[] = [
   'CUSTOM_FIELD_UPDATE',
   'REQUEST_CUSTOM_FIELDS_SYNC',
   'CRDT_SYNC_MSG',
-  'CRDT_SYNC_CHUNK'
+  'CRDT_SYNC_CHUNK',
+  'DEV_LOG_CONFIG',
+  'DEV_LOG_BATCH',
+  'DEV_LOG_ACK'
+]
+
+/**
+ * 静默控制台日志的 DataChannel 消息类型：
+ * 原因：DEV_LOG_BATCH 与 DEV_LOG_ACK 是手机端开发日志回传自身的停等协议帧；
+ * 若每帧都在两端打印 Sending/Received 日志，手机端的 devLogClient 会把这 2 条日志再次入库并每 250ms
+ * 触发新一轮上报，形成死循环。保留 DEV_LOG_CONFIG 打印便于排查启停状态。
+ */
+export const SCOUTING_SILENT_LOG_MESSAGE_TYPES: readonly string[] = [
+  'DEV_LOG_BATCH',
+  'DEV_LOG_ACK'
 ]
 
 function readScoutingStorageIdentity(): SyncIdentityInfo | null {
@@ -125,7 +143,28 @@ export function createScoutingSyncHostAdapters(): PartialSyncHostAdapters {
     },
     webrtc: {
       blockedSignalingTypes: SCOUTING_BLOCKED_SIGNALING_TYPES,
-      customMessageHandlers: [scoutingPhotoChannelPlugin]
+      customMessageHandlers: [scoutingPhotoChannelPlugin, scoutingDevLogChannelPlugin],
+      silentLogMessageTypes: SCOUTING_SILENT_LOG_MESSAGE_TYPES,
+      isInboundMessageAuthorized: ({ isHostMode, senderUserId, message }) => {
+        if (!isHostMode) return true
+        const msgType = typeof message.type === 'string' ? message.type : ''
+        if (msgType === 'CUSTOM_FIELD_UPDATE' || msgType === 'ASSIGNMENT_UPDATE') {
+          let hostId = ''
+          if (getActivePinia()) {
+            try {
+              const eventStore = useEventStore()
+              hostId = eventStore.currentEvent?.hostId || ''
+              if (!hostId && eventStore.isHost) {
+                hostId = useUserStore().userId || ''
+              }
+            } catch {}
+          }
+          // 为什么采用 fail-closed（未绑定 senderUserId 或无法确认 hostId 一律拒绝）：
+          // 防止握手竞态或未绑定身份的 Peer 在 Host 上注入配置变更并被广播给全场其他设备。
+          if (!senderUserId || !hostId || senderUserId !== hostId) return false
+        }
+        return true
+      }
     },
     crdt: {
       excludedDiffTables: [CRDT_TABLES.MEMBER_IDENTITIES]
@@ -134,8 +173,25 @@ export function createScoutingSyncHostAdapters(): PartialSyncHostAdapters {
 }
 
 export function installScoutingSyncRuntime(): void {
-  setDiagnosticsEnabled(ENABLE_DIAGNOSTICS)
+  setDiagnosticsEnabled(ENABLE_DIAGNOSTICS || isDevLogCaptureActive())
   setDiagnosticsAppName('ScoutingPro27')
   configureSyncNamespace(SCOUTING_NAMESPACE_CONFIG)
   configureSyncHostAdapters(createScoutingSyncHostAdapters())
+  if (typeof window !== 'undefined') {
+    // 为什么在 finally 中无条件打印 [SP27_SHUTDOWN_FLUSH_DONE]：
+    // Java 端 JCEF windowClosing 通过 CountDownLatch 等待该标记后再销毁 H2/Javalin；
+    // 即使某次刷盘请求抛错也必须释放闩锁，避免桌面端关闭时卡死。
+    ;(window as any).__sp27FlushAndDisconnect = async () => {
+      try {
+        ;(window as any).__rtcDisconnect?.()
+      } catch {}
+      try {
+        await flushAllCrdtToH2({ keepalive: false })
+      } catch (err) {
+        console.warn('[Shutdown] Failed to flush CRDT state to H2:', err)
+      } finally {
+        console.info('[SP27_SHUTDOWN_FLUSH_DONE]')
+      }
+    }
+  }
 }

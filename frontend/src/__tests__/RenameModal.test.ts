@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -431,5 +434,210 @@ describe('RenameModal.vue', () => {
       removeSpy.mockRestore()
       wrapper.unmount()
     }
+  })
+
+  it('runs small v-liquid-bloom on fallback open when VT is unavailable, and skips bloom during active user-profile VT', async () => {
+    const userStore = useUserStore()
+    userStore.user = { id: 'u1', username: 'Alice', token: 'tok' }
+
+    const animateCalls: Array<{ el: Element; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = function (_keyframes: any, options?: any) {
+      animateCalls.push({ el: this, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }
+
+    try {
+      // Fallback path (no startViewTransition)
+      delete docAny.startViewTransition
+      const { openProfileModal } = useUserProfileTransition()
+      const fallbackWrapper = track(mount(RenameModal, {
+        props: { visible: false }
+      }))
+
+      openProfileModal((val) => {
+        void fallbackWrapper.setProps({ visible: val })
+      })
+      await flushPromises()
+      await nextTick()
+
+      expect(animateCalls.some((c) => c.el.classList.contains('rename-modal') && c.options?.duration === 520)).toBe(true)
+      expect(fallbackWrapper.findAll('[data-bloom-item]')).toHaveLength(0)
+
+      // Active VT path must NOT clip card with v-liquid-bloom during snapshot capture
+      animateCalls.length = 0
+      resetProfileTransition()
+      let resolveVt!: () => void
+      docAny.startViewTransition = vi.fn((cb: () => Promise<void> | void) => {
+        void Promise.resolve(cb())
+        return {
+          ready: Promise.resolve(),
+          updateCallbackDone: Promise.resolve(),
+          finished: new Promise<void>((r) => { resolveVt = r })
+        }
+      })
+
+      const vtWrapper = track(mount(RenameModal, {
+        props: { visible: false }
+      }))
+      openProfileModal((val) => {
+        void vtWrapper.setProps({ visible: val })
+      })
+      await flushPromises()
+      await nextTick()
+
+      expect(animateCalls.some((c) => c.el.classList.contains('rename-modal'))).toBe(false)
+      resolveVt()
+      await flushPromises()
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
+  })
+
+  it('pairs trigger .username-text with .input-text-morph and animates panel smoothly without mid-flight stall on open and close', async () => {
+    const userStore = useUserStore()
+    userStore.user = { id: 'u1', username: 'Alice', token: 'tok' }
+
+    const triggerBtn = document.createElement('button')
+    triggerBtn.className = 'user-tag-btn user-profile-btn'
+    const triggerText = document.createElement('span')
+    triggerText.className = 'username-text'
+    triggerText.textContent = 'Alice'
+    triggerBtn.appendChild(triggerText)
+    document.body.appendChild(triggerBtn)
+
+    const makeRect = (left: number, top: number, width: number, height: number): DOMRect => ({
+      x: left,
+      y: top,
+      left,
+      top,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
+      toJSON: () => ({})
+    } as DOMRect)
+
+    const origGetRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect')
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement): DOMRect {
+        if (this === triggerBtn) return makeRect(1020, 14, 118, 34)
+        if (this.classList?.contains('rename-modal')) return makeRect(400, 160, 480, 380)
+        return makeRect(0, 0, 0, 0)
+      }
+    })
+
+    const rootAnimateCalls: Array<{ keyframes: Keyframe[]; options?: KeyframeAnimationOptions }> = []
+    const origRootAnimate = document.documentElement.animate
+    document.documentElement.animate = vi.fn((keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: KeyframeAnimationOptions) => {
+      rootAnimateCalls.push({
+        keyframes: Array.isArray(keyframes) ? keyframes : [],
+        options
+      })
+      return { cancel: vi.fn(), finished: Promise.resolve() } as unknown as Animation
+    }) as unknown as typeof document.documentElement.animate
+
+    const deferredVts: Array<{ resolve: () => void; triggerNamesBeforeCallback: { box: string; text: string } }> = []
+    let sawCloseTriggerTextName = false
+    docAny.startViewTransition = vi.fn((cb: () => Promise<void> | void) => {
+      const triggerNamesBeforeCallback = {
+        box: triggerBtn.style.viewTransitionName,
+        text: triggerText.style.viewTransitionName
+      }
+      const updateCallbackDone = Promise.resolve(cb()).then(() => {
+        if (document.documentElement.dataset.profilePhase === 'close' && triggerText.style.viewTransitionName === 'user-profile-text') {
+          sawCloseTriggerTextName = true
+        }
+      })
+      return {
+        ready: updateCallbackDone,
+        updateCallbackDone,
+        finished: new Promise<void>((resolve) => {
+          deferredVts.push({ resolve, triggerNamesBeforeCallback })
+        })
+      }
+    })
+
+    const { openProfileModal } = useUserProfileTransition()
+    const wrapper = track(mount(RenameModal, {
+      attachTo: document.body,
+      props: {
+        visible: false,
+        'onUpdate:visible': (val: boolean) => {
+          void wrapper.setProps({ visible: val })
+        }
+      }
+    }))
+
+    try {
+      openProfileModal((val) => {
+        void wrapper.setProps({ visible: val })
+      }, triggerBtn)
+
+      await flushPromises()
+      await nextTick()
+
+      // Before VT update callback clears trigger VT names, trigger pill + username text must own the OLD snapshot names
+      expect(deferredVts[0]!.triggerNamesBeforeCallback).toEqual({
+        box: 'user-profile-box',
+        text: 'user-profile-text'
+      })
+
+      // Open panel animation shapes bulge -> spherical 999px detached droplet -> cushion -> settled card under one continuous ease-out curve (no per-segment easing stall)
+      const openPanelAnim = rootAnimateCalls.find((c) => c.options?.pseudoElement === '::view-transition-group(user-profile-panel)')
+      expect(openPanelAnim).toBeDefined()
+      expect(openPanelAnim!.keyframes).toHaveLength(4)
+      expect(openPanelAnim!.keyframes[1]?.borderRadius).toBe('999px')
+      expect(openPanelAnim!.keyframes[1]?.width).toBe(openPanelAnim!.keyframes[1]?.height)
+      expect(openPanelAnim!.options?.duration).toBe(580)
+      expect(openPanelAnim!.options?.easing).toBe('cubic-bezier(0.16, 1, 0.3, 1)')
+      expect(openPanelAnim!.keyframes.every((f) => f.easing === undefined)).toBe(true)
+
+      const boxDeformAnim = rootAnimateCalls.find((c) => c.options?.pseudoElement === '::view-transition-old(user-profile-box)')
+      expect(boxDeformAnim).toBeDefined()
+
+      deferredVts[0]!.resolve()
+      await flushPromises()
+      await nextTick()
+
+      // Trigger close and verify return username flight + droplet contraction & fade
+      rootAnimateCalls.length = 0
+      await wrapper.find('button.btn-secondary').trigger('click')
+      await flushPromises()
+      await nextTick()
+
+      expect(sawCloseTriggerTextName).toBe(true)
+      const closePanelAnims = rootAnimateCalls.filter((c) => c.options?.pseudoElement === '::view-transition-group(user-profile-panel)')
+      expect(closePanelAnims).toHaveLength(2)
+      const geomAnim = closePanelAnims.find((c) => c.keyframes.some((f) => 'width' in f))
+      const fadeAnim = closePanelAnims.find((c) => c.keyframes.some((f) => 'opacity' in f))
+      expect(geomAnim).toBeDefined()
+      expect(geomAnim!.keyframes).toHaveLength(3)
+      expect(geomAnim!.keyframes[1]?.borderRadius).toBe('999px')
+      expect(geomAnim!.keyframes[1]?.width).toBe(geomAnim!.keyframes[1]?.height)
+      expect(geomAnim!.options?.duration).toBe(340)
+      expect(geomAnim!.options?.easing).toBe('cubic-bezier(0.22, 1, 0.36, 1)')
+      expect(fadeAnim).toBeDefined()
+      expect(fadeAnim!.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }])
+      expect(fadeAnim!.options?.duration).toBe(340)
+
+      deferredVts[1]!.resolve()
+      await flushPromises()
+    } finally {
+      document.documentElement.animate = origRootAnimate
+      if (origGetRect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', origGetRect)
+      else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
+      wrapper.unmount()
+      triggerBtn.remove()
+    }
+  })
+
+  it('keeps App.vue local VT isolation scoped away from user-profile trigger elements', () => {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url))
+    const appVueSource = fs.readFileSync(path.resolve(__dirname, '../App.vue'), 'utf8')
+    expect(appVueSource).toMatch(/html\[data-vt-scope='local'\]:not\(\[data-transition-type='user-profile'\]\)\s+\.event-view\s+\.username-text/)
+    expect(appVueSource).toMatch(/html\[data-vt-scope='local'\]:not\(\[data-transition-type='user-profile'\]\)\s+\.dashboard\s+\.username-text/)
   })
 })

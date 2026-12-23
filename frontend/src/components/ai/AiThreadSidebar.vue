@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, nextTick } from 'vue'
+import { computed, ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
 import { useConfirm } from '@/composables/useConfirm'
+import {
+  DRAWER_RIGHT,
+  EASE_LIQUID,
+  LIQUID_MS,
+  SPRING_GENTLE,
+  SPRING_LINEAR_SMOOTH,
+  SPRING_LIQUID,
+  isReducedMotionPreferred
+} from '@/utils/motion'
 import type { AiThreadSummary } from '@/types'
 
 const props = defineProps<{
@@ -28,6 +38,44 @@ const searchQuery = ref('')
 const renamingId = ref<string | null>(null)
 const renameDraft = ref('')
 const renameInputRef = ref<HTMLInputElement[] | null>(null)
+const sidebarAsideRef = ref<HTMLElement | { $el?: HTMLElement } | null>(null)
+let sidebarSurfaceAnim: Animation | null = null
+
+onMounted(() => {
+  if (props.docked || isReducedMotionPreferred()) return
+  const rawRef = sidebarAsideRef.value
+  const el = rawRef && '$el' in rawRef ? rawRef.$el : (rawRef as HTMLElement | null)
+  if (!el || typeof el.animate !== 'function') return
+  el.style.transformOrigin = 'left center'
+  el.style.willChange = 'transform, opacity'
+  const anim = el.animate(
+    [
+      { transform: 'translate3d(-18px, 0, 0) scaleX(0.975)', opacity: 0.85 },
+      { transform: 'translate3d(0px, 0, 0) scaleX(1)', opacity: 1 }
+    ],
+    {
+      duration: LIQUID_MS.sheet,
+      easing: SPRING_LINEAR_SMOOTH,
+      fill: 'none'
+    }
+  )
+  sidebarSurfaceAnim = anim
+  void Promise.resolve(anim?.finished)
+    .catch(() => {})
+    .finally(() => {
+      if (sidebarSurfaceAnim === anim) {
+        sidebarSurfaceAnim = null
+        el.style.removeProperty('will-change')
+      }
+    })
+})
+
+onUnmounted(() => {
+  if (sidebarSurfaceAnim) {
+    sidebarSurfaceAnim.cancel()
+    sidebarSurfaceAnim = null
+  }
+})
 
 const filteredThreads = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -72,7 +120,15 @@ async function confirmDelete(tr: AiThreadSummary) {
 </script>
 
 <template>
-  <aside class="thread-sidebar" :class="{ docked }">
+  <motion.aside
+    ref="sidebarAsideRef"
+    class="thread-sidebar"
+    :class="{ docked }"
+    :initial="docked ? { opacity: 0, x: -20, scale: 0.985 } : { opacity: 0, x: '-100%' }"
+    :animate="docked ? { opacity: 1, x: 0, scale: 1 } : { opacity: 1, x: 0 }"
+    :exit="docked ? { opacity: 0, x: -20, scale: 0.985, transition: { duration: 0.26, ease: EASE_LIQUID } } : { opacity: 0, x: '-100%', transition: { duration: 0.26, ease: EASE_LIQUID } }"
+    :transition="docked ? SPRING_GENTLE : DRAWER_RIGHT.transition"
+  >
     <div class="sidebar-top">
       <button type="button" class="btn-new-thread" @click="emit('create')">
         <span class="material-icons">add_comment</span>
@@ -92,51 +148,60 @@ async function confirmDelete(tr: AiThreadSummary) {
       />
     </div>
 
-    <div class="threads-scroll">
-      <div v-if="filteredThreads.length === 0" class="threads-empty">
-        {{ t('ai.no_threads_match') }}
-      </div>
-      <div
-        v-for="tr in filteredThreads"
-        :key="tr.id"
-        class="thread-row"
-        :class="{ active: tr.id === activeThreadId }"
-        @click="emit('select', tr.id)"
-      >
-        <div v-if="renamingId === tr.id" class="rename-row" @click.stop>
-          <input
-            ref="renameInputRef"
-            v-model="renameDraft"
-            type="text"
-            @keydown.enter.prevent="commitRename(tr.id)"
-            @keydown.esc="renamingId = null"
-            @blur="commitRename(tr.id)"
-          />
+    <LayoutGroup id="ai-thread-sidebar">
+      <div class="threads-scroll">
+        <div v-if="filteredThreads.length === 0" class="threads-empty">
+          {{ t('ai.no_threads_match') }}
         </div>
-        <template v-else>
-          <div class="thread-row-main">
-            <span v-if="tr.pinned" class="material-icons pin-indicator">push_pin</span>
-            <span v-if="streamingByThread[tr.id]" class="streaming-dot"></span>
-            <span class="thread-title">{{ tr.title }}</span>
-            <span class="thread-count">{{ tr.messageCount }}</span>
+        <div
+          v-for="tr in filteredThreads"
+          :key="tr.id"
+          class="thread-row"
+          :class="{ active: tr.id === activeThreadId }"
+          @click="emit('select', tr.id)"
+        >
+          <motion.span
+            v-if="tr.id === activeThreadId"
+            layout-id="ai-thread-active-pill"
+            :transition="SPRING_LIQUID"
+            class="thread-active-pill"
+            aria-hidden="true"
+          />
+          <div v-if="renamingId === tr.id" class="rename-row" @click.stop>
+            <input
+              ref="renameInputRef"
+              v-model="renameDraft"
+              type="text"
+              @keydown.enter.prevent="commitRename(tr.id)"
+              @keydown.esc="renamingId = null"
+              @blur="commitRename(tr.id)"
+            />
           </div>
-          <div v-if="tr.lastMessagePreview" class="thread-preview">
-            {{ tr.lastMessagePreview }}
-          </div>
-          <div class="thread-hover-actions" @click.stop>
-            <button type="button" class="btn-thr-act" @click="emit('togglePin', tr.id)" :title="tr.pinned ? t('ai.unpin_thread') : t('ai.pin_thread')">
-              <span class="material-icons">{{ tr.pinned ? 'keep_off' : 'push_pin' }}</span>
-            </button>
-            <button type="button" class="btn-thr-act" @click="startRename(tr)" :title="t('ai.rename_thread')">
-              <span class="material-icons">edit</span>
-            </button>
-            <button type="button" class="btn-thr-act danger" @click="confirmDelete(tr)" :title="t('ai.delete_thread')">
-              <span class="material-icons">delete_outline</span>
-            </button>
-          </div>
-        </template>
+          <template v-else>
+            <div class="thread-row-main">
+              <span v-if="tr.pinned" class="material-icons pin-indicator">push_pin</span>
+              <span v-if="streamingByThread[tr.id]" class="streaming-dot"></span>
+              <span class="thread-title">{{ tr.title }}</span>
+              <span class="thread-count">{{ tr.messageCount }}</span>
+            </div>
+            <div v-if="tr.lastMessagePreview" class="thread-preview">
+              {{ tr.lastMessagePreview }}
+            </div>
+            <div class="thread-hover-actions" @click.stop>
+              <button type="button" class="btn-thr-act" @click="emit('togglePin', tr.id)" :title="tr.pinned ? t('ai.unpin_thread') : t('ai.pin_thread')">
+                <span class="material-icons">{{ tr.pinned ? 'keep_off' : 'push_pin' }}</span>
+              </button>
+              <button type="button" class="btn-thr-act" @click="startRename(tr)" :title="t('ai.rename_thread')">
+                <span class="material-icons">edit</span>
+              </button>
+              <button type="button" class="btn-thr-act danger" @click="confirmDelete(tr)" :title="t('ai.delete_thread')">
+                <span class="material-icons">delete_outline</span>
+              </button>
+            </div>
+          </template>
+        </div>
       </div>
-    </div>
+    </LayoutGroup>
 
     <div class="sidebar-bottom">
       <button type="button" class="btn-export-md" @click="emit('exportActive')" :disabled="!activeThreadId">
@@ -144,7 +209,7 @@ async function confirmDelete(tr: AiThreadSummary) {
         <span>{{ t('ai.export_markdown') }}</span>
       </button>
     </div>
-  </aside>
+  </motion.aside>
 </template>
 
 <style scoped>
@@ -166,45 +231,6 @@ async function confirmDelete(tr: AiThreadSummary) {
   bottom: 0;
   z-index: 30;
   box-shadow: var(--shadow-2);
-}
-
-.thread-sidebar:not(.docked).ai-sidebar-slide-enter-active {
-  transition:
-    transform 260ms var(--motion-profile-ease-flight),
-    opacity 200ms var(--motion-ease-out);
-}
-
-.thread-sidebar:not(.docked).ai-sidebar-slide-leave-active {
-  transition:
-    transform 200ms var(--motion-profile-ease-exit),
-    opacity 160ms var(--motion-profile-ease-exit);
-}
-
-.thread-sidebar:not(.docked).ai-sidebar-slide-enter-from,
-.thread-sidebar:not(.docked).ai-sidebar-slide-leave-to {
-  transform: translate3d(-100%, 0, 0);
-  opacity: 0;
-}
-
-.thread-sidebar.docked.ai-sidebar-slide-enter-active {
-  overflow: hidden;
-  transition:
-    width 280ms var(--motion-profile-ease-flight),
-    opacity 220ms var(--motion-ease-out);
-}
-
-.thread-sidebar.docked.ai-sidebar-slide-leave-active {
-  overflow: hidden;
-  transition:
-    width 220ms var(--motion-profile-ease-exit),
-    opacity 160ms var(--motion-profile-ease-exit);
-}
-
-.thread-sidebar.docked.ai-sidebar-slide-enter-from,
-.thread-sidebar.docked.ai-sidebar-slide-leave-to {
-  width: 0;
-  opacity: 0;
-  border-right-color: transparent;
 }
 
 .sidebar-top {
@@ -295,6 +321,9 @@ async function confirmDelete(tr: AiThreadSummary) {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .thread-row:hover {
@@ -303,8 +332,24 @@ async function confirmDelete(tr: AiThreadSummary) {
 }
 
 .thread-row.active {
-  background: color-mix(in srgb, var(--status-ai-bg) 55%, var(--surface));
+  background: transparent;
   border-color: var(--status-ai-border);
+}
+
+.thread-active-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--status-ai-bg) 55%, var(--surface));
+  pointer-events: none;
+  z-index: 0;
+}
+
+.thread-row-main,
+.thread-preview,
+.rename-row {
+  position: relative;
+  z-index: 1;
 }
 
 .thread-row-main {
@@ -352,19 +397,29 @@ async function confirmDelete(tr: AiThreadSummary) {
 }
 
 .thread-hover-actions {
-  display: none;
+  display: inline-flex;
   gap: 2px;
   position: absolute;
   right: 6px;
   top: 6px;
+  z-index: 2;
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 1px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.thread-row:hover .thread-hover-actions {
-  display: inline-flex;
+.thread-row:hover .thread-hover-actions,
+.thread-row:focus-within .thread-hover-actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
 }
 
 .btn-thr-act {

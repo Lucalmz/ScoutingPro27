@@ -402,6 +402,9 @@ describe('CRDT Field-Level Merge, Star Sync, Chunking, HLC Guard & Persistence',
       })
       const store = createMergeableStore('persist-dev', () => clock.now(), 300)
 
+      let serverRevision = 5
+      const remoteServerStore = createMergeableStore('remote-srv', () => clock.now() + 10, 300)
+      let loadGate: Promise<void> | null = null
       let failNextSave = false
       let returnStaleNextSave = false
       const saveCalls: Array<{
@@ -411,13 +414,16 @@ describe('CRDT Field-Level Merge, Star Sync, Chunking, HLC Guard & Persistence',
       }> = []
 
       const transport: CrdtHttpTransport = {
-        loadState: vi.fn(async () => ({
-          exists: false,
-          eventId: 'evt-persist',
-          hostEpoch: 2,
-          snapshotRevision: 5,
-          snapshot: null
-        })),
+        loadState: vi.fn(async () => {
+          if (loadGate) await loadGate
+          return {
+            exists: serverRevision > 5,
+            eventId: 'evt-persist',
+            hostEpoch: 2,
+            snapshotRevision: serverRevision,
+            snapshot: serverRevision > 5 ? remoteServerStore.getMergeableContent() : null
+          }
+        }),
         saveState: vi.fn(async (_eventId, payload) => {
           saveCalls.push({
             hostEpoch: payload.hostEpoch,
@@ -434,9 +440,10 @@ describe('CRDT Field-Level Merge, Star Sync, Chunking, HLC Guard & Persistence',
               stale: true,
               eventId: 'evt-persist',
               hostEpoch: 2,
-              snapshotRevision: 12
+              snapshotRevision: serverRevision
             }
           }
+          serverRevision = Math.max(serverRevision, payload.snapshotRevision)
           return {
             saved: true,
             eventId: 'evt-persist',
@@ -495,18 +502,35 @@ describe('CRDT Field-Level Merge, Star Sync, Chunking, HLC Guard & Persistence',
       await ctrl.flushNow()
       expect(ctrl.getPendingDirtyRows()[CRDT_TABLES.PIT_RECORDS]).toEqual(['404'])
 
-      // 5. HTTP 409 stale response updates snapshotRevision to 12 and preserves dirtyRows
+      // 5. HTTP 409 stale response must NOT jump snapshotRevision before hydrating remote state.
+      // It rolls back optimistic +1 to 7, hydrates rev=12 (merging remote row 909), then retries at rev=13.
+      writePitRecordToCrdt(remoteServerStore, makePitRecord({ eventId: 'evt-persist', teamNumber: 909 }))
+      serverRevision = 12
+      let releaseHydrate!: () => void
+      loadGate = new Promise<void>((resolve) => {
+        releaseHydrate = resolve
+      })
       failNextSave = false
       returnStaleNextSave = true
       await ctrl.flushNow()
-      expect(ctrl.getSnapshotRevision()).toBe(12)
+      expect(ctrl.getSnapshotRevision()).toBe(7)
       expect(ctrl.getPendingDirtyRows()[CRDT_TABLES.PIT_RECORDS]).toEqual(['404'])
 
-      // Subsequent flush succeeds using rev=13
+      loadGate = null
+      releaseHydrate()
+      for (let i = 0; i < 10; i++) {
+        await Promise.resolve()
+      }
+      expect(ctrl.getSnapshotRevision()).toBe(12)
+      expect(store.hasRow(CRDT_TABLES.PIT_RECORDS, '909')).toBe(true)
+
+      // Subsequent flush succeeds using rev=13 with both local dirty row 404 and hydrated row 909 preserved
       const okRes = await ctrl.flushNow()
       expect(okRes?.saved).toBe(true)
       expect(okRes?.snapshotRevision).toBe(13)
       expect(ctrl.getPendingDirtyRows()).toEqual({})
+      expect(store.hasRow(CRDT_TABLES.PIT_RECORDS, '404')).toBe(true)
+      expect(store.hasRow(CRDT_TABLES.PIT_RECORDS, '909')).toBe(true)
 
       await ctrl.destroy()
     } finally {

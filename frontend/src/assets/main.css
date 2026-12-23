@@ -32,8 +32,8 @@
   --g-600: #39444E;
   --g-500: #4B5660;
   --g-400: #6E7A84;
-  --g-300: #97A2AB;
-  --g-200: #C3CBD1;
+  --g-300: #9FAAB3;
+  --g-200: #C7CFD5;
   --g-100: #E6EBEE;
   --g-50: #F6F8F9;
 
@@ -151,31 +151,55 @@
   --sar: env(safe-area-inset-right, 0px);
 
   /* Unified Motion Design Tokens */
-  --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --motion-ease-in: cubic-bezier(0.7, 0, 0.84, 0);
-  --motion-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --motion-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --motion-ease-spring: cubic-bezier(0.34, 1.25, 0.64, 1);
+  --motion-ease-liquid: cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-ease-liquid-lead: cubic-bezier(0.2, 0.9, 0.1, 1);
+  --motion-ease-bloom: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Why: Sampled damped-harmonic-oscillator curves (ζ=0.62 ~8.3% overshoot for structural
+     card FLIP/mode splits/modals; ζ=0.76 ~2.5% gentle overshoot for tab bar/panels/drawers)
+     give native spring feel in pure CSS/WAAPI without layout thrash or clip-path overshoot. */
+  --motion-ease-spring-card: linear(0, 0.0399, 0.1394, 0.2725, 0.4188, 0.5632, 0.6953, 0.8092, 0.9019, 0.9731, 1.0241, 1.0574, 1.0761, 1.0832, 1.0818, 1.0748, 1.0643, 1.0522, 1.04, 1.0286, 1.0186, 1.0103, 1.0038, 0.9991, 1);
+  --motion-ease-spring-smooth: linear(0, 0.0388, 0.1328, 0.2549, 0.3859, 0.5131, 0.6288, 0.7288, 0.8116, 0.8777, 0.9283, 0.9655, 0.9915, 1.0086, 1.0188, 1.0239, 1.0254, 1.0245, 1.0222, 1.0191, 1.0158, 1.0125, 1.0096, 1.007, 1);
 
-  --motion-duration-fast: 160ms;
+  --motion-duration-fast: 200ms;
   --motion-duration-moderate: 240ms;
-  --motion-duration-normal: 320ms;
-  --motion-duration-slow: 480ms;
+  --motion-duration-normal: 340ms;
+  --motion-duration-slow: 640ms;
 
-  /* Cross-page / shared-element travel (text, cards, sheets sliding between views).
-     Deliberately slower than the UI micro-motion tokens above. */
-  --motion-duration-page: 780ms;
-  --motion-duration-shared: 760ms;
-  --motion-duration-profile: 520ms;
-  --motion-ease-page: cubic-bezier(0.25, 0.8, 0.25, 1);
-  --motion-page-stagger: 100ms;
+  --motion-liquid-tab: 540ms;
+  --motion-liquid-split: 700ms;
+  --motion-liquid-modal: 700ms;
+  --motion-liquid-sheet: 640ms;
+  --motion-liquid-disclosure: 480ms;
+  --motion-liquid-disclosure-exit: 340ms;
+  --motion-liquid-exit: 340ms;
+
+  /* Shared Inbox-style Box Morph Tokens (shared by InboxWidget, LiquidMorphPopover, MotionCollapse) */
+  --motion-morph-duration: 480ms;
+  --motion-morph-exit-duration: 340ms;
+  --motion-morph-color-duration: 320ms;
+  --motion-morph-content-duration: 320ms;
+  --motion-morph-content-exit-duration: 200ms;
+  --motion-morph-content-delay: 120ms;
+  --motion-morph-ease: var(--motion-ease-bloom);
+
+  /* Cross-page / shared-element travel (text, cards, sheets sliding between views) */
+  --motion-duration-page: 620ms;
+  --motion-duration-shared: 660ms;
+  --motion-duration-profile: 580ms;
+  --motion-ease-page: cubic-bezier(0.32, 0.72, 0, 1);
+  --motion-page-stagger: 60ms;
 
   /* Edit Profile Modal asymmetric motion tokens */
-  --motion-profile-backdrop-in: 340ms;
-  --motion-profile-backdrop-out: 260ms;
-  --motion-profile-panel-in: 420ms;
-  --motion-profile-panel-out: 240ms;
-  --motion-profile-text-in: 520ms;
-  --motion-profile-text-out: 360ms;
+  --motion-profile-backdrop-in: 420ms;
+  --motion-profile-backdrop-out: 300ms;
+  --motion-profile-panel-in: 580ms;
+  --motion-profile-panel-out: 320ms;
+  --motion-profile-text-in: 620ms;
+  --motion-profile-text-out: 400ms;
   --motion-profile-pill-in: 240ms;
   --motion-profile-pill-out: 220ms;
   --motion-profile-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -210,15 +234,22 @@ h1, h2, h3, h4, h5, h6, .font-heading {
   letter-spacing: -0.01em;
 }
 
-/* Enforce Tabular Numbers for Telemetry, Scores, Rankings & Counters */
+/* Enforce Tabular Numbers for Telemetry, Scores, Rankings & Counters;
+   keep Orbitron (--font-numeric) for hero KPI readouts while table cells/lists stay crisp Manrope tabular-nums */
 table, th, td, input[type='number'], .tabular-nums, .score-cell, .rank-cell, .quant-val, .stat-value {
   font-variant-numeric: tabular-nums;
 }
 
-.font-numeric,
+table, th, td, .tabular-nums, .score-cell, .rank-cell {
+  font-family: var(--font-sans);
+}
+
 .score-cell,
-.rank-cell,
-.quant-val,
+.rank-cell {
+  font-weight: 600;
+}
+
+.font-numeric,
 .stat-value {
   font-family: var(--font-numeric);
 }
@@ -237,33 +268,32 @@ body {
 
 /* Ambient halo stage: smooth compositor-only opacity crossfade across Pit Wall default
    signal green/cyan and Scout Alliance red/blue glows behind all translucent panels.
-   body has isolation: isolate and background: transparent over html's #0B0E10 canvas,
-   so .ambient-halo-stage (z-index: -1) reliably renders above #0B0E10 and behind all views. */
+   Why: Do not animate ambient-halo-stage continuously at idle and omit permanent will-change
+   on full-viewport layers so idle frames stay at 0fps and inactive layers release VRAM. */
 .ambient-halo-stage {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   opacity: var(--halo-alpha);
-  will-change: opacity;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ambient-halo-stage {
-    animation: ambient-halo-breathe 10s ease-in-out infinite alternate;
-  }
 }
 
 .ambient-halo-layer {
   position: absolute;
   inset: 0;
   opacity: 0;
-  transition: opacity 520ms var(--motion-ease-out);
-  will-change: opacity;
+  visibility: hidden;
+  transition:
+    opacity 520ms var(--motion-ease-out),
+    visibility 0ms linear 520ms;
 }
 
 .ambient-halo-layer.active {
   opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 520ms var(--motion-ease-out),
+    visibility 0ms linear 0ms;
 }
 
 .ambient-halo-layer.is-default {
@@ -288,11 +318,6 @@ body {
     radial-gradient(ellipse 66% 50% at 50% 44%, rgba(79, 163, 255, 0.11) 0%, transparent 74%),
     radial-gradient(ellipse 48% 42% at 102% 98%, rgba(94, 211, 224, 0.12) 0%, transparent 72%),
     radial-gradient(ellipse 44% 40% at -4% 94%, rgba(47, 127, 234, 0.11) 0%, transparent 70%);
-}
-
-@keyframes ambient-halo-breathe {
-  from { opacity: 0.72; }
-  to { opacity: 1; }
 }
 
 /* Scrollbar styling */
@@ -389,7 +414,6 @@ select {
   background-position: right 14px center, right 9px center;
   background-size: 6px 6px, 6px 6px;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
-              box-shadow var(--motion-duration-fast) var(--motion-ease-out),
               background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -432,10 +456,48 @@ select optgroup {
   font-weight: 700;
 }
 
+/* Solid-Liquid Checkbox, Radio & Switch Thumb Baseline */
 input[type="checkbox"],
 input[type="radio"] {
   accent-color: var(--primary);
   cursor: pointer;
+  transition: transform 320ms var(--motion-ease-liquid);
+}
+
+input[type="checkbox"]:active:not(:disabled),
+input[type="radio"]:active:not(:disabled) {
+  transform: scaleX(1.25);
+}
+
+.toggle input[type="checkbox"]:active:not(:disabled),
+.switch-toggle input[type="checkbox"]:active:not(:disabled) {
+  transform: none;
+}
+
+.toggle input[type="checkbox"]::after,
+.switch-toggle .slider::before {
+  transition: transform 320ms var(--motion-ease-liquid),
+              background-color var(--motion-duration-moderate) var(--motion-ease-out);
+}
+
+.toggle input[type="checkbox"]:not(:checked):active:not(:disabled)::after {
+  transform-origin: left center;
+  transform: scaleX(1.25);
+}
+
+.toggle input[type="checkbox"]:checked:active:not(:disabled)::after {
+  transform-origin: right center;
+  transform: translateX(20px) scaleX(1.25);
+}
+
+.switch-toggle:active input:not(:checked) + .slider::before {
+  transform-origin: left center;
+  transform: scaleX(1.25);
+}
+
+.switch-toggle:active input:checked + .slider::before {
+  transform-origin: right center;
+  transform: translateX(18px) scaleX(1.25);
 }
 
 input[type='text'],
@@ -448,8 +510,7 @@ textarea {
   background-color: var(--input);
   border: 1px solid var(--border);
   border-radius: 8px;
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
-              box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+  transition: border-color 220ms var(--motion-ease-out);
 }
 
 input[type='text']:focus,
@@ -460,6 +521,38 @@ textarea:focus {
   border-color: var(--primary);
   outline: none;
   box-shadow: var(--focus-ring-sm);
+}
+
+/* Solid-Liquid Input Focus Ring Contraction (::after border ring on input wrappers) */
+.input-wrapper,
+.search-box,
+.po-slot-input-wrap,
+.number-input-wrap {
+  position: relative;
+}
+
+.input-wrapper::after,
+.search-box::after,
+.po-slot-input-wrap::after,
+.number-input-wrap::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 72%, transparent);
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+  transition: opacity 220ms var(--motion-ease-out),
+              transform 220ms var(--motion-ease-out);
+}
+
+.input-wrapper:focus-within::after,
+.search-box:focus-within::after,
+.po-slot-input-wrap:focus-within::after,
+.number-input-wrap:focus-within::after {
+  opacity: 1;
+  transform: scale(1);
 }
 
 /* Shared Tactical Pill & Topbar Buttons (Used across DashboardView, EventView, TeamDetailView) */
@@ -480,7 +573,8 @@ textarea:focus {
   white-space: nowrap;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .user-tag-btn:hover:not(:disabled),
@@ -490,30 +584,72 @@ textarea:focus {
   color: var(--g-50);
 }
 
-/* Micro-interactions & Active States */
-button, 
-.btn, 
-.btn-primary, 
-.event-card, 
-.inbox-btn, 
-.score-btn, 
+@media (hover: hover) and (pointer: fine) {
+  .user-tag-btn:hover:not(:disabled),
+  .topbar-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+.btn-back .material-icons,
+.btn-close .material-icons {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-back:hover:not(:disabled) .material-icons {
+    transform: translateX(-2px);
+  }
+  .btn-close:hover:not(:disabled) .material-icons {
+    transform: scale(1.08) rotate(90deg);
+  }
+}
+
+/* Micro-interactions & Solid-Liquid Button Baseline */
+button:not(.tab-btn):not(.nav-item-btn):not(.pad-action-btn):not(.po-seg-btn):not(.proto-tab-btn):not(.channel-pill-item),
+.btn,
+.btn-primary,
+.event-card,
+.inbox-btn,
+.score-btn,
 .clickable-item,
 .action-btn {
   transition: transform var(--motion-duration-fast) var(--motion-ease-out),
-              box-shadow var(--motion-duration-fast) var(--motion-ease-out),
-              background-color var(--motion-duration-fast) ease,
+              scale var(--motion-duration-fast) var(--motion-ease-out),
+              background-color var(--motion-duration-fast) var(--motion-ease-out),
               opacity var(--motion-duration-fast) ease;
 }
 
-button:active:not(:disabled), 
-.btn:active:not(:disabled), 
-.btn-primary:active:not(:disabled), 
-.event-card:active, 
-.inbox-btn:active, 
+@media (hover: hover) and (pointer: fine) {
+  button:where(:not(.tab-btn):not(.nav-item-btn):not(.pad-action-btn):not(.po-seg-btn):not(.proto-tab-btn):not(.channel-pill-item):hover:not(:disabled)) {
+    background-color: color-mix(in srgb, var(--g-800) 94%, #ffffff 6%);
+  }
+
+  .btn:where(:hover:not(:disabled)),
+  .btn-cancel:where(:hover:not(:disabled)) {
+    background-color: color-mix(in srgb, var(--g-800) 94%, #ffffff 6%);
+  }
+
+  .btn-primary:where(:hover:not(:disabled)),
+  .btn-confirm:where(:hover:not(:disabled)) {
+    background-color: color-mix(in srgb, var(--primary) 94%, #ffffff 6%);
+  }
+}
+
+/* Use individual CSS `scale` property so centered buttons using `transform: translateX/Y(-50%)` do not jump on press */
+button:not(.tab-btn):not(.nav-item-btn):not(.pad-action-btn):not(.po-seg-btn):not(.proto-tab-btn):not(.channel-pill-item):active:not(:disabled),
+.btn:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.event-card:active,
+.inbox-btn:active,
 .score-btn:active:not(:disabled),
 .clickable-item:active,
 .action-btn:active:not(:disabled) {
-  transform: scale(0.97) !important;
+  scale: 0.97;
+}
+
+.segmented-control button:active:not(:disabled) {
+  scale: 1;
 }
 
 /* ==========================================================================
@@ -545,7 +681,11 @@ button:active:not(:disabled),
 .modal-enter-active .offline-sync-modal,
 .modal-leave-active .offline-sync-modal,
 .modal-enter-active .sas-modal-card,
-.modal-leave-active .sas-modal-card {
+.modal-leave-active .sas-modal-card,
+.modal-enter-active .audit-modal,
+.modal-leave-active .audit-modal,
+.modal-enter-active .schedule-import-modal,
+.modal-leave-active .schedule-import-modal {
   transition: transform var(--motion-duration-normal) var(--motion-ease-out),
               opacity var(--motion-duration-normal) var(--motion-ease-out);
 }
@@ -559,19 +699,27 @@ button:active:not(:disabled),
 .modal-enter-from .offline-sync-modal,
 .modal-leave-to .offline-sync-modal,
 .modal-enter-from .sas-modal-card,
-.modal-leave-to .sas-modal-card {
+.modal-leave-to .sas-modal-card,
+.modal-enter-from .audit-modal,
+.modal-leave-to .audit-modal,
+.modal-enter-from .schedule-import-modal,
+.modal-leave-to .schedule-import-modal {
   opacity: 0;
   transform: scale(0.95) translateY(14px);
 }
 
 /* Universal Drawer Transitions */
-.drawer-enter-active,
-.drawer-leave-active {
+.drawer-enter-active {
   transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
 }
-.drawer-enter-active .team-drawer,
+.drawer-leave-active {
+  transition: opacity var(--motion-liquid-exit) var(--motion-ease-liquid);
+}
+.drawer-enter-active .team-drawer {
+  transition: transform var(--motion-liquid-sheet) var(--motion-ease-bloom);
+}
 .drawer-leave-active .team-drawer {
-  transition: transform var(--motion-duration-normal) var(--motion-ease-out);
+  transition: transform var(--motion-liquid-exit) var(--motion-ease-liquid);
 }
 .drawer-enter-from,
 .drawer-leave-to {
@@ -606,7 +754,8 @@ button:active:not(:disabled),
 /* Tag Badge Transitions */
 .tag-badge-enter-active,
 .tag-badge-leave-active {
-  transition: all var(--motion-duration-moderate) var(--motion-ease-out);
+  transition: transform var(--motion-duration-moderate) var(--motion-ease-out),
+              opacity var(--motion-duration-moderate) var(--motion-ease-out);
 }
 .tag-badge-leave-active {
   position: absolute;
@@ -647,6 +796,21 @@ html[data-transition-type='user-profile']::view-transition-new(page-view) {
   z-index: 10001;
   animation: none !important;
   overflow: visible;
+}
+
+html[data-transition-type='user-profile'][data-profile-liquid='true']::view-transition-group(user-profile-panel) {
+  overflow: clip;
+  background: var(--popover);
+  box-shadow: var(--shadow-3);
+}
+
+html[data-transition-type='user-profile'][data-profile-liquid='true']::view-transition-old(user-profile-panel),
+html[data-transition-type='user-profile'][data-profile-liquid='true']::view-transition-new(user-profile-panel) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  mix-blend-mode: normal;
 }
 
 ::view-transition-group(user-profile-text) {
@@ -741,7 +905,11 @@ html[data-transition-type='user-profile']::view-transition-new(page-view) {
     animation: profile-backdrop-in var(--motion-profile-backdrop-in) var(--motion-profile-ease-out) both;
   }
 
-  html[data-transition-type='user-profile'][data-profile-phase='open']::view-transition-new(user-profile-panel) {
+  html[data-transition-type='user-profile'][data-profile-phase='open'][data-profile-liquid='true']::view-transition-new(user-profile-panel) {
+    animation: profile-backdrop-in var(--motion-profile-panel-in) var(--motion-profile-ease-out) both;
+  }
+
+  html[data-transition-type='user-profile'][data-profile-phase='open']:not([data-profile-liquid='true'])::view-transition-new(user-profile-panel) {
     animation: profile-panel-in var(--motion-profile-panel-in) var(--motion-profile-ease-out) both;
     transform-origin: 50% 24%;
   }
@@ -757,7 +925,11 @@ html[data-transition-type='user-profile']::view-transition-new(page-view) {
     animation-timing-function: var(--motion-profile-ease-flight);
   }
 
-  html[data-transition-type='user-profile'][data-profile-phase='close']::view-transition-old(user-profile-panel) {
+  html[data-transition-type='user-profile'][data-profile-phase='close'][data-profile-liquid='true']::view-transition-old(user-profile-panel) {
+    animation: profile-backdrop-out var(--motion-profile-panel-out) var(--motion-profile-ease-exit) both;
+  }
+
+  html[data-transition-type='user-profile'][data-profile-phase='close']:not([data-profile-liquid='true'])::view-transition-old(user-profile-panel) {
     animation: profile-panel-out var(--motion-profile-panel-out) var(--motion-profile-ease-exit) both;
     transform-origin: 50% 24%;
   }
@@ -775,8 +947,39 @@ html[data-transition-type='user-profile']::view-transition-new(page-view) {
   }
 }
 
+/* Solid-Liquid Loading State Breathing (replaces glass shimmer sweep) */
+@keyframes liquid-loading-breathe {
+  0% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.loading-msg,
+.loading-placeholder,
+.skeleton-block {
+  animation: liquid-loading-breathe 1.2s var(--motion-ease-liquid) infinite alternate;
+}
+
 /* Accessibility: Respect user motion preferences */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-liquid-tab: 200ms;
+    --motion-liquid-modal: 200ms;
+    --motion-liquid-sheet: 200ms;
+    --motion-liquid-disclosure: 200ms;
+    --motion-liquid-disclosure-exit: 200ms;
+    --motion-liquid-exit: 200ms;
+    --motion-morph-duration: 200ms;
+    --motion-morph-exit-duration: 200ms;
+    --motion-morph-color-duration: 200ms;
+    --motion-morph-content-duration: 200ms;
+    --motion-morph-content-exit-duration: 200ms;
+    --motion-morph-content-delay: 0ms;
+  }
+
   *,
   *::before,
   *::after {

@@ -1,5 +1,6 @@
 package com.bear27570.app.routes;
 
+import com.bear27570.app.db.AppConfig;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -26,6 +27,7 @@ class SystemRoutesTest {
 
     @AfterEach
     void tearDown() {
+        AppConfig.clearEnvironmentOverride();
         if (prevSkipFirewallCheck == null) {
             System.clearProperty("SKIP_FIREWALL_CHECK");
         } else {
@@ -118,6 +120,55 @@ class SystemRoutesTest {
                     .findFirst()
                     .orElse("");
             assertThat(matchingLine).contains(marker + "_line1\\n[2099-01-01] [FORGED] injected");
+
+            // Batch upload in DEV writes each entry on its own sanitized line
+            String batchMarker = "BATCH_" + System.nanoTime();
+            String batchPayload = new Gson().toJson(java.util.Map.of(
+                    "source", "ScouterA[dev]",
+                    "entries", java.util.List.of(
+                            batchMarker + "_first",
+                            batchMarker + "_second\r\n[FORGED] line"
+                    )
+            ));
+            var okBatch = client.post("/api/system/log-batch", batchPayload);
+            assertThat(okBatch.code()).isEqualTo(200);
+            JsonObject batchResp = JsonParser.parseString(okBatch.body().string()).getAsJsonObject();
+            assertThat(batchResp.get("success").getAsBoolean()).isTrue();
+            assertThat(batchResp.get("written").getAsInt()).isEqualTo(2);
+
+            String updatedLog = java.nio.file.Files.readString(logFile.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(updatedLog.lines().anyMatch(l ->
+                    l.contains("[MobilePWA-ScouterA(dev)]") && l.contains(batchMarker + "_first"))).isTrue();
+            assertThat(updatedLog.lines().anyMatch(l ->
+                    l.contains("[MobilePWA-ScouterA(dev)]") && l.contains(batchMarker + "_second\\n[FORGED] line"))).isTrue();
+
+            // Invalid / oversized batch rejected with 400
+            assertThat(client.post("/api/system/log-batch", "not-json").code()).isEqualTo(400);
+            assertThat(client.post("/api/system/log-batch", "{\"entries\":\"bad\"}").code()).isEqualTo(400);
+        });
+    }
+
+    @Test
+    void testRemoteLoggingStrictlyDisabledInPackagedProdEnvironment() {
+        JavalinTest.test(app, (server, client) -> {
+            AppConfig.setEnvironmentOverride(AppConfig.Environment.DEV);
+            var devInfo = client.get("/api/system/network-info");
+            assertThat(devInfo.code()).isEqualTo(200);
+            JsonObject devJson = JsonParser.parseString(devInfo.body().string()).getAsJsonObject();
+            assertThat(devJson.get("devLogEnabled").getAsBoolean()).isTrue();
+
+            AppConfig.setEnvironmentOverride(AppConfig.Environment.PROD);
+            var prodInfo = client.get("/api/system/network-info");
+            assertThat(prodInfo.code()).isEqualTo(200);
+            JsonObject prodJson = JsonParser.parseString(prodInfo.body().string()).getAsJsonObject();
+            assertThat(prodJson.get("devLogEnabled").getAsBoolean()).isFalse();
+
+            String marker = "PROD_BLOCKED_" + System.nanoTime();
+            var logRes = client.post("/api/system/log", marker);
+            assertThat(logRes.code()).isEqualTo(404);
+
+            var batchRes = client.post("/api/system/log-batch", "{\"source\":\"mob\",\"entries\":[\"" + marker + "\"]}");
+            assertThat(batchRes.code()).isEqualTo(404);
         });
     }
 }

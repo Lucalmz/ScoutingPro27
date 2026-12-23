@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, onActivated, onDeactivated, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
+import { SPRING_SNAPPY, isReducedMotionPreferred } from '@/utils/motion'
 import type { ScoutingEvent, StationType, MatchScheduleItem, ScoutAssignment } from '@/types'
 import { useScheduleStore } from '@/stores/schedule'
 import { useRecordStore } from '@/stores/records'
@@ -24,6 +28,8 @@ import { useConfirm } from '@/composables/useConfirm'
 import { getKnownScouts } from '@/services/scoutStorage'
 import { getCalibratedClockForEvent } from 'prometheus-sync/clock'
 import { predictEventSchedule, type PredictedMatchTiming } from '@/utils/pitbox/schedulePredictor'
+
+defineOptions({ name: 'ScheduleManager' })
 
 const props = defineProps<{
   event: ScoutingEvent | null
@@ -106,7 +112,7 @@ let dragStartSeries = 0
 function onRowMouseDown(matchNumber: number, e: MouseEvent, tournamentLevel?: string, series = 0) {
   if (!props.isHost) return
   const target = e.target as HTMLElement
-  if (target.closest('select') || target.closest('button') || target.closest('input')) {
+  if (target.closest('select, .liquid-select, [role="listbox"], button, input')) {
     return
   }
   if (e.button !== 0) return // 仅左键
@@ -166,7 +172,7 @@ function onWindowMouseUp() {
 function onRowClick(matchNumber: number, e: MouseEvent, tournamentLevel?: string, series = 0) {
   if (!props.isHost) return
   const target = e.target as HTMLElement
-  if (target.closest('select') || target.closest('button') || target.closest('input')) {
+  if (target.closest('select, .liquid-select, [role="listbox"], button, input')) {
     return
   }
   if (dragMoved) return
@@ -196,6 +202,20 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('mouseup', onWindowMouseUp)
+  if (paceClockTimer) {
+    clearInterval(paceClockTimer)
+    paceClockTimer = null
+  }
+})
+
+onActivated(() => {
+  refreshPaceClock()
+  if (!paceClockTimer) {
+    paceClockTimer = setInterval(refreshPaceClock, 15_000)
+  }
+})
+
+onDeactivated(() => {
   if (paceClockTimer) {
     clearInterval(paceClockTimer)
     paceClockTimer = null
@@ -394,11 +414,27 @@ function getOfficialScore(matchNumber: number, tournamentLevel?: string, series 
   return null
 }
 
+const bulkStationOptions = computed<LiquidSelectOption[]>(() => [
+  { value: 'all', label: t('schedule.target_all_stations') },
+  { value: 'red1', label: t('schedule.col_red1') },
+  { value: 'red2', label: t('schedule.col_red2') },
+  { value: 'blue1', label: t('schedule.col_blue1') },
+  { value: 'blue2', label: t('schedule.col_blue2') }
+])
+
+const scoutSelectOptions = computed<LiquidSelectOption[]>(() => [
+  { value: '', label: t('schedule.unassigned') },
+  ...availableScouts.value.map((s) => ({
+    value: s.id,
+    label: `${s.name} (${s.isOnline ? t('event.status_online') : t('event.status_offline')})`,
+    dotStatus: (s.isOnline ? 'online' : 'offline') as 'online' | 'offline'
+  }))
+])
+
 // 单工位排班选择（永远支持留空）
-function handleStationScoutChange(sched: MatchScheduleItem, station: StationType, e: Event) {
+function handleStationScoutChange(sched: MatchScheduleItem, station: StationType, value: string | number) {
   if (!props.event?.id) return
-  const select = e.target as HTMLSelectElement
-  const scoutId = select.value || null
+  const scoutId = String(value ?? '') || null
   const scout = availableScouts.value.find((s) => s.id === scoutId)
   const scoutName = scout ? scout.name : null
 
@@ -476,7 +512,7 @@ function onListLeave() {
 }
 
 const highlightStyle = computed(() => ({
-  top: `${highlightTop.value}px`,
+  transform: `translate3d(0, ${highlightTop.value}px, 0)`,
   height: `${highlightHeight.value}px`,
   opacity: highlightVisible.value ? 1 : 0
 }))
@@ -487,28 +523,36 @@ watch([searchQuery, filterMode], () => {
 
 // Staggered Entrance Handlers
 function beforeEnter(el: Element) {
+  if (isReducedMotionPreferred()) return
   const htmlEl = el as HTMLElement
   htmlEl.style.opacity = '0'
-  htmlEl.style.transform = 'translateY(20px)'
+  htmlEl.style.transform = 'translateY(14px)'
 }
 
 function enter(el: Element, done: () => void) {
   const htmlEl = el as HTMLElement
+  if (isReducedMotionPreferred()) {
+    htmlEl.style.removeProperty('opacity')
+    htmlEl.style.removeProperty('transform')
+    done()
+    return
+  }
   const index = parseInt(htmlEl.dataset.index || '0', 10)
-  const delay = Math.min(index, 10) * 40
+  const delay = Math.min(index, 7) * 35
 
   requestAnimationFrame(() => {
     setTimeout(() => {
-      htmlEl.style.setProperty('transition', 'all var(--motion-duration-normal) var(--motion-ease-out)', 'important')
+      htmlEl.style.transition = 'opacity var(--motion-duration-normal) var(--motion-ease-out), transform var(--motion-duration-normal) var(--motion-ease-out)'
       htmlEl.style.opacity = '1'
       htmlEl.style.transform = 'translateY(0)'
 
       setTimeout(() => {
         htmlEl.style.removeProperty('transition')
         htmlEl.style.removeProperty('opacity')
+        // Clear transform after enter so sticky table cells never remain trapped in a transformed stacking context
         htmlEl.style.removeProperty('transform')
         done()
-      }, 360)
+      }, 320)
     }, delay)
   })
 }
@@ -530,41 +574,80 @@ function enter(el: Element, done: () => void) {
           />
         </div>
 
-        <div class="filter-pills">
-          <button
-            class="pill-btn"
-            :class="{ active: filterMode === 'all' }"
-            @click="filterMode = 'all'"
-          >
-            {{ t('schedule.filter_all') }} ({{ scheduleStore.schedules.length }})
-          </button>
-          <button
-            class="pill-btn"
-            :class="{ active: filterMode === 'mine' }"
-            @click="filterMode = 'mine'"
-          >
-            <span class="material-icons pill-icon">person</span>
-            {{ t('schedule.filter_mine') }} ({{ scheduleStore.myAssignments(userStore.userId).length }})
-          </button>
-          <button
-            class="pill-btn"
-            :class="{ active: filterMode === 'pending' }"
-            @click="filterMode = 'pending'"
-          >
-            <span class="material-icons pill-icon">pending_actions</span>
-            {{ t('schedule.filter_pending') }}
-          </button>
-          <button
-            v-if="recordStore.matchDiscrepancies.some((d) => d.hasWarning)"
-            class="pill-btn warning-pill"
-            :class="{ active: filterMode === 'discrepancy' }"
-            @click="filterMode = filterMode === 'discrepancy' ? 'all' : 'discrepancy'"
-            :title="t('schedule.filter_discrepancy_title')"
-          >
-            <span class="material-icons pill-icon text-warning">warning</span>
-            {{ t('schedule.filter_discrepancy') }} ({{ recordStore.matchDiscrepancies.filter((d) => d.hasWarning).length }})
-          </button>
-        </div>
+        <!-- Why: LayoutGroup scopes the shared layout-id pill glide; text stays inside a z-index:1 span so .filter-pills .pill-btn selectors and .text() stay unchanged -->
+        <LayoutGroup id="schedule-filter-pills">
+          <div class="filter-pills">
+            <button
+              class="pill-btn"
+              :class="{ active: filterMode === 'all' }"
+              @click="filterMode = 'all'"
+            >
+              <motion.span
+                v-if="filterMode === 'all'"
+                layout-id="schedule-filter-pill"
+                :transition="SPRING_SNAPPY"
+                class="pill-active-bg"
+                aria-hidden="true"
+              />
+              <span class="pill-btn-content">
+                {{ t('schedule.filter_all') }} ({{ scheduleStore.schedules.length }})
+              </span>
+            </button>
+            <button
+              class="pill-btn"
+              :class="{ active: filterMode === 'mine' }"
+              @click="filterMode = 'mine'"
+            >
+              <motion.span
+                v-if="filterMode === 'mine'"
+                layout-id="schedule-filter-pill"
+                :transition="SPRING_SNAPPY"
+                class="pill-active-bg"
+                aria-hidden="true"
+              />
+              <span class="pill-btn-content">
+                <span class="material-icons pill-icon">person</span>
+                {{ t('schedule.filter_mine') }} ({{ scheduleStore.myAssignments(userStore.userId).length }})
+              </span>
+            </button>
+            <button
+              class="pill-btn"
+              :class="{ active: filterMode === 'pending' }"
+              @click="filterMode = 'pending'"
+            >
+              <motion.span
+                v-if="filterMode === 'pending'"
+                layout-id="schedule-filter-pill"
+                :transition="SPRING_SNAPPY"
+                class="pill-active-bg"
+                aria-hidden="true"
+              />
+              <span class="pill-btn-content">
+                <span class="material-icons pill-icon">pending_actions</span>
+                {{ t('schedule.filter_pending') }}
+              </span>
+            </button>
+            <button
+              v-if="recordStore.matchDiscrepancies.some((d) => d.hasWarning)"
+              class="pill-btn warning-pill"
+              :class="{ active: filterMode === 'discrepancy' }"
+              @click="filterMode = filterMode === 'discrepancy' ? 'all' : 'discrepancy'"
+              :title="t('schedule.filter_discrepancy_title')"
+            >
+              <motion.span
+                v-if="filterMode === 'discrepancy'"
+                layout-id="schedule-filter-pill"
+                :transition="SPRING_SNAPPY"
+                class="pill-active-bg is-warning"
+                aria-hidden="true"
+              />
+              <span class="pill-btn-content">
+                <span class="material-icons pill-icon text-warning">warning</span>
+                {{ t('schedule.filter_discrepancy') }} ({{ recordStore.matchDiscrepancies.filter((d) => d.hasWarning).length }})
+              </span>
+            </button>
+          </div>
+        </LayoutGroup>
       </div>
 
       <div class="toolbar-right">
@@ -598,8 +681,8 @@ function enter(el: Element, done: () => void) {
     </div>
 
     <!-- 划选操作浮动栏 (Bulk Action Bar) -->
-    <Transition name="slide-down">
-      <div v-if="isHost && scheduleStore.selectedCount > 0" class="bulk-action-bar">
+    <MotionCollapse :open="isHost && scheduleStore.selectedCount > 0">
+      <div class="bulk-action-bar">
         <div class="bulk-info">
           <span class="material-icons check-icon">check_circle</span>
           <span class="selected-text">{{ t('schedule.selected_count', { count: scheduleStore.selectedCount }) }}</span>
@@ -609,13 +692,14 @@ function enter(el: Element, done: () => void) {
           <!-- 工位目标选择 -->
           <div class="station-target-group">
             <span class="target-label">{{ t('schedule.bulk_target_label') }}:</span>
-            <select v-model="bulkStationTarget" class="bulk-select">
-              <option value="all">{{ t('schedule.target_all_stations') }}</option>
-              <option value="red1">{{ t('schedule.col_red1') }}</option>
-              <option value="red2">{{ t('schedule.col_red2') }}</option>
-              <option value="blue1">{{ t('schedule.col_blue1') }}</option>
-              <option value="blue2">{{ t('schedule.col_blue2') }}</option>
-            </select>
+            <LiquidSelect
+              v-model="bulkStationTarget"
+              :options="bulkStationOptions"
+              size="xs"
+              class="bulk-select"
+              data-testid="bulk-station-select"
+              :aria-label="t('schedule.bulk_target_label')"
+            />
           </div>
 
           <!-- 快速指定 Scout 按钮列表 -->
@@ -647,83 +731,93 @@ function enter(el: Element, done: () => void) {
           </div>
         </div>
       </div>
-    </Transition>
+    </MotionCollapse>
 
     <!-- 自动赛程延误探测与效率预估条 -->
-    <div v-if="showPaceBanner && activePaceStats" class="schedule-pace-banner" data-testid="schedule-pace-banner">
-      <div class="pace-banner-main">
-        <span class="material-icons pace-banner-icon">schedule</span>
-        <span
-          v-if="activePaceStats.currentDelayMin !== null"
-          class="pace-status-badge"
-          :class="{
-            late: activePaceStats.currentDelayMin > 0,
-            early: activePaceStats.currentDelayMin < 0,
-            ontime: activePaceStats.currentDelayMin === 0
-          }"
-        >
-          {{
-            activePaceStats.currentDelayMin > 0
-              ? t('schedule.pace_delay_late', { min: activePaceStats.currentDelayMin })
-              : activePaceStats.currentDelayMin < 0
-                ? t('schedule.pace_delay_early', { min: activePaceStats.currentDelayMin })
-                : t('schedule.pace_on_time')
-          }}
-        </span>
-        <span v-else class="pace-status-badge ontime">
-          {{ t('schedule.pace_on_time') }}
-        </span>
-
-        <span v-if="activePaceStats.efficiencyPct !== null" class="pace-metric-item">
-          <strong>{{ t('schedule.pace_efficiency', { pct: activePaceStats.efficiencyPct }) }}</strong>
-          <template v-if="activePaceStats.robustActualIntervalMin !== null && activePaceStats.scheduledIntervalMin !== null">
-            · {{
-              t('schedule.pace_interval_cmp', {
-                actual: activePaceStats.robustActualIntervalMin.toFixed(1),
-                sched: activePaceStats.scheduledIntervalMin.toFixed(1)
-              })
+    <MotionCollapse :open="Boolean(showPaceBanner && activePaceStats)">
+      <div
+        v-if="activePaceStats"
+        class="schedule-pace-banner"
+        data-testid="schedule-pace-banner"
+      >
+        <div class="pace-banner-main">
+          <span class="material-icons pace-banner-icon">schedule</span>
+          <span
+            v-if="activePaceStats.currentDelayMin !== null"
+            class="pace-status-badge"
+            :class="{
+              late: activePaceStats.currentDelayMin > 0,
+              early: activePaceStats.currentDelayMin < 0,
+              ontime: activePaceStats.currentDelayMin === 0
+            }"
+          >
+            {{
+              activePaceStats.currentDelayMin > 0
+                ? t('schedule.pace_delay_late', { min: activePaceStats.currentDelayMin })
+                : activePaceStats.currentDelayMin < 0
+                  ? t('schedule.pace_delay_early', { min: activePaceStats.currentDelayMin })
+                  : t('schedule.pace_on_time')
             }}
-          </template>
-          <template v-else-if="activePaceStats.robustActualIntervalMin !== null">
-            · {{ t('schedule.pace_interval_only', { actual: activePaceStats.robustActualIntervalMin.toFixed(1) }) }}
-          </template>
-        </span>
+          </span>
+          <span v-else class="pace-status-badge ontime">
+            {{ t('schedule.pace_on_time') }}
+          </span>
 
-        <button
-          v-if="activePaceStats.rejectedOutliers.length > 0"
-          type="button"
-          class="pace-outlier-btn"
-          @click="showPaceOutliers = !showPaceOutliers"
-        >
-          <span class="material-icons">filter_alt</span>
-          <span>{{ t('schedule.pace_outliers_filtered', { count: activePaceStats.rejectedOutliers.length }) }}</span>
-          <template v-if="activePaceStats.naiveActualIntervalMin !== null">
-            ({{ t('schedule.pace_naive_cmp', { naive: activePaceStats.naiveActualIntervalMin.toFixed(1) }) }})
-          </template>
-        </button>
+          <span v-if="activePaceStats.efficiencyPct !== null" class="pace-metric-item">
+            <strong>{{ t('schedule.pace_efficiency', { pct: activePaceStats.efficiencyPct }) }}</strong>
+            <template v-if="activePaceStats.robustActualIntervalMin !== null && activePaceStats.scheduledIntervalMin !== null">
+              · {{
+                t('schedule.pace_interval_cmp', {
+                  actual: activePaceStats.robustActualIntervalMin.toFixed(1),
+                  sched: activePaceStats.scheduledIntervalMin.toFixed(1)
+                })
+              }}
+            </template>
+            <template v-else-if="activePaceStats.robustActualIntervalMin !== null">
+              · {{ t('schedule.pace_interval_only', { actual: activePaceStats.robustActualIntervalMin.toFixed(1) }) }}
+            </template>
+          </span>
 
-        <span v-if="activePaceStats.projectedFinishMs" class="pace-finish-tag">
-          {{ t('schedule.pace_projected_finish', { time: formatShortClock(activePaceStats.projectedFinishMs) }) }}
-        </span>
-      </div>
+          <button
+            v-if="activePaceStats.rejectedOutliers.length > 0"
+            type="button"
+            class="pace-outlier-btn"
+            :aria-expanded="showPaceOutliers"
+            @click="showPaceOutliers = !showPaceOutliers"
+          >
+            <span class="material-icons">filter_alt</span>
+            <span>{{ t('schedule.pace_outliers_filtered', { count: activePaceStats.rejectedOutliers.length }) }}</span>
+            <template v-if="activePaceStats.naiveActualIntervalMin !== null">
+              ({{ t('schedule.pace_naive_cmp', { naive: activePaceStats.naiveActualIntervalMin.toFixed(1) }) }})
+            </template>
+            <span class="material-icons pace-outlier-chevron" :class="{ rotated: showPaceOutliers }" aria-hidden="true">expand_more</span>
+          </button>
 
-      <div v-if="showPaceOutliers && activePaceStats.rejectedOutliers.length > 0" class="pace-outliers-drawer">
-        <div
-          v-for="out in activePaceStats.rejectedOutliers"
-          :key="`${out.fromKey}-${out.toKey}`"
-          class="pace-outlier-item"
-        >
-          {{
-            t('schedule.pace_outlier_row_tip', {
-              from: out.fromBadge,
-              to: out.toBadge,
-              actual: out.actualIntervalMin.toFixed(1),
-              sched: out.scheduledIntervalMin !== null ? out.scheduledIntervalMin.toFixed(1) : '--'
-            })
-          }}
+          <span v-if="activePaceStats.projectedFinishMs" class="pace-finish-tag">
+            {{ t('schedule.pace_projected_finish', { time: formatShortClock(activePaceStats.projectedFinishMs) }) }}
+          </span>
         </div>
+
+        <MotionCollapse :open="showPaceOutliers && activePaceStats.rejectedOutliers.length > 0">
+          <div class="pace-outliers-drawer">
+            <div
+              v-for="out in activePaceStats.rejectedOutliers"
+              :key="`${out.fromKey}-${out.toKey}`"
+              class="pace-outlier-item"
+            >
+              {{
+                t('schedule.pace_outlier_row_tip', {
+                  from: out.fromBadge,
+                  to: out.toBadge,
+                  actual: out.actualIntervalMin.toFixed(1),
+                  sched: out.scheduledIntervalMin !== null ? out.scheduledIntervalMin.toFixed(1) : '--'
+                })
+              }}
+            </div>
+          </div>
+        </MotionCollapse>
       </div>
-    </div>
+    </MotionCollapse>
 
     <!-- 赛程列表为空时的占位 -->
     <div v-if="scheduleStore.schedules.length === 0" class="empty-schedule-card">
@@ -872,16 +966,15 @@ function enter(el: Element, done: () => void) {
 
                   <!-- Host 下拉排班 (支持留空) -->
                   <div v-if="isHost" class="assignment-control" @mousedown.stop>
-                    <select
+                    <LiquidSelect
                       class="scout-select"
-                      :value="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId || ''"
+                      block
+                      size="xs"
+                      :model-value="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId || ''"
+                      :options="scoutSelectOptions"
+                      :aria-label="`${st.station.toUpperCase()} Scout`"
                       @change="handleStationScoutChange(sched, st.station, $event)"
-                    >
-                      <option value="">{{ t('schedule.unassigned') }}</option>
-                      <option v-for="s in availableScouts" :key="s.id" :value="s.id">
-                        {{ s.name }} ({{ s.isOnline ? t('event.status_online') : t('event.status_offline') }})
-                      </option>
-                    </select>
+                    />
                   </div>
 
                   <!-- Scout 只读与跳转打分 -->
@@ -921,16 +1014,15 @@ function enter(el: Element, done: () => void) {
                   </div>
 
                   <div v-if="isHost" class="assignment-control" @mousedown.stop>
-                    <select
+                    <LiquidSelect
                       class="scout-select"
-                      :value="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId || ''"
+                      block
+                      size="xs"
+                      :model-value="scheduleStore.getStationAssignment(sched.matchNumber, st.station, sched.tournamentLevel, sched.series || 0)?.scoutId || ''"
+                      :options="scoutSelectOptions"
+                      :aria-label="`${st.station.toUpperCase()} Scout`"
                       @change="handleStationScoutChange(sched, st.station, $event)"
-                    >
-                      <option value="">{{ t('schedule.unassigned') }}</option>
-                      <option v-for="s in availableScouts" :key="s.id" :value="s.id">
-                        {{ s.name }} ({{ s.isOnline ? t('event.status_online') : t('event.status_offline') }})
-                      </option>
-                    </select>
+                    />
                   </div>
 
                   <div v-else class="scout-view-box">

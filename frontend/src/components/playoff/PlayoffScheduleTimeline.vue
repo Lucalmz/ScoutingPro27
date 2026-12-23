@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { EASE_BLOOM, LIQUID_MS, isReducedMotionPreferred } from '@/utils/motion'
 import type { MatchProjection } from '@/types/playoff'
 import type { WhiteboardInitialMatch } from '@/components/whiteboard/useTacticalWhiteboard'
 import { formatMatchBadge } from '@/utils/tournament'
@@ -19,6 +20,67 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const listRef = ref<HTMLElement | null>(null)
+let hasRevealedOnMount = false
+let staggerAnims: Animation[] = []
+
+const STAGGER_ITEM_DURATION_MS = 280
+
+function cancelStaggerAnims(): void {
+  for (const anim of staggerAnims) {
+    if (anim && typeof anim.cancel === 'function') {
+      anim.cancel()
+    }
+  }
+  staggerAnims = []
+}
+
+function revealInitialCards(): void {
+  if (hasRevealedOnMount || !listRef.value) return
+  const cards = listRef.value.querySelectorAll<HTMLElement>('.po-schedule-card')
+  if (cards.length === 0) return
+  hasRevealedOnMount = true
+  if (isReducedMotionPreferred()) return
+
+  const easing = `cubic-bezier(${EASE_BLOOM.join(', ')})`
+  cards.forEach((card, index) => {
+    if (typeof card.animate !== 'function') return
+    const delay = Math.min(index, LIQUID_MS.listStaggerMax - 1) * LIQUID_MS.listStagger
+    const anim = card.animate(
+      [
+        { opacity: 0, transform: 'translateY(10px)' },
+        { opacity: 1, transform: 'translateY(0)' }
+      ],
+      {
+        duration: STAGGER_ITEM_DURATION_MS,
+        delay,
+        easing,
+        fill: 'backwards'
+      }
+    )
+    if (anim) staggerAnims.push(anim)
+  })
+}
+
+onMounted(() => {
+  void nextTick(() => revealInitialCards())
+})
+
+watch(
+  () => props.projections.length,
+  async (len) => {
+    if (len > 0 && !hasRevealedOnMount) {
+      await nextTick()
+      revealInitialCards()
+    }
+  },
+  { flush: 'post' }
+)
+
+onUnmounted(() => {
+  cancelStaggerAnims()
+})
 
 const orderedProjections = computed<MatchProjection[]>(() =>
   props.projections.slice().sort((a, b) => a.node.order - b.node.order)
@@ -123,7 +185,7 @@ function buildWhiteboardPayload(proj: MatchProjection): WhiteboardInitialMatch {
       {{ t('playoff.schedule_empty') }}
     </div>
 
-    <div v-else class="po-schedule-list">
+    <div v-else ref="listRef" class="po-schedule-list">
       <article
         v-for="proj in orderedProjections"
         :key="proj.matchId"
@@ -156,11 +218,11 @@ function buildWhiteboardPayload(proj: MatchProjection): WhiteboardInitialMatch {
 
           <div class="po-matchup-line">
             <span class="po-team-tag-red">{{ formatAllianceSide(proj.redAllianceNumber, proj.redTeams) }}</span>
-            <span style="color: var(--muted-foreground); font-size: 11px;">vs</span>
+            <span style="color: var(--g-300); font-size: 12px;">vs</span>
             <span class="po-team-tag-blue">{{ formatAllianceSide(proj.blueAllianceNumber, proj.blueTeams) }}</span>
           </div>
 
-          <div class="po-hint-text" style="font-family: var(--font-numeric);">
+          <div class="po-hint-text tabular-nums" style="font-family: var(--font-sans); font-weight: 600;">
             <template v-if="proj.officialResult">
               {{ t('playoff.official_comparison', { red: proj.officialResult.redScore, blue: proj.officialResult.blueScore }) }}
             </template>

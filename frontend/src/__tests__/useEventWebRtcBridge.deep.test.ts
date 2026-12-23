@@ -524,10 +524,20 @@ describe('useEventWebRtcBridge deep lifecycle, CRDT callbacks & sync pipelines',
     await flushPromises()
 
     expect(eventStore.currentEvent?.id).toBe('uuid-real-evt')
+    // Non-desktop mobile/LAN client must NOT call POST /api/events/external-sync on Host's origin
+    expect(api.syncExternalEvent).not.toHaveBeenCalled()
     expect(router.replace).toHaveBeenCalledWith({
       path: '/event/uuid-real-evt',
       query: { tab: 'scout' }
     })
+
+    // Positive control: desktop node (e.g., Standby Host with local H2 DB) MUST sync external metadata to local backend
+    vi.spyOn(photoStorage, 'isDesktopHost').mockReturnValue(true)
+    const updatedAuthEvt: ScoutingEvent = { ...authEvt, name: 'Updated Real Event' }
+    vi.mocked(api.syncExternalEvent).mockResolvedValueOnce(updatedAuthEvt as any)
+    await capturedCb.onEventMetadataReceived(updatedAuthEvt)
+    await flushPromises()
+    expect(api.syncExternalEvent).toHaveBeenCalledWith(updatedAuthEvt)
   })
 
   it('skips redundant REQUEST_SYNC and full CRDT resync on transient degraded/unstable recovery while preserving real reconnect resync', async () => {

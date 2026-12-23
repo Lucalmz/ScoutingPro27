@@ -1,78 +1,55 @@
 import type {
+  AiAssistantMode,
+  AiToolDefinition,
+  AiToolRiskTier,
+  AiTurnUndoSnapshot,
   AiTurboActionResult,
+  AiUndoEntry,
   CustomFieldAggregationMode,
+  CustomFieldDefinition,
   CustomFieldDisplayFormat,
   CustomFieldPhase,
   CustomFieldTarget,
   CustomFieldType,
-  MatchScheduleItem,
   PitScoutingRecord,
   ScoutingFormData,
   ScoutingRecord,
-  StationType,
-  TeamTagItem,
-  CustomFieldDefinition
+  StationType
 } from '@/types'
 import type {
   AllianceSize,
   BracketSize,
-  MatchProjection,
-  PlayoffAlliance,
-  PlayoffSyncStatus,
   PlayoffViewMode
 } from '@/types/playoff'
 import { isZhLocale } from '@/components/ai/constants'
 import { calcBiobuzzEndgameScore, parseBiobuzzEndgame, parseScoutRawData } from '@/utils/analytics/rankings'
+import { calculateBragIndex } from '@/utils/bragIndex'
 import {
   formatMatchBadge,
   getRecordMatchSeries,
   getRecordTournamentLevel,
-  getTournamentLevelOrder,
   normalizeMatchSeries,
   normalizeTournamentLevel
 } from '@/utils/tournament'
+import { getPlayoffBracketTemplate } from '@/utils/analytics/playoffBracketTemplates'
 import { validateFormulaGraph } from '@/utils/formula'
+import { computeTeamFormulaMetrics, computeTeamMatchCustomMetrics } from '@/views/composables/useTeamCustomMetrics'
+import { isMobileDevice } from '@/composables/useIsMobile'
+import { isDesktopHost } from '@/services/photoStorage'
+import { useUserStore } from '@/stores/user'
+import { useEventStore } from '@/stores/events'
+import { useConnectionStore } from '@/stores/connection'
 import { useRecordStore } from '@/stores/records'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useScheduleStore } from '@/stores/schedule'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { useAiStore } from '@/stores/ai'
-import { usePlayoffStore } from '@/stores/playoff'
+import { usePlayoffStore, type PersistedPlayoffState } from '@/stores/playoff'
 
 export interface TurboParsedAction {
   type: string
+  callId?: string
   [key: string]: any
-}
-
-export interface TurboSystemPromptParams {
-  username: string
-  userId: string
-  isHost: boolean
-  locale: string
-}
-
-export interface TurboPlayoffSnapshot {
-  bracketSize: BracketSize
-  allianceSize: AllianceSize
-  alliances: PlayoffAlliance[]
-  overrides: Record<string, 'red' | 'blue'>
-  officialSyncStatus?: PlayoffSyncStatus
-  lastOfficialSyncAt?: string | null
-  projections?: MatchProjection[]
-  viewMode?: PlayoffViewMode
-  highlightedAlliance?: number | null
-  scenarios?: Array<{ id: string; name: string }>
-}
-
-export interface TurboSnapshotParams {
-  userId: string
-  records: ScoutingRecord[]
-  customFields: CustomFieldDefinition[]
-  schedules: MatchScheduleItem[]
-  assignments: Record<string, { matchNumber: number; tournamentLevel?: string; station: StationType; teamNumber: number; scoutId?: string | null; scoutName?: string | null }>
-  tags: TeamTagItem[]
-  bannedTeams: number[]
-  playoff?: TurboPlayoffSnapshot | null
 }
 
 export interface TurboExecutionParams {
@@ -82,6 +59,39 @@ export interface TurboExecutionParams {
   username: string
   isHost: boolean
   locale: string
+}
+
+export interface ToolCatalogEntry {
+  name: string
+  riskTier: AiToolRiskTier
+  hostOnly?: boolean
+  descriptionEn: string
+  descriptionZh: string
+  parameters: Record<string, unknown>
+}
+
+export interface BatchToolCallInput {
+  callId: string
+  name: string
+  arguments: Record<string, unknown>
+}
+
+export interface BatchRiskClassification {
+  requiresConfirmation: boolean
+  reason?: 'destructive' | 'bulk'
+  readCalls: BatchToolCallInput[]
+  mutationCalls: BatchToolCallInput[]
+  writeCalls: BatchToolCallInput[]
+  riskByCallId: Record<string, AiToolRiskTier>
+}
+
+export interface AtomicBatchExecutionResult {
+  allSucceeded: boolean
+  rolledBack: boolean
+  results: AiTurboActionResult[]
+  toolOutputs: Array<{ callId: string; name: string; result: unknown }>
+  undoSnapshot?: AiTurnUndoSnapshot
+  error?: string
 }
 
 const MAX_ACTIONS_PER_TURN = 20
@@ -109,264 +119,646 @@ function toFiniteNumber(val: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback
 }
 
-function sanitizeSnapshotText(raw: unknown, maxLen = 120): string {
-  if (raw == null) return ''
-  return String(raw)
-    .replace(/```+/g, "'''")
-    .replace(/={3,}/g, '---')
-    .replace(/[\r\n\t|]+/g, ' ')
-    .replace(/[\u0000-\u001F\u007F]/g, '')
-    .trim()
-    .slice(0, maxLen)
+function clonePlain<T>(val: T): T {
+  return JSON.parse(JSON.stringify(val)) as T
 }
 
-export function buildTurboSystemPromptSection(params: TurboSystemPromptParams): string {
-  const isZh = isZhLocale(params.locale)
-  const roleLabel = params.isHost ? (isZh ? '赛事 Host（拥有全部数据管理权限）' : 'Event Host (full management permissions)') : (isZh ? '赛事成员 Scout（仅可修改本人记录与新增标签/展位数据）' : 'Event Member / Scout (can add tags, create pit/match records, edit/delete own records)')
-
-  if (isZh) {
-    return [
-      '【⚡ TURBO 直接执行模式已开启】',
-      `当前操作用户身份：${params.username || 'User'} (userId: ${params.userId || 'unknown'}) | 权限角色：${roleLabel}`,
-      '当且仅当用户明确要求创建、修改、删除、打标、禁选、排班、设置我方队号、管理自定义字段或操作本机 Playoff 推演沙盘时，你必须在回复末尾输出一个或多个 ```sp27-action 代码块（JSON 格式），前端将立即以该用户身份真实执行。',
-      '如果用户只是在询问/分析数据而没有要求改动数据，请正常回答，不要输出 sp27-action 代码块。',
-      '如果用户的要求超出其当前权限（例如非 Host 请求禁选队伍、排班或修改自定义字段/他人记录），请明确提示权限不足，不要伪造已执行成功。注意：Playoff 推演沙盘（playoff_*）仅保存在本机，全体赛事成员（Host 与 Scout）均可使用。',
-      '【Playoff 严格禁令】严禁 AI 在未经用户明确提供具体队号的情况下擅自自动选联盟、自动排种子、编造或猜测队号填充 playoff_set_alliance！只有当用户明确写出队号时才能填入对应联盟；否则请提示用户手动输入或报出队号。',
-      '',
-      '【sp27-action JSON 协议规范】',
-      '格式示例：',
-      '```sp27-action',
-      '{"actions":[{"type":"add_tag","teamNumber":27570,"tag":"fast-cycle","color":"green"}]}',
-      '```',
-      '支持的 action type（最多 20 条/轮）：',
-      '1. add_tag: {"type":"add_tag","teamNumber":27570,"tag":"标签名(不含点号.,1-30字符)","color":"red|orange|green|blue|purple|gray|yellow"}',
-      '2. remove_tag: {"type":"remove_tag","teamNumber":27570,"tag":"标签名"} （仅创建者或 Host 可删）',
-      '3. create_match_record: {"type":"create_match_record","matchNumber":5,"teamNumber":27570,"tournamentLevel":"QUALIFICATION|PLAYOFF","allianceColor":"red|blue","autoLeave":true,"autoBalls":2,"autoPark":false,"teleopCycles":[3,4],"teleopBalls":7,"teleopPark":true,"flowerNectars":2,"flowerBottomBonusCount":1,"flowerPollens":0,"gardenBalls":1,"flowerDescore":false,"g410EarlyFlowerFoul":false,"isBroken":false,"notes":"备注","customFields":{}}',
-      '4. update_match_record: {"type":"update_match_record","recordId":"可选精确ID","matchNumber":5,"teamNumber":27570,"tournamentLevel":"QUALIFICATION","patch":{...任意上述字段或notes/isBroken/customFields...}} （仅作者本人或 Host）',
-      '5. delete_match_record: {"type":"delete_match_record","recordId":"可选精确ID","matchNumber":5,"teamNumber":27570,"tournamentLevel":"QUALIFICATION"} （仅作者本人或 Host）',
-      '6. upsert_pit_record: {"type":"upsert_pit_record","teamNumber":27570,"patch":{"robotName":"...","drivetrainType":"mecanum|tank|swerve|other","weightLbs":36,"chassisSize":"...","ballCompatibility":"universal|sorting|pollen_only","launcherType":"...","flowerMechanism":"...","hasColorSensor":true,"hasDescoreMech":false,"hasApriltagVision":false,"odometryType":"two_wheel","claimedAutoStrategy":"...","claimedAutoScore":25,"claimedTeleopCycles":6,"claimedTeleopScore":48,"claimedTeleopPark":true,"claimedFlowerNectars":2,"claimedFlowerBottomBonus":1,"claimedFlowerPollens":0,"claimedGardenBalls":0,"customFields":{}}}',
-      '7. ban_team / unban_team: {"type":"ban_team","teamNumber":27570} 或 {"type":"unban_team","teamNumber":27570} （仅 Host）',
-      '8. assign_scout: {"type":"assign_scout","matchNumber":5,"station":"red1|red2|blue1|blue2","tournamentLevel":"QUALIFICATION","scoutId":"可选或self","scoutName":"侦察员名(传null或空串清空)"} （仅 Host）',
-      '9. set_my_team: {"type":"set_my_team","teamNumber":27570} （传入 null 清除）',
-      '10. create_custom_field: {"type":"create_custom_field","name":"字段名","target":"MATCH|PIT|TEAM","fieldType":"boolean|number|timer|level|select|multi_select|text|formula","phase":"auto|teleop|endgame|overall|hardware|strategy","fieldKey":"可选小写下划线key","formulaExpr":"formula类型必填","unit":"","description":""} （仅 Host）',
-      '11. update_custom_field: {"type":"update_custom_field","id":"可选ID","fieldKey":"可选key","patch":{...}} （仅 Host）',
-      '12. delete_custom_field: {"type":"delete_custom_field","id":"可选ID","fieldKey":"可选key"} （仅 Host）',
-      '13. playoff_configure: {"type":"playoff_configure","bracketSize":4|6|8,"allianceSize":2|3} （全体成员可用，至少传一个参数）',
-      '14. playoff_set_alliance: {"type":"playoff_set_alliance","allianceNumber":1,"teams":[27570,19600],"starterIndices":[0,1]} （全体成员可用；teams 必须由用户明确报出至少1个正整数队号，严禁自动选队/自动排种子）',
-      '15. playoff_set_match_winner: {"type":"playoff_set_match_winner","matchId":"M1..M15","winner":"red|blue|auto|official|null"} （全体成员可用；auto/official/null 恢复官方赛果或模型预测）',
-      '16. playoff_clear_overrides: {"type":"playoff_clear_overrides"} （全体成员可用；清空全部手动假设锁）',
-      '17. playoff_sync_official: {"type":"playoff_sync_official"} （全体成员可用；立即拉取最新官方 Playoff 数据并自动识别联盟数/覆盖全表，离线时自动从缓存覆盖）',
-      '18. playoff_switch_view: {"type":"playoff_switch_view","viewMode":"bracket|matrix|schedule|path","highlightedAlliance":1} （全体成员可用；highlightedAlliance 可选或传 null）',
-      '19. playoff_save_scenario: {"type":"playoff_save_scenario","name":"方案名称"} （全体成员可用；保存当前推演方案快照）',
-      '注意：修改已有记录时，务必优先引用下方「可编辑实体索引」中的精确 recordId / id / fieldKey / M1..M15；所有队伍编号依然在正文中使用 #27570 格式。'
-    ].join('\n')
+/**
+ * Single canonical Host permission resolver shared across prompt building, tool filtering, and execution.
+ * Scoped strictly to `eventId` so switching active event mid-stream cannot escalate privileges.
+ */
+export function resolveIsHostForEvent(eventId: string, userId?: string): boolean {
+  if (!eventId || isMobileDevice() || !isDesktopHost()) {
+    return false
   }
-
-  return [
-    '[⚡ TURBO EXECUTION MODE ENABLED]',
-    `Acting User Identity: ${params.username || 'User'} (userId: ${params.userId || 'unknown'}) | Role: ${roleLabel}`,
-    'ONLY when the user explicitly asks to create, edit, delete, tag, ban/unban, assign scouts, set my team, manage custom fields, or operate the local Playoff simulator, emit one or more ```sp27-action fenced JSON blocks at the end of your reply. The client will execute them immediately as this user.',
-    'If the user is only asking a question or requesting analysis, answer normally WITHOUT any sp27-action block.',
-    'If the request exceeds the user’s permissions (e.g., non-Host asking to ban a team, assign scouts, manage custom fields, or edit another scout’s record), explain the permission restriction and do NOT emit invalid actions. Note: local Playoff sandbox actions (playoff_*) are allowed for ALL event members (Host and Scout).',
-    '[STRICT PLAYOFF RULE] NEVER auto-pick alliances, auto-seed teams, or invent/guess team numbers in playoff_set_alliance without explicit user-specified team numbers! Only populate teams explicitly provided by the user; otherwise ask the user to enter or specify the team numbers.',
-    '',
-    '[sp27-action JSON Protocol]',
-    '```sp27-action',
-    '{"actions":[{"type":"add_tag","teamNumber":27570,"tag":"fast-cycle","color":"green"}]}',
-    '```',
-    'Supported action types (max 20 per turn):',
-    '1. add_tag: {"type":"add_tag","teamNumber":27570,"tag":"label (no dot ., 1-30 chars)","color":"red|orange|green|blue|purple|gray|yellow"}',
-    '2. remove_tag: {"type":"remove_tag","teamNumber":27570,"tag":"label"} (creator or Host)',
-    '3. create_match_record: {"type":"create_match_record","matchNumber":5,"teamNumber":27570,"tournamentLevel":"QUALIFICATION|PLAYOFF","allianceColor":"red|blue","autoLeave":true,"autoBalls":2,"autoPark":false,"teleopCycles":[3,4],"teleopBalls":7,"teleopPark":true,"flowerNectars":2,"flowerBottomBonusCount":1,"flowerPollens":0,"gardenBalls":1,"flowerDescore":false,"g410EarlyFlowerFoul":false,"isBroken":false,"notes":"...","customFields":{}}',
-    '4. update_match_record: {"type":"update_match_record","recordId":"optional","matchNumber":5,"teamNumber":27570,"tournamentLevel":"QUALIFICATION","patch":{...}} (owner or Host)',
-    '5. delete_match_record: {"type":"delete_match_record","recordId":"optional","matchNumber":5,"teamNumber":27570,"tournamentLevel":"QUALIFICATION"} (owner or Host)',
-    '6. upsert_pit_record: {"type":"upsert_pit_record","teamNumber":27570,"patch":{...}}',
-    '7. ban_team / unban_team: {"type":"ban_team","teamNumber":27570} | {"type":"unban_team","teamNumber":27570} (Host only)',
-    '8. assign_scout: {"type":"assign_scout","matchNumber":5,"station":"red1|red2|blue1|blue2","tournamentLevel":"QUALIFICATION","scoutId":"optional or self","scoutName":"name or null"} (Host only)',
-    '9. set_my_team: {"type":"set_my_team","teamNumber":27570}',
-    '10. create_custom_field / update_custom_field / delete_custom_field (Host only)',
-    '11. playoff_configure: {"type":"playoff_configure","bracketSize":4|6|8,"allianceSize":2|3} (All members)',
-    '12. playoff_set_alliance: {"type":"playoff_set_alliance","allianceNumber":1,"teams":[27570,19600],"starterIndices":[0,1]} (All members; teams must contain >= 1 explicit user-provided positive integer team number — NO auto-pick/auto-seed)',
-    '13. playoff_set_match_winner: {"type":"playoff_set_match_winner","matchId":"M1..M15","winner":"red|blue|auto|official|null"} (All members; auto/official/null clears manual override)',
-    '14. playoff_clear_overrides: {"type":"playoff_clear_overrides"} (All members)',
-    '15. playoff_sync_official: {"type":"playoff_sync_official"} (All members)',
-    '16. playoff_switch_view: {"type":"playoff_switch_view","viewMode":"bracket|matrix|schedule|path","highlightedAlliance":1} (All members; highlightedAlliance optional or null)',
-    '17. playoff_save_scenario: {"type":"playoff_save_scenario","name":"Scenario Name"} (All members)',
-    'Always reference exact IDs from the [Editable Entity Index] below when modifying or deleting existing records, custom fields, or Playoff matches (M1..M15).'
-  ].join('\n')
+  const eventStore = useEventStore()
+  const targetEvent =
+    eventStore.events.find(e => e.id === eventId) ||
+    (eventStore.currentEvent?.id === eventId ? eventStore.currentEvent : null)
+  if (!targetEvent) return false
+  const resolvedUid = userId ?? useUserStore().userId
+  if (targetEvent.hostId && resolvedUid && targetEvent.hostId === resolvedUid) {
+    return true
+  }
+  if (eventStore.currentEvent?.id === eventId) {
+    const conn = useConnectionStore()
+    if (conn.rtcService && typeof conn.rtcService.isHostMode === 'function' && conn.rtcService.isHostMode()) {
+      return true
+    }
+  }
+  return false
 }
 
-export function buildTurboEditableEntitySnapshot(params: TurboSnapshotParams): string {
-  const lines: string[] = ['\n[Editable Entity Index (For Turbo Actions)]']
+const PIT_PATCH_PROPERTIES = {
+  robotName: { type: 'string' },
+  drivetrainType: { type: 'string', enum: ['mecanum', 'tank', 'swerve', 'other'] },
+  weightLbs: { type: 'number' },
+  chassisSize: { type: 'string' },
+  ballCompatibility: { type: 'string', enum: ['universal', 'sorting', 'pollen_only'] },
+  launcherType: { type: 'string' },
+  flowerMechanism: { type: 'string' },
+  hasColorSensor: { type: 'boolean' },
+  hasDescoreMech: { type: 'boolean' },
+  hasApriltagVision: { type: 'boolean' },
+  odometryType: { type: 'string' },
+  claimedAutoStrategy: { type: 'string' },
+  claimedAutoScore: { type: 'number' },
+  claimedTeleopCycles: { type: 'integer' },
+  claimedTeleopScore: { type: 'number' },
+  claimedTeleopPark: { type: 'boolean' },
+  claimedFlowerNectars: { type: 'integer', minimum: 0, maximum: 8 },
+  claimedFlowerBottomBonus: { type: 'integer', minimum: 0, maximum: 4 },
+  claimedFlowerPollens: { type: 'integer', minimum: 0, maximum: 12 },
+  claimedGardenBalls: { type: 'integer', minimum: 0, maximum: 12 },
+  claimedEndgameScore: { type: 'number' },
+  claimedTotalScore: { type: 'number' },
+  customFields: { type: 'object' }
+}
 
-  const activeRecords = params.records
-    .filter(r => !r.isDeleted)
-    .sort((a, b) => {
-      const ord = getTournamentLevelOrder(getRecordTournamentLevel(a)) - getTournamentLevelOrder(getRecordTournamentLevel(b))
-      if (ord !== 0) return ord
-      const serDiff = getRecordMatchSeries(a) - getRecordMatchSeries(b)
-      return serDiff !== 0 ? serDiff : a.matchNumber - b.matchNumber || a.teamNumber - b.teamNumber
-    })
+const CUSTOM_FIELD_MUTABLE_PROPERTIES = {
+  name: { type: 'string' },
+  phase: { type: 'string', enum: ['auto', 'teleop', 'endgame', 'overall', 'hardware', 'strategy'] },
+  fieldType: { type: 'string', enum: ['boolean', 'number', 'timer', 'level', 'select', 'multi_select', 'text', 'formula'] },
+  formulaExpr: { type: 'string' },
+  unit: { type: 'string' },
+  description: { type: 'string' },
+  required: { type: 'boolean' },
+  defaultVal: { type: 'string' },
+  minVal: { type: 'number' },
+  maxVal: { type: 'number' },
+  stepVal: { type: 'number' },
+  options: { type: 'array', items: { type: 'object' } },
+  aggregationMode: { type: 'string', enum: ['avg', 'median', 'max', 'min', 'sum', 'last3', 'trimmed_avg', 'stddev', 'rate'] },
+  displayFormat: { type: 'string', enum: ['number', 'integer', 'percent', 'boolean', 'tier'] },
+  isActive: { type: 'boolean' }
+}
 
-  if (activeRecords.length > 0) {
-    lines.push('Match Records (max 45 recent):')
-    for (const rec of activeRecords.slice(-45)) {
-      const badge = formatMatchBadge(rec)
-      const ownership = rec.scoutId === params.userId ? 'own' : 'other'
-      const who = sanitizeSnapshotText(rec.scoutName || rec.scoutId, 48)
-      const notePreview = sanitizeSnapshotText(rec.notes, 32)
-      lines.push(
-        `- [id:${rec.id}] ${badge} #${rec.teamNumber} (${who}, ${ownership}) | A:${rec.autoScore} T:${rec.teleopScore} E:${rec.endgameScore} Tot:${rec.totalScore}${rec.isBroken ? ' BROKEN' : ''}${notePreview ? ` "${notePreview}"` : ''}`
-      )
+const { name: _cfNameProp, ...CUSTOM_FIELD_CREATE_REST_PROPERTIES } = CUSTOM_FIELD_MUTABLE_PROPERTIES
+
+/**
+ * Single canonical tool definition registry (EN & ZH descriptions share identical schemas & field sets).
+ */
+export const AI_TOOL_DEFINITIONS: readonly ToolCatalogEntry[] = [
+  // --- 5 Read-Only Query Tools ---
+  {
+    name: 'get_event_overview',
+    riskTier: 'read',
+    descriptionEn: 'Get event overview: event metadata, active record/team counts, top rankings summary, banned teams, active custom fields (id, fieldKey, target, fieldType), and Playoff status.',
+    descriptionZh: '获取赛事总览：赛事元信息、有效记录/队伍数、排名概览、禁选名单、已启用的自定义字段（id/fieldKey/target/fieldType）与 Playoff 状态。',
+    parameters: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false
     }
-  } else {
-    lines.push('Match Records: (none)')
-  }
-
-  if (params.customFields.length > 0) {
-    lines.push('Custom Fields:')
-    for (const f of params.customFields) {
-      lines.push(`- [id:${f.id}] key=${sanitizeSnapshotText(f.fieldKey, 64)} "${sanitizeSnapshotText(f.name, 80)}" (${f.target}/${f.fieldType}, ${f.isActive ? 'active' : 'inactive'})`)
+  },
+  {
+    name: 'get_team_profile',
+    riskTier: 'read',
+    descriptionEn: 'Get complete profile for a team: rankings & SP-NP OPR metrics, Pit scouting specs & Brag Index audit, tactical tags, match scouting records (with recordId), and custom metrics.',
+    descriptionZh: '获取指定战队的完整档案：排名与 SP-NP OPR 指标、展位硬件与吹牛指数审计、战术标签、逐场侦察记录（含 recordId）及自定义指标。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: 'integer', description: 'FTC team number' }
+      },
+      required: ['teamNumber']
     }
-  }
-
-  if (params.schedules.length > 0) {
-    lines.push('Schedule & Assignments (max 25):')
-    const sortedSched = [...params.schedules].sort((a, b) => {
-      const ord = getTournamentLevelOrder(a.tournamentLevel) - getTournamentLevelOrder(b.tournamentLevel)
-      if (ord !== 0) return ord
-      const serDiff = (a.series || 0) - (b.series || 0)
-      return serDiff !== 0 ? serDiff : a.matchNumber - b.matchNumber
-    })
-    for (const s of sortedSched.slice(0, 25)) {
-      const lvl = normalizeTournamentLevel(s.tournamentLevel)
-      const ser = normalizeMatchSeries(s.series, lvl)
-      const badge = formatMatchBadge(s)
-      const stLabels = (['red1', 'red2', 'blue1', 'blue2'] as const).map(st => {
-        const team = s[st]
-        const keyWithSeries = ser > 0 ? `${lvl}_S${ser}_${s.matchNumber}_${st}` : `${lvl}_${s.matchNumber}_${st}`
-        const a =
-          params.assignments[keyWithSeries] ||
-          (lvl === 'QUALIFICATION' && ser === 0 ? params.assignments[`${s.matchNumber}_${st}`] : undefined)
-        const who = sanitizeSnapshotText(a?.scoutName || a?.scoutId || '-', 40) || '-'
-        return `${st}:#${team}(${who})`
-      })
-      lines.push(`- ${badge}: ${stLabels.join(', ')}`)
-    }
-  }
-
-  if (params.bannedTeams.length > 0) {
-    lines.push(`Banned Teams: ${params.bannedTeams.map(n => `#${n}`).join(', ')}`)
-  }
-
-  if (params.tags.length > 0) {
-    const byTeam = new Map<number, string[]>()
-    for (const t of params.tags) {
-      const arr = byTeam.get(t.teamNumber) || []
-      arr.push(`${sanitizeSnapshotText(t.tag, 40)}(${t.color})`)
-      byTeam.set(t.teamNumber, arr)
-    }
-    lines.push('Existing Tags:')
-    for (const [tn, tList] of Array.from(byTeam.entries()).sort((a, b) => a[0] - b[0])) {
-      lines.push(`- #${tn}: ${tList.join(', ')}`)
-    }
-  }
-
-  if (params.playoff) {
-    const p = params.playoff
-    lines.push('Playoff Sandbox State:')
-    lines.push(
-      `- Format: ${p.bracketSize}-Alliance, ${p.allianceSize}-Robot | View: ${p.viewMode || 'bracket'} | FocusAlliance: ${p.highlightedAlliance ?? 'None'} | Sync: ${p.officialSyncStatus || 'idle'}${p.lastOfficialSyncAt ? ` (${sanitizeSnapshotText(p.lastOfficialSyncAt, 40)})` : ''}`
-    )
-    if (Array.isArray(p.alliances) && p.alliances.length > 0) {
-      lines.push('- Alliances:')
-      for (const a of p.alliances) {
-        const roster = a.teams.map(t => (t !== null ? `#${t}` : 'TBD')).join(', ')
-        const starterNote =
-          p.allianceSize === 3 && a.starterIndices
-            ? ` [starters: ${a.starterIndices[0]},${a.starterIndices[1]}]`
-            : ''
-        lines.push(`  * A${a.number}: ${roster}${starterNote}`)
+  },
+  {
+    name: 'search_records',
+    riskTier: 'read',
+    descriptionEn: 'Search match scouting records by teamNumber, matchNumber, tournamentLevel, series, scoutName, or brokenOnly. Returns matching records with exact recordId, scoutId, scores, and notes.',
+    descriptionZh: '按队号、场次号、赛段（QUALIFICATION/PLAYOFF）、series、侦察员名或故障状态检索比赛记录，返回含精确 recordId、scoutId、得分与备注的列表。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: 'integer' },
+        matchNumber: { type: 'integer' },
+        tournamentLevel: { type: 'string', enum: ['QUALIFICATION', 'PLAYOFF'] },
+        series: { type: 'integer' },
+        scoutName: { type: 'string' },
+        brokenOnly: { type: 'boolean' },
+        limit: { type: 'integer', minimum: 1, maximum: 50 }
       }
     }
-    const overridePairs = Object.entries(p.overrides || {})
-    lines.push(
-      `- Manual Overrides: ${overridePairs.length > 0 ? overridePairs.map(([id, w]) => `${sanitizeSnapshotText(id, 16)}=${w}`).join(', ') : 'None'}`
-    )
-    if (Array.isArray(p.scenarios) && p.scenarios.length > 0) {
-      lines.push(
-        `- Saved Scenarios: ${p.scenarios.map(s => `"${sanitizeSnapshotText(s.name, 48)}"`).join(', ')}`
-      )
-    }
-    if (Array.isArray(p.projections) && p.projections.length > 0) {
-      lines.push('- Bracket Match Nodes:')
-      for (const m of p.projections) {
-        const redTeamsStr = m.redTeams.length > 0 ? ` (${m.redTeams.map(t => `#${t}`).join(',')})` : ''
-        const blueTeamsStr = m.blueTeams.length > 0 ? ` (${m.blueTeams.map(t => `#${t}`).join(',')})` : ''
-        const redLbl = m.redAllianceNumber !== null ? `A${m.redAllianceNumber}${redTeamsStr}` : 'TBD'
-        const blueLbl = m.blueAllianceNumber !== null ? `A${m.blueAllianceNumber}${blueTeamsStr}` : 'TBD'
-        const effLbl = m.effectiveWinner === 'red' ? `Red(A${m.redAllianceNumber ?? '?'})` : m.effectiveWinner === 'blue' ? `Blue(A${m.blueAllianceNumber ?? '?'})` : 'TBD'
-        const officialTag = m.officialResult ? ` Official ${m.officialResult.redScore}-${m.officialResult.blueScore}` : ''
-        const stateTag = m.isSkippedReset ? 'SKIPPED_RESET' : `${m.sourceState}${officialTag}`
-        lines.push(`  * ${m.matchId} (${sanitizeSnapshotText(m.node.roundLabel, 40)}): ${redLbl} vs ${blueLbl} -> ${effLbl} [${stateTag}]`)
+  },
+  {
+    name: 'get_schedule',
+    riskTier: 'read',
+    descriptionEn: 'Query match schedule and station scout assignments filtered optionally by teamNumber, matchNumber, or tournamentLevel.',
+    descriptionZh: '查询赛程表与各工位侦察员排班，可按 teamNumber、matchNumber 或 tournamentLevel 过滤。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: 'integer' },
+        matchNumber: { type: 'integer' },
+        tournamentLevel: { type: 'string', enum: ['QUALIFICATION', 'PLAYOFF'] },
+        limit: { type: 'integer', minimum: 1, maximum: 60 }
       }
     }
-  }
+  },
+  {
+    name: 'get_playoff_state',
+    riskTier: 'read',
+    descriptionEn: 'Get full local Playoff simulator state: bracketSize, allianceSize, alliances, manual overrides, M1..M15 bracket match nodes, Monte Carlo simulation odds, swing matches, and saved scenarios.',
+    descriptionZh: '获取本地 Playoff 推演沙盘完整状态：赛制（bracketSize/allianceSize）、联盟阵容、手动假设锁、M1..M15 对阵节点、蒙特卡洛夺冠率、关键胜负手与已保存方案。',
+    parameters: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false
+    }
+  },
 
-  return lines.join('\n')
-}
+  // --- 7 Playoff Local Sandbox Tools (6 sandbox, 1 confirm_required) ---
+  {
+    name: 'playoff_configure',
+    riskTier: 'sandbox',
+    descriptionEn: 'Configure local Playoff simulator bracketSize (4, 6, or 8 alliances) and/or allianceSize (2 or 3 robots).',
+    descriptionZh: '配置本地 Playoff 推演沙盘的联盟总数（bracketSize: 4/6/8）或每联盟机数（allianceSize: 2/3）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        bracketSize: { type: 'integer', enum: [4, 6, 8] },
+        allianceSize: { type: 'integer', enum: [2, 3] }
+      }
+    }
+  },
+  {
+    name: 'playoff_set_alliance',
+    riskTier: 'sandbox',
+    descriptionEn: 'Set teams for a Playoff alliance. STRICT RULE: teams MUST contain explicit positive integer team numbers provided by the user; NEVER auto-pick or invent teams.',
+    descriptionZh: '设置 Playoff 指定联盟的队伍阵容。严格禁令：teams 必须全部为用户明确指定的正整数队号，严禁自动选队或编造队号。',
+    parameters: {
+      type: 'object',
+      properties: {
+        allianceNumber: { type: 'integer', minimum: 1, maximum: 8 },
+        teams: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1, maxItems: 3 },
+        starterIndices: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 2 }, minItems: 2, maxItems: 2 }
+      },
+      required: ['allianceNumber', 'teams']
+    }
+  },
+  {
+    name: 'playoff_set_match_winner',
+    riskTier: 'sandbox',
+    descriptionEn: 'Set a manual What-If winner override ("red" or "blue") for bracket node M1..M15, or clear it with "auto" / "official" / null.',
+    descriptionZh: '为对阵节点 M1..M15 设置手动胜方假设（red/blue），或传入 auto/official/null 恢复官方赛果与模型预测。',
+    parameters: {
+      type: 'object',
+      properties: {
+        matchId: { type: 'string', description: 'Bracket node ID such as M1..M15' },
+        winner: { type: ['string', 'null'], enum: ['red', 'blue', 'auto', 'official', null] }
+      },
+      required: ['matchId', 'winner']
+    }
+  },
+  {
+    name: 'playoff_clear_overrides',
+    riskTier: 'confirm_required',
+    descriptionEn: 'Clear all manual What-If match winner overrides in the Playoff simulator.',
+    descriptionZh: '清空 Playoff 推演沙盘中的全部手动假设胜方锁。',
+    parameters: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'playoff_sync_official',
+    riskTier: 'sandbox',
+    descriptionEn: 'Sync official FTC Playoff alliances and match results into the local Playoff simulator (falls back to offline cache when offline).',
+    descriptionZh: '拉取并同步 FTC 官方 Playoff 联盟与赛果到本地沙盘（离线时自动使用本地缓存）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        ftcYear: { type: 'integer' },
+        ftcEventCode: { type: 'string' }
+      }
+    }
+  },
+  {
+    name: 'playoff_switch_view',
+    riskTier: 'sandbox',
+    descriptionEn: 'Switch the Playoff UI view mode (bracket, matrix, schedule, or path) and optionally highlight an alliance (1..8 or null).',
+    descriptionZh: '切换 Playoff 界面视图（bracket/matrix/schedule/path），可选高亮指定联盟编号或传 null 取消高亮。',
+    parameters: {
+      type: 'object',
+      properties: {
+        viewMode: { type: 'string', enum: ['bracket', 'matrix', 'schedule', 'path'] },
+        highlightedAlliance: { type: ['integer', 'null'], minimum: 1, maximum: 8 }
+      },
+      required: ['viewMode']
+    }
+  },
+  {
+    name: 'playoff_save_scenario',
+    riskTier: 'sandbox',
+    descriptionEn: 'Save the current Playoff bracket, alliances, and overrides as a named scenario snapshot.',
+    descriptionZh: '将当前 Playoff 赛制、联盟与假设锁保存为命名推演方案快照。',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 80 }
+      },
+      required: ['name']
+    }
+  },
 
-export function extractTurboActionsFromContent(content: string): TurboParsedAction[] {
-  if (!content) return []
-  const blockRegex = /```sp27-action[ \t]*\r?\n([\s\S]*?)```/gi
-  const collected: TurboParsedAction[] = []
-  let match: RegExpExecArray | null
-
-  while ((match = blockRegex.exec(content)) !== null) {
-    const rawJson = (match[1] || '').trim()
-    if (!rawJson) continue
-    try {
-      const parsed = JSON.parse(rawJson)
-      const list = Array.isArray(parsed)
-        ? parsed
-        : parsed && typeof parsed === 'object' && Array.isArray(parsed.actions)
-          ? parsed.actions
-          : parsed && typeof parsed === 'object' && typeof parsed.type === 'string'
-            ? [parsed]
-            : []
-      for (const item of list) {
-        if (item && typeof item === 'object' && typeof item.type === 'string' && item.type.trim()) {
-          collected.push({ ...item, type: item.type.trim() })
-          if (collected.length >= MAX_ACTIONS_PER_TURN) {
-            return collected
+  // --- Data Write Tools (low_write & confirm_required) ---
+  {
+    name: 'add_tag',
+    riskTier: 'low_write',
+    descriptionEn: 'Add a tactical observation tag to a team (1-30 chars, no dot ".").',
+    descriptionZh: '为指定队伍添加战术观察标签（1-30 字符，不含 "."）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: 'integer', minimum: 1 },
+        tag: { type: 'string', minLength: 1, maxLength: 30 },
+        color: { type: 'string', enum: ['red', 'orange', 'green', 'blue', 'purple', 'gray', 'yellow'] }
+      },
+      required: ['teamNumber', 'tag']
+    }
+  },
+  {
+    name: 'remove_tag',
+    riskTier: 'low_write',
+    descriptionEn: 'Remove a tactical tag from a team (creator or Event Host only).',
+    descriptionZh: '移除指定队伍的战术标签（仅标签创建者或赛事 Host 可删除他人标签）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: 'integer', minimum: 1 },
+        tag: { type: 'string', minLength: 1, maxLength: 30 }
+      },
+      required: ['teamNumber', 'tag']
+    }
+  },
+  {
+    name: 'set_my_team',
+    riskTier: 'low_write',
+    descriptionEn: 'Set the current user perspective team number for this event, or pass null to clear.',
+    descriptionZh: '设置当前赛事的我方战队编号，或传入 null 清除设置。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: ['integer', 'null'], minimum: 1 }
+      },
+      required: ['teamNumber']
+    }
+  },
+  {
+    name: 'create_match_record',
+    riskTier: 'low_write',
+    descriptionEn: 'Create a new match scouting record for a team in a match using BIOBUZZ scoring fields.',
+    descriptionZh: '按 BIOBUZZ 计分字段为指定场次与队伍新增一条比赛侦察记录。',
+    parameters: {
+      type: 'object',
+      properties: {
+        matchNumber: { type: 'integer', minimum: 1 },
+        teamNumber: { type: 'integer', minimum: 1 },
+        tournamentLevel: { type: 'string', enum: ['QUALIFICATION', 'PLAYOFF'] },
+        series: { type: 'integer', minimum: 0 },
+        allianceColor: { type: 'string', enum: ['red', 'blue', 'none'] },
+        autoLeave: { type: 'boolean' },
+        autoBalls: { type: 'integer', minimum: 0, maximum: 50 },
+        autoPark: { type: 'boolean' },
+        teleopCycles: { type: 'array', items: { type: 'integer', minimum: 0 } },
+        teleopBalls: { type: 'integer', minimum: 0 },
+        teleopPark: { type: 'boolean' },
+        flowerNectars: { type: 'integer', minimum: 0, maximum: 8 },
+        flowerBottomBonusCount: { type: 'integer', minimum: 0, maximum: 4 },
+        flowerPollens: { type: 'integer', minimum: 0, maximum: 12 },
+        gardenBalls: { type: 'integer', minimum: 0, maximum: 12 },
+        flowerDescore: { type: 'boolean' },
+        g410EarlyFlowerFoul: { type: 'boolean' },
+        isBroken: { type: 'boolean' },
+        notes: { type: 'string' },
+        customFields: { type: 'object' }
+      },
+      required: ['matchNumber', 'teamNumber']
+    }
+  },
+  {
+    name: 'update_match_record',
+    riskTier: 'low_write',
+    descriptionEn: 'Update an existing match scouting record (author or Event Host only). Locate via recordId or (matchNumber, teamNumber, tournamentLevel, series).',
+    descriptionZh: '更新已有比赛侦察记录（仅作者本人或赛事 Host）。可通过 recordId 或 (matchNumber, teamNumber, tournamentLevel, series) 定位。',
+    parameters: {
+      type: 'object',
+      properties: {
+        recordId: { type: 'string' },
+        matchNumber: { type: 'integer', minimum: 1 },
+        teamNumber: { type: 'integer', minimum: 1 },
+        tournamentLevel: { type: 'string', enum: ['QUALIFICATION', 'PLAYOFF'] },
+        series: { type: 'integer', minimum: 0 },
+        patch: {
+          type: 'object',
+          properties: {
+            matchNumber: { type: 'integer', minimum: 1 },
+            teamNumber: { type: 'integer', minimum: 1 },
+            tournamentLevel: { type: 'string', enum: ['QUALIFICATION', 'PLAYOFF'] },
+            series: { type: 'integer', minimum: 0 },
+            allianceColor: { type: 'string', enum: ['red', 'blue', 'none'] },
+            autoLeave: { type: 'boolean' },
+            autoBalls: { type: 'integer', minimum: 0, maximum: 50 },
+            autoPark: { type: 'boolean' },
+            teleopCycles: { type: 'array', items: { type: 'integer', minimum: 0 } },
+            teleopBalls: { type: 'integer', minimum: 0 },
+            teleopPark: { type: 'boolean' },
+            flowerNectars: { type: 'integer', minimum: 0, maximum: 8 },
+            flowerBottomBonusCount: { type: 'integer', minimum: 0, maximum: 4 },
+            flowerPollens: { type: 'integer', minimum: 0, maximum: 12 },
+            gardenBalls: { type: 'integer', minimum: 0, maximum: 12 },
+            flowerDescore: { type: 'boolean' },
+            g410EarlyFlowerFoul: { type: 'boolean' },
+            isBroken: { type: 'boolean' },
+            notes: { type: 'string' },
+            customFields: { type: 'object' }
           }
         }
       }
-    } catch {
-      // Ignore malformed JSON action blocks gracefully
+    }
+  },
+  {
+    name: 'delete_match_record',
+    riskTier: 'confirm_required',
+    descriptionEn: 'Soft-delete a match scouting record (author or Event Host only). Locate via recordId or (matchNumber, teamNumber, tournamentLevel, series).',
+    descriptionZh: '删除指定比赛侦察记录（仅作者本人或赛事 Host）。可通过 recordId 或 (matchNumber, teamNumber, tournamentLevel, series) 定位。',
+    parameters: {
+      type: 'object',
+      properties: {
+        recordId: { type: 'string' },
+        matchNumber: { type: 'integer', minimum: 1 },
+        teamNumber: { type: 'integer', minimum: 1 },
+        tournamentLevel: { type: 'string', enum: ['QUALIFICATION', 'PLAYOFF'] },
+        series: { type: 'integer', minimum: 0 }
+      }
+    }
+  },
+  {
+    name: 'upsert_pit_record',
+    riskTier: 'low_write',
+    descriptionEn: 'Create or update a team Pit scouting profile with hardware specs and claimed scoring fields (flowerPollens and gardenBalls clamped to 0..12).',
+    descriptionZh: '创建或更新指定队伍的 Pit 展位硬件与自述得分档案（claimedFlowerPollens 与 claimedGardenBalls 限制在 0..12）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: 'integer', minimum: 1 },
+        patch: {
+          type: 'object',
+          properties: PIT_PATCH_PROPERTIES
+        },
+        ...PIT_PATCH_PROPERTIES
+      },
+      required: ['teamNumber']
+    }
+  },
+  {
+    name: 'ban_team',
+    riskTier: 'confirm_required',
+    hostOnly: true,
+    descriptionEn: 'Add a team to the event Do-Not-Pick / banned list (Event Host only).',
+    descriptionZh: '将指定队伍加入赛事禁选 / 避坑名单（仅赛事 Host 可操作）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: 'integer', minimum: 1 }
+      },
+      required: ['teamNumber']
+    }
+  },
+  {
+    name: 'unban_team',
+    riskTier: 'low_write',
+    hostOnly: true,
+    descriptionEn: 'Remove a team from the event banned list (Event Host only).',
+    descriptionZh: '将指定队伍移出赛事禁选名单（仅赛事 Host 可操作）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        teamNumber: { type: 'integer', minimum: 1 }
+      },
+      required: ['teamNumber']
+    }
+  },
+  {
+    name: 'assign_scout',
+    riskTier: 'low_write',
+    hostOnly: true,
+    descriptionEn: 'Assign or clear a scout on a match station (red1, red2, blue1, blue2) (Event Host only). Pass scoutName=null or empty to unassign, or "self" for current user.',
+    descriptionZh: '指派或清空指定场次工位（red1/red2/blue1/blue2）的侦察员排班（仅赛事 Host）。传 scoutName=null 或空串清空，传 "self" 指派给当前用户。',
+    parameters: {
+      type: 'object',
+      properties: {
+        matchNumber: { type: 'integer', minimum: 1 },
+        station: { type: 'string', enum: ['red1', 'red2', 'blue1', 'blue2'] },
+        tournamentLevel: { type: 'string', enum: ['QUALIFICATION', 'PLAYOFF'] },
+        series: { type: 'integer', minimum: 0 },
+        scoutId: { type: ['string', 'null'] },
+        scoutName: { type: ['string', 'null'] }
+      },
+      required: ['matchNumber', 'station']
+    }
+  },
+  {
+    name: 'create_custom_field',
+    riskTier: 'low_write',
+    hostOnly: true,
+    descriptionEn: 'Create a custom scouting or formula field for MATCH, PIT, or TEAM target (Event Host only).',
+    descriptionZh: '创建 MATCH、PIT 或 TEAM 类型的自定义侦察或公式字段（仅赛事 Host）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 100 },
+        target: { type: 'string', enum: ['MATCH', 'PIT', 'TEAM'] },
+        fieldKey: { type: 'string', maxLength: 100 },
+        ...CUSTOM_FIELD_CREATE_REST_PROPERTIES
+      },
+      required: ['name', 'target', 'fieldType']
+    }
+  },
+  {
+    name: 'update_custom_field',
+    riskTier: 'low_write',
+    hostOnly: true,
+    descriptionEn: 'Update an existing custom scouting or formula field located by id or fieldKey (Event Host only).',
+    descriptionZh: '按 id 或 fieldKey 更新已有自定义侦察或公式字段（仅赛事 Host）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        fieldKey: { type: 'string' },
+        patch: {
+          type: 'object',
+          properties: CUSTOM_FIELD_MUTABLE_PROPERTIES
+        },
+        ...CUSTOM_FIELD_MUTABLE_PROPERTIES
+      }
+    }
+  },
+  {
+    name: 'delete_custom_field',
+    riskTier: 'confirm_required',
+    hostOnly: true,
+    descriptionEn: 'Delete an existing custom field located by id or fieldKey (Event Host only).',
+    descriptionZh: '按 id 或 fieldKey 删除已有自定义字段（仅赛事 Host）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        fieldKey: { type: 'string' }
+      }
+    }
+  }
+]
+
+const TOOL_BY_NAME = new Map<string, ToolCatalogEntry>(
+  AI_TOOL_DEFINITIONS.map(def => [def.name, def])
+)
+
+export function getToolCatalogEntry(name: string): ToolCatalogEntry | undefined {
+  return TOOL_BY_NAME.get(name)
+}
+
+export function getToolsForMode(
+  mode: AiAssistantMode,
+  isHost: boolean,
+  locale = 'en'
+): AiToolDefinition[] {
+  const isZh = isZhLocale(locale)
+  return AI_TOOL_DEFINITIONS.filter(def => {
+    if (mode === 'ask') {
+      return def.riskTier === 'read'
+    }
+    if (def.hostOnly && !isHost) {
+      return false
+    }
+    return true
+  }).map(def => ({
+    name: def.name,
+    description: isZh ? def.descriptionZh : def.descriptionEn,
+    parameters: def.parameters
+  }))
+}
+
+export function classifyToolBatch(calls: BatchToolCallInput[]): BatchRiskClassification {
+  const readCalls: BatchToolCallInput[] = []
+  const mutationCalls: BatchToolCallInput[] = []
+  const writeCalls: BatchToolCallInput[] = []
+  const riskByCallId: Record<string, AiToolRiskTier> = {}
+
+  let hasDestructive = false
+  for (const c of calls) {
+    const entry = getToolCatalogEntry(c.name)
+    const tier: AiToolRiskTier = entry?.riskTier || 'low_write'
+    riskByCallId[c.callId] = tier
+    if (tier === 'read') {
+      readCalls.push(c)
+    } else {
+      mutationCalls.push(c)
+      if (tier === 'confirm_required') {
+        hasDestructive = true
+      }
+      if (tier === 'low_write' || tier === 'confirm_required') {
+        writeCalls.push(c)
+      }
     }
   }
 
-  return collected
+  const isBulkWrite = writeCalls.length >= 2
+  const requiresConfirmation = hasDestructive || isBulkWrite
+  const reason: 'destructive' | 'bulk' | undefined = hasDestructive
+    ? 'destructive'
+    : isBulkWrite
+      ? 'bulk'
+      : undefined
+
+  return {
+    requiresConfirmation,
+    ...(reason ? { reason } : {}),
+    readCalls,
+    mutationCalls,
+    writeCalls,
+    riskByCallId
+  }
 }
 
-export function stripTurboActionBlocks(content: string): {
-  displayContent: string
-  hasPendingBlock: boolean
-} {
-  if (!content) {
-    return { displayContent: '', hasPendingBlock: false }
-  }
-  let stripped = content.replace(/```sp27-action[ \t]*(?:\r?\n)?[\s\S]*?```/gi, '')
-  let hasPendingBlock = false
-  const openIdx = stripped.search(/```sp27-action(?:\s|$)/i)
-  if (openIdx !== -1) {
-    hasPendingBlock = true
-    stripped = stripped.slice(0, openIdx)
-  }
-  return {
-    displayContent: stripped.replace(/\n{3,}/g, '\n\n').trim(),
-    hasPendingBlock
+export function summarizeToolAction(
+  name: string,
+  args: Record<string, unknown>,
+  locale = 'en'
+): string {
+  const isZh = isZhLocale(locale)
+  switch (name) {
+    case 'add_tag':
+      return isZh
+        ? `为 #${args.teamNumber ?? '?'} 添加标签「${args.tag ?? ''}」`
+        : `Add tag "${args.tag ?? ''}" to #${args.teamNumber ?? '?'}`
+    case 'remove_tag':
+      return isZh
+        ? `移除 #${args.teamNumber ?? '?'} 标签「${args.tag ?? ''}」`
+        : `Remove tag "${args.tag ?? ''}" from #${args.teamNumber ?? '?'}`
+    case 'set_my_team':
+      return args.teamNumber
+        ? (isZh ? `将我方队号设为 #${args.teamNumber}` : `Set my team to #${args.teamNumber}`)
+        : (isZh ? '清除我方队号' : 'Clear my team number')
+    case 'create_match_record':
+      return isZh
+        ? `新增 M${args.matchNumber ?? '?'} #${args.teamNumber ?? '?'} 比赛记录`
+        : `Create M${args.matchNumber ?? '?'} #${args.teamNumber ?? '?'} match record`
+    case 'update_match_record':
+      return isZh
+        ? `更新比赛记录 ${args.recordId || `M${args.matchNumber ?? '?'} #${args.teamNumber ?? '?'}`}`
+        : `Update match record ${args.recordId || `M${args.matchNumber ?? '?'} #${args.teamNumber ?? '?'}`}`
+    case 'delete_match_record':
+      return isZh
+        ? `删除比赛记录 ${args.recordId || `M${args.matchNumber ?? '?'} #${args.teamNumber ?? '?'}`}`
+        : `Delete match record ${args.recordId || `M${args.matchNumber ?? '?'} #${args.teamNumber ?? '?'}`}`
+    case 'upsert_pit_record':
+      return isZh
+        ? `保存 #${args.teamNumber ?? '?'} 展位档案`
+        : `Save Pit profile for #${args.teamNumber ?? '?'}`
+    case 'ban_team':
+      return isZh ? `禁选队伍 #${args.teamNumber ?? '?'}` : `Ban team #${args.teamNumber ?? '?'}`
+    case 'unban_team':
+      return isZh ? `取消禁选 #${args.teamNumber ?? '?'}` : `Unban team #${args.teamNumber ?? '?'}`
+    case 'assign_scout':
+      return isZh
+        ? `调整 M${args.matchNumber ?? '?'} ${args.station ?? ''} 排班`
+        : `Assign M${args.matchNumber ?? '?'} ${args.station ?? ''}`
+    case 'create_custom_field':
+      return isZh ? `创建自定义字段「${args.name ?? ''}」` : `Create custom field "${args.name ?? ''}"`
+    case 'update_custom_field':
+      return isZh
+        ? `更新自定义字段 ${args.fieldKey || args.id || ''}`
+        : `Update custom field ${args.fieldKey || args.id || ''}`
+    case 'delete_custom_field':
+      return isZh
+        ? `删除自定义字段 ${args.fieldKey || args.id || ''}`
+        : `Delete custom field ${args.fieldKey || args.id || ''}`
+    case 'playoff_configure':
+      return isZh
+        ? `配置 Playoff (${args.bracketSize ?? '-'} 联盟 / ${args.allianceSize ?? '-'} 机)`
+        : `Configure Playoff (${args.bracketSize ?? '-'}A / ${args.allianceSize ?? '-'}R)`
+    case 'playoff_set_alliance':
+      return isZh
+        ? `设置联盟 ${args.allianceNumber ?? '?'}`
+        : `Set Alliance ${args.allianceNumber ?? '?'}`
+    case 'playoff_set_match_winner':
+      return isZh
+        ? `设置 Playoff ${args.matchId ?? ''} 胜方为 ${args.winner ?? 'auto'}`
+        : `Set Playoff ${args.matchId ?? ''} winner to ${args.winner ?? 'auto'}`
+    case 'playoff_clear_overrides':
+      return isZh ? '清空 Playoff 全部假设锁' : 'Clear all Playoff overrides'
+    case 'playoff_sync_official':
+      return isZh ? '同步官方 Playoff 赛况' : 'Sync official Playoff data'
+    case 'playoff_switch_view':
+      return isZh ? `切换 Playoff 视图至 ${args.viewMode ?? ''}` : `Switch Playoff view to ${args.viewMode ?? ''}`
+    case 'playoff_save_scenario':
+      return isZh ? `保存 Playoff 方案「${args.name ?? ''}」` : `Save Playoff scenario "${args.name ?? ''}"`
+    default:
+      return name
   }
 }
 
@@ -383,7 +775,11 @@ function buildMatchRawDataAndScores(input: Record<string, any>, existingRaw?: Pa
 } {
   const matchNumber = clampInt(input.matchNumber ?? existingRaw?.matchNumber ?? 1, 1, 9999)
   const teamNumber = clampInt(input.teamNumber ?? existingRaw?.teamNumber ?? 1, 1, 9999999)
-  const tournamentLevel = String(input.tournamentLevel || existingRaw?.tournamentLevel || 'QUALIFICATION').toUpperCase()
+  const tournamentLevel = normalizeTournamentLevel(String(input.tournamentLevel || existingRaw?.tournamentLevel || 'QUALIFICATION'))
+  const matchSeries = normalizeMatchSeries(
+    input.series ?? input.matchSeries ?? existingRaw?.matchSeries,
+    tournamentLevel
+  )
   const allianceRaw = String(input.allianceColor || existingRaw?.allianceColor || 'red').toLowerCase()
   const allianceColor: 'none' | 'red' | 'blue' =
     allianceRaw === 'blue' ? 'blue' : allianceRaw === 'none' ? 'none' : 'red'
@@ -431,6 +827,7 @@ function buildMatchRawDataAndScores(input: Record<string, any>, existingRaw?: Pa
   const formData: ScoutingFormData = {
     matchNumber,
     tournamentLevel,
+    ...(matchSeries > 0 ? { matchSeries } : {}),
     teamNumber,
     allianceColor,
     isBroken,
@@ -510,6 +907,7 @@ interface ParsedFallbackRaw {
   matchNumber: number
   teamNumber: number
   tournamentLevel: string
+  matchSeries: number
   allianceColor: string
   isBroken: boolean
   notes: string
@@ -552,6 +950,7 @@ function extractExistingMatchRaw(rec: ScoutingRecord): ParsedFallbackRaw {
     matchNumber: rec.matchNumber,
     teamNumber: rec.teamNumber,
     tournamentLevel: getRecordTournamentLevel(rec),
+    matchSeries: getRecordMatchSeries(rec),
     allianceColor: String(rawObj.allianceColor || 'red'),
     isBroken: Boolean(rec.isBroken),
     notes: rec.notes || '',
@@ -588,7 +987,7 @@ function extractExistingMatchRaw(rec: ScoutingRecord): ParsedFallbackRaw {
   }
 }
 
-function findTargetMatchRecord(
+export function findTargetMatchRecord(
   records: ScoutingRecord[],
   eventId: string,
   action: TurboParsedAction,
@@ -603,18 +1002,944 @@ function findTargetMatchRecord(
   if (!Number.isFinite(matchNum) || matchNum <= 0 || !Number.isFinite(teamNum) || teamNum <= 0) {
     return undefined
   }
-  const targetLevel = action.tournamentLevel ? String(action.tournamentLevel).toUpperCase() : null
+  const targetLevel = action.tournamentLevel ? normalizeTournamentLevel(String(action.tournamentLevel)) : null
+  const rawSeries = action.series ?? action.matchSeries
+  const hasSeries = rawSeries !== undefined && rawSeries !== null && rawSeries !== ''
+  const targetSeries = hasSeries
+    ? normalizeMatchSeries(rawSeries, targetLevel || 'PLAYOFF')
+    : null
+
   const candidates = active.filter(r => {
     if (r.matchNumber !== matchNum || r.teamNumber !== teamNum) return false
     if (targetLevel && getRecordTournamentLevel(r) !== targetLevel) return false
+    if (targetSeries !== null && getRecordMatchSeries(r) !== targetSeries) return false
     return true
   })
   return candidates.find(r => r.scoutId === userId) || candidates[0]
 }
 
-export async function executeTurboActions(params: TurboExecutionParams): Promise<AiTurboActionResult[]> {
+/**
+ * Executes a read-only query tool without mutating any state or recording Undo entries.
+ */
+export function executeReadTool(params: {
+  eventId: string
+  name: string
+  args: Record<string, unknown>
+}): { ok: boolean; data?: unknown; error?: string } {
+  const { eventId, name, args } = params
+  const eventStore = useEventStore()
+  const recordStore = useRecordStore()
+  const pitStore = usePitScoutStore()
+  const scheduleStore = useScheduleStore()
+  const customFieldsStore = useCustomFieldsStore()
+  const aiStore = useAiStore()
+  const playoffStore = usePlayoffStore()
+
+  const evt =
+    eventStore.events.find(e => e.id === eventId) ||
+    (eventStore.currentEvent?.id === eventId ? eventStore.currentEvent : null)
+  const activeRecords = recordStore.records.filter(r => !r.isDeleted && (!eventId || !r.eventId || r.eventId === eventId))
+  const activePits = pitStore.activeRecords.filter(p => !eventId || !p.eventId || p.eventId === eventId)
+  const eventTags = recordStore.teamTags.filter(t => !eventId || !t.eventId || t.eventId === eventId)
+  const eventSchedules = scheduleStore.schedules.filter(s => !eventId || !s.eventId || s.eventId === eventId)
+  const eventFields = customFieldsStore.getFields(eventId)
+  const rankings = !recordStore.currentEventId || recordStore.currentEventId === eventId ? recordStore.rankings : []
+  const bannedTeams = !recordStore.currentEventId || recordStore.currentEventId === eventId ? recordStore.bannedTeams : []
+
+  switch (name) {
+    case 'get_event_overview': {
+      return {
+        ok: true,
+        data: {
+          event: evt
+            ? { id: evt.id, name: evt.name, ftcYear: evt.ftcYear, ftcEventCode: evt.ftcEventCode }
+            : { id: eventId },
+          myTeamNumber: aiStore.getMyTeamNumber(eventId),
+          counts: {
+            activeMatchRecords: activeRecords.length,
+            rankedTeams: rankings.length,
+            pitProfiles: activePits.length,
+            scheduledMatches: eventSchedules.length,
+            tags: eventTags.length,
+            customFields: eventFields.filter(f => f.isActive).length
+          },
+          bannedTeams,
+          topRankings: rankings.slice(0, 12).map(r => ({
+            teamNumber: r.teamNumber,
+            matchCount: r.matchCount,
+            avgRating: r.avgRating,
+            maxScore: r.maxScore,
+            spNpOpr: r.spNpOpr,
+            predictCycleTime: r.predictCycleTime,
+            avgMobilityRpPts: r.avgMobilityRpPts,
+            brokenCount: r.brokenCount,
+            advancementStatus: r.advancementStatus
+          })),
+          customFields: eventFields.map(f => ({
+            id: f.id,
+            fieldKey: f.fieldKey,
+            name: f.name,
+            target: f.target,
+            fieldType: f.fieldType,
+            isActive: f.isActive
+          }))
+        }
+      }
+    }
+
+    case 'get_team_profile': {
+      const teamNumber = Math.round(toFiniteNumber(args.teamNumber, 0))
+      if (teamNumber <= 0) {
+        return { ok: false, error: 'Valid positive integer teamNumber is required' }
+      }
+      const teamMatches = activeRecords.filter(r => r.teamNumber === teamNumber)
+      const pitRecord = activePits.find(p => p.teamNumber === teamNumber) || null
+      const ranking = rankings.find(r => r.teamNumber === teamNumber) || null
+      const tags = eventTags.filter(t => t.teamNumber === teamNumber)
+      const brag = calculateBragIndex(pitRecord, teamMatches)
+
+      const activeFields = eventFields.filter(f => f.isActive)
+      const matchFields = activeFields.filter(f => f.target === 'MATCH')
+      const teamFields = activeFields.filter(f => f.target === 'TEAM')
+      const customMetrics = [
+        ...(teamMatches.length > 0 && matchFields.length > 0
+          ? computeTeamMatchCustomMetrics(matchFields, teamMatches, activeFields)
+          : []),
+        ...(teamFields.length > 0
+          ? computeTeamFormulaMetrics(teamFields, {
+              rankingRow: ranking || undefined,
+              pitRecord: pitRecord || undefined,
+              matchRecords: teamMatches,
+              allFields: activeFields
+            })
+          : [])
+      ]
+        .filter(m => !m.error)
+        .map(m => ({
+          fieldKey: m.definition.fieldKey,
+          name: m.definition.name,
+          value: m.aggregatedDisplay ?? m.avg ?? m.rate
+        }))
+
+      return {
+        ok: true,
+        data: {
+          teamNumber,
+          isBanned: bannedTeams.includes(teamNumber),
+          ranking,
+          brag,
+          pitRecord,
+          tags: tags.map(t => ({ id: t.id, tag: t.tag, color: t.color, createdBy: t.createdBy })),
+          customMetrics,
+          matchRecords: teamMatches.map(r => ({
+            id: r.id,
+            matchNumber: r.matchNumber,
+            tournamentLevel: getRecordTournamentLevel(r),
+            series: getRecordMatchSeries(r),
+            scoutId: r.scoutId,
+            scoutName: r.scoutName,
+            autoScore: r.autoScore,
+            teleopScore: r.teleopScore,
+            endgameScore: r.endgameScore,
+            totalScore: r.totalScore,
+            isBroken: r.isBroken,
+            notes: r.notes,
+            version: r.version
+          }))
+        }
+      }
+    }
+
+    case 'search_records': {
+      const teamFilter = args.teamNumber != null ? Math.round(toFiniteNumber(args.teamNumber, 0)) : null
+      const matchFilter = args.matchNumber != null ? Math.round(toFiniteNumber(args.matchNumber, 0)) : null
+      const levelFilter = args.tournamentLevel ? normalizeTournamentLevel(String(args.tournamentLevel)) : null
+      const seriesFilter = args.series != null ? normalizeMatchSeries(args.series, levelFilter || 'PLAYOFF') : null
+      const scoutFilter = typeof args.scoutName === 'string' && args.scoutName.trim() ? args.scoutName.trim().toLowerCase() : null
+      const brokenOnly = Boolean(args.brokenOnly)
+      const limit = clampInt(args.limit ?? 20, 1, 50)
+
+      const matched = activeRecords.filter(r => {
+        if (teamFilter && r.teamNumber !== teamFilter) return false
+        if (matchFilter && r.matchNumber !== matchFilter) return false
+        if (levelFilter && getRecordTournamentLevel(r) !== levelFilter) return false
+        if (seriesFilter !== null && getRecordMatchSeries(r) !== seriesFilter) return false
+        if (scoutFilter && !(r.scoutName || '').toLowerCase().includes(scoutFilter)) return false
+        if (brokenOnly && !r.isBroken) return false
+        return true
+      })
+
+      return {
+        ok: true,
+        data: {
+          totalMatched: matched.length,
+          returnedCount: Math.min(limit, matched.length),
+          records: matched.slice(0, limit).map(r => ({
+            id: r.id,
+            matchNumber: r.matchNumber,
+            tournamentLevel: getRecordTournamentLevel(r),
+            series: getRecordMatchSeries(r),
+            teamNumber: r.teamNumber,
+            scoutId: r.scoutId,
+            scoutName: r.scoutName,
+            autoScore: r.autoScore,
+            teleopScore: r.teleopScore,
+            endgameScore: r.endgameScore,
+            totalScore: r.totalScore,
+            isBroken: r.isBroken,
+            notes: r.notes,
+            version: r.version
+          }))
+        }
+      }
+    }
+
+    case 'get_schedule': {
+      const teamFilter = args.teamNumber != null ? Math.round(toFiniteNumber(args.teamNumber, 0)) : null
+      const matchFilter = args.matchNumber != null ? Math.round(toFiniteNumber(args.matchNumber, 0)) : null
+      const levelFilter = args.tournamentLevel ? normalizeTournamentLevel(String(args.tournamentLevel)) : null
+      const limit = clampInt(args.limit ?? 30, 1, 60)
+
+      const filtered = eventSchedules.filter(s => {
+        if (matchFilter && s.matchNumber !== matchFilter) return false
+        if (levelFilter && normalizeTournamentLevel(s.tournamentLevel) !== levelFilter) return false
+        if (teamFilter && ![s.red1, s.red2, s.blue1, s.blue2].includes(teamFilter)) return false
+        return true
+      })
+
+      return {
+        ok: true,
+        data: {
+          totalMatched: filtered.length,
+          matches: filtered.slice(0, limit).map(s => {
+            const lvl = normalizeTournamentLevel(s.tournamentLevel)
+            const ser = normalizeMatchSeries(s.series, lvl)
+            const assignments: Record<string, string | null> = {}
+            for (const st of ['red1', 'red2', 'blue1', 'blue2'] as const) {
+              const a = scheduleStore.getStationAssignment(s.matchNumber, st, lvl, ser)
+              assignments[st] = a?.scoutName || a?.scoutId || null
+            }
+            return {
+              matchNumber: s.matchNumber,
+              tournamentLevel: lvl,
+              series: ser,
+              badge: formatMatchBadge(s),
+              red1: s.red1,
+              red2: s.red2,
+              blue1: s.blue1,
+              blue2: s.blue2,
+              scoreRedFinal: s.scoreRedFinal ?? null,
+              scoreBlueFinal: s.scoreBlueFinal ?? null,
+              assignments
+            }
+          })
+        }
+      }
+    }
+
+    case 'get_playoff_state': {
+      if (eventId && playoffStore.currentEventId !== eventId) {
+        playoffStore.loadEventState(eventId)
+      }
+      return {
+        ok: true,
+        data: {
+          bracketSize: playoffStore.bracketSize,
+          allianceSize: playoffStore.allianceSize,
+          viewMode: playoffStore.viewMode,
+          highlightedAlliance: playoffStore.highlightedAlliance,
+          officialSyncStatus: playoffStore.officialSyncStatus,
+          lastOfficialSyncAt: playoffStore.lastOfficialSyncAt,
+          alliances: playoffStore.alliances,
+          overrides: playoffStore.overrides,
+          scenarios: playoffStore.scenarios.map(s => ({
+            id: s.id,
+            name: s.name,
+            bracketSize: s.bracketSize,
+            allianceSize: s.allianceSize
+          })),
+          projections: playoffStore.projections.map(p => ({
+            matchId: p.matchId,
+            roundLabel: p.node.roundLabel,
+            redAllianceNumber: p.redAllianceNumber,
+            blueAllianceNumber: p.blueAllianceNumber,
+            redTeams: p.redTeams,
+            blueTeams: p.blueTeams,
+            redWinProb: p.redWinProb,
+            blueWinProb: p.blueWinProb,
+            effectiveWinner: p.effectiveWinner,
+            sourceState: p.sourceState,
+            isPlayable: p.isPlayable,
+            isSkippedReset: Boolean(p.isSkippedReset),
+            officialResult: p.officialResult || null
+          })),
+          simulation: playoffStore.simulation,
+          swingMatches: playoffStore.swingMatches
+        }
+      }
+    }
+
+    default:
+      return { ok: false, error: `Unknown read tool: ${name}` }
+  }
+}
+
+/**
+ * Validates every mutation in a batch BEFORE any store/API mutation executes.
+ * Tracks simulated bracketSize/allianceSize across sequential playoff_* calls in the same batch.
+ */
+function preflightValidateBatch(
+  actions: TurboParsedAction[],
+  ctx: {
+    eventId: string
+    userId: string
+    isHost: boolean
+    isZh: boolean
+  }
+): Array<{ index: number; type: string; summary: string; error: string }> {
+  const { eventId, userId, isHost, isZh } = ctx
+  const recordStore = useRecordStore()
+  const customFieldsStore = useCustomFieldsStore()
+  const playoffStore = usePlayoffStore()
+
+  let simBracketSize: BracketSize = playoffStore.bracketSize
+  let simAllianceSize: AllianceSize = playoffStore.allianceSize
+  let playoffNeedsEnsure = true
+  let hasPriorPlayoffTopologyEdit = false
+
+  const ensureSimPlayoff = () => {
+    if (playoffNeedsEnsure) {
+      if (eventId && playoffStore.currentEventId !== eventId) {
+        playoffStore.loadEventState(eventId)
+      }
+      simBracketSize = playoffStore.bracketSize
+      simAllianceSize = playoffStore.allianceSize
+      playoffNeedsEnsure = false
+    }
+  }
+
+  // Why: mirror sequential custom-field mutations during atomic preflight validation (just like
+  // simBracketSize/simAllianceSize above) so valid same-batch create -> update -> delete chains
+  // resolve by fieldKey instead of failing against the pre-batch store snapshot.
+  let simCustomFields: CustomFieldDefinition[] | null = null
+  const getSimCustomFields = (): CustomFieldDefinition[] => {
+    if (simCustomFields === null) {
+      simCustomFields = customFieldsStore.getFields(eventId).map(f => ({ ...f }))
+    }
+    return simCustomFields
+  }
+
+  const errors: Array<{ index: number; type: string; summary: string; error: string }> = []
+
+  for (let i = 0; i < actions.length; i++) {
+    const action = actions[i]!
+    const summary = summarizeToolAction(action.type, action, isZh ? 'zh' : 'en')
+
+    switch (action.type) {
+      case 'add_tag': {
+        const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
+        const tag = String(action.tag || '').trim()
+        if (teamNumber <= 0 || !tag) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '缺少有效队号或标签名' : 'Invalid teamNumber or tag' })
+        } else if (tag.includes('.') || tag.length > 30) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '标签长度需在 1-30 字符且不能包含 "."' : 'Tag must be 1-30 chars without "."' })
+        }
+        break
+      }
+
+      case 'remove_tag': {
+        const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
+        const tag = String(action.tag || '').trim()
+        if (teamNumber <= 0 || !tag) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '缺少有效队号或标签名' : 'Invalid teamNumber or tag' })
+          break
+        }
+        const existingTag = recordStore.teamTags.find(
+          t => (!t.eventId || t.eventId === eventId) && t.teamNumber === teamNumber && t.tag.toLowerCase() === tag.toLowerCase()
+        )
+        if (existingTag && !isHost && existingTag.createdBy && existingTag.createdBy !== userId) {
+          errors.push({
+            index: i,
+            type: action.type,
+            summary,
+            error: isZh ? '权限不足：仅标签创建者或赛事 Host 可删除他人标签' : 'Permission denied: only tag creator or event Host can remove this tag'
+          })
+        }
+        break
+      }
+
+      case 'create_match_record': {
+        const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
+        const matchNumber = Math.round(toFiniteNumber(action.matchNumber, 0))
+        if (teamNumber <= 0 || matchNumber <= 0) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '缺少有效场次号或队号' : 'Invalid matchNumber or teamNumber' })
+        }
+        break
+      }
+
+      case 'update_match_record':
+      case 'delete_match_record': {
+        const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)
+        if (!target) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '未找到匹配的比赛记录' : 'Target match record not found' })
+        } else if (!isHost && target.scoutId && target.scoutId !== userId) {
+          errors.push({
+            index: i,
+            type: action.type,
+            summary,
+            error: isZh
+              ? '权限不足：非 Host 只能修改/删除本人提交的记录'
+              : 'Permission denied: only the record author or event Host can edit/delete this record'
+          })
+        }
+        break
+      }
+
+      case 'upsert_pit_record': {
+        const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
+        if (teamNumber <= 0 || teamNumber > 9999999) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '缺少有效队号' : 'Invalid teamNumber' })
+        }
+        break
+      }
+
+      case 'ban_team':
+      case 'unban_team': {
+        const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
+        if (!isHost) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '权限不足：仅赛事 Host 可操作禁选名单' : 'Permission denied: only event Host can manage banned teams' })
+        } else if (teamNumber <= 0) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '无效队号' : 'Invalid teamNumber' })
+        }
+        break
+      }
+
+      case 'assign_scout': {
+        const matchNumber = Math.round(toFiniteNumber(action.matchNumber, 0))
+        const station = String(action.station || '').toLowerCase() as StationType
+        if (!isHost) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '权限不足：仅赛事 Host 可调整排班' : 'Permission denied: only event Host can modify scout assignments' })
+        } else if (matchNumber <= 0 || !VALID_STATIONS.has(station)) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '无效场次号或工位 (red1/red2/blue1/blue2)' : 'Invalid matchNumber or station' })
+        }
+        break
+      }
+
+      case 'set_my_team':
+        break
+
+      case 'create_custom_field': {
+        if (!isHost) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '权限不足：仅赛事 Host 可管理自定义字段' : 'Permission denied: only event Host can manage custom fields' })
+          break
+        }
+        const name = String(action.name || '').trim().slice(0, 100)
+        const target = String(action.target || 'MATCH').toUpperCase() as CustomFieldTarget
+        const rawFieldType = String(action.fieldType || (target === 'TEAM' ? 'formula' : 'number')).toLowerCase() as CustomFieldType
+        if (!name || !VALID_TARGETS.has(target) || !VALID_FIELD_TYPES.has(rawFieldType)) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '字段名、target 或 fieldType 无效' : 'Invalid name, target, or fieldType' })
+          break
+        }
+        const fieldType: CustomFieldType = target === 'TEAM' ? 'formula' : rawFieldType
+        const rawKey = String(action.fieldKey || '').trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 100)
+        const fieldKey = rawKey || `field_${i}`
+        const phase = VALID_PHASES.has(action.phase) ? (action.phase as CustomFieldPhase) : 'overall'
+        const formulaExpr = fieldType === 'formula' ? String(action.formulaExpr || '').trim() : null
+        const stagedFields = getSimCustomFields()
+        if (fieldType === 'formula') {
+          if (!formulaExpr) {
+            errors.push({ index: i, type: action.type, summary, error: isZh ? 'formula 类型必须提供 formulaExpr' : 'formulaExpr is required for formula fieldType' })
+            break
+          }
+          const check = validateFormulaGraph({ target, fieldKey, fieldType: 'formula', formulaExpr }, stagedFields)
+          if (!check.valid) {
+            errors.push({ index: i, type: action.type, summary, error: check.error || check.errorCode || 'Invalid formula' })
+            break
+          }
+        }
+        stagedFields.push({
+          id: `__staged_cf_${i}`,
+          eventId,
+          target,
+          phase,
+          name,
+          fieldKey,
+          fieldType,
+          required: Boolean(action.required),
+          formulaExpr,
+          orderSeq: stagedFields.length,
+          isActive: action.isActive !== false
+        })
+        break
+      }
+
+      case 'update_custom_field': {
+        if (!isHost) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '权限不足：仅赛事 Host 可管理自定义字段' : 'Permission denied: only event Host can manage custom fields' })
+          break
+        }
+        const stagedFields = getSimCustomFields()
+        const targetIdx = stagedFields.findIndex(
+          f => (action.id && f.id === String(action.id)) || (action.fieldKey && f.fieldKey === String(action.fieldKey))
+        )
+        const targetField = targetIdx >= 0 ? stagedFields[targetIdx] : undefined
+        if (!targetField) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '未找到目标自定义字段' : 'Target custom field not found' })
+          break
+        }
+        const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
+        const nextType = VALID_FIELD_TYPES.has(patch.fieldType) ? (patch.fieldType as CustomFieldType) : targetField.fieldType
+        const nextExpr = patch.formulaExpr !== undefined ? String(patch.formulaExpr || '').trim() : targetField.formulaExpr
+        if (nextType === 'formula') {
+          const check = validateFormulaGraph(
+            { ...targetField, ...patch, id: targetField.id, target: targetField.target, fieldType: 'formula', formulaExpr: nextExpr },
+            stagedFields
+          )
+          if (!check.valid) {
+            errors.push({ index: i, type: action.type, summary, error: check.error || check.errorCode || 'Invalid formula' })
+            break
+          }
+        }
+        stagedFields[targetIdx] = {
+          ...targetField,
+          name: patch.name !== undefined ? (String(patch.name).trim().slice(0, 100) || targetField.name) : targetField.name,
+          fieldType: nextType,
+          formulaExpr: nextType === 'formula' ? nextExpr : null
+        }
+        break
+      }
+
+      case 'delete_custom_field': {
+        if (!isHost) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '权限不足：仅赛事 Host 可管理自定义字段' : 'Permission denied: only event Host can manage custom fields' })
+          break
+        }
+        const stagedFields = getSimCustomFields()
+        const targetIdx = stagedFields.findIndex(
+          f => (action.id && f.id === String(action.id)) || (action.fieldKey && f.fieldKey === String(action.fieldKey))
+        )
+        if (targetIdx < 0) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '未找到目标自定义字段' : 'Target custom field not found' })
+        } else {
+          stagedFields.splice(targetIdx, 1)
+        }
+        break
+      }
+
+      case 'playoff_configure': {
+        ensureSimPlayoff()
+        const hasBracket = action.bracketSize !== undefined
+        const hasAlliance = action.allianceSize !== undefined
+        if (!hasBracket && !hasAlliance) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '必须提供 bracketSize (4|6|8) 或 allianceSize (2|3)' : 'Must provide bracketSize (4|6|8) or allianceSize (2|3)' })
+          break
+        }
+        if (hasBracket && (typeof action.bracketSize !== 'number' || !VALID_BRACKET_SIZES.has(action.bracketSize as BracketSize))) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '无效的 bracketSize：仅支持 4、6 或 8' : 'Invalid bracketSize: expected 4, 6, or 8' })
+          break
+        }
+        if (hasAlliance && (typeof action.allianceSize !== 'number' || !VALID_ALLIANCE_SIZES.has(action.allianceSize as AllianceSize))) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '无效的 allianceSize：仅支持 2 或 3' : 'Invalid allianceSize: expected 2 or 3' })
+          break
+        }
+        if (hasBracket) simBracketSize = action.bracketSize as BracketSize
+        if (hasAlliance) simAllianceSize = action.allianceSize as AllianceSize
+        hasPriorPlayoffTopologyEdit = true
+        break
+      }
+
+      case 'playoff_set_alliance': {
+        ensureSimPlayoff()
+        if (
+          action.autoPick ||
+          action.autoSeed ||
+          action.autoFill ||
+          String(action.mode || '').toLowerCase() === 'auto'
+        ) {
+          errors.push({
+            index: i,
+            type: action.type,
+            summary,
+            error: isZh
+              ? '严禁自动选联盟或自动排种子：必须由用户明确指定队号'
+              : 'Auto-picking or auto-seeding alliances is strictly forbidden: explicit user-provided team numbers are required'
+          })
+          break
+        }
+        const allianceNumber = action.allianceNumber
+        if (typeof allianceNumber !== 'number' || !Number.isInteger(allianceNumber) || allianceNumber < 1 || allianceNumber > simBracketSize) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? `无效联盟号：需为 1..${simBracketSize} 的整数` : `Invalid allianceNumber: expected integer 1..${simBracketSize}` })
+          break
+        }
+        if (!Array.isArray(action.teams) || action.teams.length < 1) {
+          errors.push({
+            index: i,
+            type: action.type,
+            summary,
+            error: isZh
+              ? 'teams 必须包含至少 1 个由用户明确指定的正整数队号（禁止空数组或自动选队）'
+              : 'teams must contain at least 1 explicit positive integer team number (no empty array or auto-pick)'
+          })
+          break
+        }
+        if (action.teams.length > simAllianceSize) {
+          errors.push({
+            index: i,
+            type: action.type,
+            summary,
+            error: isZh
+              ? `当前为 ${simAllianceSize} 机联盟，最多只能设置 ${simAllianceSize} 支队伍`
+              : `Current allianceSize is ${simAllianceSize}; received ${action.teams.length} teams`
+          })
+          break
+        }
+        const seenTeams = new Set<number>()
+        let teamErr: string | null = null
+        for (const rawTeam of action.teams) {
+          if (typeof rawTeam !== 'number' || !Number.isInteger(rawTeam) || rawTeam < 1 || rawTeam > 9999999) {
+            teamErr = isZh ? 'teams 中所有队号必须为有效正整数' : 'All entries in teams must be positive integer team numbers'
+            break
+          }
+          if (seenTeams.has(rawTeam)) {
+            teamErr = isZh ? `联盟内存在重复队号 #${rawTeam}` : `Duplicate team #${rawTeam} within alliance`
+            break
+          }
+          seenTeams.add(rawTeam)
+        }
+        if (teamErr) {
+          errors.push({ index: i, type: action.type, summary, error: teamErr })
+          break
+        }
+        if (action.starterIndices !== undefined) {
+          if (
+            !Array.isArray(action.starterIndices) ||
+            action.starterIndices.length !== 2 ||
+            typeof action.starterIndices[0] !== 'number' ||
+            typeof action.starterIndices[1] !== 'number' ||
+            !Number.isInteger(action.starterIndices[0]) ||
+            !Number.isInteger(action.starterIndices[1]) ||
+            action.starterIndices[0] < 0 ||
+            action.starterIndices[1] < 0 ||
+            action.starterIndices[0] >= action.teams.length ||
+            action.starterIndices[1] >= action.teams.length ||
+            action.starterIndices[0] === action.starterIndices[1]
+          ) {
+            errors.push({
+              index: i,
+              type: action.type,
+              summary,
+              error: isZh ? '无效的 starterIndices：需为两个互不相同的有效阵容下标' : 'Invalid starterIndices: expected two distinct valid indices within teams'
+            })
+            break
+          }
+        }
+        hasPriorPlayoffTopologyEdit = true
+        break
+      }
+
+      case 'playoff_set_match_winner': {
+        ensureSimPlayoff()
+        const matchId = typeof action.matchId === 'string' ? action.matchId.trim().toUpperCase() : ''
+        const simTemplate = getPlayoffBracketTemplate(simBracketSize)
+        if (!matchId || !simTemplate.some(n => n.id === matchId)) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? `当前赛制下未找到场次 ${matchId || '(空)'}` : `Unknown matchId "${matchId}" for current bracket` })
+          break
+        }
+        const rawWinner = action.winner
+        if (rawWinner === undefined) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '缺少 winner 参数 (red|blue|auto|official|null)' : 'Missing winner (expected red|blue|auto|official|null)' })
+          break
+        }
+        if (rawWinner !== null) {
+          if (typeof rawWinner !== 'string') {
+            errors.push({ index: i, type: action.type, summary, error: isZh ? '无效的 winner：需为 red|blue|auto|official|null' : 'Invalid winner: expected red|blue|auto|official|null' })
+            break
+          }
+          const normalizedWinner = rawWinner.trim().toLowerCase()
+          if (normalizedWinner !== 'red' && normalizedWinner !== 'blue' && normalizedWinner !== 'auto' && normalizedWinner !== 'official') {
+            errors.push({ index: i, type: action.type, summary, error: isZh ? `无效的 winner "${rawWinner}"：需为 red|blue|auto|official|null` : `Invalid winner "${rawWinner}": expected red|blue|auto|official|null` })
+            break
+          }
+          if ((normalizedWinner === 'red' || normalizedWinner === 'blue') && !hasPriorPlayoffTopologyEdit) {
+            const targetProj = playoffStore.projections.find(p => p.matchId === matchId)
+            if (targetProj?.isSkippedReset) {
+              errors.push({
+                index: i,
+                type: action.type,
+                summary,
+                error: isZh
+                  ? `${matchId} 为条件加赛 (Bracket Reset)，由于 Final 1 已由胜者组冠军获胜，该场次已跳过且无需进行`
+                  : `${matchId} is a skipped Bracket Reset (Upper bracket champion already won Final 1)`
+              })
+            } else if (targetProj?.node.isReset && !targetProj.isPlayable) {
+              errors.push({
+                index: i,
+                type: action.type,
+                summary,
+                error: isZh
+                  ? `${matchId} 为条件加赛 (Bracket Reset)，仅当败者组冠军赢得 Final 1 时才会触发`
+                  : `${matchId} is a conditional Bracket Reset that is only playable when the Lower bracket champion wins Final 1`
+              })
+            }
+          }
+        }
+        hasPriorPlayoffTopologyEdit = true
+        break
+      }
+
+      case 'playoff_clear_overrides':
+      case 'playoff_sync_official': {
+        ensureSimPlayoff()
+        hasPriorPlayoffTopologyEdit = true
+        break
+      }
+
+      case 'playoff_switch_view': {
+        ensureSimPlayoff()
+        const rawView = typeof action.viewMode === 'string' ? action.viewMode.trim().toLowerCase() : ''
+        if (!VALID_PLAYOFF_VIEW_MODES.has(rawView as PlayoffViewMode)) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '无效的 viewMode：需为 bracket|matrix|schedule|path' : 'Invalid viewMode: expected bracket|matrix|schedule|path' })
+          break
+        }
+        if (action.highlightedAlliance !== undefined && action.highlightedAlliance !== null) {
+          const ha = action.highlightedAlliance
+          if (typeof ha !== 'number' || !Number.isInteger(ha) || ha < 1 || ha > simBracketSize) {
+            errors.push({ index: i, type: action.type, summary, error: isZh ? `无效的高亮联盟号：需为 1..${simBracketSize} 或 null` : `Invalid highlightedAlliance: expected 1..${simBracketSize} or null` })
+          }
+        }
+        break
+      }
+
+      case 'playoff_save_scenario': {
+        ensureSimPlayoff()
+        const rawName = typeof action.name === 'string' ? action.name.trim().slice(0, 80) : ''
+        if (!rawName) {
+          errors.push({ index: i, type: action.type, summary, error: isZh ? '必须提供非空方案名称 name' : 'Scenario name must be a non-empty string' })
+        }
+        break
+      }
+
+      default:
+        errors.push({ index: i, type: action.type, summary, error: isZh ? `不支持的操作类型: ${action.type}` : `Unsupported action type: ${action.type}` })
+    }
+  }
+
+  return errors
+}
+
+function buildCustomFieldUndoPayload(field: CustomFieldDefinition): Partial<CustomFieldDefinition> {
+  return {
+    name: field.name,
+    target: field.target,
+    phase: field.phase,
+    fieldKey: field.fieldKey,
+    fieldType: field.fieldType,
+    required: field.required,
+    defaultVal: field.defaultVal ?? null,
+    optionsJson: field.optionsJson ?? (field.options ? JSON.stringify(field.options) : null),
+    options: field.options ? clonePlain(field.options) : undefined,
+    minVal: field.minVal ?? null,
+    maxVal: field.maxVal ?? null,
+    stepVal: field.stepVal ?? null,
+    unit: field.unit ?? null,
+    description: field.description ?? null,
+    configJson: field.configJson ?? (field.config ? JSON.stringify(field.config) : null),
+    config: field.config ? clonePlain(field.config) : undefined,
+    formulaExpr: field.formulaExpr ?? null,
+    aggregationMode: field.aggregationMode ?? 'avg',
+    displayFormat: field.displayFormat ?? 'number',
+    dependenciesJson: field.dependenciesJson ?? null,
+    orderSeq: field.orderSeq,
+    isActive: field.isActive
+  }
+}
+
+/**
+ * Executes an `AiTurnUndoSnapshot` in reverse order, respecting LWW version bumps,
+ * `pitScout.softDeleteRecord`, `customFields` (`optionsJson`/`configJson`), and `playoff.restoreSnapshot`.
+ */
+export async function rollbackUndoSnapshot(
+  snapshot: AiTurnUndoSnapshot
+): Promise<{ ok: boolean; error?: string }> {
+  const recordStore = useRecordStore()
+  const pitStore = usePitScoutStore()
+  const scheduleStore = useScheduleStore()
+  const customFieldsStore = useCustomFieldsStore()
+  const aiStore = useAiStore()
+  const playoffStore = usePlayoffStore()
+
+  try {
+    for (let i = snapshot.entries.length - 1; i >= 0; i--) {
+      const entry = snapshot.entries[i]!
+      switch (entry.kind) {
+        case 'match_record_create': {
+          const res = await recordStore.deleteRecord(entry.recordId)
+          if (!res.success) {
+            throw new Error(`Failed to soft-delete created match record ${entry.recordId}`)
+          }
+          break
+        }
+        case 'match_record_restore': {
+          const current = recordStore.records.find(r => r.id === entry.record.id)
+          const restored: ScoutingRecord = {
+            ...clonePlain(entry.record),
+            version: Math.max(current?.version || 0, entry.record.version || 0),
+            isDeleted: false
+          }
+          await recordStore.addRecord(restored)
+          break
+        }
+        case 'pit_record_delete': {
+          await pitStore.softDeleteRecord(entry.eventId, entry.teamNumber)
+          break
+        }
+        case 'pit_record_restore': {
+          if (pitStore.currentEventId !== entry.record.eventId) {
+            pitStore.currentEventId = entry.record.eventId
+          }
+          const current = pitStore.records.find(
+            r => r.teamNumber === entry.record.teamNumber && (!r.eventId || r.eventId === entry.record.eventId)
+          )
+          const restored: PitScoutingRecord = {
+            ...clonePlain(entry.record),
+            version: Math.max(current?.version || 0, entry.record.version || 0),
+            isDeleted: false
+          }
+          await pitStore.saveRecord(restored)
+          break
+        }
+        case 'tag_add': {
+          const res = await recordStore.addTag(entry.eventId, entry.teamNumber, entry.tag, entry.color, entry.isPreset)
+          if (!res.success) {
+            throw new Error(res.error || `Failed to restore tag "${entry.tag}"`)
+          }
+          break
+        }
+        case 'tag_remove': {
+          const res = await recordStore.removeTag(entry.eventId, entry.teamNumber, entry.tag)
+          if (!res.success) {
+            throw new Error(res.error || `Failed to remove tag "${entry.tag}"`)
+          }
+          break
+        }
+        case 'ban_team': {
+          if (entry.wasBanned) {
+            await recordStore.banTeam(entry.eventId, entry.teamNumber)
+          } else {
+            await recordStore.unbanTeam(entry.eventId, entry.teamNumber)
+          }
+          break
+        }
+        case 'assign_scout': {
+          await scheduleStore.assignStation(
+            entry.eventId,
+            entry.matchNumber,
+            entry.station,
+            entry.prevScoutId,
+            entry.prevScoutName,
+            true,
+            entry.tournamentLevel,
+            entry.series
+          )
+          break
+        }
+        case 'set_my_team': {
+          aiStore.setMyTeamNumber(entry.eventId, entry.prevTeamNumber)
+          break
+        }
+        case 'custom_field_delete': {
+          await customFieldsStore.deleteField(entry.eventId, entry.fieldId)
+          break
+        }
+        case 'custom_field_restore': {
+          const payload = buildCustomFieldUndoPayload(entry.field)
+          if (entry.existed) {
+            await customFieldsStore.updateField(entry.eventId, entry.field.id, {
+              ...payload,
+              id: entry.field.id,
+              eventId: entry.field.eventId
+            })
+          } else {
+            await customFieldsStore.createField(entry.eventId, payload)
+          }
+          break
+        }
+        case 'playoff_snapshot': {
+          playoffStore.restoreSnapshot(entry.eventId, entry.snapshot as unknown as PersistedPlayoffState)
+          break
+        }
+      }
+    }
+    return { ok: true }
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message ? String(err.message) : String(err)
+    }
+  }
+}
+
+/**
+ * Atomic transactional execution for write & sandbox tool calls:
+ * 1) Pre-flight validates every action before mutating any store/API (zero mutations on validation error).
+ * 2) Captures an `UndoEntry` before each mutation `i`.
+ * 3) If mutation `k` throws or fails at runtime, rolls back `k-1 .. 0` in reverse order.
+ */
+export async function executeAtomicToolBatch(
+  params: TurboExecutionParams
+): Promise<AtomicBatchExecutionResult> {
   const { eventId, actions, userId, username, isHost, locale } = params
   const isZh = isZhLocale(locale)
+  const boundedActions = actions.slice(0, MAX_ACTIONS_PER_TURN)
+
+  if (boundedActions.length === 0) {
+    return { allSucceeded: true, rolledBack: false, results: [], toolOutputs: [] }
+  }
+
+  const preflightErrors = preflightValidateBatch(boundedActions, {
+    eventId,
+    userId,
+    isHost,
+    isZh
+  })
+  if (preflightErrors.length > 0) {
+    const errByIdx = new Map(preflightErrors.map(e => [e.index, e]))
+    const executedAt = new Date().toISOString()
+    const results: AiTurboActionResult[] = boundedActions.map((act, idx) => {
+      const err = errByIdx.get(idx)
+      const tier = getToolCatalogEntry(act.type)?.riskTier || 'low_write'
+      return {
+        id: `turbo_${Date.now()}_${idx}`,
+        ...(act.callId ? { callId: act.callId } : {}),
+        type: act.type,
+        status: 'error',
+        riskTier: tier,
+        summary: summarizeToolAction(act.type, act, locale),
+        error: err ? err.error : (isZh ? '同批次前置校验未通过，未执行' : 'Skipped due to batch pre-flight validation error'),
+        actedAsUsername: username,
+        executedAt
+      }
+    })
+    const toolOutputs = boundedActions.map((act, idx) => {
+      const err = errByIdx.get(idx)
+      return {
+        callId: act.callId || `call_${idx}`,
+        name: act.type,
+        result: {
+          ok: false,
+          error: err ? err.error : 'Batch pre-flight validation failed; zero mutations applied'
+        }
+      }
+    })
+    return {
+      allSucceeded: false,
+      rolledBack: false,
+      results,
+      toolOutputs,
+      error: preflightErrors.map(e => e.error).join('; ')
+    }
+  }
+
   const recordStore = useRecordStore()
   const pitStore = usePitScoutStore()
   const scheduleStore = useScheduleStore()
@@ -629,16 +1954,35 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
   }
 
   const results: AiTurboActionResult[] = []
+  const toolOutputs: Array<{ callId: string; name: string; result: unknown }> = []
+  const undoEntries: AiUndoEntry[] = []
+  let capturedPlayoffSnapshotForBatch = false
 
-  for (let i = 0; i < actions.length; i++) {
-    const action = actions[i]!
+  const capturePlayoffOnce = () => {
+    ensurePlayoffLoaded()
+    if (!capturedPlayoffSnapshotForBatch) {
+      capturedPlayoffSnapshotForBatch = true
+      undoEntries.push({
+        kind: 'playoff_snapshot',
+        eventId,
+        snapshot: clonePlain(playoffStore.captureSnapshot(eventId)) as unknown as Record<string, unknown>
+      })
+    }
+  }
+
+  for (let i = 0; i < boundedActions.length; i++) {
+    const action = boundedActions[i]!
     const actionId = `turbo_${Date.now()}_${i}`
+    const callId = action.callId || `call_${i}`
     const executedAt = new Date().toISOString()
+    const tier = getToolCatalogEntry(action.type)?.riskTier || 'low_write'
 
     const fail = (summary: string, error: string): AiTurboActionResult => ({
       id: actionId,
+      ...(action.callId ? { callId: action.callId } : {}),
       type: action.type,
       status: 'error',
+      riskTier: tier,
       summary,
       error,
       actedAsUsername: username,
@@ -647,35 +1991,42 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
 
     const ok = (summary: string, detail?: string): AiTurboActionResult => ({
       id: actionId,
+      ...(action.callId ? { callId: action.callId } : {}),
       type: action.type,
       status: 'success',
+      riskTier: tier,
       summary,
       detail,
       actedAsUsername: username,
       executedAt
     })
 
+    let failedErr: string | null = null
+    let failedSummary = summarizeToolAction(action.type, action, locale)
+
     try {
       switch (action.type) {
         case 'add_tag': {
           const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
           const tag = String(action.tag || '').trim()
-          if (teamNumber <= 0 || !tag) {
-            results.push(fail(isZh ? '添加标签' : 'Add tag', isZh ? '缺少有效队号或标签名' : 'Invalid teamNumber or tag'))
-            break
-          }
-          if (tag.includes('.') || tag.length > 30) {
-            results.push(fail(isZh ? `为 #${teamNumber} 添加标签` : `Tag #${teamNumber}`, isZh ? '标签长度需在 1-30 字符且不能包含 "."' : 'Tag must be 1-30 chars without "."'))
-            break
-          }
           const color = VALID_TAG_COLORS.has(String(action.color || '').toLowerCase())
             ? String(action.color).toLowerCase()
             : 'blue'
+          const alreadyExists = recordStore.teamTags.find(
+            t => (!t.eventId || t.eventId === eventId) && t.teamNumber === teamNumber && t.tag.toLowerCase() === tag.toLowerCase()
+          )
+          if (!alreadyExists) {
+            undoEntries.push({ kind: 'tag_remove', eventId, teamNumber, tag })
+          }
           const res = await recordStore.addTag(eventId, teamNumber, tag, color)
           if (!res.success) {
-            results.push(fail(isZh ? `为 #${teamNumber} 添加标签「${tag}」` : `Add tag "${tag}" to #${teamNumber}`, res.error || 'Failed to add tag'))
+            if (!alreadyExists) undoEntries.pop()
+            failedSummary = isZh ? `为 #${teamNumber} 添加标签「${tag}」` : `Add tag "${tag}" to #${teamNumber}`
+            failedErr = res.error || 'Failed to add tag'
           } else {
-            results.push(ok(isZh ? `已为 #${teamNumber} 添加标签「${res.tag?.tag || tag}」` : `Added tag "${res.tag?.tag || tag}" to #${teamNumber}`))
+            const summary = isZh ? `已为 #${teamNumber} 添加标签「${res.tag?.tag || tag}」` : `Added tag "${res.tag?.tag || tag}" to #${teamNumber}`
+            results.push(ok(summary))
+            toolOutputs.push({ callId, name: action.type, result: { ok: true, summary, tag: res.tag } })
           }
           break
         }
@@ -683,33 +2034,33 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
         case 'remove_tag': {
           const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
           const tag = String(action.tag || '').trim()
-          if (teamNumber <= 0 || !tag) {
-            results.push(fail(isZh ? '移除标签' : 'Remove tag', isZh ? '缺少有效队号或标签名' : 'Invalid teamNumber or tag'))
-            break
-          }
           const existingTag = recordStore.teamTags.find(
             t => (!t.eventId || t.eventId === eventId) && t.teamNumber === teamNumber && t.tag.toLowerCase() === tag.toLowerCase()
           )
-          if (existingTag && !isHost && existingTag.createdBy && existingTag.createdBy !== userId) {
-            results.push(fail(isZh ? `移除 #${teamNumber} 标签「${tag}」` : `Remove tag "${tag}" on #${teamNumber}`, isZh ? '权限不足：仅标签创建者或赛事 Host 可删除他人标签' : 'Permission denied: only tag creator or event Host can remove this tag'))
-            break
+          if (existingTag) {
+            undoEntries.push({
+              kind: 'tag_add',
+              eventId,
+              teamNumber,
+              tag: existingTag.tag,
+              color: existingTag.color,
+              isPreset: existingTag.isPreset
+            })
           }
           const res = await recordStore.removeTag(eventId, teamNumber, tag)
           if (!res.success) {
-            results.push(fail(isZh ? `移除 #${teamNumber} 标签「${tag}」` : `Remove tag "${tag}" on #${teamNumber}`, res.error || 'Failed to remove tag'))
+            if (existingTag) undoEntries.pop()
+            failedSummary = isZh ? `移除 #${teamNumber} 标签「${tag}」` : `Remove tag "${tag}" on #${teamNumber}`
+            failedErr = res.error || 'Failed to remove tag'
           } else {
-            results.push(ok(isZh ? `已移除 #${teamNumber} 标签「${tag}」` : `Removed tag "${tag}" from #${teamNumber}`))
+            const summary = isZh ? `已移除 #${teamNumber} 标签「${tag}」` : `Removed tag "${tag}" from #${teamNumber}`
+            results.push(ok(summary))
+            toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
           }
           break
         }
 
         case 'create_match_record': {
-          const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
-          const matchNumber = Math.round(toFiniteNumber(action.matchNumber, 0))
-          if (teamNumber <= 0 || matchNumber <= 0) {
-            results.push(fail(isZh ? '创建比赛侦察记录' : 'Create match record', isZh ? '缺少有效场次号或队号' : 'Invalid matchNumber or teamNumber'))
-            break
-          }
           const built = buildMatchRawDataAndScores(action)
           const nowIso = new Date().toISOString()
           const id =
@@ -735,28 +2086,20 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
             isBroken: built.isBroken,
             version: 0
           }
+          undoEntries.push({ kind: 'match_record_create', recordId: id })
           await recordStore.addRecord(newRec)
-          results.push(
-            ok(
-              isZh
-                ? `已新增 M${built.matchNumber} #${built.teamNumber} 比赛记录（总分 ${built.totalScore}）`
-                : `Created M${built.matchNumber} #${built.teamNumber} match record (Total ${built.totalScore})`,
-              `Auto ${built.autoScore} / TeleOp ${built.teleopScore} / Endgame ${built.endgameScore}`
-            )
-          )
+          const summary = isZh
+            ? `已新增 M${built.matchNumber} #${built.teamNumber} 比赛记录（总分 ${built.totalScore}）`
+            : `Created M${built.matchNumber} #${built.teamNumber} match record (Total ${built.totalScore})`
+          const detail = `Auto ${built.autoScore} / TeleOp ${built.teleopScore} / Endgame ${built.endgameScore}`
+          results.push(ok(summary, detail))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, id, summary, totalScore: built.totalScore } })
           break
         }
 
         case 'update_match_record': {
-          const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)
-          if (!target) {
-            results.push(fail(isZh ? '更新比赛记录' : 'Update match record', isZh ? '未找到匹配的比赛记录' : 'Target match record not found'))
-            break
-          }
-          if (!isHost && target.scoutId && target.scoutId !== userId) {
-            results.push(fail(isZh ? `更新 M${target.matchNumber} #${target.teamNumber} 记录` : `Update M${target.matchNumber} #${target.teamNumber}`, isZh ? '权限不足：非 Host 只能修改本人提交的记录' : 'Permission denied: only the record author or event Host can edit this record'))
-            break
-          }
+          const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)!
+          undoEntries.push({ kind: 'match_record_restore', record: clonePlain(target) })
           const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
           const existingRaw = extractExistingMatchRaw(target)
           const built = buildMatchRawDataAndScores(patch, existingRaw)
@@ -773,43 +2116,43 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
             isBroken: built.isBroken
           }
           await recordStore.updateRecord(updatedRec)
-          results.push(
-            ok(
-              isZh
-                ? `已更新 M${updatedRec.matchNumber} #${updatedRec.teamNumber} 记录（总分 ${updatedRec.totalScore}）`
-                : `Updated M${updatedRec.matchNumber} #${updatedRec.teamNumber} (Total ${updatedRec.totalScore})`
-            )
-          )
+          const summary = isZh
+            ? `已更新 M${updatedRec.matchNumber} #${updatedRec.teamNumber} 记录（总分 ${updatedRec.totalScore}）`
+            : `Updated M${updatedRec.matchNumber} #${updatedRec.teamNumber} (Total ${updatedRec.totalScore})`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, id: updatedRec.id, summary, totalScore: updatedRec.totalScore } })
           break
         }
 
         case 'delete_match_record': {
-          const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)
-          if (!target) {
-            results.push(fail(isZh ? '删除比赛记录' : 'Delete match record', isZh ? '未找到匹配的比赛记录' : 'Target match record not found'))
-            break
-          }
-          if (!isHost && target.scoutId && target.scoutId !== userId) {
-            results.push(fail(isZh ? `删除 M${target.matchNumber} #${target.teamNumber} 记录` : `Delete M${target.matchNumber} #${target.teamNumber}`, isZh ? '权限不足：非 Host 只能删除本人提交的记录' : 'Permission denied: only the record author or event Host can delete this record'))
-            break
-          }
+          const target = findTargetMatchRecord(recordStore.records, eventId, action, userId)!
+          undoEntries.push({ kind: 'match_record_restore', record: clonePlain(target) })
           const res = await recordStore.deleteRecord(target.id)
           if (!res.success) {
-            results.push(fail(isZh ? `删除 M${target.matchNumber} #${target.teamNumber} 记录` : `Delete M${target.matchNumber} #${target.teamNumber}`, 'Delete failed'))
+            undoEntries.pop()
+            failedSummary = isZh ? `删除 M${target.matchNumber} #${target.teamNumber} 记录` : `Delete M${target.matchNumber} #${target.teamNumber}`
+            failedErr = 'Delete failed'
           } else {
-            results.push(ok(isZh ? `已删除 M${target.matchNumber} #${target.teamNumber} 记录` : `Deleted M${target.matchNumber} #${target.teamNumber} record`))
+            const summary = isZh
+              ? `已删除 M${target.matchNumber} #${target.teamNumber} 记录`
+              : `Deleted M${target.matchNumber} #${target.teamNumber} record`
+            results.push(ok(summary))
+            toolOutputs.push({ callId, name: action.type, result: { ok: true, id: target.id, summary } })
           }
           break
         }
 
         case 'upsert_pit_record': {
           const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
-          if (teamNumber <= 0 || teamNumber > 9999999) {
-            results.push(fail(isZh ? '更新展位记录' : 'Upsert pit record', isZh ? '缺少有效队号' : 'Invalid teamNumber'))
-            break
-          }
           const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
           const existing = pitStore.activeRecords.find(p => p.teamNumber === teamNumber && (!p.eventId || p.eventId === eventId))
+          const existingAny = pitStore.records.find(p => p.teamNumber === teamNumber && (!p.eventId || p.eventId === eventId))
+          if (existing) {
+            undoEntries.push({ kind: 'pit_record_restore', record: clonePlain(existing) })
+          } else {
+            undoEntries.push({ kind: 'pit_record_delete', eventId, teamNumber })
+          }
+
           let existingCustomFields: Record<string, any> = {}
           if (existing?.customFields && typeof existing.customFields === 'object') {
             existingCustomFields = { ...existing.customFields }
@@ -843,8 +2186,8 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
             0,
             Math.min(4, claimedFlowerNectars)
           )
-          const claimedFlowerPollens = Math.max(0, Math.round(toFiniteNumber(patch.claimedFlowerPollens, existing?.claimedFlowerPollens ?? 0)))
-          const claimedGardenBalls = Math.max(0, Math.round(toFiniteNumber(patch.claimedGardenBalls, existing?.claimedGardenBalls ?? 0)))
+          const claimedFlowerPollens = clampInt(patch.claimedFlowerPollens ?? existing?.claimedFlowerPollens ?? 0, 0, 12)
+          const claimedGardenBalls = clampInt(patch.claimedGardenBalls ?? existing?.claimedGardenBalls ?? 0, 0, 12)
 
           const hasStructuredEndgame =
             claimedTeleopPark ||
@@ -866,8 +2209,9 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
               ? Math.max(0, Math.round(toFiniteNumber(patch.claimedTotalScore, claimedAutoScore + claimedTeleopScore + claimedEndgameScore)))
               : claimedAutoScore + claimedTeleopScore + claimedEndgameScore
 
+          const baseVersion = Math.max(existing?.version || 0, existingAny?.version || 0)
           const pitRecord: PitScoutingRecord = {
-            id: existing?.id || `${eventId}_pit_${teamNumber}`,
+            id: existing?.id || existingAny?.id || `${eventId}_pit_${teamNumber}`,
             eventId,
             teamNumber,
             scoutId: userId,
@@ -897,7 +2241,8 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
             photoKeys: existing?.photoKeys || [],
             customFields: mergedCustomFields,
             rawData: JSON.stringify({ customFields: mergedCustomFields }),
-            version: existing?.version || 0,
+            version: baseVersion,
+            isDeleted: false,
             createdAt: existing?.createdAt || new Date().toISOString()
           }
 
@@ -905,43 +2250,33 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
             pitStore.currentEventId = eventId
           }
           await pitStore.saveRecord(pitRecord)
-          results.push(
-            ok(
-              isZh
-                ? `已保存 #${teamNumber} 展位档案（自述总分 ${claimedTotalScore}）`
-                : `Saved Pit profile for #${teamNumber} (Claimed Total ${claimedTotalScore})`
-            )
-          )
+          const summary = isZh
+            ? `已保存 #${teamNumber} 展位档案（自述总分 ${claimedTotalScore}）`
+            : `Saved Pit profile for #${teamNumber} (Claimed Total ${claimedTotalScore})`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary, claimedTotalScore } })
           break
         }
 
         case 'ban_team': {
           const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
-          if (!isHost) {
-            results.push(fail(isZh ? `禁选 #${teamNumber}` : `Ban #${teamNumber}`, isZh ? '权限不足：仅赛事 Host 可禁选队伍' : 'Permission denied: only event Host can ban teams'))
-            break
-          }
-          if (teamNumber <= 0) {
-            results.push(fail(isZh ? '禁选队伍' : 'Ban team', isZh ? '无效队号' : 'Invalid teamNumber'))
-            break
-          }
+          const wasBanned = recordStore.bannedTeams.includes(teamNumber)
+          undoEntries.push({ kind: 'ban_team', eventId, teamNumber, wasBanned })
           await recordStore.banTeam(eventId, teamNumber)
-          results.push(ok(isZh ? `已将 #${teamNumber} 加入禁选名单` : `Banned team #${teamNumber}`))
+          const summary = isZh ? `已将 #${teamNumber} 加入禁选名单` : `Banned team #${teamNumber}`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
           break
         }
 
         case 'unban_team': {
           const teamNumber = Math.round(toFiniteNumber(action.teamNumber, 0))
-          if (!isHost) {
-            results.push(fail(isZh ? `取消禁选 #${teamNumber}` : `Unban #${teamNumber}`, isZh ? '权限不足：仅赛事 Host 可取消禁选' : 'Permission denied: only event Host can unban teams'))
-            break
-          }
-          if (teamNumber <= 0) {
-            results.push(fail(isZh ? '取消禁选队伍' : 'Unban team', isZh ? '无效队号' : 'Invalid teamNumber'))
-            break
-          }
+          const wasBanned = recordStore.bannedTeams.includes(teamNumber)
+          undoEntries.push({ kind: 'ban_team', eventId, teamNumber, wasBanned })
           await recordStore.unbanTeam(eventId, teamNumber)
-          results.push(ok(isZh ? `已将 #${teamNumber} 移出禁选名单` : `Unbanned team #${teamNumber}`))
+          const summary = isZh ? `已将 #${teamNumber} 移出禁选名单` : `Unbanned team #${teamNumber}`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
           break
         }
 
@@ -950,14 +2285,18 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
           const station = String(action.station || '').toLowerCase() as StationType
           const tournamentLevel = normalizeTournamentLevel(String(action.tournamentLevel || 'QUALIFICATION'))
           const series = normalizeMatchSeries(action.series ?? action.matchSeries, tournamentLevel)
-          if (!isHost) {
-            results.push(fail(isZh ? `排班 M${matchNumber}` : `Assign M${matchNumber}`, isZh ? '权限不足：仅赛事 Host 可调整排班' : 'Permission denied: only event Host can modify scout assignments'))
-            break
-          }
-          if (matchNumber <= 0 || !VALID_STATIONS.has(station)) {
-            results.push(fail(isZh ? '调整工位排班' : 'Assign station', isZh ? '无效场次号或工位 (red1/red2/blue1/blue2)' : 'Invalid matchNumber or station'))
-            break
-          }
+          const existingAssign = scheduleStore.getStationAssignment(matchNumber, station, tournamentLevel, series)
+          undoEntries.push({
+            kind: 'assign_scout',
+            eventId,
+            matchNumber,
+            station,
+            tournamentLevel,
+            series,
+            prevScoutId: existingAssign?.scoutId ?? null,
+            prevScoutName: existingAssign?.scoutName ?? null
+          })
+
           let targetScoutId: string | null = action.scoutId != null ? String(action.scoutId).trim() : null
           let targetScoutName: string | null = action.scoutName != null ? String(action.scoutName).trim() : null
           if (targetScoutId === '' || targetScoutId === 'null') targetScoutId = null
@@ -984,68 +2323,40 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
 
           await scheduleStore.assignStation(eventId, matchNumber, station, targetScoutId, targetScoutName, true, tournamentLevel, series)
           const badge = formatMatchBadge({ matchNumber, tournamentLevel, series })
-          results.push(
-            ok(
-              targetScoutName
-                ? isZh
-                  ? `已指派 ${targetScoutName} 侦察 ${badge} ${station}`
-                  : `Assigned ${targetScoutName} to ${badge} ${station}`
-                : isZh
-                  ? `已清空 ${badge} ${station} 排班`
-                  : `Unassigned ${badge} ${station}`
-            )
-          )
+          const summary = targetScoutName
+            ? isZh
+              ? `已指派 ${targetScoutName} 侦察 ${badge} ${station}`
+              : `Assigned ${targetScoutName} to ${badge} ${station}`
+            : isZh
+              ? `已清空 ${badge} ${station} 排班`
+              : `Unassigned ${badge} ${station}`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
           break
         }
 
         case 'set_my_team': {
+          const prevTeamNumber = aiStore.getMyTeamNumber(eventId)
+          undoEntries.push({ kind: 'set_my_team', eventId, prevTeamNumber })
           const rawTeam = action.teamNumber
           const nextNum = rawTeam === null || rawTeam === '' || Number(rawTeam) <= 0 ? null : Math.round(Number(rawTeam))
           aiStore.setMyTeamNumber(eventId, nextNum)
-          results.push(
-            ok(
-              nextNum
-                ? isZh
-                  ? `已将我方队号设为 #${nextNum}`
-                  : `Set my team number to #${nextNum}`
-                : isZh
-                  ? '已清除我方队号设置'
-                  : 'Cleared my team number'
-            )
-          )
+          const summary = nextNum
+            ? isZh ? `已将我方队号设为 #${nextNum}` : `Set my team number to #${nextNum}`
+            : isZh ? '已清除我方队号设置' : 'Cleared my team number'
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary, teamNumber: nextNum } })
           break
         }
 
         case 'create_custom_field': {
-          if (!isHost) {
-            results.push(fail(isZh ? '创建自定义字段' : 'Create custom field', isZh ? '权限不足：仅赛事 Host 可管理自定义字段' : 'Permission denied: only event Host can manage custom fields'))
-            break
-          }
           const name = String(action.name || '').trim().slice(0, 100)
           const target = String(action.target || 'MATCH').toUpperCase() as CustomFieldTarget
           const rawFieldType = String(action.fieldType || (target === 'TEAM' ? 'formula' : 'number')).toLowerCase() as CustomFieldType
-          if (!name || !VALID_TARGETS.has(target) || !VALID_FIELD_TYPES.has(rawFieldType)) {
-            results.push(fail(isZh ? '创建自定义字段' : 'Create custom field', isZh ? '字段名、target 或 fieldType 无效' : 'Invalid name, target, or fieldType'))
-            break
-          }
           const fieldType: CustomFieldType = target === 'TEAM' ? 'formula' : rawFieldType
           const phase = VALID_PHASES.has(action.phase) ? (action.phase as CustomFieldPhase) : 'overall'
           const rawKey = String(action.fieldKey || '').trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 100)
           const fieldKey = rawKey || `field_${Math.random().toString(16).slice(2, 10)}`
-
-          if (fieldType === 'formula') {
-            const expr = String(action.formulaExpr || '').trim()
-            if (!expr) {
-              results.push(fail(isZh ? `创建公式字段「${name}」` : `Create formula "${name}"`, isZh ? 'formula 类型必须提供 formulaExpr' : 'formulaExpr is required for formula fieldType'))
-              break
-            }
-            const existingFields = customFieldsStore.getFields(eventId)
-            const check = validateFormulaGraph({ target, fieldKey, fieldType: 'formula', formulaExpr: expr }, existingFields)
-            if (!check.valid) {
-              results.push(fail(isZh ? `创建公式字段「${name}」` : `Create formula "${name}"`, check.error || check.errorCode || 'Invalid formula'))
-              break
-            }
-          }
 
           const created = await customFieldsStore.createField(eventId, {
             name,
@@ -1066,36 +2377,28 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
             displayFormat: VALID_DISPLAY_FORMATS.has(action.displayFormat) ? action.displayFormat : 'number',
             isActive: action.isActive !== false
           })
-          results.push(ok(isZh ? `已创建自定义字段「${created.name}」(${created.fieldKey})` : `Created custom field "${created.name}" (${created.fieldKey})`))
+          undoEntries.push({ kind: 'custom_field_delete', eventId, fieldId: created.id })
+          const summary = isZh ? `已创建自定义字段「${created.name}」(${created.fieldKey})` : `Created custom field "${created.name}" (${created.fieldKey})`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, id: created.id, fieldKey: created.fieldKey, summary } })
           break
         }
 
         case 'update_custom_field': {
-          if (!isHost) {
-            results.push(fail(isZh ? '更新自定义字段' : 'Update custom field', isZh ? '权限不足：仅赛事 Host 可管理自定义字段' : 'Permission denied: only event Host can manage custom fields'))
-            break
-          }
           const existingFields = customFieldsStore.getFields(eventId)
           const targetField =
             (action.id && existingFields.find(f => f.id === String(action.id))) ||
-            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))
-          if (!targetField) {
-            results.push(fail(isZh ? '更新自定义字段' : 'Update custom field', isZh ? '未找到目标自定义字段' : 'Target custom field not found'))
-            break
-          }
+            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))!
+          undoEntries.push({
+            kind: 'custom_field_restore',
+            eventId,
+            field: clonePlain(targetField),
+            existed: true
+          })
           const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
           const nextType = VALID_FIELD_TYPES.has(patch.fieldType) ? (patch.fieldType as CustomFieldType) : targetField.fieldType
           const nextExpr = patch.formulaExpr !== undefined ? String(patch.formulaExpr || '').trim() : targetField.formulaExpr
-          if (nextType === 'formula') {
-            const check = validateFormulaGraph(
-              { ...targetField, ...patch, id: targetField.id, target: targetField.target, fieldType: 'formula', formulaExpr: nextExpr },
-              existingFields
-            )
-            if (!check.valid) {
-              results.push(fail(isZh ? `更新字段「${targetField.name}」` : `Update field "${targetField.name}"`, check.error || check.errorCode || 'Invalid formula'))
-              break
-            }
-          }
+
           const updated = await customFieldsStore.updateField(eventId, targetField.id, {
             ...targetField,
             name: patch.name !== undefined ? (String(patch.name).trim().slice(0, 100) || targetField.name) : targetField.name,
@@ -1118,458 +2421,291 @@ export async function executeTurboActions(params: TurboExecutionParams): Promise
             fieldType: nextType,
             formulaExpr: nextType === 'formula' ? nextExpr : null
           })
-          results.push(ok(isZh ? `已更新自定义字段「${updated.name}」` : `Updated custom field "${updated.name}"`))
+          const summary = isZh ? `已更新自定义字段「${updated.name}」` : `Updated custom field "${updated.name}"`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, id: updated.id, summary } })
           break
         }
 
         case 'delete_custom_field': {
-          if (!isHost) {
-            results.push(fail(isZh ? '删除自定义字段' : 'Delete custom field', isZh ? '权限不足：仅赛事 Host 可管理自定义字段' : 'Permission denied: only event Host can manage custom fields'))
-            break
-          }
           const existingFields = customFieldsStore.getFields(eventId)
           const targetField =
             (action.id && existingFields.find(f => f.id === String(action.id))) ||
-            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))
-          if (!targetField) {
-            results.push(fail(isZh ? '删除自定义字段' : 'Delete custom field', isZh ? '未找到目标自定义字段' : 'Target custom field not found'))
-            break
-          }
+            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))!
+          undoEntries.push({
+            kind: 'custom_field_restore',
+            eventId,
+            field: clonePlain(targetField),
+            existed: false
+          })
           await customFieldsStore.deleteField(eventId, targetField.id)
-          results.push(ok(isZh ? `已删除自定义字段「${targetField.name}」` : `Deleted custom field "${targetField.name}"`))
+          const summary = isZh ? `已删除自定义字段「${targetField.name}」` : `Deleted custom field "${targetField.name}"`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, id: targetField.id, summary } })
           break
         }
 
         case 'playoff_configure': {
-          ensurePlayoffLoaded()
-          const hasBracket = action.bracketSize !== undefined
-          const hasAlliance = action.allianceSize !== undefined
-          if (!hasBracket && !hasAlliance) {
-            results.push(
-              fail(
-                isZh ? '配置 Playoff 赛制' : 'Configure Playoff',
-                isZh ? '必须提供 bracketSize (4|6|8) 或 allianceSize (2|3)' : 'Must provide bracketSize (4|6|8) or allianceSize (2|3)'
-              )
-            )
-            break
-          }
-          if (
-            hasBracket &&
-            (typeof action.bracketSize !== 'number' || !VALID_BRACKET_SIZES.has(action.bracketSize as BracketSize))
-          ) {
-            results.push(
-              fail(
-                isZh ? '配置 Playoff 赛制' : 'Configure Playoff',
-                isZh ? '无效的 bracketSize：仅支持 4、6 或 8' : 'Invalid bracketSize: expected 4, 6, or 8'
-              )
-            )
-            break
-          }
-          if (
-            hasAlliance &&
-            (typeof action.allianceSize !== 'number' || !VALID_ALLIANCE_SIZES.has(action.allianceSize as AllianceSize))
-          ) {
-            results.push(
-              fail(
-                isZh ? '配置 Playoff 赛制' : 'Configure Playoff',
-                isZh ? '无效的 allianceSize：仅支持 2 或 3' : 'Invalid allianceSize: expected 2 or 3'
-              )
-            )
-            break
-          }
-          if (hasBracket) {
+          capturePlayoffOnce()
+          if (action.bracketSize !== undefined) {
             playoffStore.setBracketSize(action.bracketSize as BracketSize)
           }
-          if (hasAlliance) {
+          if (action.allianceSize !== undefined) {
             playoffStore.setAllianceSize(action.allianceSize as AllianceSize)
           }
           playoffStore.requestPlayoffTabFocus()
-          results.push(
-            ok(
-              isZh
-                ? `已配置 Playoff：${playoffStore.bracketSize} 联盟 · ${playoffStore.allianceSize} 机阵容`
-                : `Configured Playoff: ${playoffStore.bracketSize}-Alliance, ${playoffStore.allianceSize}-Robot`
-            )
-          )
+          const summary = isZh
+            ? `已配置 Playoff：${playoffStore.bracketSize} 联盟 · ${playoffStore.allianceSize} 机阵容`
+            : `Configured Playoff: ${playoffStore.bracketSize}-Alliance, ${playoffStore.allianceSize}-Robot`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary, bracketSize: playoffStore.bracketSize, allianceSize: playoffStore.allianceSize } })
           break
         }
 
         case 'playoff_set_alliance': {
-          ensurePlayoffLoaded()
-          if (
-            action.autoPick ||
-            action.autoSeed ||
-            action.autoFill ||
-            String(action.mode || '').toLowerCase() === 'auto'
-          ) {
-            results.push(
-              fail(
-                isZh ? '设置 Playoff 联盟' : 'Set Playoff alliance',
-                isZh
-                  ? '严禁自动选联盟或自动排种子：必须由用户明确指定队号'
-                  : 'Auto-picking or auto-seeding alliances is strictly forbidden: explicit user-provided team numbers are required'
-              )
-            )
-            break
-          }
-          const allianceNumber = action.allianceNumber
-          if (
-            typeof allianceNumber !== 'number' ||
-            !Number.isInteger(allianceNumber) ||
-            allianceNumber < 1 ||
-            allianceNumber > playoffStore.bracketSize
-          ) {
-            results.push(
-              fail(
-                isZh ? '设置 Playoff 联盟' : 'Set Playoff alliance',
-                isZh
-                  ? `无效联盟号：需为 1..${playoffStore.bracketSize} 的整数`
-                  : `Invalid allianceNumber: expected integer 1..${playoffStore.bracketSize}`
-              )
-            )
-            break
-          }
-          if (!Array.isArray(action.teams) || action.teams.length < 1) {
-            results.push(
-              fail(
-                isZh ? `设置联盟 ${allianceNumber}` : `Set Alliance ${allianceNumber}`,
-                isZh
-                  ? 'teams 必须包含至少 1 个由用户明确指定的正整数队号（禁止空数组或自动选队）'
-                  : 'teams must contain at least 1 explicit positive integer team number (no empty array or auto-pick)'
-              )
-            )
-            break
-          }
-          if (action.teams.length > playoffStore.allianceSize) {
-            results.push(
-              fail(
-                isZh ? `设置联盟 ${allianceNumber}` : `Set Alliance ${allianceNumber}`,
-                isZh
-                  ? `当前为 ${playoffStore.allianceSize} 机联盟，最多只能设置 ${playoffStore.allianceSize} 支队伍`
-                  : `Current allianceSize is ${playoffStore.allianceSize}; received ${action.teams.length} teams`
-              )
-            )
-            break
-          }
-          const validTeams: number[] = []
-          const seenTeams = new Set<number>()
-          let invalidTeamReason: string | null = null
-          for (const rawTeam of action.teams) {
-            if (
-              typeof rawTeam !== 'number' ||
-              !Number.isInteger(rawTeam) ||
-              rawTeam < 1 ||
-              rawTeam > 9999999
-            ) {
-              invalidTeamReason = isZh
-                ? 'teams 中所有队号必须为有效正整数'
-                : 'All entries in teams must be positive integer team numbers'
-              break
-            }
-            if (seenTeams.has(rawTeam)) {
-              invalidTeamReason = isZh
-                ? `联盟内存在重复队号 #${rawTeam}`
-                : `Duplicate team #${rawTeam} within alliance`
-              break
-            }
-            seenTeams.add(rawTeam)
-            validTeams.push(rawTeam)
-          }
-          if (invalidTeamReason) {
-            results.push(fail(isZh ? `设置联盟 ${allianceNumber}` : `Set Alliance ${allianceNumber}`, invalidTeamReason))
-            break
-          }
-
-          let starterIndices: [number, number] | undefined
-          if (action.starterIndices !== undefined) {
-            if (
-              !Array.isArray(action.starterIndices) ||
-              action.starterIndices.length !== 2 ||
-              typeof action.starterIndices[0] !== 'number' ||
-              typeof action.starterIndices[1] !== 'number' ||
-              !Number.isInteger(action.starterIndices[0]) ||
-              !Number.isInteger(action.starterIndices[1]) ||
-              action.starterIndices[0] < 0 ||
-              action.starterIndices[1] < 0 ||
-              action.starterIndices[0] >= validTeams.length ||
-              action.starterIndices[1] >= validTeams.length ||
-              action.starterIndices[0] === action.starterIndices[1]
-            ) {
-              results.push(
-                fail(
-                  isZh ? `设置联盟 ${allianceNumber}` : `Set Alliance ${allianceNumber}`,
-                  isZh
-                    ? '无效的 starterIndices：需为两个互不相同的有效阵容下标'
-                    : 'Invalid starterIndices: expected two distinct valid indices within teams'
-                )
-              )
-              break
-            }
-            starterIndices = [action.starterIndices[0], action.starterIndices[1]]
-          }
-
+          capturePlayoffOnce()
+          const allianceNumber = action.allianceNumber as number
+          const validTeams = action.teams as number[]
+          const starterIndices = Array.isArray(action.starterIndices)
+            ? ([action.starterIndices[0], action.starterIndices[1]] as [number, number])
+            : undefined
           playoffStore.setAllianceRoster(allianceNumber, validTeams, starterIndices)
           playoffStore.requestPlayoffTabFocus()
-          results.push(
-            ok(
-              isZh
-                ? `已设置联盟 ${allianceNumber}：${validTeams.map(t => `#${t}`).join(', ')}`
-                : `Set Alliance ${allianceNumber}: ${validTeams.map(t => `#${t}`).join(', ')}`
-            )
-          )
+          const summary = isZh
+            ? `已设置联盟 ${allianceNumber}：${validTeams.map(t => `#${t}`).join(', ')}`
+            : `Set Alliance ${allianceNumber}: ${validTeams.map(t => `#${t}`).join(', ')}`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
           break
         }
 
         case 'playoff_set_match_winner': {
-          ensurePlayoffLoaded()
-          const matchId = typeof action.matchId === 'string' ? action.matchId.trim().toUpperCase() : ''
-          if (!matchId || !playoffStore.template.some(n => n.id === matchId)) {
-            results.push(
-              fail(
-                isZh ? '设置 Playoff 场次胜方' : 'Set Playoff match winner',
-                isZh ? `当前赛制下未找到场次 ${matchId || '(空)'}` : `Unknown matchId "${matchId}" for current bracket`
-              )
-            )
-            break
-          }
+          capturePlayoffOnce()
+          const matchId = String(action.matchId || '').trim().toUpperCase()
           const rawWinner = action.winner
-          if (rawWinner === undefined) {
-            results.push(
-              fail(
-                isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
-                isZh ? '缺少 winner 参数 (red|blue|auto|official|null)' : 'Missing winner (expected red|blue|auto|official|null)'
-              )
-            )
-            break
-          }
           if (rawWinner === null) {
             playoffStore.restoreOfficialForMatch(matchId)
             playoffStore.requestPlayoffTabFocus()
-            results.push(
-              ok(
-                isZh
-                  ? `已恢复 ${matchId} 为官方赛果 / 模型预测`
-                  : `Restored ${matchId} to official/predicted result`
-              )
-            )
+            const summary = isZh ? `已恢复 ${matchId} 为官方赛果 / 模型预测` : `Restored ${matchId} to official/predicted result`
+            results.push(ok(summary))
+            toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
             break
           }
-          if (typeof rawWinner !== 'string') {
-            results.push(
-              fail(
-                isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
-                isZh ? '无效的 winner：需为 red|blue|auto|official|null' : 'Invalid winner: expected red|blue|auto|official|null'
-              )
-            )
-            break
-          }
-          const normalizedWinner = rawWinner.trim().toLowerCase()
+          const normalizedWinner = String(rawWinner).trim().toLowerCase()
           if (normalizedWinner === 'red' || normalizedWinner === 'blue') {
             const targetProjBefore = playoffStore.projections.find(p => p.matchId === matchId)
             if (targetProjBefore?.isSkippedReset) {
-              results.push(
-                fail(
-                  isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
-                  isZh
-                    ? `${matchId} 为条件加赛 (Bracket Reset)，由于 Final 1 已由胜者组冠军获胜，该场次已跳过且无需进行`
-                    : `${matchId} is a skipped Bracket Reset (Upper bracket champion already won Final 1)`
-                )
-              )
+              failedSummary = isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`
+              failedErr = isZh
+                ? `${matchId} 为条件加赛 (Bracket Reset)，由于 Final 1 已由胜者组冠军获胜，该场次已跳过且无需进行`
+                : `${matchId} is a skipped Bracket Reset (Upper bracket champion already won Final 1)`
               break
             }
             if (targetProjBefore?.node.isReset && !targetProjBefore.isPlayable) {
-              results.push(
-                fail(
-                  isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
-                  isZh
-                    ? `${matchId} 为条件加赛 (Bracket Reset)，仅当败者组冠军赢得 Final 1 时才会触发`
-                    : `${matchId} is a conditional Bracket Reset that is only playable when the Lower bracket champion wins Final 1`
-                )
-              )
+              failedSummary = isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`
+              failedErr = isZh
+                ? `${matchId} 为条件加赛 (Bracket Reset)，仅当败者组冠军赢得 Final 1 时才会触发`
+                : `${matchId} is a conditional Bracket Reset that is only playable when the Lower bracket champion wins Final 1`
               break
             }
             playoffStore.setMatchOverride(matchId, normalizedWinner)
             const appliedWinner = playoffStore.overrides[matchId]
             const targetProjAfter = playoffStore.projections.find(p => p.matchId === matchId)
             if (appliedWinner !== normalizedWinner || targetProjAfter?.isSkippedReset) {
-              results.push(
-                fail(
-                  isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
-                  targetProjAfter?.isSkippedReset
-                    ? isZh
-                      ? `${matchId} 为条件加赛 (Bracket Reset)，由于 Final 1 已由胜者组冠军获胜，该场次已跳过`
-                      : `${matchId} is a skipped Bracket Reset (Upper bracket champion already won Final 1)`
-                    : isZh
-                      ? `无法为 ${matchId} 设置手动假设胜方：当前对阵双方尚未确定或该场次不可用`
-                      : `Cannot set override for ${matchId}: match participants are not resolved or match is not playable`
-                )
-              )
+              failedSummary = isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`
+              failedErr = targetProjAfter?.isSkippedReset
+                ? (isZh ? `${matchId} 为条件加赛 (Bracket Reset)，该场次已跳过` : `${matchId} is a skipped Bracket Reset`)
+                : (isZh ? `无法为 ${matchId} 设置手动假设胜方` : `Cannot set override for ${matchId}: match participants are not resolved or match is not playable`)
               break
             }
             playoffStore.requestPlayoffTabFocus()
-            results.push(
-              ok(
-                isZh
-                  ? `已假设 ${matchId} ${normalizedWinner === 'red' ? '红方' : '蓝方'}获胜`
-                  : `Set ${matchId} winner override to ${normalizedWinner}`
-              )
-            )
-          } else if (normalizedWinner === 'auto' || normalizedWinner === 'official') {
+            const summary = isZh
+              ? `已假设 ${matchId} ${normalizedWinner === 'red' ? '红方' : '蓝方'}获胜`
+              : `Set ${matchId} winner override to ${normalizedWinner}`
+            results.push(ok(summary))
+            toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
+          } else {
             playoffStore.restoreOfficialForMatch(matchId)
             playoffStore.requestPlayoffTabFocus()
-            results.push(
-              ok(
-                isZh
-                  ? `已恢复 ${matchId} 为官方赛果 / 模型预测`
-                  : `Restored ${matchId} to official/predicted result`
-              )
-            )
-          } else {
-            results.push(
-              fail(
-                isZh ? `设置 ${matchId} 胜方` : `Set ${matchId} winner`,
-                isZh ? `无效的 winner "${rawWinner}"：需为 red|blue|auto|official|null` : `Invalid winner "${rawWinner}": expected red|blue|auto|official|null`
-              )
-            )
+            const summary = isZh ? `已恢复 ${matchId} 为官方赛果 / 模型预测` : `Restored ${matchId} to official/predicted result`
+            results.push(ok(summary))
+            toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
           }
           break
         }
 
         case 'playoff_clear_overrides': {
-          ensurePlayoffLoaded()
+          capturePlayoffOnce()
           playoffStore.clearAllOverrides()
           playoffStore.requestPlayoffTabFocus()
-          results.push(
-            ok(
-              isZh
-                ? '已清空全部 Playoff 手动假设锁'
-                : 'Cleared all manual Playoff overrides'
-            )
-          )
+          const summary = isZh ? '已清空全部 Playoff 手动假设锁' : 'Cleared all manual Playoff overrides'
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
           break
         }
 
         case 'playoff_sync_official': {
-          ensurePlayoffLoaded()
-          const optYear =
-            typeof action.ftcYear === 'number' && Number.isFinite(action.ftcYear)
-              ? action.ftcYear
-              : undefined
-          const optCode =
-            typeof action.ftcEventCode === 'string' && action.ftcEventCode.trim()
-              ? action.ftcEventCode.trim()
-              : undefined
+          capturePlayoffOnce()
+          const optYear = typeof action.ftcYear === 'number' && Number.isFinite(action.ftcYear) ? action.ftcYear : undefined
+          const optCode = typeof action.ftcEventCode === 'string' && action.ftcEventCode.trim() ? action.ftcEventCode.trim() : undefined
           const syncRes = await playoffStore.syncOfficialNow(eventId, optYear, optCode)
           if (syncRes.status === 'error') {
-            results.push(
-              fail(
-                isZh ? '同步官方 Playoff 赛况' : 'Sync official Playoff',
-                syncRes.error || (isZh ? '官方赛况同步失败' : 'Official Playoff sync failed')
-              )
-            )
+            failedSummary = isZh ? '同步官方 Playoff 赛况' : 'Sync official Playoff'
+            failedErr = syncRes.error || (isZh ? '官方赛况同步失败' : 'Official Playoff sync failed')
           } else {
             playoffStore.requestPlayoffTabFocus()
-            results.push(
-              ok(
-                syncRes.status === 'offline_cached'
-                  ? isZh
-                    ? `离线已恢复 ${syncRes.matchesCount} 场官网缓存赛况`
-                    : `Restored ${syncRes.matchesCount} cached official match(es) offline`
-                  : isZh
-                    ? `已同步 ${syncRes.matchesCount} 场官方 Playoff 赛况`
-                    : `Synced ${syncRes.matchesCount} official Playoff match(es)`
-              )
-            )
+            const summary =
+              syncRes.status === 'offline_cached'
+                ? isZh
+                  ? `离线已恢复 ${syncRes.matchesCount} 场官网缓存赛况`
+                  : `Restored ${syncRes.matchesCount} cached official match(es) offline`
+                : isZh
+                  ? `已同步 ${syncRes.matchesCount} 场官方 Playoff 赛况`
+                  : `Synced ${syncRes.matchesCount} official Playoff match(es)`
+            results.push(ok(summary))
+            toolOutputs.push({
+              callId,
+              name: action.type,
+              result: {
+                ok: true,
+                summary,
+                status: syncRes.status,
+                matchesCount: syncRes.matchesCount,
+                bracketSize: playoffStore.bracketSize,
+                allianceSize: playoffStore.allianceSize,
+                alliances: playoffStore.alliances,
+                projections: playoffStore.projections.map(p => ({
+                  matchId: p.matchId,
+                  redAllianceNumber: p.redAllianceNumber,
+                  blueAllianceNumber: p.blueAllianceNumber,
+                  effectiveWinner: p.effectiveWinner,
+                  sourceState: p.sourceState
+                }))
+              }
+            })
           }
           break
         }
 
         case 'playoff_switch_view': {
-          ensurePlayoffLoaded()
-          const rawView = typeof action.viewMode === 'string' ? action.viewMode.trim().toLowerCase() : ''
-          if (!VALID_PLAYOFF_VIEW_MODES.has(rawView as PlayoffViewMode)) {
-            results.push(
-              fail(
-                isZh ? '切换 Playoff 视图' : 'Switch Playoff view',
-                isZh
-                  ? '无效的 viewMode：需为 bracket|matrix|schedule|path'
-                  : 'Invalid viewMode: expected bracket|matrix|schedule|path'
-              )
-            )
-            break
-          }
-          if (action.highlightedAlliance !== undefined && action.highlightedAlliance !== null) {
-            const ha = action.highlightedAlliance
-            if (
-              typeof ha !== 'number' ||
-              !Number.isInteger(ha) ||
-              ha < 1 ||
-              ha > playoffStore.bracketSize
-            ) {
-              results.push(
-                fail(
-                  isZh ? '切换 Playoff 视图' : 'Switch Playoff view',
-                  isZh
-                    ? `无效的高亮联盟号：需为 1..${playoffStore.bracketSize} 或 null`
-                    : `Invalid highlightedAlliance: expected 1..${playoffStore.bracketSize} or null`
-                )
-              )
-              break
-            }
-          }
-          playoffStore.setViewMode(rawView as PlayoffViewMode)
+          capturePlayoffOnce()
+          const rawView = String(action.viewMode || '').trim().toLowerCase() as PlayoffViewMode
+          playoffStore.setViewMode(rawView)
           if (action.highlightedAlliance !== undefined) {
             playoffStore.setHighlightedAlliance(
               action.highlightedAlliance === null ? null : (action.highlightedAlliance as number)
             )
           }
           playoffStore.requestPlayoffTabFocus()
-          results.push(
-            ok(
-              isZh
-                ? `已切换 Playoff 视图至 ${rawView}`
-                : `Switched Playoff view to ${rawView}`
-            )
-          )
+          const summary = isZh ? `已切换 Playoff 视图至 ${rawView}` : `Switched Playoff view to ${rawView}`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary } })
           break
         }
 
         case 'playoff_save_scenario': {
-          ensurePlayoffLoaded()
-          const rawName = typeof action.name === 'string' ? action.name.trim().slice(0, 80) : ''
-          if (!rawName) {
-            results.push(
-              fail(
-                isZh ? '保存 Playoff 方案快照' : 'Save Playoff scenario',
-                isZh ? '必须提供非空方案名称 name' : 'Scenario name must be a non-empty string'
-              )
-            )
-            break
-          }
+          capturePlayoffOnce()
+          const rawName = String(action.name || '').trim().slice(0, 80)
           const saved = playoffStore.saveScenario(rawName)
           playoffStore.requestPlayoffTabFocus()
-          results.push(
-            ok(
-              isZh
-                ? `已保存 Playoff 方案「${saved.name}」`
-                : `Saved Playoff scenario "${saved.name}"`
-            )
-          )
+          const summary = isZh ? `已保存 Playoff 方案「${saved.name}」` : `Saved Playoff scenario "${saved.name}"`
+          results.push(ok(summary))
+          toolOutputs.push({ callId, name: action.type, result: { ok: true, summary, scenarioId: saved.id, scenarioName: saved.name } })
           break
         }
-
-        default:
-          results.push(fail(action.type, isZh ? `不支持的操作类型: ${action.type}` : `Unsupported action type: ${action.type}`))
       }
     } catch (err: any) {
-      results.push(
-        fail(
-          action.type,
-          err?.message ? String(err.message) : String(err)
-        )
-      )
+      failedErr = err?.message ? String(err.message) : String(err)
+    }
+
+    if (failedErr !== null) {
+      // Runtime failure: immediately roll back all previously committed mutations (k-1 .. 0)
+      const rollbackSnap: AiTurnUndoSnapshot = {
+        eventId,
+        capturedAt: new Date().toISOString(),
+        entries: undoEntries
+      }
+      await rollbackUndoSnapshot(rollbackSnap)
+
+      const rolledResults: AiTurboActionResult[] = results.map(r => ({
+        ...r,
+        status: 'rolled_back'
+      }))
+      rolledResults.push(fail(failedSummary, failedErr))
+      for (let j = i + 1; j < boundedActions.length; j++) {
+        const skippedAct = boundedActions[j]!
+        rolledResults.push({
+          id: `turbo_${Date.now()}_${j}`,
+          ...(skippedAct.callId ? { callId: skippedAct.callId } : {}),
+          type: skippedAct.type,
+          status: 'rolled_back',
+          riskTier: getToolCatalogEntry(skippedAct.type)?.riskTier || 'low_write',
+          summary: summarizeToolAction(skippedAct.type, skippedAct, locale),
+          error: isZh ? '同批次操作失败，已回滚' : 'Rolled back due to batch failure',
+          actedAsUsername: username,
+          executedAt
+        })
+      }
+
+      const rolledOutputs = boundedActions.map((act, idx) => ({
+        callId: act.callId || `call_${idx}`,
+        name: act.type,
+        result: idx === i
+          ? { ok: false, error: failedErr, rolledBack: true }
+          : { ok: false, error: 'Rolled back due to failure in atomic batch', rolledBack: true }
+      }))
+
+      return {
+        allSucceeded: false,
+        rolledBack: true,
+        results: rolledResults,
+        toolOutputs: rolledOutputs,
+        error: failedErr
+      }
     }
   }
 
-  return results
+  return {
+    allSucceeded: true,
+    rolledBack: false,
+    results,
+    toolOutputs,
+    ...(undoEntries.length > 0
+      ? {
+          undoSnapshot: {
+            eventId,
+            capturedAt: new Date().toISOString(),
+            entries: undoEntries
+          }
+        }
+      : {})
+  }
+}
+
+export async function executeTurboActions(params: TurboExecutionParams): Promise<AiTurboActionResult[]> {
+  const res = await executeAtomicToolBatch(params)
+  return res.results
+}
+
+// Why: retained strictly as a read-only display/copy/TTS sanitizer for historical threads or raw
+// model text containing legacy fenced `sp27-action` blocks (CONTRACT.md §12). Action execution uses
+// native tool_calls exclusively and never parses or executes these blocks.
+export function stripTurboActionBlocks(content: string): {
+  displayContent: string
+  hasPendingBlock: boolean
+} {
+  if (!content) {
+    return { displayContent: '', hasPendingBlock: false }
+  }
+  let stripped = content.replace(/```sp27-action[ \t]*(?:\r?\n)?[\s\S]*?```/gi, '')
+  let hasPendingBlock = false
+  const openIdx = stripped.search(/```sp27-action(?:\s|$)/i)
+  if (openIdx !== -1) {
+    hasPendingBlock = true
+    stripped = stripped.slice(0, openIdx)
+  }
+  return {
+    displayContent: stripped.replace(/\n{3,}/g, '\n\n').trim(),
+    hasPendingBlock
+  }
 }

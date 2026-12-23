@@ -14,6 +14,7 @@ import io.javalin.config.RoutesConfig;
 import org.jdbi.v3.core.Jdbi;
 
 import com.bear27570.app.db.AppConfig;
+import com.bear27570.app.service.CrdtProjectionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,6 +23,7 @@ import com.bear27570.app.util.FtcApiClient;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,10 +31,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
 
 import static com.bear27570.app.routes.ApiRoutes.asString;
 
 public class EventRoutes {
+    private static final Pattern SAFE_EVENT_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_\\-]{1,128}$");
+    private static final Pattern SAFE_INVITE_CODE_PATTERN = Pattern.compile("^[A-Za-z0-9_\\-]{1,32}$");
 
     private static final Logger logger = LoggerFactory.getLogger(EventRoutes.class);
     private final Jdbi jdbi;
@@ -104,6 +109,10 @@ public class EventRoutes {
 
             String userId = ctx.attribute("userId");
             String normalizedCode = inviteCode.trim().toUpperCase();
+            if (!SAFE_INVITE_CODE_PATTERN.matcher(normalizedCode).matches()) {
+                ctx.status(400).result("Invalid inviteCode");
+                return;
+            }
 
             ScoutingEvent evt = jdbi.inTransaction(handle -> {
                 EventDao dao = handle.attach(EventDao.class);
@@ -115,8 +124,9 @@ public class EventRoutes {
                     return e;
                 }
 
-                // Distributed multi-device support: If event was created on another physical machine,
-                // create an external event stub in local DB so the user can immediately enter the room.
+                // 为什么在本地查不到 inviteCode 时有意创建 ext_<CODE> 占位赛事：
+                // 赛场无公网/未连上 Host 前，成员需仅凭邀请码即刻进入房间并发起 P2P 握手；
+                // 待收到 Host 的权威 UUID 后，由 /api/events/external-sync 调用 reparentEventData 整体迁入。
                 String extEventId = "ext_" + normalizedCode;
                 String extHostId = "external_host";
                 userDao.ensureScoutUserPlaceholder(extHostId, "External Host");
@@ -178,6 +188,15 @@ public class EventRoutes {
                 ctx.status(400).result("Invalid event payload");
                 return;
             }
+            String cleanIncomingId = incoming.getId().trim();
+            String cleanIncomingCode = incoming.getInviteCode().trim().toUpperCase(Locale.ROOT);
+            if (!SAFE_EVENT_ID_PATTERN.matcher(cleanIncomingId).matches()
+                    || !SAFE_INVITE_CODE_PATTERN.matcher(cleanIncomingCode).matches()) {
+                ctx.status(400).result("Invalid event payload");
+                return;
+            }
+            incoming.setId(cleanIncomingId);
+            incoming.setInviteCode(cleanIncomingCode);
 
             ScoutingEvent synced = jdbi.inTransaction(handle -> {
                 UserDao userDao = handle.attach(UserDao.class);
@@ -614,7 +633,17 @@ public class EventRoutes {
         // 1. scouting_records
         handle.execute("UPDATE scouting_records SET event_id = ? WHERE event_id = ?", newEventId, oldEventId);
 
-        // 2. pit_scouting_records: reparent non-conflicting teams, delete duplicates
+        // 2. pit_scouting_records: keep whichever row has the higher version on team conflict
+        handle.execute("""
+            DELETE FROM pit_scouting_records
+            WHERE event_id = ?
+              AND EXISTS (
+                  SELECT 1 FROM pit_scouting_records src
+                  WHERE src.event_id = ?
+                    AND src.team_number = pit_scouting_records.team_number
+                    AND COALESCE(src.version, 1) > COALESCE(pit_scouting_records.version, 1)
+              )
+        """, newEventId, oldEventId);
         handle.execute("""
             UPDATE pit_scouting_records
             SET event_id = ?
@@ -741,22 +770,28 @@ public class EventRoutes {
         """, newEventId, oldEventId, newEventId);
         handle.execute("DELETE FROM event_custom_fields WHERE event_id = ?", oldEventId);
 
-        // 9.6 event_crdt_state
-        handle.execute("""
-            UPDATE event_crdt_state
-            SET event_id = ?
-            WHERE event_id = ?
-              AND NOT EXISTS (
-                  SELECT 1 FROM event_crdt_state target
-                  WHERE target.event_id = ?
-              )
-        """, newEventId, oldEventId, newEventId);
-        handle.execute("DELETE FROM event_crdt_state WHERE event_id = ?", oldEventId);
+        // 9.6 为什么必须在 reparentEventData 内重写并合并 event_crdt_state：
+        // 若只迁关系表而丢弃或原样搬移 CRDT 快照，离线创建的 pit_batteries/pit_ops_state 会丢失，
+        // 且行内残留的 ext_<CODE> eventId 会导致权威赛事前端过滤掉这些记录。
+        CrdtProjectionService.reparentCrdtState(handle, oldEventId, newEventId);
 
-        // 10. Physically migrate pit photos directory
+        // 10. 物理迁移 pit_photos 前做正则与 normalize().startsWith() 边界校验，防止恶意 eventId 借路径穿越读写宿主机目录。
         try {
-            File oldDir = new File(AppConfig.resolveBaseDataDir(), "pit_photos" + File.separator + oldEventId);
-            File newDir = new File(AppConfig.resolveBaseDataDir(), "pit_photos" + File.separator + newEventId);
+            if (!SAFE_EVENT_ID_PATTERN.matcher(oldEventId).matches()
+                    || !SAFE_EVENT_ID_PATTERN.matcher(newEventId).matches()) {
+                logger.warn("Skipped pit photo migration due to unsafe event IDs: {} -> {}", oldEventId, newEventId);
+                return;
+            }
+            Path pitPhotosRoot = new File(AppConfig.resolveBaseDataDir(), "pit_photos")
+                    .toPath().toAbsolutePath().normalize();
+            Path oldPath = pitPhotosRoot.resolve(oldEventId).normalize();
+            Path newPath = pitPhotosRoot.resolve(newEventId).normalize();
+            if (!oldPath.startsWith(pitPhotosRoot) || !newPath.startsWith(pitPhotosRoot)) {
+                logger.warn("Blocked illegal path traversal during pit photo migration: {} -> {}", oldEventId, newEventId);
+                return;
+            }
+            File oldDir = oldPath.toFile();
+            File newDir = newPath.toFile();
             if (oldDir.exists() && oldDir.isDirectory()) {
                 if (!newDir.exists()) {
                     newDir.mkdirs();

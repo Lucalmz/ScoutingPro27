@@ -1,10 +1,12 @@
 import { mount } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { nextTick } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import HistoryList from '../components/history/HistoryList.vue'
 import * as api from '../services/api'
 import { useRecordStore } from '../stores/records'
+import { useUserStore } from '../stores/user'
+import { useEventStore } from '../stores/events'
 import type { ScoutingRecord } from '../types'
 
 const mockRoute = {
@@ -242,7 +244,7 @@ describe('HistoryList.vue Component & Animations', () => {
     await card.trigger('mouseenter')
 
     expect((highlightEl.element as HTMLElement).style.opacity).toBe('1')
-    expect((highlightEl.element as HTMLElement).style.top).toBe('45px')
+    expect((highlightEl.element as HTMLElement).style.transform).toBe('translate3d(0, 45px, 0)')
     expect((highlightEl.element as HTMLElement).style.height).toBe('60px')
 
     // Trigger mouseleave on list
@@ -595,5 +597,262 @@ describe('HistoryList.vue Component & Animations', () => {
     expect(strip.find('.biobuzz-pill.is-descore').exists()).toBe(true)
     expect(strip.find('.biobuzz-pill.is-foul').exists()).toBe(true)
     expect(strip.find('.biobuzz-pill.is-cycle').text()).toContain('10.5s')
+  })
+
+  it('animates user-initiated delete via LIQUID_BUD.exit while skipping enter/exit/layout animations on CRDT sync refreshes', async () => {
+    const origAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origMatchMedia = window.matchMedia
+    const animateCalls: Array<{ el: HTMLElement; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: false,
+      media: q,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        const anim: any = { cancel: vi.fn(), onfinish: null, oncancel: null }
+        animateCalls.push({ el: this, keyframes, options })
+        setTimeout(() => anim.onfinish?.(), 0)
+        return anim as Animation
+      }
+    })
+
+    try {
+      const recordStore = useRecordStore()
+      const r1 = createRecord({ id: 'rec-local-1', matchNumber: 1 })
+      const r2 = createRecord({ id: 'rec-peer-2', matchNumber: 2 })
+      recordStore.records = [r1, r2]
+
+      const wrapper = mountHistory({
+        props: {
+          records: recordStore.activeRecords,
+          loading: false
+        },
+        global: {
+          stubs: {
+            'transition-group': false
+          }
+        }
+      })
+      await nextTick()
+
+      // Positive precondition: both initial cards rendered
+      expect(wrapper.findAll('.history-card')).toHaveLength(2)
+      animateCalls.length = 0
+
+      // 1. CRDT / peer sync refresh adding r3 and removing r2 without local deleteRecord: MUST NOT trigger animate()
+      const r3 = createRecord({ id: 'rec-peer-3', matchNumber: 3 })
+      recordStore.records = [r1, r3]
+      await wrapper.setProps({ records: recordStore.activeRecords })
+      await nextTick()
+
+      expect(wrapper.findAll('.history-card')).toHaveLength(2)
+      expect(animateCalls).toHaveLength(0)
+
+      // 2. Local user deletion via recordStore.deleteRecord: MUST trigger LIQUID_BUD.exit droplet retract
+      const deletePromise = recordStore.deleteRecord('rec-local-1')
+      await wrapper.setProps({ records: recordStore.activeRecords })
+      await deletePromise
+      await nextTick()
+
+      const exitCall = animateCalls.find((c) => c.el.dataset.recordId === 'rec-local-1')
+      expect(exitCall).toBeDefined()
+      expect(exitCall!.options.duration).toBe(340)
+      expect(String(exitCall!.keyframes[1]?.clipPath)).toBe('inset(22% 78% 22% 0% round 999px)')
+    } finally {
+      if (origAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', origAnimate)
+      else delete (HTMLElement.prototype as { animate?: unknown }).animate
+      window.matchMedia = origMatchMedia
+    }
+  })
+
+  it('plays fixed-interval right-slide cascade on mount and KeepAlive re-activation without firing on CRDT updates or reduced motion', async () => {
+    const origAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origMatchMedia = window.matchMedia
+    const animateCalls: Array<{ id: string | undefined; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: false,
+      media: q,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        if (this.classList.contains('history-card')) {
+          animateCalls.push({ id: this.dataset.recordId, keyframes, options })
+        }
+        return { cancel: vi.fn(), finished: Promise.resolve(), onfinish: null, oncancel: null } as any
+      }
+    })
+
+    try {
+      const initialRecords = [
+        createRecord({ id: 'h-1', matchNumber: 1 }),
+        createRecord({ id: 'h-2', matchNumber: 2 }),
+        createRecord({ id: 'h-3', matchNumber: 3 })
+      ]
+      const Host = defineComponent({
+        props: ['show', 'records'],
+        setup(props) {
+          return () =>
+            h(KeepAlive, { include: 'HistoryList' }, () =>
+              props.show
+                ? h(HistoryList, { records: props.records, loading: false })
+                : h('div', { 'data-testid': 'other-tab' }, 'Other')
+            )
+        }
+      })
+
+      const hostWrapper = mount(Host, {
+        attachTo: document.body,
+        props: { show: true, records: initialRecords }
+      })
+      mountedWrappers.push(hostWrapper)
+      await nextTick()
+      await nextTick()
+
+      // 1. Positive precondition & right-slide cascade with larger delay and fixed 85ms step
+      expect(hostWrapper.findAll('.history-card')).toHaveLength(3)
+      expect(animateCalls).toHaveLength(3)
+      expect(animateCalls[0].keyframes[0]).toMatchObject({
+        transform: 'translate3d(84px, -6px, 0) scaleY(0.94)',
+        opacity: 0
+      })
+      expect(animateCalls[0].options.duration).toBe(540)
+      expect(animateCalls[0].options.fill).toBe('backwards')
+      expect(animateCalls.map((c) => c.options.delay)).toEqual([240, 325, 410])
+
+      // 2. Background/CRDT update while active skips cascade completely
+      animateCalls.length = 0
+      await hostWrapper.setProps({
+        show: true,
+        records: [...initialRecords, createRecord({ id: 'h-4', matchNumber: 4 })]
+      })
+      await nextTick()
+      await nextTick()
+      expect(hostWrapper.findAll('.history-card')).toHaveLength(4)
+      expect(animateCalls).toHaveLength(0)
+
+      // 3. Switching away and returning via KeepAlive replays cascade across all cards with same fixed 85ms interval
+      await hostWrapper.setProps({ show: false })
+      await nextTick()
+      expect(hostWrapper.find('[data-testid="other-tab"]').exists()).toBe(true)
+
+      await hostWrapper.setProps({ show: true })
+      await nextTick()
+      await nextTick()
+      expect(animateCalls).toHaveLength(4)
+      expect(animateCalls.map((c) => c.options.delay)).toEqual([240, 325, 410, 495])
+
+      // 4. Longer 12-item list retains identical 85ms per-card cadence without compressing or clamping
+      animateCalls.length = 0
+      const twelveRecords = Array.from({ length: 12 }, (_, idx) =>
+        createRecord({ id: `h-many-${idx}`, matchNumber: idx + 1 })
+      )
+      const manyWrapper = mountHistory({
+        attachTo: document.body,
+        props: { records: twelveRecords, loading: false }
+      })
+      await nextTick()
+      await nextTick()
+      expect(manyWrapper.findAll('.history-card')).toHaveLength(12)
+      expect(animateCalls).toHaveLength(12)
+      for (let i = 1; i < animateCalls.length; i++) {
+        expect((animateCalls[i].options.delay as number) - (animateCalls[i - 1].options.delay as number)).toBe(85)
+      }
+
+      // 5. Reduced motion renders cards synchronously without WAAPI calls
+      animateCalls.length = 0
+      window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+        matches: q.includes('prefers-reduced-motion'),
+        media: q,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+      const reducedWrapper = mountHistory({
+        attachTo: document.body,
+        props: { records: twelveRecords, loading: false }
+      })
+      await nextTick()
+      await nextTick()
+      expect(reducedWrapper.findAll('.history-card')).toHaveLength(12)
+      expect(animateCalls).toHaveLength(0)
+    } finally {
+      if (origAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', origAnimate)
+      else delete (HTMLElement.prototype as { animate?: unknown }).animate
+      window.matchMedia = origMatchMedia
+    }
+  })
+
+  it('shows .btn-delete strictly by author/Host ownership, honors confirm cancel, and deletes record + clears conflict on confirm', async () => {
+    const userStore = useUserStore()
+    const eventStore = useEventStore()
+    const recordStore = useRecordStore()
+    const origConfirm = window.confirm
+    const confirmSpy = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    window.confirm = confirmSpy
+
+    try {
+      // Scout persona: own record has .btn-delete, peer record does NOT (same render positive control)
+      userStore.$patch({ user: { id: 'scout-me', username: 'Me', token: 'tok-me' } })
+      eventStore.$patch({
+        events: [{ id: 'evt-1', name: 'E1', inviteCode: 'E1', hostId: 'host-other' }],
+        currentEvent: { id: 'evt-1', name: 'E1', inviteCode: 'E1', hostId: 'host-other' }
+      })
+      const mine = createRecord({ id: 'r-mine', scoutId: 'scout-me', matchNumber: 3, teamNumber: 27570, isConflict: true })
+      const peer = createRecord({ id: 'r-peer', scoutId: 'scout-peer', matchNumber: 3, teamNumber: 27570, isConflict: true })
+      recordStore.records = [mine, peer]
+
+      const scoutWrapper = mountHistory({ props: { records: [mine, peer], loading: false } })
+      const ownCard = scoutWrapper.find('[data-record-id="r-mine"]')
+      const peerCard = scoutWrapper.find('[data-record-id="r-peer"]')
+      expect(ownCard.exists()).toBe(true)
+      expect(peerCard.exists()).toBe(true)
+      expect(ownCard.find('.btn-delete').exists()).toBe(true)
+      expect(peerCard.find('.btn-delete').exists()).toBe(false)
+
+      // Cancel confirmation leaves record untouched
+      await ownCard.find('.btn-delete').trigger('click')
+      await nextTick()
+      expect(confirmSpy).toHaveBeenCalledTimes(1)
+      expect(recordStore.records.find(r => r.id === 'r-mine')?.isDeleted).toBeFalsy()
+      expect(scoutWrapper.emitted('deleteRecord')).toBeFalsy()
+
+      // Confirm deletion soft-deletes record, emits deleteRecord, and clears peer's conflict flag
+      await ownCard.find('.btn-delete').trigger('click')
+      await vi.waitFor(() => {
+        expect(scoutWrapper.emitted('deleteRecord')?.[0]).toEqual([mine])
+      })
+      expect(confirmSpy).toHaveBeenCalledTimes(2)
+      expect(recordStore.records.find(r => r.id === 'r-mine')?.isDeleted).toBe(true)
+      expect(recordStore.records.find(r => r.id === 'r-peer')?.isConflict).toBe(false)
+
+      // Host persona sees .btn-delete on peer record as well
+      userStore.$patch({ user: { id: 'host-other', username: 'Host', token: 'tok-h' } })
+      vi.spyOn(eventStore, 'isHost', 'get').mockReturnValue(true)
+      const hostWrapper = mountHistory({ props: { records: [peer], loading: false } })
+      expect(hostWrapper.find('[data-record-id="r-peer"] .btn-delete').exists()).toBe(true)
+    } finally {
+      window.confirm = origConfirm
+    }
   })
 })

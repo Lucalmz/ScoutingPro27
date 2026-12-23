@@ -1,5 +1,8 @@
 import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import TeamPitProfileCard from '@/views/components/TeamPitProfileCard.vue'
@@ -667,5 +670,87 @@ describe('TeamDetail & Rankings Decoupled Sub-components and Composables', () =>
     expect(card.text()).toContain('65.0')
     expect(card.text()).toContain('Cyclic Metric')
     expect(card.text()).toContain('Circular Dependency')
+  })
+
+  it('TeamDetailDrawer runs WAAPI left-edge surface-tension clip-path on open (and skips under reduced motion) while TeamDetailView removes backdrop-filter', async () => {
+    const origAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origMatchMedia = window.matchMedia
+    const animateCalls: Array<{ el: HTMLElement; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+    let reduced = false
+
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes('prefers-reduced-motion') ? reduced : false,
+      media: q,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        animateCalls.push({ el: this, keyframes, options })
+        return { cancel: vi.fn() } as unknown as Animation
+      }
+    })
+
+    try {
+      const drawer = track(
+        mount(TeamDetailDrawer, {
+          props: {
+            teamNumber: 27570,
+            eventId: 'evt-ai-test'
+          },
+          global: {
+            plugins: [createTestI18n('en')]
+          },
+          attachTo: document.body
+        })
+      )
+      await flushPromises()
+
+      // Positive precondition: drawer overlay and panel exist in body
+      const panel = document.body.querySelector('.team-drawer') as HTMLElement | null
+      expect(document.body.querySelector('.drawer-overlay')).not.toBeNull()
+      expect(panel).not.toBeNull()
+
+      const drawerCall = animateCalls.find((c) => c.el === panel)
+      expect(drawerCall).toBeDefined()
+      expect(drawerCall!.options.duration).toBe(640)
+      expect(drawerCall!.keyframes[0]?.transform).toBe('translate3d(20px, 0, 0) scaleX(0.975)')
+      expect(drawerCall!.keyframes[1]?.transform).toBe('translate3d(0px, 0, 0) scaleX(1)')
+
+      drawer.unmount()
+      animateCalls.length = 0
+      reduced = true
+
+      track(
+        mount(TeamDetailDrawer, {
+          props: {
+            teamNumber: 27570,
+            eventId: 'evt-ai-test'
+          },
+          global: {
+            plugins: [createTestI18n('en')]
+          },
+          attachTo: document.body
+        })
+      )
+      await flushPromises()
+      expect(animateCalls.filter((c) => c.el.classList.contains('team-drawer'))).toHaveLength(0)
+
+      // Verify Audit Catch #1 & Polish #2 in TeamDetailView.vue
+      const dir = path.dirname(fileURLToPath(import.meta.url))
+      const viewSource = fs.readFileSync(path.resolve(dir, '../views/TeamDetailView.vue'), 'utf-8')
+      expect(viewSource).not.toContain('backdrop-filter')
+      expect(viewSource).toContain('transform: scale(0.985)')
+    } finally {
+      if (origAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', origAnimate)
+      else delete (HTMLElement.prototype as { animate?: unknown }).animate
+      window.matchMedia = origMatchMedia
+    }
   })
 })

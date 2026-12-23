@@ -237,7 +237,7 @@ export class E2EClusterManager {
     return session;
   }
 
-  async startBackend({ name, port, tmpDir }) {
+  async startBackend({ name, port, tmpDir, env: extraEnv = {} }) {
     if (!fs.existsSync(BACKEND_JAR_PATH)) {
       throw new Error(`Backend JAR not found at ${BACKEND_JAR_PATH}. Run mvn package -DskipTests first.`);
     }
@@ -264,7 +264,8 @@ export class E2EClusterManager {
         SCOUTING_DATA_DIR: tmpDir,
         DB_URL: dbUrl,
         ENABLE_TEST_CLEANUP: 'true',
-        SKIP_FIREWALL_CHECK: 'true'
+        SKIP_FIREWALL_CHECK: 'true',
+        ...extraEnv
       }
     });
 

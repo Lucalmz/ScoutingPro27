@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useI18n } from 'vue-i18n'
+import LiquidModal from '@/components/common/LiquidModal.vue'
 
 const { confirmState, handleConfirm, handleCancel } = useConfirm()
 
@@ -43,55 +44,56 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="confirm-fade">
-      <div
-        v-if="confirmState?.isOpen"
-        class="confirm-modal-overlay"
-        @click.self="handleCancel"
-      >
-        <div
-          class="confirm-modal-card"
-          :class="confirmState.type || 'warning'"
-          role="alertdialog"
-          aria-modal="true"
-        >
-          <div class="confirm-header">
-            <div class="confirm-icon-box" :class="confirmState.type || 'warning'">
-              <span class="material-icons">
-                {{ confirmState.type === 'danger' ? 'error' : confirmState.type === 'info' ? 'info' : 'warning' }}
-              </span>
-            </div>
-            <h3 class="confirm-title">
-              {{ confirmState.title || t('confirm_dialog.title') }}
-            </h3>
-          </div>
-
-          <div class="confirm-body">
-            <p class="confirm-message">{{ confirmState.message }}</p>
-          </div>
-
-          <div class="confirm-actions">
-            <button
-              type="button"
-              class="confirm-btn btn-secondary"
-              @click="handleCancel"
-            >
-              {{ confirmState.cancelText || t('confirm_dialog.cancel') }}
-            </button>
-            <button
-              type="button"
-              class="confirm-btn"
-              :class="confirmState.type === 'danger' ? 'btn-danger' : 'btn-primary'"
-              @click="handleConfirm"
-            >
-              {{ confirmState.confirmText || (confirmState.type === 'danger' ? t('confirm_dialog.danger_confirm') : t('confirm_dialog.confirm')) }}
-            </button>
-          </div>
+  <LiquidModal
+    :open="Boolean(confirmState?.isOpen)"
+    size="small"
+    role="alertdialog"
+    overlay-class="confirm-modal-overlay"
+    :card-class="['confirm-modal-card', confirmState?.type || 'warning']"
+    :tone="confirmState?.type || 'warning'"
+    max-width="440px"
+    :z-index="99999"
+    padding="24px"
+    gap="16px"
+    border-radius="14px"
+    :close-on-esc="false"
+    @close="handleCancel"
+  >
+    <template v-if="confirmState">
+      <div class="confirm-header">
+        <div class="confirm-icon-box" :class="confirmState.type || 'warning'">
+          <span class="material-icons">
+            {{ confirmState.type === 'danger' ? 'error' : confirmState.type === 'info' ? 'info' : 'warning' }}
+          </span>
         </div>
+        <h3 class="confirm-title">
+          {{ confirmState.title || t('confirm_dialog.title') }}
+        </h3>
       </div>
-    </Transition>
-  </Teleport>
+
+      <div class="confirm-body">
+        <p class="confirm-message">{{ confirmState.message }}</p>
+      </div>
+
+      <div class="confirm-actions">
+        <button
+          type="button"
+          class="confirm-btn btn-secondary"
+          @click="handleCancel"
+        >
+          {{ confirmState.cancelText || t('confirm_dialog.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="confirm-btn"
+          :class="confirmState.type === 'danger' ? 'btn-danger' : 'btn-primary'"
+          @click="handleConfirm"
+        >
+          {{ confirmState.confirmText || (confirmState.type === 'danger' ? t('confirm_dialog.danger_confirm') : t('confirm_dialog.confirm')) }}
+        </button>
+      </div>
+    </template>
+  </LiquidModal>
 </template>
 
 <style scoped>
@@ -118,7 +120,6 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  animation: card-pop var(--motion-duration-moderate) var(--motion-ease-out);
 }
 
 .confirm-modal-card.danger {
@@ -127,17 +128,6 @@ onUnmounted(() => {
 
 .confirm-modal-card.info {
   border-top-color: var(--status-info);
-}
-
-@keyframes card-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.92) translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
 }
 
 .confirm-header {
@@ -255,13 +245,5 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--status-error) 85%, var(--g-950));
 }
 
-.confirm-fade-enter-active,
-.confirm-fade-leave-active {
-  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.confirm-fade-enter-from,
-.confirm-fade-leave-to {
-  opacity: 0;
-}
+/* Modal enter/exit spring handled by MotionPresence */
 </style>

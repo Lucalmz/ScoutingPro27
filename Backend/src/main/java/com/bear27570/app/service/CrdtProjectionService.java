@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 
 /**
  * Persists TinyBase MergeableStore snapshots (`event_crdt_state`) and performs
@@ -52,8 +53,22 @@ public class CrdtProjectionService {
             String eventId,
             int hostEpoch,
             long snapshotRevision,
-            Map<String, Integer> projectedCounts
+            Map<String, Integer> projectedCounts,
+            boolean merged
     ) {
+        public SaveResult(
+                boolean saved,
+                boolean stale,
+                boolean forbidden,
+                String reason,
+                String eventId,
+                int hostEpoch,
+                long snapshotRevision,
+                Map<String, Integer> projectedCounts
+        ) {
+            this(saved, stale, forbidden, reason, eventId, hostEpoch, snapshotRevision, projectedCounts, false);
+        }
+
         public SaveResult(
                 boolean saved,
                 boolean stale,
@@ -63,9 +78,14 @@ public class CrdtProjectionService {
                 long snapshotRevision,
                 Map<String, Integer> projectedCounts
         ) {
-            this(saved, stale, false, reason, eventId, hostEpoch, snapshotRevision, projectedCounts);
+            this(saved, stale, false, reason, eventId, hostEpoch, snapshotRevision, projectedCounts, false);
         }
     }
+
+    private static final String TINYBASE_HLC_ALPHABET =
+            "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+    private static final Set<String> ATOMIC_SIGNED_ROW_TABLES =
+            Set.of("scouting_records", "member_identities");
 
     private record ExistingStateMeta(int hostEpoch, long snapshotRevision, String crdtSnapshotJson) {}
 
@@ -173,6 +193,10 @@ public class CrdtProjectionService {
 
                 int requestedEpoch = Math.max(1, hostEpoch);
                 String eventHostId = queryEventHostId(handle, eventId);
+                // 为什么使用 hostIsRegisteredLocalUser 区分权威主库与冷备副本：
+                // external-sync 引入的赛事 host_id 为无密码占位符（本机并非该赛事权威 Host），
+                // 必须豁免非 Host 纪元与只读表限制，才能让备机在 P2P Host Takeover 后正常镜像高 hostEpoch 快照；
+                // 一旦 host_id 在本机是已设密注册账号，则视为权威 Host 主库，严格锁死 hostEpoch 抬升与配置表。
                 boolean hostIsRegisteredLocalUser = isRegisteredUserWithPassword(handle, eventHostId);
                 int currentEpoch = existing != null ? existing.hostEpoch() : 1;
                 if (!isHost && hostIsRegisteredLocalUser && requestedEpoch > currentEpoch) {
@@ -201,6 +225,10 @@ public class CrdtProjectionService {
                                 Map.of()
                         );
                     }
+                    // 为什么有意放行 snapshotRevision == 0 与同修订号并发 PUT（仅 < 时返回 409）：
+                    // - snapshotRevision == 0 兼容无版本引导写入与纪元跃迁调用方；
+                    // - 同修订号并发写入会在下方经 mergeTinyBaseSnapshotsByHlc 自动按 HLC 合并并推进 revision，
+                    //   并返回 merged = true 提醒前端异步回拉，避免多端同时保存互相报错。
                     if (requestedEpoch == existing.hostEpoch()
                             && snapshotRevision > 0
                             && snapshotRevision < existing.snapshotRevision()) {
@@ -218,22 +246,28 @@ public class CrdtProjectionService {
                 }
 
                 int effectiveEpoch = existing != null ? Math.max(requestedEpoch, existing.hostEpoch()) : requestedEpoch;
+                boolean concurrentSameRev = existing != null
+                        && requestedEpoch == existing.hostEpoch()
+                        && snapshotRevision > 0
+                        && snapshotRevision == existing.snapshotRevision();
                 long effectiveRev;
                 if (existing != null && requestedEpoch > existing.hostEpoch()) {
                     effectiveRev = Math.max(snapshotRevision, existing.snapshotRevision() + 1);
+                } else if (concurrentSameRev) {
+                    effectiveRev = existing.snapshotRevision() + 1;
                 } else if (existing != null) {
                     effectiveRev = Math.max(snapshotRevision, existing.snapshotRevision());
                 } else {
                     effectiveRev = Math.max(1L, snapshotRevision);
                 }
 
+                JsonElement previousSnapshotEl = parseNullableJsonArray(existing != null ? existing.crdtSnapshotJson() : null);
                 JsonElement persistedSnapshotEl = snapshotEl.deepCopy();
                 Set<String> rejectedScoutingRowIds = Collections.emptySet();
                 Set<String> rejectedTagRowIds = Collections.emptySet();
                 Set<String> rejectedPitRowIds = Collections.emptySet();
                 boolean enforceAuthoritativeNonHostGuards = !isHost && hostIsRegisteredLocalUser;
                 if (!isHost) {
-                    JsonElement previousSnapshotEl = parseNullableJsonArray(existing != null ? existing.crdtSnapshotJson() : null);
                     sanitizeNonHostMemberIdentities(
                             handle, eventId, callerUserId, persistedSnapshotEl, previousSnapshotEl);
                     NonHostSanitizeResult sanitizeResult = sanitizeNonHostScoutingSnapshot(
@@ -250,6 +284,13 @@ public class CrdtProjectionService {
                                 handle, eventId, callerUserId, persistedSnapshotEl, previousSnapshotEl);
                     }
                 }
+
+                // Merge server-persisted state by HLC (atomic rows for signed tables, cell-level for
+                // collaborative tables) so concurrent clients or delta keepalive flushes never wipe
+                // sibling rows/cells written by other devices.
+                boolean mergedFromPrevious = previousSnapshotEl != null
+                        && mergeTinyBaseSnapshotsByHlc(persistedSnapshotEl, previousSnapshotEl);
+                boolean didMerge = concurrentSameRev || mergedFromPrevious;
 
                 boolean noDirtyMap = dirtyRows == null || dirtyRows.isEmpty();
                 boolean projectAll = fullProjection || (existing == null && noDirtyMap);
@@ -287,7 +328,7 @@ public class CrdtProjectionService {
                 }
                 counts.put("scouting_records", projectedScoutingCount);
 
-                return new SaveResult(true, false, false, null, eventId, effectiveEpoch, effectiveRev, counts);
+                return new SaveResult(true, false, false, null, eventId, effectiveEpoch, effectiveRev, counts, didMerge);
             }));
         }
     }
@@ -302,6 +343,674 @@ public class CrdtProjectionService {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    static boolean isValidTinyBaseHlc(String hlc) {
+        if (hlc == null || hlc.length() != 16) {
+            return false;
+        }
+        for (int i = 0; i < 16; i++) {
+            if (TINYBASE_HLC_ALPHABET.indexOf(hlc.charAt(i)) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static long decodeTinyBaseHlcTime(String hlc) {
+        if (!isValidTinyBaseHlc(hlc)) {
+            return 0L;
+        }
+        long logicalTime = 0L;
+        for (int i = 0; i < 7; i++) {
+            logicalTime = (logicalTime << 6) | TINYBASE_HLC_ALPHABET.indexOf(hlc.charAt(i));
+        }
+        return logicalTime;
+    }
+
+    static String encodeTinyBaseHlc(long logicalTime42, int counter24, String client5) {
+        StringBuilder sb = new StringBuilder(16);
+        long t = Math.max(0L, logicalTime42);
+        for (int shift = 36; shift >= 0; shift -= 6) {
+            sb.append(TINYBASE_HLC_ALPHABET.charAt((int) ((t >>> shift) & 0x3FL)));
+        }
+        int c = Math.max(0, counter24) & 0xFFFFFF;
+        for (int shift = 18; shift >= 0; shift -= 6) {
+            sb.append(TINYBASE_HLC_ALPHABET.charAt((c >>> shift) & 0x3F));
+        }
+        String rawClient = (client5 != null && !client5.isEmpty()) ? client5 : "srvH2";
+        for (int i = 0; i < 5; i++) {
+            char ch = i < rawClient.length() ? rawClient.charAt(i) : '0';
+            if (TINYBASE_HLC_ALPHABET.indexOf(ch) < 0) {
+                ch = '0';
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
+    }
+
+    private static long maxExistingHlcPt(JsonElement node, int depth) {
+        if (node == null || !node.isJsonArray()) return 0L;
+        JsonArray arr = node.getAsJsonArray();
+        long max = 0L;
+        if (arr.size() >= 2 && arr.get(1).isJsonPrimitive() && arr.get(1).getAsJsonPrimitive().isString()) {
+            long pt = decodeTinyBaseHlcTime(arr.get(1).getAsString());
+            if (pt > max) max = pt;
+        }
+        if (depth <= 0 || arr.size() < 1 || !arr.get(0).isJsonObject()) {
+            return max;
+        }
+        for (Map.Entry<String, JsonElement> entry : arr.get(0).getAsJsonObject().entrySet()) {
+            long childMax = maxExistingHlcPt(entry.getValue(), depth - 1);
+            if (childMax > max) max = childMax;
+        }
+        return max;
+    }
+
+    private static String nextServerHlcAfter(JsonElement snapshotEl, int seqOffset) {
+        long now = System.currentTimeMillis();
+        long maxExistingPt = 0L;
+        if (snapshotEl != null && snapshotEl.isJsonArray()) {
+            JsonArray root = snapshotEl.getAsJsonArray();
+            if (root.size() >= 1) {
+                maxExistingPt = maxExistingHlcPt(root.get(0), 3);
+            }
+        }
+        long clampedNext = Math.min(now + 60_000L, maxExistingPt + 1L);
+        long safePt = Math.max(now, clampedNext);
+        return encodeTinyBaseHlc(safePt, Math.max(0, seqOffset), "srvH2");
+    }
+
+    /**
+     * Compares two cell/row HLC strings. Returning >= 0 favors incoming so legacy static HLC test
+     * fixtures (e.g. "HLC1" or identical stamps) preserve existing overwrite semantics on ties.
+     */
+    private static int compareHlcStrings(String incomingHlc, String prevHlc) {
+        String inc = incomingHlc != null ? incomingHlc : "";
+        String prev = prevHlc != null ? prevHlc : "";
+        if (Objects.equals(inc, prev)) {
+            return 0;
+        }
+        boolean incValid = isValidTinyBaseHlc(inc);
+        boolean prevValid = isValidTinyBaseHlc(prev);
+        if (incValid && prevValid) {
+            return inc.compareTo(prev);
+        }
+        if (incValid) {
+            return 1;
+        }
+        if (prevValid) {
+            return -1;
+        }
+        // 为什么平局或双方都缺少有效 TinyBase HLC 时返回 0（由调用方 >= 0 判入站胜出）：
+        // 兼容早期测试夹具或空串 "" HLC 快照，避免无时间戳更新在服务端合并时被永久卡死丢弃。
+        return 0;
+    }
+
+    private static String extractStampHlc(JsonElement stampEl) {
+        if (stampEl == null || !stampEl.isJsonArray()) return "";
+        JsonArray arr = stampEl.getAsJsonArray();
+        if (arr.size() >= 2 && arr.get(1).isJsonPrimitive() && arr.get(1).getAsJsonPrimitive().isString()) {
+            return arr.get(1).getAsString();
+        }
+        return "";
+    }
+
+    private static String extractRowMaxHlc(JsonElement rowStampEl) {
+        String best = extractStampHlc(rowStampEl);
+        if (rowStampEl == null || !rowStampEl.isJsonArray()) return best;
+        JsonArray rowArr = rowStampEl.getAsJsonArray();
+        if (rowArr.size() < 1 || !rowArr.get(0).isJsonObject()) return best;
+        for (Map.Entry<String, JsonElement> entry : rowArr.get(0).getAsJsonObject().entrySet()) {
+            String cellHlc = extractStampHlc(entry.getValue());
+            if (isValidTinyBaseHlc(cellHlc) && (!isValidTinyBaseHlc(best) || cellHlc.compareTo(best) > 0)) {
+                best = cellHlc;
+            }
+        }
+        return best;
+    }
+
+    private static JsonObject unwrapPlainRowFromStamp(JsonElement rowStampEl) {
+        JsonObject plain = new JsonObject();
+        if (rowStampEl == null || !rowStampEl.isJsonArray()) return plain;
+        JsonArray rowArr = rowStampEl.getAsJsonArray();
+        if (rowArr.size() < 1 || !rowArr.get(0).isJsonObject()) return plain;
+        for (Map.Entry<String, JsonElement> cellEntry : rowArr.get(0).getAsJsonObject().entrySet()) {
+            JsonElement cellValEl = cellEntry.getValue();
+            if (cellValEl != null && cellValEl.isJsonArray()) {
+                JsonArray cellStamp = cellValEl.getAsJsonArray();
+                if (cellStamp.size() >= 1 && !cellStamp.get(0).isJsonNull()) {
+                    plain.add(cellEntry.getKey(), cellStamp.get(0));
+                }
+            } else if (cellValEl != null && cellValEl.isJsonPrimitive()) {
+                plain.add(cellEntry.getKey(), cellValEl);
+            }
+        }
+        return plain;
+    }
+
+    /**
+     * Merges `previousSnapshotEl` into `targetIncomingSnapshot` in-place using TinyBase HLC ordering.
+     *
+     * 为什么这么设计：
+     * - `scouting_records` 与 `member_identities` 必须按**整行原子择优**合并，绝不可按 cell 拆拼，
+     *   否则会把两次编辑拼出无法通过 `SP27_REC_V1` / `SP27_ID_V1` ECDSA 验签的撕裂载荷；
+     * - `scouting_records` 故意以每条记录独立 UUID `id` 作为 rowId（无 `(event_id, match_number, team_number)`
+     *   唯一约束），因此多名侦察员误记同场同队时会并存留待人工对账修改，绝不跨作者强行合并；
+     * - 其余 8 张协作表按 cell HLC 合并，保留并发端各自修改的兄弟行与字段。
+     * Returns true if any table/row/cell from previous was kept.
+     */
+    static boolean mergeTinyBaseSnapshotsByHlc(JsonElement targetIncomingSnapshot, JsonElement previousSnapshotEl) {
+        if (targetIncomingSnapshot == null || !targetIncomingSnapshot.isJsonArray()
+                || previousSnapshotEl == null || !previousSnapshotEl.isJsonArray()) {
+            return false;
+        }
+        JsonArray incRoot = targetIncomingSnapshot.getAsJsonArray();
+        JsonArray prevRoot = previousSnapshotEl.getAsJsonArray();
+        if (incRoot.size() < 1 || !incRoot.get(0).isJsonArray()
+                || prevRoot.size() < 1 || !prevRoot.get(0).isJsonArray()) {
+            return false;
+        }
+        JsonArray incTablesStamp = incRoot.get(0).getAsJsonArray();
+        JsonArray prevTablesStamp = prevRoot.get(0).getAsJsonArray();
+        if (incTablesStamp.size() < 1 || !incTablesStamp.get(0).isJsonObject()
+                || prevTablesStamp.size() < 1 || !prevTablesStamp.get(0).isJsonObject()) {
+            return false;
+        }
+        JsonObject incTablesObj = incTablesStamp.get(0).getAsJsonObject();
+        JsonObject prevTablesObj = prevTablesStamp.get(0).getAsJsonObject();
+        boolean anyMerged = false;
+
+        for (Map.Entry<String, JsonElement> prevTableEntry : prevTablesObj.entrySet()) {
+            String tableId = prevTableEntry.getKey();
+            JsonElement prevTableEl = prevTableEntry.getValue();
+            if (prevTableEl == null || !prevTableEl.isJsonArray()) continue;
+            JsonArray prevTableStamp = prevTableEl.getAsJsonArray();
+            if (prevTableStamp.size() < 1 || !prevTableStamp.get(0).isJsonObject()) continue;
+            JsonObject prevRowsObj = prevTableStamp.get(0).getAsJsonObject();
+            if (prevRowsObj.size() == 0) continue;
+
+            if (!incTablesObj.has(tableId) || !incTablesObj.get(tableId).isJsonArray()) {
+                JsonArray copiedTable = prevTableEl.deepCopy().getAsJsonArray();
+                trimStampHash(copiedTable);
+                incTablesObj.add(tableId, copiedTable);
+                anyMerged = true;
+                continue;
+            }
+
+            MutableTableHandle incTable = getOrCreateMutableTable(targetIncomingSnapshot, tableId);
+            if (incTable == null) continue;
+            boolean tableMutated = false;
+            boolean atomicSignedRowTable = ATOMIC_SIGNED_ROW_TABLES.contains(tableId);
+
+            for (Map.Entry<String, JsonElement> prevRowEntry : prevRowsObj.entrySet()) {
+                String rowId = prevRowEntry.getKey();
+                JsonElement prevRowEl = prevRowEntry.getValue();
+                if (prevRowEl == null || !prevRowEl.isJsonArray()) continue;
+
+                if (!incTable.rowsObj().has(rowId) || !incTable.rowsObj().get(rowId).isJsonArray()) {
+                    incTable.rowsObj().add(rowId, prevRowEl.deepCopy());
+                    tableMutated = true;
+                    continue;
+                }
+
+                JsonArray incRowStamp = incTable.rowsObj().get(rowId).getAsJsonArray();
+                JsonArray prevRowStamp = prevRowEl.getAsJsonArray();
+                if (incRowStamp.equals(prevRowStamp)) {
+                    continue;
+                }
+
+                if (atomicSignedRowTable) {
+                    JsonObject incPlain = unwrapPlainRowFromStamp(incRowStamp);
+                    JsonObject prevPlain = unwrapPlainRowFromStamp(prevRowStamp);
+                    boolean keepPrev = false;
+                    if ("scouting_records".equals(tableId)) {
+                        int incVer = getInt(incPlain, "version", 1);
+                        int prevVer = getInt(prevPlain, "version", 1);
+                        if (prevVer > incVer) {
+                            keepPrev = true;
+                        } else if (prevVer == incVer) {
+                            keepPrev = compareHlcStrings(extractRowMaxHlc(incRowStamp), extractRowMaxHlc(prevRowStamp)) < 0;
+                        }
+                    } else if ("member_identities".equals(tableId)) {
+                        boolean incSigned = !getStr(incPlain, "hostSig", "").isBlank();
+                        boolean prevSigned = !getStr(prevPlain, "hostSig", "").isBlank();
+                        if (prevSigned && !incSigned) {
+                            keepPrev = true;
+                        } else if (prevSigned == incSigned) {
+                            keepPrev = compareHlcStrings(extractRowMaxHlc(incRowStamp), extractRowMaxHlc(prevRowStamp)) < 0;
+                        }
+                    }
+                    if (keepPrev) {
+                        incTable.rowsObj().add(rowId, prevRowEl.deepCopy());
+                        tableMutated = true;
+                    }
+                    continue;
+                }
+
+                if (incRowStamp.size() < 1 || !incRowStamp.get(0).isJsonObject()
+                        || prevRowStamp.size() < 1 || !prevRowStamp.get(0).isJsonObject()) {
+                    continue;
+                }
+                JsonObject incCells = incRowStamp.get(0).getAsJsonObject();
+                JsonObject prevCells = prevRowStamp.get(0).getAsJsonObject();
+                boolean rowMutated = false;
+
+                for (Map.Entry<String, JsonElement> prevCellEntry : prevCells.entrySet()) {
+                    String cellId = prevCellEntry.getKey();
+                    JsonElement prevCellEl = prevCellEntry.getValue();
+                    if (!incCells.has(cellId)) {
+                        incCells.add(cellId, prevCellEl.deepCopy());
+                        rowMutated = true;
+                        continue;
+                    }
+                    JsonElement incCellEl = incCells.get(cellId);
+                    if (incCellEl.equals(prevCellEl)) continue;
+                    if (compareHlcStrings(extractStampHlc(incCellEl), extractStampHlc(prevCellEl)) < 0) {
+                        incCells.add(cellId, prevCellEl.deepCopy());
+                        rowMutated = true;
+                    }
+                }
+
+                if (rowMutated && "pit_records".equals(tableId)) {
+                    int incVer = getInt(unwrapPlainRowFromStamp(incRowStamp), "version", 1);
+                    int prevVer = getInt(unwrapPlainRowFromStamp(prevRowStamp), "version", 1);
+                    int maxVer = Math.max(incVer, prevVer);
+                    if (maxVer > incVer) {
+                        String bumpedHlc = compareHlcStrings(extractStampHlc(incCells.get("version")), extractStampHlc(prevCells.get("version"))) < 0
+                                ? extractStampHlc(prevCells.get("version"))
+                                : extractStampHlc(incCells.get("version"));
+                        JsonArray verCell = new JsonArray();
+                        verCell.add(maxVer);
+                        verCell.add(bumpedHlc);
+                        incCells.add("version", verCell);
+                    }
+                }
+
+                if (rowMutated) {
+                    trimStampHash(incRowStamp);
+                    tableMutated = true;
+                }
+            }
+
+            if (tableMutated) {
+                trimStampHash(incTable.tableStamp());
+                anyMerged = true;
+            }
+        }
+
+        if (anyMerged) {
+            trimStampHash(incTablesStamp);
+        }
+        return anyMerged;
+    }
+
+    private static void setStampedCell(JsonObject cellsObj, String cellId, JsonElement primitiveValue, String hlc) {
+        JsonArray cellArr = new JsonArray();
+        cellArr.add(primitiveValue);
+        cellArr.add(hlc);
+        cellsObj.add(cellId, cellArr);
+    }
+
+    private record SnapshotRow(String eventId, long snapshotRevision, String crdtSnapshotJson) {}
+
+    /**
+     * Updates scout display names inside persisted `event_crdt_state` snapshots when a user renames
+     * their account.
+     *
+     * 为什么改名不清空 ECDSA 签名：userId 不可变且 `SP27_REC_V1` 规范载荷只绑定 `scoutId`、
+     * 刻意不包含可变展示名 `scoutName`，因此更新快照里的展示名不会破坏原有签名；同时必须在改名同一事务内
+     * 同步更新快照，防止后续 hydrateFromH2 把关系表已更新的 scout_name 又覆盖回旧用户名。
+     */
+    public static void syncUserRenameInCrdtSnapshots(Handle handle, String userId, String newUsername) {
+        if (handle == null || userId == null || userId.isBlank() || newUsername == null || newUsername.isBlank()) {
+            return;
+        }
+        // Use explicit rs.getString() because H2 returns JdbcClob rather than String in mapToMap()
+        List<SnapshotRow> rows = handle.createQuery(
+                        "SELECT event_id, snapshot_revision, crdt_snapshot_json FROM event_crdt_state")
+                .map((rs, ctx) -> new SnapshotRow(
+                        rs.getString("event_id"),
+                        rs.getLong("snapshot_revision"),
+                        rs.getString("crdt_snapshot_json")
+                ))
+                .list();
+        for (SnapshotRow row : rows) {
+            String eventId = row.eventId();
+            long currentRev = row.snapshotRevision();
+            String rawJson = row.crdtSnapshotJson();
+            JsonElement snapEl = parseNullableJsonArray(rawJson);
+            if (snapEl == null) continue;
+
+            int[] hlcSeq = {0};
+            boolean changed = false;
+            changed |= updateUserFieldsInTable(snapEl, "scouting_records", "scoutId", userId, null, newUsername, true, false, hlcSeq);
+            changed |= updateUserFieldsInTable(snapEl, "pit_records", "scoutId", userId, null, newUsername, true, false, hlcSeq);
+            changed |= updateUserFieldsInTable(snapEl, "assignments", "scoutId", userId, null, newUsername, false, false, hlcSeq);
+
+            if (changed) {
+                handle.createUpdate(
+                                "UPDATE event_crdt_state SET crdt_snapshot_json = :json, snapshot_revision = :rev, updated_at = CURRENT_TIMESTAMP WHERE event_id = :eventId")
+                        .bind("json", new Gson().toJson(snapEl))
+                        .bind("rev", currentRev + 1L)
+                        .bind("eventId", eventId)
+                        .execute();
+            }
+        }
+    }
+
+    /**
+     * Synchronizes account merge or event-scoped scout migration into persisted `event_crdt_state`
+     * snapshots.
+     *
+     * 为什么这里必须清空 `author_pub_key` / `author_sig`：`SP27_REC_V1` 将 `scoutId` 纳入签名载荷，
+     * 变更 `scoutId` 后旧签名必然验签失败；清空后由新归属设备在下次水合时重新签名，避免同步时误判伪造。
+     */
+    public static void syncUserMigrationInCrdtSnapshots(
+            Handle handle,
+            String targetEventIdOrNull,
+            String oldUserId,
+            String newUserId,
+            String newUsername
+    ) {
+        if (handle == null || oldUserId == null || oldUserId.isBlank() || newUserId == null || newUserId.isBlank()) {
+            return;
+        }
+        List<SnapshotRow> rows;
+        if (targetEventIdOrNull != null && !targetEventIdOrNull.isBlank()) {
+            rows = handle.createQuery(
+                            "SELECT event_id, snapshot_revision, crdt_snapshot_json FROM event_crdt_state WHERE event_id = :eventId")
+                    .bind("eventId", targetEventIdOrNull)
+                    .map((rs, ctx) -> new SnapshotRow(
+                            rs.getString("event_id"),
+                            rs.getLong("snapshot_revision"),
+                            rs.getString("crdt_snapshot_json")
+                    ))
+                    .list();
+        } else {
+            rows = handle.createQuery(
+                            "SELECT event_id, snapshot_revision, crdt_snapshot_json FROM event_crdt_state")
+                    .map((rs, ctx) -> new SnapshotRow(
+                            rs.getString("event_id"),
+                            rs.getLong("snapshot_revision"),
+                            rs.getString("crdt_snapshot_json")
+                    ))
+                    .list();
+        }
+        boolean idChanged = !oldUserId.equals(newUserId);
+        String safeUsername = (newUsername != null && !newUsername.isBlank()) ? newUsername.trim() : null;
+        for (SnapshotRow row : rows) {
+            String eventId = row.eventId();
+            long currentRev = row.snapshotRevision();
+            JsonElement snapEl = parseNullableJsonArray(row.crdtSnapshotJson());
+            if (snapEl == null) continue;
+
+            int[] hlcSeq = {0};
+            boolean changed = false;
+            changed |= updateUserFieldsInTable(snapEl, "scouting_records", "scoutId", oldUserId, newUserId, safeUsername, true, idChanged, hlcSeq);
+            changed |= updateUserFieldsInTable(snapEl, "pit_records", "scoutId", oldUserId, newUserId, safeUsername, true, false, hlcSeq);
+            changed |= updateUserFieldsInTable(snapEl, "assignments", "scoutId", oldUserId, newUserId, safeUsername, false, false, hlcSeq);
+            if (idChanged) {
+                changed |= updateUserFieldsInTable(snapEl, "team_tags", "createdBy", oldUserId, newUserId, null, false, false, hlcSeq);
+            }
+
+            if (changed) {
+                handle.createUpdate(
+                                "UPDATE event_crdt_state SET crdt_snapshot_json = :json, snapshot_revision = :rev, updated_at = CURRENT_TIMESTAMP WHERE event_id = :eventId")
+                        .bind("json", new Gson().toJson(snapEl))
+                        .bind("rev", currentRev + 1L)
+                        .bind("eventId", eventId)
+                        .execute();
+            }
+        }
+    }
+
+    private static boolean updateUserFieldsInTable(
+            JsonElement snapEl,
+            String tableId,
+            String idCellName,
+            String oldUserId,
+            String newUserIdOrNull,
+            String newUsernameOrNull,
+            boolean bumpVersion,
+            boolean clearScoutingSignature,
+            int[] hlcSeq
+    ) {
+        Map<String, JsonElement> rawRows = extractRawTableRows(snapEl, tableId);
+        if (rawRows.isEmpty()) return false;
+        MutableTableHandle tableHandle = getOrCreateMutableTable(snapEl, tableId);
+        if (tableHandle == null) return false;
+        Gson localGson = new Gson();
+        boolean tableMutated = false;
+
+        for (Map.Entry<String, JsonElement> entry : rawRows.entrySet()) {
+            JsonElement rowEl = entry.getValue();
+            if (rowEl == null || !rowEl.isJsonArray()) continue;
+            JsonArray rowStamp = rowEl.getAsJsonArray();
+            if (rowStamp.size() < 1 || !rowStamp.get(0).isJsonObject()) continue;
+            JsonObject cellsObj = rowStamp.get(0).getAsJsonObject();
+            JsonObject plain = unwrapPlainRowFromStamp(rowStamp);
+            String existingId = getStr(plain, idCellName, "").trim();
+            if (!oldUserId.equals(existingId)) continue;
+
+            boolean rowMutated = false;
+            if (newUserIdOrNull != null && !newUserIdOrNull.equals(existingId)) {
+                setStampedCell(cellsObj, idCellName, localGson.toJsonTree(newUserIdOrNull), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+                rowMutated = true;
+            }
+            if (newUsernameOrNull != null && !"team_tags".equals(tableId)) {
+                setStampedCell(cellsObj, "scoutName", localGson.toJsonTree(newUsernameOrNull), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+                rowMutated = true;
+            }
+            if (bumpVersion) {
+                int nextVer = Math.max(1, getInt(plain, "version", 1)) + 1;
+                setStampedCell(cellsObj, "version", localGson.toJsonTree(nextVer), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+                rowMutated = true;
+            }
+            if (clearScoutingSignature) {
+                cellsObj.remove("authorPubKey");
+                cellsObj.remove("authorSig");
+                rowMutated = true;
+            }
+            if (rowMutated) {
+                trimStampHash(rowStamp);
+                tableMutated = true;
+            }
+        }
+        if (tableMutated) {
+            trimStampHash(tableHandle.tableStamp());
+            trimStampHash(tableHandle.tablesStamp());
+        }
+        return tableMutated;
+    }
+
+    /**
+     * Reparents `event_crdt_state` from an offline stub event (`ext_<CODE>`) to an authoritative
+     * event UUID: rewrites internal row `eventId` cells (stripping stale ECDSA signatures bound to
+     * the old eventId) and HLC-merges into any existing authoritative snapshot so offline-only
+     * tables (`pit_batteries`, `pit_ops_state`) and newer Pit cells are never dropped.
+     *
+     * 为什么内部遇到非数组占位 JSON（如旧版 `'{"tables":{}}'`）直接兼容跳过重写/合并：
+     * 历史版本与 EventReparenting 测试存在非 TinyBase 数组形态的空占位记录，不能因解析失败打断整个迁入事务。
+     */
+    public static void reparentCrdtState(Handle handle, String oldEventId, String newEventId) {
+        if (handle == null || oldEventId == null || newEventId == null || oldEventId.equals(newEventId)) {
+            return;
+        }
+        ExistingStateMeta oldMeta = handle.createQuery(
+                        "SELECT host_epoch, snapshot_revision, crdt_snapshot_json FROM event_crdt_state WHERE event_id = :id")
+                .bind("id", oldEventId)
+                .map((rs, ctx) -> new ExistingStateMeta(
+                        rs.getInt("host_epoch"),
+                        rs.getLong("snapshot_revision"),
+                        rs.getString("crdt_snapshot_json")
+                ))
+                .findFirst()
+                .orElse(null);
+        if (oldMeta == null) {
+            return;
+        }
+        ExistingStateMeta targetMeta = handle.createQuery(
+                        "SELECT host_epoch, snapshot_revision, crdt_snapshot_json FROM event_crdt_state WHERE event_id = :id")
+                .bind("id", newEventId)
+                .map((rs, ctx) -> new ExistingStateMeta(
+                        rs.getInt("host_epoch"),
+                        rs.getLong("snapshot_revision"),
+                        rs.getString("crdt_snapshot_json")
+                ))
+                .findFirst()
+                .orElse(null);
+
+        JsonElement oldSnap = parseNullableJsonArray(oldMeta.crdtSnapshotJson());
+        if (oldSnap == null) {
+            // Preserve compatibility with legacy non-array placeholder JSON rows (e.g. '{"tables":{}}')
+            if (targetMeta == null) {
+                handle.execute("UPDATE event_crdt_state SET event_id = ? WHERE event_id = ?", newEventId, oldEventId);
+            } else {
+                handle.execute("DELETE FROM event_crdt_state WHERE event_id = ?", oldEventId);
+            }
+            return;
+        }
+
+        rewriteSnapshotEventIdCells(oldSnap, oldEventId, newEventId);
+        Gson localGson = new Gson();
+        if (targetMeta == null) {
+            handle.execute("DELETE FROM event_crdt_state WHERE event_id = ?", oldEventId);
+            handle.createUpdate("""
+                    MERGE INTO event_crdt_state (event_id, host_epoch, snapshot_revision, crdt_snapshot_json, updated_at)
+                    KEY (event_id)
+                    VALUES (:eventId, :hostEpoch, :snapshotRevision, :snapshotJson, CURRENT_TIMESTAMP)
+                    """)
+                    .bind("eventId", newEventId)
+                    .bind("hostEpoch", Math.max(1, oldMeta.hostEpoch()))
+                    .bind("snapshotRevision", Math.max(1L, oldMeta.snapshotRevision()))
+                    .bind("snapshotJson", localGson.toJson(oldSnap))
+                    .execute();
+            return;
+        }
+
+        JsonElement targetSnap = parseNullableJsonArray(targetMeta.crdtSnapshotJson());
+        JsonElement mergedSnap;
+        if (targetSnap != null) {
+            mergedSnap = targetSnap.deepCopy();
+            mergeTinyBaseSnapshotsByHlc(mergedSnap, oldSnap);
+        } else {
+            mergedSnap = oldSnap;
+        }
+        int mergedEpoch = Math.max(1, Math.max(targetMeta.hostEpoch(), oldMeta.hostEpoch()));
+        long mergedRev = Math.max(targetMeta.snapshotRevision(), oldMeta.snapshotRevision()) + 1L;
+        handle.createUpdate("""
+                MERGE INTO event_crdt_state (event_id, host_epoch, snapshot_revision, crdt_snapshot_json, updated_at)
+                KEY (event_id)
+                VALUES (:eventId, :hostEpoch, :snapshotRevision, :snapshotJson, CURRENT_TIMESTAMP)
+                """)
+                .bind("eventId", newEventId)
+                .bind("hostEpoch", mergedEpoch)
+                .bind("snapshotRevision", mergedRev)
+                .bind("snapshotJson", localGson.toJson(mergedSnap))
+                .execute();
+        handle.execute("DELETE FROM event_crdt_state WHERE event_id = ?", oldEventId);
+    }
+
+    private static void rewriteSnapshotEventIdCells(JsonElement snapEl, String oldEventId, String newEventId) {
+        if (snapEl == null || !snapEl.isJsonArray()) return;
+        JsonArray root = snapEl.getAsJsonArray();
+        if (root.size() < 1 || !root.get(0).isJsonArray()) return;
+        JsonArray tablesStamp = root.get(0).getAsJsonArray();
+        if (tablesStamp.size() < 1 || !tablesStamp.get(0).isJsonObject()) return;
+        JsonObject tablesObj = tablesStamp.get(0).getAsJsonObject();
+        Gson localGson = new Gson();
+        int[] hlcSeq = {0};
+        boolean anyMutated = false;
+
+        for (Map.Entry<String, JsonElement> tableEntry : tablesObj.entrySet()) {
+            String tableId = tableEntry.getKey();
+            JsonElement tableEl = tableEntry.getValue();
+            if (tableEl == null || !tableEl.isJsonArray()) continue;
+            JsonArray tableStamp = tableEl.getAsJsonArray();
+            if (tableStamp.size() < 1 || !tableStamp.get(0).isJsonObject()) continue;
+            JsonObject rowsObj = tableStamp.get(0).getAsJsonObject();
+            boolean tableMutated = false;
+
+            for (Map.Entry<String, JsonElement> rowEntry : rowsObj.entrySet()) {
+                JsonElement rowEl = rowEntry.getValue();
+                if (rowEl == null || !rowEl.isJsonArray()) continue;
+                JsonArray rowStamp = rowEl.getAsJsonArray();
+                if (rowStamp.size() < 1 || !rowStamp.get(0).isJsonObject()) continue;
+                JsonObject cellsObj = rowStamp.get(0).getAsJsonObject();
+                JsonObject plain = unwrapPlainRowFromStamp(rowStamp);
+                String cellEventId = getStr(plain, "eventId", "").trim();
+                if (!cellEventId.isEmpty() && (cellEventId.equals(oldEventId) || cellEventId.startsWith("ext_") || cellEventId.startsWith("EVT-") || cellEventId.startsWith("evt-"))) {
+                    if (!newEventId.equals(cellEventId)) {
+                        setStampedCell(cellsObj, "eventId", localGson.toJsonTree(newEventId), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+                        if ("scouting_records".equals(tableId)) {
+                            cellsObj.remove("authorPubKey");
+                            cellsObj.remove("authorSig");
+                        } else if ("member_identities".equals(tableId)) {
+                            cellsObj.remove("hostSig");
+                        }
+                        trimStampHash(rowStamp);
+                        tableMutated = true;
+                    }
+                }
+            }
+            if (tableMutated) {
+                trimStampHash(tableStamp);
+                anyMutated = true;
+            }
+        }
+        if (anyMutated) {
+            trimStampHash(tablesStamp);
+        }
+    }
+
+    // 为什么在复合唯一键 MERGE 前先做主键冲突避让：
+    // 不同设备离线生成或迁入时，可能出现“同一业务复合键对应不同 id”或“候选 id 已被另一赛事/复合键占用”，
+    // 若直接执行 H2 MERGE KEY(...) 会触发主键唯一约束 500 导致整包 CRDT 事务回滚。
+    private static String resolveSafeCompositeRowPk(
+            Handle handle,
+            String tableName,
+            String candidateId,
+            String defaultId,
+            String eventId,
+            String existingKeySql,
+            Map<String, Object> keyBinds
+    ) {
+        var existingQuery = handle.createQuery("SELECT id FROM " + tableName + " WHERE " + existingKeySql + " LIMIT 1");
+        for (Map.Entry<String, Object> bind : keyBinds.entrySet()) {
+            existingQuery.bind(bind.getKey(), bind.getValue());
+        }
+        String existingPk = existingQuery.mapTo(String.class).findFirst().orElse(null);
+
+        String ownerEventOfCandidate = handle.createQuery("SELECT event_id FROM " + tableName + " WHERE id = :id LIMIT 1")
+                .bind("id", candidateId)
+                .mapTo(String.class)
+                .findFirst()
+                .orElse(null);
+
+        if (ownerEventOfCandidate == null || Objects.equals(existingPk, candidateId)) {
+            return candidateId;
+        }
+        if (existingPk != null) {
+            return existingPk;
+        }
+        return findUnusedRowPk(handle, tableName, defaultId);
+    }
+
+    private static String findUnusedRowPk(Handle handle, String tableName, String preferredId) {
+        String candidate = preferredId;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            Integer exists = handle.createQuery("SELECT COUNT(*) FROM " + tableName + " WHERE id = :id")
+                    .bind("id", candidate)
+                    .mapTo(Integer.class)
+                    .findFirst()
+                    .orElse(0);
+            if (exists == null || exists == 0) {
+                return candidate;
+            }
+            candidate = preferredId + "_" + UUID.randomUUID().toString().substring(0, 8);
+        }
+        return preferredId + "_" + UUID.randomUUID();
     }
 
     private static Map<String, JsonElement> extractRawTableRows(JsonElement snapshotEl, String tableId) {
@@ -563,7 +1272,7 @@ public class CrdtProjectionService {
 
     private static ScoutingRecord queryExistingScoutingRecord(Handle handle, String id) {
         return handle.createQuery(
-                        "SELECT id, event_id, scout_id, author_pub_key, author_sig FROM scouting_records WHERE id = :id")
+                        "SELECT id, event_id, scout_id, author_pub_key, author_sig, version FROM scouting_records WHERE id = :id")
                 .bind("id", id)
                 .map((rs, ctx) -> {
                     ScoutingRecord ex = new ScoutingRecord();
@@ -572,6 +1281,7 @@ public class CrdtProjectionService {
                     ex.setScoutId(rs.getString("scout_id"));
                     ex.setAuthorPubKey(rs.getString("author_pub_key"));
                     ex.setAuthorSig(rs.getString("author_sig"));
+                    ex.setVersion(Math.max(1, rs.getInt("version")));
                     return ex;
                 })
                 .findFirst()
@@ -1407,7 +2117,28 @@ public class CrdtProjectionService {
                 String rowEventId = getStr(row, "eventId", eventId);
                 if (!rowEventId.isEmpty() && !eventId.equals(rowEventId)) continue;
 
-                String id = nonBlankOr(getStr(row, "id", ""), eventId + "_pit_" + teamNum);
+                String defaultId = eventId + "_pit_" + teamNum;
+                String candidateId = nonBlankOr(getStr(row, "id", ""), defaultId);
+                int incomingVersion = Math.max(1, getInt(row, "version", 1));
+                Integer existingPitVersion = handle.createQuery(
+                                "SELECT version FROM pit_scouting_records WHERE event_id = :eventId AND team_number = :teamNumber LIMIT 1")
+                        .bind("eventId", eventId)
+                        .bind("teamNumber", teamNum)
+                        .mapTo(Integer.class)
+                        .findFirst()
+                        .orElse(null);
+                if (existingPitVersion != null && incomingVersion < Math.max(1, existingPitVersion)) {
+                    continue;
+                }
+                String id = resolveSafeCompositeRowPk(
+                        handle,
+                        "pit_scouting_records",
+                        candidateId,
+                        defaultId,
+                        eventId,
+                        "event_id = :eventId AND team_number = :teamNumber",
+                        Map.of("eventId", eventId, "teamNumber", teamNum)
+                );
                 String scoutId = nonBlankOr(getStr(row, "scoutId", ""), "crdt_sync");
                 String scoutName = truncate(nonBlankOr(getStr(row, "scoutName", ""), "Scout"), 50);
                 String robotName = truncateNullable(getStrOrNull(row, "robotName"), 100);
@@ -1492,7 +2223,7 @@ public class CrdtProjectionService {
                         .bind("claimedEndgameScore", pitRec.getClaimedEndgameScore())
                         .bind("claimedTotalScore", pitRec.getClaimedTotalScore())
                         .bind("photoKeys", photoKeysJson)
-                        .bind("version", Math.max(1, getInt(row, "version", 1)))
+                        .bind("version", incomingVersion)
                         .bind("isDeleted", getBool(row, "isDeleted", false))
                         .bind("rawData", getStrOrNull(row, "rawDataJson"))
                         .execute();
@@ -1546,7 +2277,8 @@ public class CrdtProjectionService {
 
             String normalizedTag = truncate(normalizeTag(rawTag), 30);
             if (enforceNonHostRules && !isValidTeamTagName(normalizedTag)) continue;
-            String id = nonBlankOr(getStr(row, "id", ""), eventId + "_tag_" + teamNumber + "_" + normalizedTag);
+            String defaultId = eventId + "_tag_" + teamNumber + "_" + normalizedTag;
+            String candidateId = nonBlankOr(getStr(row, "id", ""), defaultId);
             boolean active = getBool(row, "active", true);
 
             if (!active) {
@@ -1557,7 +2289,7 @@ public class CrdtProjectionService {
                             .bind("eventId", eventId)
                             .bind("teamNumber", teamNumber)
                             .bind("tag", normalizedTag)
-                            .bind("id", id)
+                            .bind("id", candidateId)
                             .mapTo(String.class)
                             .findFirst()
                             .orElse(null);
@@ -1574,11 +2306,21 @@ public class CrdtProjectionService {
                         .bind("eventId", eventId)
                         .bind("teamNumber", teamNumber)
                         .bind("tag", normalizedTag)
-                        .bind("id", id)
+                        .bind("id", candidateId)
                         .execute();
                 count++;
                 continue;
             }
+
+            String id = resolveSafeCompositeRowPk(
+                    handle,
+                    "team_tags",
+                    candidateId,
+                    defaultId,
+                    eventId,
+                    "event_id = :eventId AND team_number = :teamNumber AND tag = :tag",
+                    Map.of("eventId", eventId, "teamNumber", teamNumber, "tag", normalizedTag)
+            );
 
             String color = truncate(nonBlankOr(getStr(row, "color", ""), "blue"), 16);
             boolean isPreset = !enforceNonHostRules && getBool(row, "isPreset", false);
@@ -1763,9 +2505,18 @@ public class CrdtProjectionService {
             }
 
             String defaultId = series > 0
-                    ? eventId + "_" + level + "_S" + series + "_M" + matchNumber
-                    : eventId + "_" + level + "_M" + matchNumber;
-            String id = nonBlankOr(getStr(row, "id", ""), defaultId);
+                    ? eventId + "_" + level + "_S" + series + "_" + matchNumber
+                    : eventId + "_" + level + "_" + matchNumber;
+            String candidateId = nonBlankOr(getStr(row, "id", ""), defaultId);
+            String id = resolveSafeCompositeRowPk(
+                    handle,
+                    "match_schedules",
+                    candidateId,
+                    defaultId,
+                    eventId,
+                    "event_id = :eventId AND match_number = :matchNumber AND tournament_level = :tournamentLevel AND series = :series",
+                    Map.of("eventId", eventId, "matchNumber", matchNumber, "tournamentLevel", level, "series", series)
+            );
             handle.createUpdate("""
                     MERGE INTO match_schedules (id, event_id, match_number, tournament_level, series, description, red1, red2, blue1, blue2, created_at)
                     KEY (event_id, match_number, tournament_level, series)
@@ -1828,7 +2579,16 @@ public class CrdtProjectionService {
             String defaultId = series > 0
                     ? eventId + "_" + level + "_S" + series + "_" + matchNumber + "_" + station
                     : eventId + "_" + level + "_" + matchNumber + "_" + station;
-            String id = nonBlankOr(getStr(row, "id", ""), defaultId);
+            String candidateId = nonBlankOr(getStr(row, "id", ""), defaultId);
+            String id = resolveSafeCompositeRowPk(
+                    handle,
+                    "scout_assignments",
+                    candidateId,
+                    defaultId,
+                    eventId,
+                    "event_id = :eventId AND match_number = :matchNumber AND tournament_level = :tournamentLevel AND series = :series AND station = :station",
+                    Map.of("eventId", eventId, "matchNumber", matchNumber, "tournamentLevel", level, "series", series, "station", station)
+            );
             String scoutId = getStrOrNull(row, "scoutId");
             if (scoutId != null && scoutId.isBlank()) scoutId = null;
             String scoutName = truncateNullable(getStrOrNull(row, "scoutName"), 50);
@@ -1921,8 +2681,29 @@ public class CrdtProjectionService {
             String authorSig = candidate.getAuthorSig();
             String hostSig = candidate.getHostSig();
 
+            int incomingVersion = Math.max(1, getInt(row, "version", 1));
+            // 为什么仅拦截严格 `<` 而放行 `>=`：跳过落后版本防止陈旧 CRDT 投影覆盖已通过 REST 编辑/改名递增的行，
+            // 同时允许同版本号合并（例如 Pit 行在不同设备合并不同字段后重新投影）。
+            if (existing != null && incomingVersion < Math.max(1, existing.getVersion())) {
+                continue;
+            }
+
             String scoutId = nonBlankOr(rawScoutId, "crdt_sync");
             String scoutName = truncate(nonBlankOr(getStr(row, "scoutName", ""), "Scout"), 50);
+
+            if (!"crdt_sync".equals(scoutId)) {
+                Integer userExists = handle.createQuery("SELECT COUNT(*) FROM users WHERE id = :id")
+                        .bind("id", scoutId)
+                        .mapTo(Integer.class)
+                        .findFirst()
+                        .orElse(0);
+                if (userExists == null || userExists == 0) {
+                    handle.createUpdate("INSERT INTO users (id, username, password) VALUES (:id, :username, '')")
+                            .bind("id", scoutId)
+                            .bind("username", scoutName)
+                            .execute();
+                }
+            }
 
             handle.createUpdate("""
                     MERGE INTO scouting_records (
@@ -1951,7 +2732,7 @@ public class CrdtProjectionService {
                     .bind("notes", notes)
                     .bind("rawData", rawDataJson)
                     .bind("isBroken", isBroken)
-                    .bind("version", Math.max(1, getInt(row, "version", 1)))
+                    .bind("version", incomingVersion)
                     .bind("isDeleted", isDeleted)
                     .bind("authorPubKey", authorPubKey)
                     .bind("authorSig", authorSig)

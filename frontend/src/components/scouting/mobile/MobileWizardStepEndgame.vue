@@ -352,16 +352,10 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: pane-fade var(--motion-duration-moderate) var(--motion-ease-out);
 }
 
 .step-endgame {
   --phase-color: var(--phase-endgame);
-}
-
-@keyframes pane-fade {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .pane-header {

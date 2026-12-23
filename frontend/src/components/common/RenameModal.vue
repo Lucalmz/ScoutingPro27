@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, watch, nextTick, onMounted, onUnmounted, type ObjectDirective } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { useConnectionStore } from '@/stores/connection'
 import { useEventStore } from '@/stores/events'
 import { useToastStore } from '@/stores/toast'
 import { useI18n } from 'vue-i18n'
-import { useUserProfileTransition, supportsViewTransitionApi } from '@/composables/useUserProfileTransition'
+import { useUserProfileTransition } from '@/composables/useUserProfileTransition'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import { INLINE_REVEAL, MODAL_BACKDROP, MODAL_CARD } from '@/utils/motion'
+import { VT_INSTANT_TRANSITION } from '@/utils/viewTransition'
+import { vLiquidBloom as baseLiquidBloom, type LiquidBloomSize } from '@/directives/liquidBloom'
 
 const props = defineProps<{
   visible: boolean
@@ -18,6 +24,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const isTestMode = import.meta.env.MODE === 'test'
 const userStore = useUserStore()
 const connStore = useConnectionStore()
 const eventStore = useEventStore()
@@ -36,7 +43,29 @@ const usernameInputRef = ref<HTMLInputElement | null>(null)
 const isLanded = ref(false)
 let landedTimer: ReturnType<typeof setTimeout> | null = null
 
-const useFallbackTransition = computed(() => !supportsViewTransitionApi())
+const openedWithProfileVt = ref(false)
+
+// Skip WAAPI card bloom when RenameModal opens via active user-profile VT flight so the VT snapshot is not clipped at circle(0px).
+const vLiquidBloom: ObjectDirective<HTMLElement, LiquidBloomSize | undefined> = {
+  mounted(el, binding, vnode, prevVNode) {
+    if (openedWithProfileVt.value) return
+    if (typeof baseLiquidBloom === 'function') {
+      baseLiquidBloom(el, binding, vnode, prevVNode)
+    } else {
+      baseLiquidBloom.mounted?.(el, binding, vnode, prevVNode)
+    }
+  },
+  beforeUnmount(el, binding, vnode, prevVNode) {
+    if (typeof baseLiquidBloom !== 'function') {
+      baseLiquidBloom.beforeUnmount?.(el, binding, vnode, prevVNode)
+    }
+  },
+  unmounted(el, binding, vnode, prevVNode) {
+    if (typeof baseLiquidBloom !== 'function') {
+      baseLiquidBloom.unmounted?.(el, binding, vnode, prevVNode)
+    }
+  }
+}
 
 watch(() => props.visible, (val) => {
   if (landedTimer !== null) {
@@ -45,6 +74,7 @@ watch(() => props.visible, (val) => {
   }
   isLanded.value = false
   if (val) {
+    openedWithProfileVt.value = isProfileTransitioning.value
     newUsername.value = userStore.username
     changePassword.value = false
     oldPassword.value = ''
@@ -52,8 +82,10 @@ watch(() => props.visible, (val) => {
     confirmPassword.value = ''
     errorMsg.value = null
     saving.value = false
+  } else {
+    openedWithProfileVt.value = false
   }
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 
 watch(lastLandingSeq, async () => {
   if (!props.visible || isProfileTransitioning.value) return
@@ -162,20 +194,32 @@ async function handleSave() {
 </script>
 
 <template>
-  <Transition :name="useFallbackTransition ? 'profile-fallback' : undefined" :css="useFallbackTransition">
-    <div
-      v-if="visible"
-      class="modal-overlay"
-      :style="{ viewTransitionName: isProfileTransitioning && visible ? 'user-profile-backdrop' : 'none' }"
-      @click.self="handleClose"
-    >
-      <div
-        class="modal-card rename-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="rename-modal-title"
-        :style="{ viewTransitionName: isProfileTransitioning && visible ? 'user-profile-panel' : 'none' }"
+  <!-- Why: Teleport to body ensures backdrop covers entire viewport independent of parent transform/filter contexts. -->
+  <Teleport to="body" :disabled="isTestMode">
+    <MotionPresence>
+      <motion.div
+        v-if="visible"
+        key="rename-modal-overlay"
+        class="modal-overlay"
+        :initial="isProfileTransitioning ? false : MODAL_BACKDROP.initial"
+        :animate="isProfileTransitioning ? { opacity: 1 } : MODAL_BACKDROP.animate"
+        :exit="isProfileTransitioning ? undefined : MODAL_BACKDROP.exit"
+        :transition="isProfileTransitioning ? VT_INSTANT_TRANSITION : MODAL_BACKDROP.transition"
+        :style="{ viewTransitionName: isProfileTransitioning && visible ? 'user-profile-backdrop' : 'none' }"
+        @click.self="handleClose"
       >
+        <motion.div
+          v-liquid-bloom="'small'"
+          :initial="openedWithProfileVt ? false : MODAL_CARD.initial"
+          :animate="openedWithProfileVt ? { opacity: 1, scale: 1 } : MODAL_CARD.animate"
+          :exit="isProfileTransitioning ? undefined : MODAL_CARD.exit"
+          :transition="isProfileTransitioning ? VT_INSTANT_TRANSITION : MODAL_CARD.transition"
+          class="modal-card rename-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rename-modal-title"
+          :style="{ viewTransitionName: isProfileTransitioning && visible ? 'user-profile-panel' : 'none' }"
+        >
         <div class="modal-header">
           <div class="header-icon">
             <span class="material-icons">badge</span>
@@ -187,11 +231,22 @@ async function handleSave() {
           {{ t('user.rename_desc') }}
         </p>
 
-        <div v-if="errorMsg" class="alert-banner error">
-          <span class="material-icons icon">error</span>
-          <span>{{ errorMsg }}</span>
-        </div>
+        <MotionPresence>
+          <motion.div
+            v-if="errorMsg"
+            :initial="INLINE_REVEAL.initial"
+            :animate="INLINE_REVEAL.animate"
+            :exit="INLINE_REVEAL.exit"
+            :transition="INLINE_REVEAL.transition"
+            class="alert-banner error"
+          >
+            <span class="material-icons icon">error</span>
+            <span>{{ errorMsg }}</span>
+          </motion.div>
+        </MotionPresence>
 
+        <!-- 原因：将密码修改输入区包裹在 <form> 中以消除 Chromium [DOM] Password field is not contained in a form 警告 -->
+        <form @submit.prevent="handleSave">
         <!-- Username Field with Direct View Transition Target -->
         <div class="form-group">
           <label class="form-label">{{ t('user.nickname_label') }}</label>
@@ -213,7 +268,6 @@ async function handleSave() {
               class="input-text-morph"
               :style="{ viewTransitionName: visible ? 'user-profile-text' : 'none' }"
             >{{ newUsername.trim() || userStore.username }}</span>
-            <span class="dock-sheen" aria-hidden="true"></span>
           </div>
         </div>
 
@@ -227,9 +281,8 @@ async function handleSave() {
             <span class="material-icons chevron-icon" :class="{ rotated: changePassword }">expand_more</span>
           </div>
 
-          <div class="accordion-collapse-wrapper" :class="{ expanded: changePassword }">
-            <div class="accordion-inner-content">
-              <div class="accordion-body">
+          <MotionCollapse :open="changePassword">
+            <div class="accordion-body">
                 <div class="form-group">
                   <label class="form-label">{{ t('user.old_password_label') }}</label>
                   <div class="input-wrapper">
@@ -238,6 +291,7 @@ async function handleSave() {
                       v-model="oldPassword"
                       type="password"
                       class="form-input with-icon"
+                      autocomplete="current-password"
                       :placeholder="t('user.old_password_placeholder')"
                       :disabled="saving"
                     />
@@ -252,6 +306,7 @@ async function handleSave() {
                       v-model="newPassword"
                       type="password"
                       class="form-input with-icon"
+                      autocomplete="new-password"
                       :placeholder="t('user.new_password_placeholder')"
                       :disabled="saving"
                     />
@@ -266,6 +321,7 @@ async function handleSave() {
                       v-model="confirmPassword"
                       type="password"
                       class="form-input with-icon"
+                      autocomplete="new-password"
                       :placeholder="t('user.confirm_password_placeholder')"
                       :disabled="saving"
                       @keydown.enter="handleSave"
@@ -273,22 +329,23 @@ async function handleSave() {
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
+          </MotionCollapse>
         </div>
 
         <div class="modal-actions">
-          <button class="btn btn-secondary" :disabled="saving" @click="handleClose">
+          <button type="button" class="btn btn-secondary" :disabled="saving" @click="handleClose">
             {{ t('common.cancel') }}
           </button>
-          <button class="btn btn-primary" :disabled="saving || !newUsername.trim()" @click="handleSave">
+          <button type="button" class="btn btn-primary" :disabled="saving || !newUsername.trim()" @click="handleSave">
             <span v-if="saving" class="material-icons spinning" style="font-size: 16px; margin-right: 4px;">sync</span>
             {{ saving ? t('user.btn_saving') : t('user.btn_save') }}
           </button>
         </div>
-      </div>
-    </div>
-  </Transition>
+        </form>
+        </motion.div>
+      </motion.div>
+    </MotionPresence>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -305,64 +362,20 @@ async function handleSave() {
 
 .modal-card {
   position: relative;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--g-800) 94%, var(--primary) 2.5%) 0%,
-    var(--popover) 24%,
-    color-mix(in srgb, var(--g-900) 96%, var(--g-950) 4%) 100%
-  );
-  border: 1px solid color-mix(in srgb, var(--border-strong) 82%, rgba(255, 255, 255, 0.1));
+  background: var(--popover);
+  border: 1px solid var(--border-strong);
   border-radius: 18px;
   max-width: 480px;
   width: 100%;
   padding: 24px;
-  box-shadow:
-    0 32px 80px rgba(0, 0, 0, 0.65),
-    0 10px 28px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  box-shadow: var(--shadow-3);
   max-height: 90vh;
   overflow-x: hidden;
   overflow-y: auto;
   box-sizing: border-box;
 }
 
-.modal-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 24px auto;
-  height: 1px;
-  background: linear-gradient(90deg, transparent 0%, rgba(var(--primary-rgb), 0.42) 50%, transparent 100%);
-  pointer-events: none;
-}
-
-/* Fallback transition when document.startViewTransition is unavailable */
-.profile-fallback-enter-active,
-.profile-fallback-leave-active {
-  transition: opacity 240ms var(--motion-ease-out);
-}
-
-.profile-fallback-enter-active .modal-card,
-.profile-fallback-leave-active .modal-card {
-  transition: opacity 260ms var(--motion-ease-out), transform 260ms var(--motion-ease-out);
-}
-
-.profile-fallback-enter-from,
-.profile-fallback-leave-to {
-  opacity: 0;
-}
-
-.profile-fallback-enter-from .modal-card,
-.profile-fallback-leave-to .modal-card {
-  opacity: 0;
-  transform: translate3d(0, -14px, 0) scale(0.96);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .profile-fallback-enter-from .modal-card,
-  .profile-fallback-leave-to .modal-card {
-    transform: none;
-  }
-}
+/* Enter/exit fallback handled by MotionPresence + v-liquid-bloom="'small'" */
 
 .modal-header {
   display: flex;
@@ -500,49 +513,6 @@ async function handleSave() {
   z-index: 2;
 }
 
-.dock-sheen {
-  position: absolute;
-  inset: 1px;
-  border-radius: 9px;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 4;
-}
-
-.dock-sheen::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  transform: translateX(-110%) skewX(-18deg);
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(var(--primary-rgb), 0.14) 50%,
-    transparent 100%
-  );
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .username-input-wrapper.is-landed .dock-sheen::after {
-    animation: profile-dock-sheen 480ms var(--motion-ease-out) both;
-  }
-}
-
-@keyframes profile-dock-sheen {
-  0% {
-    opacity: 0;
-    transform: translateX(-110%) skewX(-18deg);
-  }
-  28% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(130%) skewX(-18deg);
-  }
-}
-
 .form-input:focus {
   border-color: var(--primary);
   box-shadow: var(--focus-ring-sm);
@@ -608,23 +578,6 @@ async function handleSave() {
 .chevron-icon.rotated {
   transform: rotate(180deg);
   color: var(--primary);
-}
-
-.accordion-collapse-wrapper {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows var(--motion-duration-normal) var(--motion-ease-out), opacity var(--motion-duration-moderate) var(--motion-ease-out);
-  opacity: 0;
-}
-
-.accordion-collapse-wrapper.expanded {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.accordion-inner-content {
-  overflow: hidden;
-  min-height: 0;
 }
 
 .accordion-body {

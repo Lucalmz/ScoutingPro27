@@ -31,6 +31,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
@@ -40,6 +42,39 @@ public class Main {
     private static final Logger logger = LoggerFactory.getLogger(Main.class);
     private static final String JCEF_BUNDLE_RESOURCE = "/jcef-bundle.zip";
     private static final String JCEF_BUNDLE_TAR_RESOURCE = "/jcef-bundle.tar.gz";
+
+    static final String SHUTDOWN_FLUSH_DONE_MARKER = "[SP27_SHUTDOWN_FLUSH_DONE]";
+
+    // 为什么 JCEF 关窗时必须先触发 __sp27FlushAndDisconnect 并等待 [SP27_SHUTDOWN_FLUSH_DONE]：
+    // TinyBase 落盘默认有 1.5s–5s 防抖窗口，且 >64 KiB 快照超出 Chromium keepalive 上限无法依赖 beforeunload，
+    // 若直接 System.exit(0)（旧逻辑仅留 150ms），会在 H2/Javalin 停机前丢失最后几秒的侦察编辑。
+    static boolean awaitFrontendShutdownFlush(
+            Runnable triggerJs,
+            CountDownLatch flushLatch,
+            long minRtcDrainMs,
+            long maxFlushWaitMs
+    ) {
+        long startNanos = System.nanoTime();
+        try {
+            triggerJs.run();
+        } catch (Exception ignored) {}
+        boolean flushed = false;
+        try {
+            flushed = flushLatch.await(Math.max(0L, maxFlushWaitMs), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+        long remainingDrainMs = minRtcDrainMs - elapsedMs;
+        if (remainingDrainMs > 0L) {
+            try {
+                Thread.sleep(remainingDrainMs);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return flushed;
+    }
 
     private static java.nio.channels.FileLock heldProfileLock = null;
     private static java.nio.channels.FileChannel heldProfileChannel = null;
@@ -557,11 +592,15 @@ public class Main {
             cefAppRef.set(cefApp);
             CefClient cefClient = cefApp.createClient();
 
+            final CountDownLatch shutdownFlushLatch = new CountDownLatch(1);
             // 拦截并转发前端控制台日志，统一追加落盘至 log/scoutingpro.log
             cefClient.addDisplayHandler(new org.cef.handler.CefDisplayHandlerAdapter() {
                 @Override
                 public boolean onConsoleMessage(CefBrowser browser, org.cef.CefSettings.LogSeverity level,
                                                 String message, String source, int line) {
+                    if (message != null && message.contains(SHUTDOWN_FLUSH_DONE_MARKER)) {
+                        shutdownFlushLatch.countDown();
+                    }
                     System.out.printf("[%s] [Frontend-Console] (%s:%d) %s%n",
                             java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME),
                             source != null ? source : "unknown",
@@ -656,10 +695,19 @@ public class Main {
                     public void windowClosing(WindowEvent e) {
                         frame.setVisible(false);
                         new Thread(() -> {
-                            try {
-                                browser.executeJavaScript("if (window.__rtcDisconnect) { window.__rtcDisconnect(); }", browser.getURL(), 0);
-                                Thread.sleep(150);
-                            } catch (Exception ignored) {}
+                            // Flush debounced CRDT state to H2 before tearing down CEF/Javalin/H2,
+                            // while still guaranteeing a minimum drain window for HOST_LEAVING signaling.
+                            awaitFrontendShutdownFlush(
+                                    () -> browser.executeJavaScript(
+                                            "if (window.__sp27FlushAndDisconnect) { window.__sp27FlushAndDisconnect(); } " +
+                                            "else { if (window.__rtcDisconnect) { window.__rtcDisconnect(); } console.info('" + SHUTDOWN_FLUSH_DONE_MARKER + "'); }",
+                                            browser.getURL(),
+                                            0
+                                    ),
+                                    shutdownFlushLatch,
+                                    150L,
+                                    2500L
+                            );
                             SwingUtilities.invokeLater(frame::dispose);
                             gracefulShutdown.run();
                             System.exit(0);

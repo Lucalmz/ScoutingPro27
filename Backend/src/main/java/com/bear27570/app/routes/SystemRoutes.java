@@ -1,17 +1,29 @@
 package com.bear27570.app.routes;
 
+import com.bear27570.app.db.AppConfig;
 import com.bear27570.app.util.NetworkUtil;
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import io.javalin.config.RoutesConfig;
 import io.javalin.http.Context;
 
 import java.net.InetAddress;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
 public class SystemRoutes {
     public static final int MAX_REMOTE_LOG_CHARS = 16_384;
+    public static final int MAX_REMOTE_LOG_BATCH_CHARS = 65_536;
+    public static final int MAX_REMOTE_LOG_BATCH_ENTRIES = 100;
+    public static final int MAX_REMOTE_LOG_ENTRY_CHARS = 4_096;
 
     private final Gson gson;
     private final Function<Context, String> remoteAddrResolver;
@@ -72,6 +84,7 @@ public class SystemRoutes {
             data.put("firewallCommand", NetworkUtil.getFirewallCommand(currentPort));
             data.put("macFirewallCommand", NetworkUtil.getMacFirewallCommand(currentPort));
             data.put("joinBaseUrl", "http://" + info.primaryIp() + ":" + currentPort);
+            data.put("devLogEnabled", !AppConfig.isProd());
             if (info.primaryIpv6() != null && !info.primaryIpv6().isBlank()) {
                 data.put("joinBaseUrlIpv6", "http://[" + info.primaryIpv6() + "]:" + currentPort);
             }
@@ -100,6 +113,12 @@ public class SystemRoutes {
         });
 
         routes.post("/api/system/log", ctx -> {
+            if (AppConfig.isProd()) {
+                ctx.status(404)
+                        .result("{\"error\":\"Remote log upload is disabled in production builds\"}")
+                        .contentType("application/json");
+                return;
+            }
             String body = ctx.body();
             if (body != null && body.length() > MAX_REMOTE_LOG_CHARS) {
                 ctx.status(400)
@@ -108,18 +127,18 @@ public class SystemRoutes {
                 return;
             }
             if (body != null && !body.isBlank()) {
-                java.io.File logFile = com.bear27570.app.db.AppConfig.resolveLogFile();
-                String time = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+                java.io.File logFile = AppConfig.resolveLogFile();
+                String time = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
                 String sanitizedBody = body.trim().replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n");
                 String remoteIp = remoteAddrResolver.apply(ctx);
                 String formatted = String.format("[%s] [RemoteClient-%s] %s%n", time, remoteIp, sanitizedBody);
-                synchronized (com.bear27570.app.db.AppConfig.class) {
+                synchronized (AppConfig.class) {
                     try {
-                        java.nio.file.Files.writeString(
+                        Files.writeString(
                             logFile.toPath(),
                             formatted,
-                            java.nio.file.StandardOpenOption.CREATE,
-                            java.nio.file.StandardOpenOption.APPEND
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.APPEND
                         );
                     } catch (Exception e) {
                         System.err.println("写入客户端上报日志失败: " + e.getMessage());
@@ -127,6 +146,103 @@ public class SystemRoutes {
                 }
             }
             ctx.result("{\"success\":true}").contentType("application/json");
+        });
+
+        routes.post("/api/system/log-batch", ctx -> {
+            if (AppConfig.isProd()) {
+                ctx.status(404)
+                        .result("{\"error\":\"Remote log upload is disabled in production builds\"}")
+                        .contentType("application/json");
+                return;
+            }
+            String body = ctx.body();
+            if (body == null || body.isBlank()) {
+                ctx.result("{\"success\":true,\"written\":0}").contentType("application/json");
+                return;
+            }
+            if (body.length() > MAX_REMOTE_LOG_BATCH_CHARS) {
+                ctx.status(400)
+                        .result("{\"error\":\"Log batch payload exceeds 64 KB limit\"}")
+                        .contentType("application/json");
+                return;
+            }
+            JsonObject parsed;
+            try {
+                JsonElement el = JsonParser.parseString(body);
+                if (!el.isJsonObject()) {
+                    ctx.status(400).result("{\"error\":\"Invalid JSON body\"}").contentType("application/json");
+                    return;
+                }
+                parsed = el.getAsJsonObject();
+            } catch (Exception e) {
+                ctx.status(400).result("{\"error\":\"Invalid JSON body\"}").contentType("application/json");
+                return;
+            }
+
+            JsonElement entriesEl = parsed.get("entries");
+            if (entriesEl == null || !entriesEl.isJsonArray()) {
+                ctx.status(400).result("{\"error\":\"entries array is required\"}").contentType("application/json");
+                return;
+            }
+            JsonArray entries = entriesEl.getAsJsonArray();
+            if (entries.size() > MAX_REMOTE_LOG_BATCH_ENTRIES) {
+                ctx.status(400)
+                        .result("{\"error\":\"Log batch exceeds max entries limit\"}")
+                        .contentType("application/json");
+                return;
+            }
+
+            String rawSource = parsed.has("source") && parsed.get("source").isJsonPrimitive()
+                    ? parsed.get("source").getAsString()
+                    : "";
+            String cleanSource = rawSource == null ? "" : rawSource.trim()
+                    .replace("\r", "")
+                    .replace("\n", "")
+                    .replace("[", "(")
+                    .replace("]", ")");
+            if (cleanSource.length() > 64) {
+                cleanSource = cleanSource.substring(0, 64);
+            }
+            if (cleanSource.isEmpty()) {
+                String remoteIp = remoteAddrResolver.apply(ctx);
+                cleanSource = remoteIp != null && !remoteIp.isBlank() ? remoteIp : "client";
+            }
+
+            String time = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+            StringBuilder out = new StringBuilder();
+            int written = 0;
+            for (JsonElement item : entries) {
+                if (!item.isJsonPrimitive()) continue;
+                String line = item.getAsString();
+                if (line == null || line.isBlank()) continue;
+                String sanitized = line.trim().replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n");
+                if (sanitized.length() > MAX_REMOTE_LOG_ENTRY_CHARS) {
+                    sanitized = sanitized.substring(0, MAX_REMOTE_LOG_ENTRY_CHARS) + "...(truncated)";
+                }
+                out.append('[').append(time).append("] [MobilePWA-").append(cleanSource).append("] ")
+                        .append(sanitized).append(System.lineSeparator());
+                written++;
+            }
+
+            if (written > 0) {
+                java.io.File logFile = AppConfig.resolveLogFile();
+                synchronized (AppConfig.class) {
+                    try {
+                        Files.writeString(
+                                logFile.toPath(),
+                                out.toString(),
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.APPEND
+                        );
+                    } catch (Exception e) {
+                        System.err.println("写入移动端批量上报日志失败: " + e.getMessage());
+                    }
+                }
+            }
+            Map<String, Object> resp = new HashMap<>();
+            resp.put("success", true);
+            resp.put("written", written);
+            ctx.result(gson.toJson(resp)).contentType("application/json");
         });
     }
 }

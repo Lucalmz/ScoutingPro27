@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type {
   AllianceStrength,
@@ -9,6 +9,8 @@ import type {
 } from '@/types/playoff'
 import { evaluateAllianceStrength } from '@/utils/analytics/playoffEngine'
 import type { WhiteboardInitialMatch } from '@/components/whiteboard/useTacticalWhiteboard'
+import { isReducedMotionPreferred } from '@/utils/motion'
+import { useLiquidDetach } from '@/utils/liquidDetach'
 
 const props = defineProps<{
   projection: MatchProjection | null
@@ -27,7 +29,12 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const closingProjection = ref<MatchProjection | null>(null)
+const isDialogOpened = ref<boolean>(false)
+const inspectorOpenSeq = ref<number>(0)
 let closeClearTimer: ReturnType<typeof setTimeout> | null = null
+const { isDetachActive, openedWithVt, rememberedTrigger, open: openDetach, close: closeDetach, reset: resetDetach } =
+  useLiquidDetach({ vtName: 'liquid-modal-shell' })
+let inspectorWatchSeq = 0
 
 const displayProjection = computed<MatchProjection | null>(
   () => props.projection ?? closingProjection.value
@@ -39,6 +46,9 @@ function clearClosingProjection(): void {
     closeClearTimer = null
   }
   closingProjection.value = null
+  if (!props.projection) {
+    isDialogOpened.value = false
+  }
 }
 
 function handleDialogTransitionEnd(e: TransitionEvent): void {
@@ -70,17 +80,40 @@ function syncDialogOpenState(open: boolean): void {
 
 watch(
   () => props.projection,
-  (proj, prevProj) => {
+  async (proj, prevProj) => {
+    const seq = ++inspectorWatchSeq
     if (proj) {
       clearClosingProjection()
-      syncDialogOpenState(true)
+      if (!isDialogOpened.value) {
+        inspectorOpenSeq.value += 1
+      }
+      await openDetach({
+        size: 'large',
+        getTargetEl: () => dialogRef.value,
+        update: () => {
+          if (seq !== inspectorWatchSeq) return
+          // Open native <dialog> before mounting .po-dialog-inner so v-liquid-bloom reads real geometry.
+          syncDialogOpenState(true)
+          isDialogOpened.value = true
+        }
+      })
+    } else if (prevProj && rememberedTrigger.value && !isReducedMotionPreferred()) {
+      closingProjection.value = prevProj
+      await closeDetach({
+        getTargetEl: () => dialogRef.value,
+        update: () => {
+          if (seq !== inspectorWatchSeq) return
+          clearClosingProjection()
+          syncDialogOpenState(false)
+        }
+      })
     } else {
+      resetDetach()
       if (prevProj) {
         closingProjection.value = prevProj
         if (closeClearTimer !== null) clearTimeout(closeClearTimer)
         closeClearTimer = setTimeout(() => {
-          closingProjection.value = null
-          closeClearTimer = null
+          clearClosingProjection()
         }, 280)
       }
       syncDialogOpenState(false)
@@ -90,7 +123,20 @@ watch(
 )
 
 onMounted(() => {
-  syncDialogOpenState(Boolean(props.projection))
+  if (props.projection) {
+    inspectorOpenSeq.value += 1
+    syncDialogOpenState(true)
+    isDialogOpened.value = true
+  } else {
+    syncDialogOpenState(false)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (closeClearTimer !== null) {
+    clearTimeout(closeClearTimer)
+    closeClearTimer = null
+  }
 })
 
 function handleDialogClose(): void {
@@ -167,6 +213,7 @@ function handleWhiteboard(): void {
   <dialog
     ref="dialogRef"
     class="po-dialog"
+    :class="{ 'is-liquid-vt': isDetachActive }"
     closedby="any"
     aria-labelledby="po-inspector-title"
     data-testid="playoff-match-inspector-modal"
@@ -174,17 +221,23 @@ function handleWhiteboard(): void {
     @mousedown="handleBackdropPointerDown"
     @transitionend="handleDialogTransitionEnd"
   >
-    <div v-if="displayProjection" class="po-dialog-inner">
-      <div class="po-dialog-head">
+    <div
+      v-if="displayProjection && isDialogOpened"
+      :key="inspectorOpenSeq"
+      v-liquid-bloom="'large'"
+      :data-liquid-vt-opened="openedWithVt ? 'true' : undefined"
+      class="po-dialog-inner"
+    >
+      <div class="po-dialog-head" data-bloom-item>
         <div>
           <h2 id="po-inspector-title" class="po-dialog-title">
             {{ t('playoff.inspector_title') }} · {{ displayProjection.matchId }} ({{ displayProjection.node.roundLabel }})
           </h2>
           <div class="po-hint-text">
             {{ t('playoff.win_prob_label') }}:
-            <strong style="color: var(--red-300);">{{ Math.round(displayProjection.redWinProb * 100) }}%</strong>
+            <strong style="color: var(--red-300); font-family: var(--font-numeric);">{{ Math.round(displayProjection.redWinProb * 100) }}%</strong>
             /
-            <strong style="color: var(--blue-300);">{{ Math.round(displayProjection.blueWinProb * 100) }}%</strong>
+            <strong style="color: var(--blue-300); font-family: var(--font-numeric);">{{ Math.round(displayProjection.blueWinProb * 100) }}%</strong>
           </div>
         </div>
         <button
@@ -206,12 +259,15 @@ function handleWhiteboard(): void {
         class="po-alert-banner"
         style="background: var(--status-success-bg); border: 1px solid var(--status-success-border); color: var(--s-200);"
         data-testid="inspector-official-score"
+        data-bloom-item
       >
         <span class="material-icons" aria-hidden="true">verified</span>
         <div>
           <div>
             <strong>{{ t('playoff.official_score_panel') }} (P{{ displayProjection.officialResult.series }}-{{ displayProjection.officialResult.matchNum }}):</strong>
-            {{ displayProjection.officialResult.redScore }} - {{ displayProjection.officialResult.blueScore }}
+            <strong style="font-family: var(--font-numeric); margin-left: 4px;">
+              {{ displayProjection.officialResult.redScore }} - {{ displayProjection.officialResult.blueScore }}
+            </strong>
           </div>
           <div v-if="displayProjection.officialResult.sidesSwapped" class="po-hint-text">
             {{ t('playoff.sides_swapped_note') }}
@@ -223,6 +279,7 @@ function handleWhiteboard(): void {
         v-else-if="displayProjection.officialSchedule"
         class="po-alert-banner po-alert-info"
         data-testid="inspector-official-schedule"
+        data-bloom-item
       >
         <span class="material-icons" aria-hidden="true">event</span>
         <div>
@@ -240,7 +297,7 @@ function handleWhiteboard(): void {
       </div>
 
       <!-- Red vs Blue Overview -->
-      <div class="po-inspector-vs">
+      <div class="po-inspector-vs" data-bloom-item>
         <div class="po-side-panel is-red">
           <strong style="color: var(--red-300);">
             {{ t('playoff.red_side') }}
@@ -248,10 +305,10 @@ function handleWhiteboard(): void {
               (A{{ displayProjection.redAllianceNumber }})
             </template>
           </strong>
-          <div class="po-hint-text" style="font-family: var(--font-mono);">
+          <div class="po-hint-text tabular-nums" style="font-family: var(--font-sans); font-weight: 600; color: var(--g-200);">
             {{ displayProjection.redTeams.map((n) => `#${n}`).join(' + ') || 'TBD' }}
           </div>
-          <div v-if="redStrength" style="font-size: 12px; font-family: var(--font-numeric);">
+          <div v-if="redStrength" class="tabular-nums" style="font-size: 12px; font-family: var(--font-sans);">
             <div>{{ t('playoff.expected_range') }}: <strong>{{ redStrength.meanScore }} ± {{ redStrength.stdDev }}</strong></div>
             <div>{{ t('playoff.malfunction_risk') }}: <strong>{{ Math.round(redStrength.combinedBrokenRisk * 100) }}%</strong></div>
             <div>{{ t('playoff.swarm_rp_label') }}: <strong>{{ redStrength.hasSwarmRp ? 'YES' : `${redStrength.mobilityRpPts}/16` }}</strong></div>
@@ -265,10 +322,10 @@ function handleWhiteboard(): void {
               (A{{ displayProjection.blueAllianceNumber }})
             </template>
           </strong>
-          <div class="po-hint-text" style="font-family: var(--font-mono);">
+          <div class="po-hint-text tabular-nums" style="font-family: var(--font-sans); font-weight: 600; color: var(--g-200);">
             {{ displayProjection.blueTeams.map((n) => `#${n}`).join(' + ') || 'TBD' }}
           </div>
-          <div v-if="blueStrength" style="font-size: 12px; font-family: var(--font-numeric);">
+          <div v-if="blueStrength" class="tabular-nums" style="font-size: 12px; font-family: var(--font-sans);">
             <div>{{ t('playoff.expected_range') }}: <strong>{{ blueStrength.meanScore }} ± {{ blueStrength.stdDev }}</strong></div>
             <div>{{ t('playoff.malfunction_risk') }}: <strong>{{ Math.round(blueStrength.combinedBrokenRisk * 100) }}%</strong></div>
             <div>{{ t('playoff.swarm_rp_label') }}: <strong>{{ blueStrength.hasSwarmRp ? 'YES' : `${blueStrength.mobilityRpPts}/16` }}</strong></div>
@@ -277,42 +334,42 @@ function handleWhiteboard(): void {
       </div>
 
       <!-- Stage Breakdown Bars -->
-      <div v-if="redStrength && blueStrength" class="po-bar-compare">
+      <div v-if="redStrength && blueStrength" class="po-bar-compare" data-bloom-item>
         <div class="po-hint-text" style="font-weight: 700;">{{ t('playoff.stage_breakdown') }}</div>
         <div class="po-bar-row">
           <span>{{ t('playoff.stage_auto') }}</span>
           <div class="po-bar-track">
-            <div class="po-bar-red" :style="{ width: `${stageSplitRatio(redStrength.autoMean, blueStrength.autoMean).redPct}%` }" />
-            <div class="po-bar-blue" :style="{ width: `${stageSplitRatio(redStrength.autoMean, blueStrength.autoMean).bluePct}%` }" />
+            <div class="po-bar-red" :style="{ transform: `scaleX(${stageSplitRatio(redStrength.autoMean, blueStrength.autoMean).redPct / 100})` }" />
+            <div class="po-bar-blue" :style="{ transform: `scaleX(${stageSplitRatio(redStrength.autoMean, blueStrength.autoMean).bluePct / 100})` }" />
           </div>
-          <span style="font-family: var(--font-numeric); text-align: right;">{{ redStrength.autoMean }} / {{ blueStrength.autoMean }}</span>
+          <span class="tabular-nums" style="font-family: var(--font-sans); font-weight: 700; text-align: right;">{{ redStrength.autoMean }} / {{ blueStrength.autoMean }}</span>
         </div>
         <div class="po-bar-row">
           <span>{{ t('playoff.stage_teleop') }}</span>
           <div class="po-bar-track">
-            <div class="po-bar-red" :style="{ width: `${stageSplitRatio(redStrength.teleopMean, blueStrength.teleopMean).redPct}%` }" />
-            <div class="po-bar-blue" :style="{ width: `${stageSplitRatio(redStrength.teleopMean, blueStrength.teleopMean).bluePct}%` }" />
+            <div class="po-bar-red" :style="{ transform: `scaleX(${stageSplitRatio(redStrength.teleopMean, blueStrength.teleopMean).redPct / 100})` }" />
+            <div class="po-bar-blue" :style="{ transform: `scaleX(${stageSplitRatio(redStrength.teleopMean, blueStrength.teleopMean).bluePct / 100})` }" />
           </div>
-          <span style="font-family: var(--font-numeric); text-align: right;">{{ redStrength.teleopMean }} / {{ blueStrength.teleopMean }}</span>
+          <span class="tabular-nums" style="font-family: var(--font-sans); font-weight: 700; text-align: right;">{{ redStrength.teleopMean }} / {{ blueStrength.teleopMean }}</span>
         </div>
         <div class="po-bar-row">
           <span>{{ t('playoff.stage_endgame') }}</span>
           <div class="po-bar-track">
-            <div class="po-bar-red" :style="{ width: `${stageSplitRatio(redStrength.endgameMean, blueStrength.endgameMean).redPct}%` }" />
-            <div class="po-bar-blue" :style="{ width: `${stageSplitRatio(redStrength.endgameMean, blueStrength.endgameMean).bluePct}%` }" />
+            <div class="po-bar-red" :style="{ transform: `scaleX(${stageSplitRatio(redStrength.endgameMean, blueStrength.endgameMean).redPct / 100})` }" />
+            <div class="po-bar-blue" :style="{ transform: `scaleX(${stageSplitRatio(redStrength.endgameMean, blueStrength.endgameMean).bluePct / 100})` }" />
           </div>
-          <span style="font-family: var(--font-numeric); text-align: right;">{{ redStrength.endgameMean }} / {{ blueStrength.endgameMean }}</span>
+          <span class="tabular-nums" style="font-family: var(--font-sans); font-weight: 700; text-align: right;">{{ redStrength.endgameMean }} / {{ blueStrength.endgameMean }}</span>
         </div>
       </div>
 
       <!-- Per-team source breakdown -->
-      <div v-if="displayProjection.redTeams.length > 0 || displayProjection.blueTeams.length > 0">
+      <div v-if="displayProjection.redTeams.length > 0 || displayProjection.blueTeams.length > 0" data-bloom-item>
         <div class="po-hint-text" style="font-weight: 700; margin-bottom: 6px;">{{ t('playoff.team_breakdown_title') }}</div>
         <div style="display: flex; flex-wrap: wrap; gap: 6px;">
           <span
             v-for="teamNum in [...displayProjection.redTeams, ...displayProjection.blueTeams]"
             :key="teamNum"
-            class="po-status-pill"
+            class="po-status-pill tabular-nums"
           >
             #{{ teamNum }}:
             <template v-if="getTeamStrengthInfo(teamNum)">
@@ -325,7 +382,7 @@ function handleWhiteboard(): void {
       </div>
 
       <!-- Actions Footer -->
-      <div class="po-actions-bar">
+      <div class="po-actions-bar" data-bloom-item>
         <div class="po-controls-group">
           <button
             type="button"

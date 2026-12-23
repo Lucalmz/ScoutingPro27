@@ -54,18 +54,29 @@ export interface VoicePreferences {
 }
 
 export const VOICE_PREFS_STORAGE_KEY = 'sp27_ai_voice_prefs'
-export const VOICE_PREFS_VERSION = 2
+export const VOICE_PREFS_VERSION = 3
 
 /**
- * Gemini Live catalog ordered with `gemini-4-live` first as the unified default:
- * Gemini 4 Live combines ultra-low-latency audio (~0.39s TTFA), configurable thinking levels,
- * and mid-session `contextUpdate` support on a single endpoint.
+ * Gemini Live catalog ordered with `gemini-live-1` first as the GA default:
+ * - `gemini-live-1`: GA production model (70+ languages, unified low-latency dialogue + thinkingLevel + contextUpdate).
+ * - `gemini-live-duplex-1`: Native full-duplex audio-visual model via Live Interactions API (English-optimized).
+ * - `gemini-4-live` and 3.8/3.1/2.5 entries retained for backwards compatibility.
  */
 export const GEMINI_LIVE_MODELS: VoiceModelOption[] = [
   {
+    id: 'gemini-live-1',
+    labelZh: 'Gemini Live 1（GA 主力 · 70+ 语言 · 统一推理）',
+    labelEn: 'Gemini Live 1 (GA Default · 70+ Langs · Unified)'
+  },
+  {
+    id: 'gemini-live-duplex-1',
+    labelZh: 'Gemini Live Duplex 1（全双工 · 边听边说 · 英文优先）',
+    labelEn: 'Gemini Live Duplex 1 (Full-Duplex · Simultaneous · English)'
+  },
+  {
     id: 'gemini-4-live',
-    labelZh: 'Gemini 4 Live（超低延迟 · 统一推理主力）',
-    labelEn: 'Gemini 4 Live (Ultra-Low Latency · Unified)'
+    labelZh: 'Gemini 4 Live（前代统一主力 · 兼容）',
+    labelEn: 'Gemini 4 Live (Previous Unified)'
   },
   {
     id: 'gemini-3.8-live',
@@ -113,9 +124,10 @@ export const GEMINI_LIVE_THINKING_LEVELS: GeminiThinkingOption[] = [
   }
 ]
 
-/** Curated HD preset voices supported across Gemini 4 Live and Gemini 3.8 Live. */
+/** Curated HD preset voices supported across Gemini Live 1, Duplex 1, 4 Live, and 3.8 Live. */
 export const GEMINI_VOICES: VoiceSpeakerOption[] = [
   { id: 'Kore', labelZh: 'Kore · 清晰稳重', labelEn: 'Kore · Firm' },
+  { id: 'Fola', labelZh: 'Fola · 自然松弛 (Duplex 推荐)', labelEn: 'Fola · Natural Conversational (Duplex)' },
   { id: 'Puck', labelZh: 'Puck · 轻快活力', labelEn: 'Puck · Upbeat' },
   { id: 'Zephyr', labelZh: 'Zephyr · 明亮自然', labelEn: 'Zephyr · Bright' },
   { id: 'Aoede', labelZh: 'Aoede · 温和流畅', labelEn: 'Aoede · Breezy' },
@@ -163,8 +175,17 @@ export function isGeminiLiveModel(modelName?: string | null): boolean {
 }
 
 /**
- * Identifies Gemini 4+ Live models (e.g. `gemini-4-live`), which support unified
- * configurable `thinkingLevel` and mid-session `contextUpdate` refreshes.
+ * Identifies full-duplex Gemini Live models (`gemini-live-duplex-1`) that connect via the
+ * Live Interactions API (`/v1beta/interactions/live`) for simultaneous listening and speaking.
+ */
+export function isGeminiDuplexModel(modelName?: string | null): boolean {
+  if (!modelName) return false
+  const clean = modelName.trim().replace(/^models\//i, '')
+  return /duplex/i.test(clean)
+}
+
+/**
+ * Identifies Gemini 4+ Live models (e.g. `gemini-4-live`) for backwards compatibility.
  */
 export function isGemini4LiveModel(modelName?: string | null): boolean {
   if (!modelName) return false
@@ -173,12 +194,33 @@ export function isGemini4LiveModel(modelName?: string | null): boolean {
 }
 
 /**
+ * Identifies unified `BidiGenerateContent` Gemini Live models (`gemini-live-1+` and `gemini-4-live+`)
+ * supporting configurable `thinkingLevel` and mid-session `contextUpdate` refreshes.
+ */
+export function isGeminiUnifiedLiveModel(modelName?: string | null): boolean {
+  if (!modelName) return false
+  const clean = modelName.trim().replace(/^models\//i, '')
+  if (isGeminiDuplexModel(clean)) return false
+  return /^gemini-live-([1-9]\d*)(?:[.-]|$)/i.test(clean) || isGemini4LiveModel(clean)
+}
+
+/**
  * Returns true if the selected Gemini Live model accepts `thinkingLevel` configuration
- * (Gemini 4 Live supports minimal/low/medium/high; 3.8 Extended Thinking supports low/medium/high).
+ * (`gemini-live-1` / `gemini-4-live` support minimal/low/medium/high; Duplex 1 and 3.8 Extended Thinking support low/medium/high).
  */
 export function supportsGeminiThinkingLevel(modelName?: string | null): boolean {
   if (!modelName) return false
-  return isGemini4LiveModel(modelName) || /extended-thinking/i.test(modelName.trim())
+  return (
+    isGeminiUnifiedLiveModel(modelName) ||
+    isGeminiDuplexModel(modelName) ||
+    /extended-thinking/i.test(modelName.trim())
+  )
+}
+
+/** Returns true if the Gemini Live model supports mid-session `contextUpdate` system instruction refreshes. */
+export function supportsGeminiContextUpdate(modelName?: string | null): boolean {
+  if (!modelName) return false
+  return isGeminiUnifiedLiveModel(modelName)
 }
 
 /** Normalizes persisted or user-selected thinking level strings to a valid enum value. */
@@ -352,7 +394,7 @@ export function stripMarkdownForSpeech(raw: string): string {
   return text
 }
 
-/** Returns factory-default voice preferences anchored on `gemini-4-live` and `minimal` fast mode. */
+/** Returns factory-default voice preferences anchored on `gemini-live-1` and `minimal` fast mode. */
 export function defaultVoicePrefs(): VoicePreferences {
   return {
     prefsVersion: VOICE_PREFS_VERSION,
@@ -370,7 +412,7 @@ export function defaultVoicePrefs(): VoicePreferences {
 
 /**
  * Loads voice preferences from `localStorage`, performing a one-time migration from
- * unversioned v1 `gemini-3.8-live` defaults to `gemini-4-live` while respecting explicit v2+ choices.
+ * legacy default models (`gemini-3.8-live`, `gemini-4-live`) to `gemini-live-1` while respecting explicit v3+ choices.
  */
 export function loadVoicePrefs(): VoicePreferences {
   const defaults = defaultVoicePrefs()
@@ -387,8 +429,8 @@ export function loadVoicePrefs(): VoicePreferences {
         ? parsed.geminiModel.trim()
         : defaults.geminiModel
 
-    // Upgrade legacy implicit 3.8 defaults once to Gemini 4 Live; explicit selections under v2+ stay untouched.
-    if (savedVersion < VOICE_PREFS_VERSION && geminiModel === 'gemini-3.8-live') {
+    // Upgrade legacy implicit 3.8 / 4 defaults once to Gemini Live 1; explicit selections under v3+ stay untouched.
+    if (savedVersion < VOICE_PREFS_VERSION && (geminiModel === 'gemini-3.8-live' || geminiModel === 'gemini-4-live')) {
       geminiModel = defaults.geminiModel
     }
 

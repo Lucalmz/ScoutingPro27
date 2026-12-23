@@ -557,4 +557,93 @@ describe('PitScoutFormDrawer.vue', () => {
     expect(parsedRaw.claimedTeleopPark).toBe(true)
     expect(parsedRaw.claimedFlowerNectars).toBe(1)
   })
+
+  it('applies 640ms pure-compositor WAAPI surface-tension transform for desktop drawer and mobile sheet with 40ms stagger, skipping under reduced motion', async () => {
+    const animateCalls: Array<{ el: Element; keyframes: Keyframe[]; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    const origMatchMedia = window.matchMedia
+
+    HTMLElement.prototype.animate = function (keyframes: any, options?: any) {
+      animateCalls.push({ el: this, keyframes, options })
+      return { cancel: vi.fn(), finished: Promise.resolve() } as unknown as Animation
+    }
+
+    try {
+      // Desktop viewport
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+
+      mountDrawer({ props: defaultProps })
+      await nextTick()
+      await flushPromises()
+
+      const desktopPanelCall = animateCalls.find((c) => c.el.classList.contains('drawer-panel'))
+      expect(desktopPanelCall).toBeDefined()
+      expect(desktopPanelCall!.options?.duration).toBe(640)
+      expect(desktopPanelCall!.keyframes).toEqual([
+        { transform: 'translate3d(20px, 0, 0) scaleX(0.975)', opacity: 0.88 },
+        { transform: 'translate3d(0px, 0, 0) scaleX(1)', opacity: 1 }
+      ])
+
+      // Mobile viewport: sheet scaleY + 40ms form-group stagger (capped at 8)
+      animateCalls.length = 0
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(max-width: 768px)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+
+      mountDrawer({ props: defaultProps })
+      await nextTick()
+      await flushPromises()
+
+      const mobilePanelCall = animateCalls.find((c) => c.el.classList.contains('drawer-panel'))
+      expect(mobilePanelCall).toBeDefined()
+      expect(mobilePanelCall!.options?.duration).toBe(640)
+      expect(mobilePanelCall!.keyframes).toEqual([
+        { transform: 'translate3d(0, 18px, 0) scaleY(1.02)', opacity: 0.88 },
+        { transform: 'translate3d(0, 0px, 0) scaleY(1)', opacity: 1 }
+      ])
+
+      const itemCalls = animateCalls.filter((c) => c.el.classList.contains('form-group'))
+      expect(itemCalls).toHaveLength(8)
+      expect(itemCalls[0]!.options?.delay).toBe(0)
+      expect(itemCalls[1]!.options?.delay).toBe(40)
+      expect(itemCalls[7]!.options?.delay).toBe(280)
+
+      // Reduced motion: WAAPI skipped
+      animateCalls.length = 0
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+
+      mountDrawer({ props: defaultProps })
+      await nextTick()
+      await flushPromises()
+      expect(animateCalls).toHaveLength(0)
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+      window.matchMedia = origMatchMedia
+    }
+  })
 })

@@ -399,6 +399,60 @@ export const usePitScoutStore = defineStore('pitScout', () => {
     }
   }
 
+  async function softDeleteRecord(eventId: string, teamNumber: number): Promise<boolean> {
+    const eid = eventId || currentEventId.value
+    if (!eid || !teamNumber) return false
+
+    const idx = records.value.findIndex(
+      (r) => r.teamNumber === teamNumber && (!r.eventId || r.eventId === eid)
+    )
+    if (idx < 0) return false
+    const existing = records.value[idx]!
+
+    const tombstone: PitScoutingRecord = {
+      ...existing,
+      eventId: existing.eventId || eid,
+      isDeleted: true,
+      version: (existing.version || 0) + 1,
+      updatedAt: new Date().toISOString(),
+      syncStatus: 'PENDING'
+    }
+
+    const crdtHandle = getExistingEventCrdt(eid)
+    if (crdtHandle) {
+      withLocalCrdtWrite(eid, () => {
+        writePitRecordToCrdt(crdtHandle.store, tombstone)
+      })
+    }
+
+    records.value[idx] = tombstone
+    saveToLocalStorage(eid)
+
+    try {
+      const connStore = useConnectionStore()
+      if (connStore.rtcService && !isCrdtTransportActive(eid) && !crdtHandle) {
+        connStore.rtcService.sendMessage({
+          type: 'PIT_SCOUT_UPDATE',
+          record: tombstone
+        })
+      }
+    } catch (e) {
+      console.warn('[PitScoutStore] Failed to broadcast pit soft-delete:', e)
+    }
+
+    try {
+      if (!isStaticCloudHost()) {
+        await apiSavePitRecord(eid, tombstone)
+        tombstone.syncStatus = 'SYNCED'
+        saveToLocalStorage(eid)
+      }
+    } catch (e) {
+      console.warn('[PitScoutStore] Soft-deleted locally, backend sync deferred:', e)
+    }
+
+    return true
+  }
+
   async function flushPendingPitRecords(targetEventId?: string) {
     const eid = targetEventId || currentEventId.value
     if (!eid) return
@@ -711,6 +765,7 @@ export const usePitScoutStore = defineStore('pitScout', () => {
     getUnifiedTeam,
     fetchPitData,
     saveRecord,
+    softDeleteRecord,
     flushPendingPitRecords,
     pendingPitRecords,
     applyRemoteUpdate,

@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { useToastStore, type Toast } from '@/stores/toast'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { EASE_BLOOM, EASE_LIQUID } from '@/utils/motion'
 
 const toastStore = useToastStore()
 
@@ -21,10 +24,32 @@ function resolveIcon(toast: Toast): string {
 
 <template>
   <div class="toast-container" role="status" aria-live="polite">
-    <TransitionGroup name="toast">
-      <div
+    <MotionPresence>
+      <motion.div
         v-for="toast in toastStore.toasts"
         :key="toast.id"
+        layout
+        :initial="{
+          opacity: 0,
+          y: -18,
+          scaleX: 0.92,
+          clipPath: 'circle(0px at 50% 0%)'
+        }"
+        :animate="{
+          opacity: 1,
+          y: 0,
+          scaleX: [0.92, 1.02, 1],
+          clipPath: 'circle(150% at 50% 0%)',
+          transition: { duration: 0.44, ease: EASE_BLOOM }
+        }"
+        :exit="{
+          opacity: 0,
+          y: -12,
+          scaleX: 0.92,
+          clipPath: 'circle(0px at 50% 0%)',
+          transition: { duration: 0.26, ease: EASE_LIQUID }
+        }"
+        :transition="{ duration: 0.44, ease: EASE_BLOOM }"
         class="toast-pill"
         :class="`toast-${toast.type}`"
       >
@@ -33,8 +58,8 @@ function resolveIcon(toast: Toast): string {
         <span v-if="toast.detail" class="toast-detail-badge">
           {{ toast.detail }}
         </span>
-      </div>
-    </TransitionGroup>
+      </motion.div>
+    </MotionPresence>
   </div>
 </template>
 
@@ -71,8 +96,7 @@ function resolveIcon(toast: Toast): string {
   overflow: hidden;
   text-overflow: ellipsis;
   user-select: none;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out),
-              opacity var(--motion-duration-fast) var(--motion-ease-out);
+  transform-origin: top center;
 }
 
 .toast-icon {
@@ -151,23 +175,5 @@ function resolveIcon(toast: Toast): string {
   border-color: var(--status-info-border);
 }
 
-/* Transitions */
-.toast-enter-active,
-.toast-leave-active {
-  transition: all var(--motion-duration-moderate) var(--motion-ease-out);
-}
-.toast-leave-active {
-  position: absolute;
-}
-.toast-move {
-  transition: transform var(--motion-duration-moderate) var(--motion-ease-out);
-}
-.toast-enter-from {
-  opacity: 0;
-  transform: translateY(-24px) scale(0.92);
-}
-.toast-leave-to {
-  opacity: 0;
-  transform: translateY(-16px) scale(0.92);
-}
+/* Layout/enter/exit handled by motion-v spring + MotionPresence */
 </style>

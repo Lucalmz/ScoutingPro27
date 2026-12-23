@@ -1,4 +1,5 @@
 .pit-scout-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -67,12 +68,23 @@
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-sync:hover:not(:disabled) {
   background: var(--primary);
   color: var(--primary-foreground);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-sync:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+.btn-sync:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .btn-sync:disabled {
@@ -118,7 +130,8 @@
 }
 
 .filter-select {
-  padding: 8px 30px 8px 12px;
+  padding: 8px 10px 8px 12px;
+  min-width: 132px;
   border-radius: 8px;
   background-color: var(--card);
   border: 1px solid var(--border);
@@ -127,10 +140,10 @@
   font-weight: 500;
   cursor: pointer;
   outline: none;
-  color-scheme: dark;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
               box-shadow var(--motion-duration-fast) var(--motion-ease-out),
-              background-color var(--motion-duration-fast) var(--motion-ease-out);
+              background-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .filter-select:hover {
@@ -138,10 +151,21 @@
   background-color: var(--surface-hover);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .filter-select:hover {
+    transform: translateY(-1px);
+  }
+}
+
 .filter-select:focus {
   outline: none;
   border-color: var(--primary);
   box-shadow: var(--focus-ring-sm);
+}
+
+/* Why: explicit relative context anchors popLayout exiting grid/empty-state nodes */
+.roster-stage {
+  position: relative;
 }
 
 .roster-grid {
@@ -191,12 +215,23 @@
   font-weight: 700;
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              border-color var(--motion-duration-fast) var(--motion-ease-out);
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-create-pit-record:hover {
   background: var(--s-300);
   border-color: var(--s-300);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-create-pit-record:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.btn-create-pit-record:active {
+  transform: scale(0.97);
 }
 
 .spinning {

@@ -256,6 +256,16 @@ export async function switchToTab(page, tabKey) {
     tabKey
   );
   await waitForTransition(page, { strict: true });
+  // Why: EventView switches tabs via a CSS horizontal slide Vue <Transition> (~600ms) inside
+  // .tab-content rather than a document-level View Transition. Waiting only for
+  // data-transition-type allows callers to click elements that exist in the DOM while still
+  // translated offscreen to the right, causing Puppeteer "Node is either not clickable".
+  await page
+    .waitForFunction(
+      () => !document.querySelector('.tab-content [class*="-enter-active"], .tab-content [class*="-leave-active"]'),
+      { timeout: 5000 }
+    )
+    .catch(() => {});
 }
 
 export async function submitMatchRecordViaUi(page, { matchNumber, teamNumber, alliance = 'Blue', expectError = false }) {
@@ -362,7 +372,15 @@ export async function editOwnMatchTeamViaHistoryUi(page, newTeamNumber, matchNum
 
 export async function sendDirectMessageViaUi(page, targetScoutName, body) {
   await switchToTab(page, 'scouts');
-  await page.waitForSelector('.btn-refresh-scouts', { timeout: 10000 });
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('.btn-refresh-scouts');
+      if (!el || el.disabled) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= window.innerWidth;
+    },
+    { timeout: 10000 }
+  );
   await page.click('.btn-refresh-scouts');
   await page.waitForFunction(
     (nameNeedle) => {

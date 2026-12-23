@@ -19,11 +19,12 @@ import {
   OPENAI_REALTIME_MODELS,
   OPENAI_VOICES,
   findBestSttHelperProfiles,
-  isGemini4LiveModel,
+  isGeminiDuplexModel,
   loadVoicePrefs,
   normalizeGeminiThinkingLevel,
   resolveVoiceCapability,
   saveVoicePrefs,
+  supportsGeminiContextUpdate,
   supportsGeminiThinkingLevel,
   type GeminiLiveThinkingLevel,
   type VoiceInputMode,
@@ -80,11 +81,12 @@ function buildVoiceWsUrl(): string {
 
 /**
  * Composable orchestrating the AI Copilot voice experience across both native WebSocket
- * full-duplex engines (`gemini-4-live` / OpenAI Realtime) and turn-based STT/TTS fallback.
+ * full-duplex engines (`gemini-live-1` / `gemini-live-duplex-1` / `gemini-4-live` / OpenAI Realtime)
+ * and turn-based STT/TTS fallback.
  * <p>
- * Manages microphone capture, gapless PCM16 playback, live caption accumulation,
- * Gemini 4 Live `thinkingLevel` & mid-session `context_update` synchronization,
- * `session_resumption` handles across ~10-minute connection refreshes, and atomic turn persistence.
+ * Manages microphone capture, gapless PCM16 playback (with ~280ms shallow buffering for Duplex 1),
+ * live caption accumulation, Gemini Live `thinkingLevel` & mid-session `context_update` synchronization,
+ * `session_resumption` handles across connection refreshes, and atomic turn persistence.
  */
 export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   const { t, locale } = useI18n()
@@ -125,6 +127,8 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   const capability = computed(() => resolveVoiceCapability(activeProfile.value, forceOpenAiRealtime.value))
   const engine = computed(() => capability.value.engine)
   const isNativeLive = computed(() => capability.value.tier === 'native-live')
+  const isFullDuplex = computed(() => engine.value === 'gemini-live' && isGeminiDuplexModel(selectedModel.value))
+  const supportsMidCallText = computed(() => !isFullDuplex.value)
   const canResumeSession = computed(() => Boolean(latestResumptionHandle.value))
 
   const inputMode = computed<VoiceInputMode>({
@@ -134,9 +138,9 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
       saveVoicePrefs(prefs.value)
       if (isActive.value && isNativeLive.value) {
         if (capture) {
-          if (mode === 'ptt' && !isPttHolding.value) {
+          if (!isFullDuplex.value && mode === 'ptt' && !isPttHolding.value) {
             capture.setMuted(true)
-          } else if (mode === 'vad') {
+          } else if (isFullDuplex.value || mode === 'vad') {
             capture.setMuted(isMuted.value)
           }
         }
@@ -177,7 +181,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   /** Whether the active realtime engine accepts mid-call `context_update` frames without reconnecting. */
   const supportsContextUpdate = computed(() =>
     engine.value === 'gemini-live'
-      ? isGemini4LiveModel(selectedModel.value)
+      ? supportsGeminiContextUpdate(selectedModel.value)
       : engine.value === 'openai-realtime'
   )
 
@@ -566,6 +570,8 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
       switch (msg.type) {
         case 'ready': {
           isReady = true
+          const duplexActive = Boolean(msg.duplex) || isFullDuplex.value
+          localPlayer.setMaxBufferedSeconds(duplexActive ? 0.28 : undefined)
           const targetRate = Number(msg.inputSampleRate) || (engine.value === 'openai-realtime' ? 24000 : 16000)
           const localCapture = new PcmAudioCapture({
             targetSampleRate: targetRate,
@@ -585,7 +591,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
               localCapture.stop()
               return
             }
-            if (inputMode.value === 'ptt' && !isPttHolding.value) {
+            if (!duplexActive && inputMode.value === 'ptt' && !isPttHolding.value) {
               localCapture.setMuted(true)
             } else {
               localCapture.setMuted(isMuted.value)
@@ -673,6 +679,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
         }
 
         case 'turn_complete': {
+          if (msg.turnComplete === false) break
           const interactionStatus = msg.interactionStatus
           if (!interactionStatus || interactionStatus === 'IDLE') {
             isInteractionInProgress = false
@@ -1046,10 +1053,10 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   function toggleMute(): void {
     const next = !isMuted.value
     isMuted.value = next
-    if (capture && (inputMode.value === 'vad' || isPttHolding.value)) {
+    if (capture && (isFullDuplex.value || inputMode.value === 'vad' || isPttHolding.value)) {
       capture.setMuted(next)
     }
-    if (next && isNativeLive.value && ws && ws.readyState === WebSocket.OPEN) {
+    if (next && isNativeLive.value && !isFullDuplex.value && ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'audio_end', commit: false }))
     }
   }
@@ -1070,6 +1077,7 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
   async function sendTextInCall(rawText: string): Promise<void> {
     const clean = rawText.trim()
     if (!clean || !isActive.value) return
+    if (isNativeLive.value && isFullDuplex.value) return
     if (isNativeLive.value && ws && ws.readyState === WebSocket.OPEN) {
       if (assistantText.value.trim()) {
         commitActiveTurnToThread()
@@ -1176,6 +1184,8 @@ export function useAiVoiceSession(options: UseAiVoiceSessionOptions) {
     engine,
     capability,
     isNativeLive,
+    isFullDuplex,
+    supportsMidCallText,
     supportsThinkingLevel,
     canResumeSession,
     thinkingLevel,

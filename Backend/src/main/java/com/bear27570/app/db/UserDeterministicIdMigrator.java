@@ -1,5 +1,6 @@
 package com.bear27570.app.db;
 
+import com.bear27570.app.service.CrdtProjectionService;
 import com.bear27570.app.util.UserUtil;
 import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.Jdbi;
@@ -136,19 +137,23 @@ public class UserDeterministicIdMigrator {
     public static void mergeUserInto(Handle handle, String sourceId, String targetId, String targetUsername) {
         if (sourceId == null || targetId == null || sourceId.equals(targetId)) return;
 
-        // 1. Update display names, scout_id, version, and updated_at ONLY on records belonging to sourceId
+        // 1. Update display names, scout_id, version, and updated_at ONLY on records belonging to sourceId.
+        // Clear author_pub_key/author_sig because SP27_REC_V1 binds scoutId into the ECDSA payload.
         if (targetUsername != null && !targetUsername.isBlank()) {
-            handle.execute("UPDATE scouting_records SET scout_name = ?, scout_id = ?, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetUsername, targetId, sourceId);
+            handle.execute("UPDATE scouting_records SET scout_name = ?, scout_id = ?, author_pub_key = NULL, author_sig = NULL, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetUsername, targetId, sourceId);
             handle.execute("UPDATE scout_assignments SET scout_name = ?, scout_id = ?, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetUsername, targetId, sourceId);
             handle.execute("UPDATE pit_scouting_records SET scout_name = ?, scout_id = ?, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetUsername, targetId, sourceId);
         } else {
-            handle.execute("UPDATE scouting_records SET scout_id = ?, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetId, sourceId);
+            handle.execute("UPDATE scouting_records SET scout_id = ?, author_pub_key = NULL, author_sig = NULL, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetId, sourceId);
             handle.execute("UPDATE scout_assignments SET scout_id = ?, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetId, sourceId);
             handle.execute("UPDATE pit_scouting_records SET scout_id = ?, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE scout_id = ?", targetId, sourceId);
         }
 
         // 2. Cascade all other foreign keys to target user (events, event_users, ai_settings, ai_chat_sessions, team_tags)
         updateForeignKeys(handle, sourceId, targetId);
+
+        // 2.5 Keep persisted CRDT snapshots aligned so hydration does not roll back relational updates
+        CrdtProjectionService.syncUserMigrationInCrdtSnapshots(handle, null, sourceId, targetId, targetUsername);
 
         // 3. Delete source user row
         handle.execute("DELETE FROM users WHERE id = ?", sourceId);

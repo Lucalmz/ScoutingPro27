@@ -89,7 +89,7 @@ const { t } = useI18n()
                 <span class="rate-num">{{ metric.rate?.toFixed(0) }}%</span>
               </div>
               <div class="rate-progress-track">
-                <div class="rate-progress-fill" :style="{ width: `${metric.rate || 0}%` }"></div>
+                <div class="rate-progress-fill" :style="{ transform: `scaleX(${Math.max(0, Math.min(100, metric.rate || 0)) / 100})` }"></div>
               </div>
               <span class="stat-detail">{{ t('custom_fields.renderer.match_records_count', { recorded: metric.trueCount, total: metric.totalCount }) }}</span>
             </div>
@@ -272,10 +272,12 @@ const { t } = useI18n()
 }
 
 .rate-progress-fill {
+  width: 100%;
   height: 100%;
   background: linear-gradient(90deg, var(--status-info), var(--primary));
   border-radius: 3px;
-  transition: width var(--motion-duration-normal) var(--motion-ease-out);
+  transform-origin: left center;
+  transition: transform var(--motion-duration-normal) var(--motion-ease-out);
 }
 
 .stat-detail {

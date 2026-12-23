@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { BLUR_CROSSFADE, EASE_BLOOM, LIQUID_MS, isReducedMotionPreferred } from '@/utils/motion'
 import { useRecordStore } from '@/stores/records'
 import { useConnectionStore } from '@/stores/connection'
 import { useEventStore } from '@/stores/events'
@@ -68,6 +71,53 @@ const teamMatches = computed<ScoutingRecord[]>(() => {
 const editingMatchId = ref<string | null>(null)
 const editCommentText = ref('')
 const isSaving = ref(false)
+const hasInitialMatchesShown = ref(false)
+const sheetCardRef = ref<HTMLElement | null>(null)
+let sheetMountAnim: Animation | null = null
+
+watch(
+  () => teamMatches.value.length,
+  (len) => {
+    if (len > 0 && !hasInitialMatchesShown.value) {
+      nextTick(() => {
+        hasInitialMatchesShown.value = true
+      })
+    }
+  },
+  { immediate: true }
+)
+
+function beforeMatchEnter(el: Element) {
+  if (hasInitialMatchesShown.value || isReducedMotionPreferred()) return
+  const htmlEl = el as HTMLElement
+  htmlEl.style.opacity = '0'
+  htmlEl.style.transform = 'translateY(12px)'
+}
+
+function enterMatch(el: Element, done: () => void) {
+  const htmlEl = el as HTMLElement
+  const clearInline = () => {
+    htmlEl.style.removeProperty('transition')
+    htmlEl.style.removeProperty('opacity')
+    htmlEl.style.removeProperty('transform')
+    done()
+  }
+  if (hasInitialMatchesShown.value || isReducedMotionPreferred()) {
+    clearInline()
+    return
+  }
+  const index = parseInt(htmlEl.dataset.index || '0', 10)
+  const delay = Math.min(index, LIQUID_MS.listStaggerMax) * LIQUID_MS.listStagger
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      htmlEl.style.transition =
+        'opacity 260ms var(--motion-ease-out), transform 280ms var(--motion-ease-bloom)'
+      htmlEl.style.opacity = '1'
+      htmlEl.style.transform = 'translateY(0)'
+      setTimeout(clearInline, 300)
+    }, delay)
+  })
+}
 
 function canEditRecord(rec: ScoutingRecord): boolean {
   if (eventStore.isHost) return true
@@ -213,6 +263,30 @@ onMounted(() => {
   if (props.eventId) {
     loadEventData(props.eventId)
   }
+  if (!isReducedMotionPreferred() && sheetCardRef.value && typeof sheetCardRef.value.animate === 'function') {
+    const cardEl = sheetCardRef.value
+    cardEl.style.transformOrigin = 'top center'
+    cardEl.style.willChange = 'transform, opacity'
+    const anim = cardEl.animate(
+      [
+        {
+          transform: 'translate3d(0, 18px, 0) scaleY(1.02)',
+          opacity: 0.88
+        },
+        {
+          transform: 'translate3d(0, 0px, 0) scaleY(1)',
+          opacity: 1
+        }
+      ],
+      {
+        duration: LIQUID_MS.sheet,
+        easing: `cubic-bezier(${EASE_BLOOM.join(', ')})`,
+        fill: 'none'
+      }
+    )
+    sheetMountAnim = anim
+    void Promise.resolve(anim?.finished).catch(() => {}).finally(() => cardEl.style.removeProperty('will-change'))
+  }
 })
 
 watch(
@@ -226,6 +300,10 @@ watch(
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeyDown)
+  if (sheetMountAnim && typeof sheetMountAnim.cancel === 'function') {
+    sheetMountAnim.cancel()
+  }
+  sheetMountAnim = null
 })
 
 onBeforeRouteLeave((to) => {
@@ -265,7 +343,7 @@ async function saveComment(match: ScoutingRecord) {
 
 <template>
   <div class="team-detail-backdrop" @click.self="handleBack">
-    <div class="team-detail-view">
+    <div ref="sheetCardRef" class="team-detail-view" style="transform-origin: center bottom;">
       <div class="sheet-drag-handle" @click="handleBack" :title="t('team_drawer.close')"></div>
       <header class="app-header">
         <button class="btn-back" @click="handleBack" :aria-label="t('team_detail.back')" :title="t('team_detail.back')">
@@ -415,7 +493,23 @@ async function saveComment(match: ScoutingRecord) {
             </div>
           </div>
 
-          <div v-for="match in teamMatches" :key="match.id" class="match-card" :class="{ 'is-broken': match.isBroken }">
+          <transition-group
+            appear
+            :css="false"
+            tag="div"
+            class="matches-cards-group"
+            @before-appear="beforeMatchEnter"
+            @appear="enterMatch"
+            @before-enter="beforeMatchEnter"
+            @enter="enterMatch"
+          >
+            <div
+              v-for="(match, index) in teamMatches"
+              :key="match.id"
+              :data-index="index"
+              class="match-card"
+              :class="{ 'is-broken': match.isBroken }"
+            >
             <div class="match-header">
               <h3>{{ t('team_detail.match') }} #{{ formatMatchBadge(match) }}</h3>
               <span v-if="match.isBroken" class="broken-badge">
@@ -526,22 +620,40 @@ async function saveComment(match: ScoutingRecord) {
                 </button>
               </div>
               
-              <div v-if="editingMatchId === match.id" class="edit-comment-area">
-                <textarea 
-                  v-model="editCommentText" 
-                  class="edit-textarea" 
-                  rows="3" 
-                  :placeholder="t('team_detail.eval_placeholder')"
-                ></textarea>
-                <div class="edit-actions">
-                  <button @click="cancelEditComment" class="btn-cancel" :disabled="isSaving">{{ t('common.cancel') }}</button>
-                  <button @click="saveComment(match)" class="btn-save" :disabled="isSaving">{{ isSaving ? t('common.saving') : t('common.save') }}</button>
-                </div>
-              </div>
-              <p v-else-if="match.notes" class="comments-text">{{ match.notes }}</p>
-              <p v-else class="comments-text empty">{{ t('team_detail.no_evaluation') }}</p>
+              <MotionPresence mode="popLayout">
+                <motion.div
+                  v-if="editingMatchId === match.id"
+                  :key="`edit-comment-${match.id}`"
+                  class="edit-comment-area"
+                  v-bind="BLUR_CROSSFADE"
+                >
+                  <textarea
+                    v-model="editCommentText"
+                    class="edit-textarea"
+                    rows="3"
+                    :placeholder="t('team_detail.eval_placeholder')"
+                  ></textarea>
+                  <div class="edit-actions">
+                    <button @click="cancelEditComment" class="btn-cancel" :disabled="isSaving">{{ t('common.cancel') }}</button>
+                    <button @click="saveComment(match)" class="btn-save" :disabled="isSaving">{{ isSaving ? t('common.saving') : t('common.save') }}</button>
+                  </div>
+                </motion.div>
+                <motion.p
+                  v-else-if="match.notes"
+                  :key="`view-comment-${match.id}`"
+                  class="comments-text"
+                  v-bind="BLUR_CROSSFADE"
+                >{{ match.notes }}</motion.p>
+                <motion.p
+                  v-else
+                  :key="`empty-comment-${match.id}`"
+                  class="comments-text empty"
+                  v-bind="BLUR_CROSSFADE"
+                >{{ t('team_detail.no_evaluation') }}</motion.p>
+              </MotionPresence>
             </div>
-          </div>
+            </div>
+          </transition-group>
         </div>
       </main>
     </div>
@@ -553,9 +665,7 @@ async function saveComment(match: ScoutingRecord) {
 .team-detail-backdrop {
   position: fixed;
   inset: 0;
-  background-color: color-mix(in srgb, var(--g-950) 56%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background-color: rgba(7, 9, 10, 0.82);
   z-index: 1020;
   display: flex;
   justify-content: center;
@@ -577,42 +687,47 @@ async function saveComment(match: ScoutingRecord) {
 }
 
 .team-detail-backdrop.team-detail-sheet-enter-active {
-  transition:
-    background-color 420ms var(--motion-profile-ease-flight),
-    backdrop-filter 420ms var(--motion-profile-ease-flight),
-    -webkit-backdrop-filter 420ms var(--motion-profile-ease-flight);
+  transition: background-color 320ms var(--motion-ease-out);
 }
 
 .team-detail-backdrop.team-detail-sheet-leave-active {
-  transition:
-    background-color 280ms var(--motion-profile-ease-exit),
-    backdrop-filter 280ms var(--motion-profile-ease-exit),
-    -webkit-backdrop-filter 280ms var(--motion-profile-ease-exit);
+  transition: background-color 260ms var(--motion-ease-liquid);
 }
 
 .team-detail-backdrop.team-detail-sheet-enter-active .team-detail-view {
   transition:
-    transform 420ms var(--motion-profile-ease-flight),
+    transform var(--motion-liquid-sheet) var(--motion-ease-bloom),
     opacity 260ms var(--motion-ease-out);
 }
 
 .team-detail-backdrop.team-detail-sheet-leave-active .team-detail-view {
   transition:
-    transform 280ms var(--motion-profile-ease-exit),
-    opacity 220ms var(--motion-profile-ease-exit);
+    transform var(--motion-liquid-exit) var(--motion-ease-liquid),
+    opacity 240ms var(--motion-ease-liquid);
 }
 
 .team-detail-backdrop.team-detail-sheet-enter-from,
 .team-detail-backdrop.team-detail-sheet-leave-to {
   background-color: rgba(7, 9, 10, 0);
-  backdrop-filter: blur(0px);
-  -webkit-backdrop-filter: blur(0px);
 }
 
 .team-detail-backdrop.team-detail-sheet-enter-from .team-detail-view,
 .team-detail-backdrop.team-detail-sheet-leave-to .team-detail-view {
   transform: translate3d(0, 100%, 0);
   opacity: 0.92;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-detail-backdrop.team-detail-sheet-enter-active,
+  .team-detail-backdrop.team-detail-sheet-leave-active,
+  .team-detail-backdrop.team-detail-sheet-enter-active .team-detail-view,
+  .team-detail-backdrop.team-detail-sheet-leave-active .team-detail-view {
+    transition: opacity 200ms linear;
+  }
+  .team-detail-backdrop.team-detail-sheet-enter-from .team-detail-view,
+  .team-detail-backdrop.team-detail-sheet-leave-to .team-detail-view {
+    transform: none;
+  }
 }
 
 .sheet-drag-handle {
@@ -665,6 +780,10 @@ async function saveComment(match: ScoutingRecord) {
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-ask-ai-detail .material-icons {
@@ -673,6 +792,12 @@ async function saveComment(match: ScoutingRecord) {
 
 .btn-ask-ai-detail:hover {
   border-color: var(--status-ai);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-ask-ai-detail:hover {
+    transform: translateY(-1px);
+  }
 }
 
 .btn-close {
@@ -688,7 +813,8 @@ async function saveComment(match: ScoutingRecord) {
   justify-content: center;
   flex-shrink: 0;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-close:hover {
@@ -710,7 +836,8 @@ async function saveComment(match: ScoutingRecord) {
   border-radius: 8px;
   flex-shrink: 0;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-back:hover {
@@ -783,7 +910,8 @@ async function saveComment(match: ScoutingRecord) {
   color: var(--muted-foreground);
 }
 
-.matches-list {
+.matches-list,
+.matches-cards-group {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -794,7 +922,22 @@ async function saveComment(match: ScoutingRecord) {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition:
+    border-color 200ms var(--motion-ease-out),
+    background-color 200ms var(--motion-ease-out),
+    transform 200ms var(--motion-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .match-card:hover {
+    transform: translateY(-1px);
+    background: color-mix(in srgb, var(--g-50) 3%, var(--card));
+    border-color: var(--border-strong);
+  }
+}
+
+.match-card:active {
+  transform: scale(0.985);
 }
 
 .match-card.is-broken {
@@ -1173,6 +1316,15 @@ async function saveComment(match: ScoutingRecord) {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .opr-stat-box:hover {
+    transform: translateY(-1px);
+  }
 }
 
 .opr-stat-box.primary {

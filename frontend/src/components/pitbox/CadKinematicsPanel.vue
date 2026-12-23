@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
 import { usePitBoxStore } from '@/stores/pitBox'
 import type { CadSceneNodeInfo } from '@/utils/cad/cadKinematics'
 import type { CadAxis, CadAxisSpace, CadJointBinding, CadJointType, CadModelUnit, CadPosePreset } from '@/types/pitBox'
@@ -365,8 +367,37 @@ function saveCurrentPoseAsPreset() {
   showPresetForm.value = false
 }
 
-function handleUnitChange(event: Event) {
-  const val = (event.target as HTMLSelectElement).value as CadModelUnit
+const nodePathOptions = computed<LiquidSelectOption<string>[]>(() =>
+  pitBoxStore.sceneNodes.map((n) => ({
+    value: n.nodePath,
+    label: n.nodePath
+  }))
+)
+
+const jointTypeOptions = computed<LiquidSelectOption<CadJointType>[]>(() => [
+  { value: 'hinge', label: t('pitbox.joint_type_hinge') },
+  { value: 'slider', label: t('pitbox.joint_type_slider') }
+])
+
+const axisOptions: LiquidSelectOption<CadAxis>[] = [
+  { value: 'x', label: 'Axis X' },
+  { value: 'y', label: 'Axis Y' },
+  { value: 'z', label: 'Axis Z' }
+]
+
+const axisSpaceOptions = computed<LiquidSelectOption<CadAxisSpace>[]>(() => [
+  { value: 'local', label: t('pitbox.axis_space_local') },
+  { value: 'parent', label: t('pitbox.axis_space_parent') }
+])
+
+const modelUnitOptions = computed<LiquidSelectOption<CadModelUnit>[]>(() => [
+  { value: 'm', label: t('pitbox.unit_m') },
+  { value: 'mm', label: t('pitbox.unit_mm') },
+  { value: 'cm', label: t('pitbox.unit_cm') },
+  { value: 'in', label: t('pitbox.unit_in') }
+])
+
+function handleUnitChange(val: CadModelUnit) {
   pitBoxStore.setModelUnit(val)
 }
 
@@ -503,8 +534,12 @@ function onSliderInput(jointId: string, event: Event) {
             "
             @click.stop="toggleNodeExpand(node.nodePath)"
           >
-            <span class="material-icons tree-chevron-icon" aria-hidden="true">
-              {{ isNodeExpanded(node.nodePath) ? 'expand_more' : 'chevron_right' }}
+            <span
+              class="material-icons tree-chevron-icon"
+              :class="{ 'is-expanded': isNodeExpanded(node.nodePath) }"
+              aria-hidden="true"
+            >
+              chevron_right
             </span>
           </button>
           <span v-else class="node-expand-spacer" aria-hidden="true"></span>
@@ -568,23 +603,25 @@ function onSliderInput(jointId: string, event: Event) {
         </div>
       </div>
 
-      <div v-if="showPresetForm" class="inline-form-card">
-        <input
-          v-model="presetNameInput"
-          type="text"
-          class="pitbox-input"
-          :placeholder="t('pitbox.preset_name_placeholder')"
-          maxlength="32"
-        />
-        <div class="inline-form-actions">
-          <button type="button" class="btn-mini accent" @click="saveCurrentPoseAsPreset">
-            {{ t('common.save') }}
-          </button>
-          <button type="button" class="btn-mini" @click="showPresetForm = false">
-            {{ t('common.cancel') }}
-          </button>
+      <MotionCollapse :open="showPresetForm">
+        <div class="inline-form-card">
+          <input
+            v-model="presetNameInput"
+            type="text"
+            class="pitbox-input"
+            :placeholder="t('pitbox.preset_name_placeholder')"
+            maxlength="32"
+          />
+          <div class="inline-form-actions">
+            <button type="button" class="btn-mini accent" @click="saveCurrentPoseAsPreset">
+              {{ t('common.save') }}
+            </button>
+            <button type="button" class="btn-mini" @click="showPresetForm = false">
+              {{ t('common.cancel') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </MotionCollapse>
 
       <div v-if="pitBoxStore.localConfig.presets.length > 0" class="preset-chip-grid">
         <div
@@ -619,35 +656,42 @@ function onSliderInput(jointId: string, event: Event) {
         </button>
       </div>
 
-      <div v-if="showJointForm" class="inline-form-card">
-        <input
-          v-model="jointDraft.name"
+      <MotionCollapse :open="showJointForm" :allow-overflow-when-open="true">
+        <div class="inline-form-card">
+          <input
+            v-model="jointDraft.name"
           type="text"
           class="pitbox-input"
           :placeholder="t('pitbox.joint_name_placeholder')"
           maxlength="32"
         />
-        <select v-model="jointDraft.nodePath" class="pitbox-input">
-          <option v-for="n in pitBoxStore.sceneNodes" :key="n.nodePath" :value="n.nodePath">
-            {{ n.nodePath }}
-          </option>
-        </select>
+        <LiquidSelect
+          v-model="jointDraft.nodePath"
+          :options="nodePathOptions"
+          block
+          class="pitbox-input"
+        />
         <div class="form-row-2col">
-          <select v-model="jointDraft.type" class="pitbox-input">
-            <option value="hinge">{{ t('pitbox.joint_type_hinge') }}</option>
-            <option value="slider">{{ t('pitbox.joint_type_slider') }}</option>
-          </select>
-          <select v-model="jointDraft.axis" class="pitbox-input">
-            <option value="x">Axis X</option>
-            <option value="y">Axis Y</option>
-            <option value="z">Axis Z</option>
-          </select>
+          <LiquidSelect
+            v-model="jointDraft.type"
+            :options="jointTypeOptions"
+            block
+            class="pitbox-input"
+          />
+          <LiquidSelect
+            v-model="jointDraft.axis"
+            :options="axisOptions"
+            block
+            class="pitbox-input"
+          />
         </div>
         <div class="form-row-2col">
-          <select v-model="jointDraft.axisSpace" class="pitbox-input">
-            <option value="local">{{ t('pitbox.axis_space_local') }}</option>
-            <option value="parent">{{ t('pitbox.axis_space_parent') }}</option>
-          </select>
+          <LiquidSelect
+            v-model="jointDraft.axisSpace"
+            :options="axisSpaceOptions"
+            block
+            class="pitbox-input"
+          />
           <button
             v-if="jointDraft.type === 'hinge'"
             type="button"
@@ -689,11 +733,12 @@ function onSliderInput(jointId: string, event: Event) {
           <button type="button" class="btn-mini accent" @click="saveJointForm">
             {{ t('common.save') }}
           </button>
-          <button type="button" class="btn-mini" @click="showJointForm = false">
-            {{ t('common.cancel') }}
-          </button>
+            <button type="button" class="btn-mini" @click="showJointForm = false">
+              {{ t('common.cancel') }}
+            </button>
+          </div>
         </div>
-      </div>
+      </MotionCollapse>
 
       <div v-if="pitBoxStore.localConfig.joints.length === 0" class="drawer-empty">
         {{ t('pitbox.no_joints_hint') }}
@@ -759,17 +804,14 @@ function onSliderInput(jointId: string, event: Event) {
 
       <div class="explode-block" style="margin-top: 14px;">
         <label class="section-label" for="cad-model-unit">{{ t('pitbox.model_unit') }}</label>
-        <select
+        <LiquidSelect
           id="cad-model-unit"
           class="pitbox-input"
-          :value="pitBoxStore.localConfig.modelUnit"
+          block
+          :model-value="pitBoxStore.localConfig.modelUnit"
+          :options="modelUnitOptions"
           @change="handleUnitChange"
-        >
-          <option value="m">{{ t('pitbox.unit_m') }}</option>
-          <option value="mm">{{ t('pitbox.unit_mm') }}</option>
-          <option value="cm">{{ t('pitbox.unit_cm') }}</option>
-          <option value="in">{{ t('pitbox.unit_in') }}</option>
-        </select>
+        />
       </div>
     </div>
   </aside>
@@ -999,9 +1041,18 @@ function onSliderInput(jointId: string, event: Event) {
   outline-offset: 1px;
 }
 
+.node-expand-btn {
+  transition: color var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
 .tree-chevron-icon {
   font-size: 16px;
   line-height: 1;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.tree-chevron-icon.is-expanded {
+  transform: rotate(90deg);
 }
 
 .node-expand-spacer {

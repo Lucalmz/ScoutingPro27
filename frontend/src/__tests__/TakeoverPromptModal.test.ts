@@ -119,4 +119,28 @@ describe('TakeoverPromptModal.vue', () => {
 
     expect(respondSpy).toHaveBeenCalledWith('Alice-Mobile', false)
   })
+
+  it('uses small v-liquid-bloom (520ms) without data-bloom-item stagger', () => {
+    const animateCalls: Array<{ el: Element; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = function (_keyframes: any, options?: any) {
+      animateCalls.push({ el: this, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }
+
+    try {
+      const connStore = useConnectionStore()
+      connStore.takeoverPrompt = {
+        requesterUsername: 'Alice-Mobile',
+        timeoutSeconds: 15
+      }
+
+      const wrapper = mountModal()
+      const cardCall = animateCalls.find((c) => c.el.classList.contains('modal-card'))
+      expect(cardCall?.options?.duration).toBe(520)
+      expect(wrapper.findAll('[data-bloom-item]')).toHaveLength(0)
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
+  })
 })

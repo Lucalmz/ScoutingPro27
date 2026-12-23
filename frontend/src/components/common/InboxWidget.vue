@@ -105,10 +105,10 @@ function handleMessageClick(msg: SystemMessage) {
           </div>
           <div class="inbox-list">
             <div v-if="inboxStore.messages.length === 0" class="empty">{{ t('inbox.no_messages') }}</div>
-            <div 
-              v-for="msg in inboxStore.messages" 
-              :key="msg.id" 
-              class="inbox-item" 
+            <div
+              v-for="msg in inboxStore.messages"
+              :key="msg.id"
+              class="inbox-item"
               :class="{ unread: !msg.read, clickable: msg.type === 'conflict' }"
               @click.stop="handleMessageClick(msg)"
             >
@@ -133,11 +133,11 @@ function handleMessageClick(msg: SystemMessage) {
 .inbox-widget {
   position: fixed;
   bottom: 2rem;
-  right: calc(2rem + var(--ai-dock-right-offset, 0px));
+  right: 2rem;
+  transform: translate3d(calc(-1 * var(--ai-dock-right-offset, 0px)), 0, 0);
   z-index: 960;
-  transition: right 320ms var(--motion-profile-ease-flight),
-              opacity var(--motion-duration-fast) var(--motion-ease-out),
-              transform var(--motion-duration-fast) var(--motion-ease-out);
+  transition: transform 320ms var(--motion-profile-ease-flight),
+              opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .inbox-widget.is-open {
@@ -153,6 +153,7 @@ function handleMessageClick(msg: SystemMessage) {
   .inbox-widget {
     bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px);
     right: 16px;
+    transform: none;
   }
 }
 
@@ -183,12 +184,12 @@ function handleMessageClick(msg: SystemMessage) {
   border: 1px solid color-mix(in srgb, var(--primary) 50%, transparent);
   box-shadow: var(--shadow-2);
   overflow: hidden;
-  transition: width var(--motion-duration-slow) var(--motion-ease-out), 
-              height var(--motion-duration-slow) var(--motion-ease-out), 
-              border-radius var(--motion-duration-slow) var(--motion-ease-out),
-              box-shadow var(--motion-duration-slow) var(--motion-ease-out),
-              background-color var(--motion-duration-normal) var(--motion-ease-out),
-              border-color var(--motion-duration-normal) var(--motion-ease-out);
+  transition: width var(--motion-morph-duration) var(--motion-morph-ease),
+              height var(--motion-morph-duration) var(--motion-morph-ease),
+              border-radius var(--motion-morph-duration) var(--motion-morph-ease),
+              box-shadow var(--motion-morph-duration) var(--motion-morph-ease),
+              background-color var(--motion-morph-color-duration) var(--motion-morph-ease),
+              border-color var(--motion-morph-color-duration) var(--motion-morph-ease);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -244,17 +245,28 @@ function handleMessageClick(msg: SystemMessage) {
   right: 0;
 }
 
-/* Crossfade transitions for content */
+/* Crossfade transitions for content (>= 200ms motion floor compliant) */
 .fade-enter-active, .fade-leave-active,
 .fade-delay-enter-active, .fade-delay-leave-active {
-  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
+  transition: opacity var(--motion-morph-content-duration) var(--motion-morph-ease);
 }
 
 .fade-delay-enter-active {
-  transition-delay: var(--motion-duration-moderate);
+  transition-delay: 240ms;
 }
 .fade-delay-leave-active {
-  transition-duration: var(--motion-duration-fast);
+  transition-duration: var(--motion-morph-content-exit-duration);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-morph-container,
+  .fade-enter-active,
+  .fade-leave-active,
+  .fade-delay-enter-active,
+  .fade-delay-leave-active {
+    transition: none !important;
+    transition-delay: 0ms !important;
+  }
 }
 
 .fade-enter-from, .fade-leave-to,

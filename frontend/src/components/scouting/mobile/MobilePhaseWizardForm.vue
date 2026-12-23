@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { EASE_BLOOM, EASE_OUT, LIQUID_MS, SPRING_LIQUID } from '@/utils/motion'
 import type { ScoutingRecord } from '@/types'
 import { useMobileWizardForm } from './useMobileWizardForm'
 import { useScoutAllianceHalo } from '@/composables/useScoutAllianceHalo'
@@ -89,6 +92,59 @@ const {
 const { setScoutAllianceHalo, clearScoutAllianceHalo } = useScoutAllianceHalo()
 const haloOwner = Symbol('mobile-wizard-form')
 
+const stepDirection = ref<1 | -1>(1)
+const ringStretchPhase = ref<'none' | 'a' | 'b'>('none')
+
+watch(
+  currentStep,
+  (next, prev) => {
+    if (typeof prev === 'number' && next !== prev) {
+      stepDirection.value = next >= prev ? 1 : -1
+      ringStretchPhase.value = ringStretchPhase.value === 'a' ? 'b' : 'a'
+    }
+  }
+)
+
+const stepCurtainMotion = computed(() => {
+  const stepCenterPct = ((currentStep.value + 0.5) / steps.length) * 100
+  const leftPct = Math.round(Math.max(0, stepCenterPct - 8))
+  const rightPct = Math.round(Math.max(0, 100 - stepCenterPct - 8))
+  const dir = stepDirection.value
+
+  return {
+    initial: {
+      opacity: 0.4,
+      x: dir * 16,
+      scale: 1,
+      clipPath: `inset(0% ${rightPct}% 100% ${leftPct}% round 28px)`
+    },
+    animate: {
+      opacity: 1,
+      x: 0,
+      scale: 1,
+      clipPath: 'inset(0% 0% 0% 0% round 0px)',
+      transition: {
+        duration: LIQUID_MS.tab / 1000,
+        delay: LIQUID_MS.tabContentDelay / 1000,
+        ease: EASE_BLOOM
+      }
+    },
+    exit: {
+      opacity: 0,
+      x: dir * -12,
+      scale: 0.985,
+      transition: {
+        duration: 0.28,
+        ease: EASE_OUT
+      }
+    },
+    transition: {
+      duration: LIQUID_MS.tab / 1000,
+      ease: EASE_BLOOM
+    }
+  }
+})
+
 watch(
   allianceColor,
   (color) => {
@@ -117,121 +173,143 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Step Progress Tabs Bar -->
-    <div class="wizard-stepper">
-      <button
-        v-for="st in steps"
-        :key="st.id"
-        type="button"
-        class="stepper-step"
-        :class="{
-          'is-active': currentStep === st.id,
-          'is-completed': currentStep > st.id,
-          'is-disabled': st.id > currentStep && currentStep === 0 && !canGoToAuto
-        }"
-        @click="goToStep(st.id)"
-      >
-        <div class="step-num-bubble">
-          <span v-if="currentStep > st.id" class="material-icons" style="font-size: 13px;">check</span>
-          <span v-else>{{ st.id + 1 }}</span>
-        </div>
-        <span class="step-label-text">{{ te(st.labelKey) ? t(st.labelKey) : st.defaultLabel }}</span>
-      </button>
-    </div>
+    <LayoutGroup id="mobile-wizard-stepper">
+      <div class="wizard-stepper">
+        <button
+          v-for="st in steps"
+          :key="st.id"
+          type="button"
+          class="stepper-step"
+          :class="{
+            'is-active': currentStep === st.id,
+            'is-completed': currentStep > st.id,
+            'is-disabled': st.id > currentStep && currentStep === 0 && !canGoToAuto
+          }"
+          @click="goToStep(st.id)"
+        >
+          <div class="step-num-bubble">
+            <motion.span
+              v-if="currentStep === st.id"
+              layout-id="mobile-wizard-active-ring"
+              :transition="SPRING_LIQUID"
+              class="step-active-ring"
+              :class="ringStretchPhase !== 'none' ? `is-stretching-${ringStretchPhase}` : ''"
+              aria-hidden="true"
+              @animationend="ringStretchPhase = 'none'"
+            />
+            <span v-if="currentStep > st.id" class="material-icons step-bubble-icon" style="font-size: 13px;">check</span>
+            <span v-else class="step-bubble-num">{{ st.id + 1 }}</span>
+          </div>
+          <span class="step-label-text">{{ te(st.labelKey) ? t(st.labelKey) : st.defaultLabel }}</span>
+        </button>
+      </div>
+    </LayoutGroup>
 
     <!-- Wizard Content Body -->
     <div class="wizard-body">
-      <!-- STEP 0: PRE-MATCH SETUP -->
-      <MobileWizardStepPreMatch
-        v-if="currentStep === 0"
-        :is-draft-restored="isDraftRestored"
-        :next-pending-assignment="nextPendingAssignment"
-        :alliance-color="allianceColor"
-        :current-tournament-level="currentTournamentLevel"
-        :match-series="matchSeries"
-        :match-number="matchNumber"
-        :team="team"
-        :banned-teams="recordStore.bannedTeams"
-        :pit-summary="pitSummary"
-        @clear-draft="clearDraft"
-        @apply-task="applyTask"
-        @update:alliance-color="allianceColor = $event"
-        @update:current-tournament-level="currentTournamentLevel = $event"
-        @update:match-series="matchSeries = $event"
-        @update:match-number="matchNumber = $event"
-        @increment-match="incrementMatch"
-        @decrement-match="decrementMatch"
-      />
+      <MotionPresence mode="popLayout" :initial="false">
+        <!-- Why: motion-v curtain swap keeps step inputs focused without VT snapshots; none of the step panes contain fixed/sticky descendants. -->
+        <motion.div
+          :key="currentStep"
+          :initial="stepCurtainMotion.initial"
+          :animate="stepCurtainMotion.animate"
+          :exit="stepCurtainMotion.exit"
+          :transition="stepCurtainMotion.transition"
+        >
+          <!-- STEP 0: PRE-MATCH SETUP -->
+          <MobileWizardStepPreMatch
+            v-if="currentStep === 0"
+            :is-draft-restored="isDraftRestored"
+            :next-pending-assignment="nextPendingAssignment"
+            :alliance-color="allianceColor"
+            :current-tournament-level="currentTournamentLevel"
+            :match-series="matchSeries"
+            :match-number="matchNumber"
+            :team="team"
+            :banned-teams="recordStore.bannedTeams"
+            :pit-summary="pitSummary"
+            @clear-draft="clearDraft"
+            @apply-task="applyTask"
+            @update:alliance-color="allianceColor = $event"
+            @update:current-tournament-level="currentTournamentLevel = $event"
+            @update:match-series="matchSeries = $event"
+            @update:match-number="matchNumber = $event"
+            @increment-match="incrementMatch"
+            @decrement-match="decrementMatch"
+          />
 
-      <!-- STEP 1: AUTONOMOUS (30s) -->
-      <MobileWizardStepAuto
-        v-else-if="currentStep === 1"
-        :team="team"
-        :auto-score="autoScore"
-        :last-auto-cycle-index="lastAutoCycleIndex"
-        :current-auto-hits="currentAutoHits"
-        :current-auto-misses="currentAutoMisses"
-        :current-auto-attempts="currentAutoAttempts"
-        :can-start-new-auto-cycle="canStartNewAutoCycle"
-        :auto-pulsing-glow="autoPulsingGlow"
-        :auto-custom-definitions="autoCustomDefinitions"
-        @add-auto-ball="addAutoBall"
-        @add-auto-miss="addAutoMiss"
-        @set-auto-preset-balls="setAutoPresetBalls"
-        @handle-new-auto-cycle="handleNewAutoCycle"
-        @undo-auto="undoAuto"
-        @decrement-cycle-at-index="decrementCycleAtIndex($event, 'auto')"
-        @remove-cycle-at-index="removeCycleAtIndex($event, 'auto')"
-      />
+          <!-- STEP 1: AUTONOMOUS (30s) -->
+          <MobileWizardStepAuto
+            v-else-if="currentStep === 1"
+            :team="team"
+            :auto-score="autoScore"
+            :last-auto-cycle-index="lastAutoCycleIndex"
+            :current-auto-hits="currentAutoHits"
+            :current-auto-misses="currentAutoMisses"
+            :current-auto-attempts="currentAutoAttempts"
+            :can-start-new-auto-cycle="canStartNewAutoCycle"
+            :auto-pulsing-glow="autoPulsingGlow"
+            :auto-custom-definitions="autoCustomDefinitions"
+            @add-auto-ball="addAutoBall"
+            @add-auto-miss="addAutoMiss"
+            @set-auto-preset-balls="setAutoPresetBalls"
+            @handle-new-auto-cycle="handleNewAutoCycle"
+            @undo-auto="undoAuto"
+            @decrement-cycle-at-index="decrementCycleAtIndex($event, 'auto')"
+            @remove-cycle-at-index="removeCycleAtIndex($event, 'auto')"
+          />
 
-      <!-- STEP 2: TELEOP (120s) -->
-      <MobileWizardStepTeleop
-        v-else-if="currentStep === 2"
-        :team="team"
-        :teleop-score="teleopScore"
-        :teleop-balls-total="getTeleopBallsTotal()"
-        :teleop-missed-total="getTeleopMissedTotal()"
-        :teleop-accuracy="teleopAccuracy"
-        :last-teleop-cycle-index="lastTeleopCycleIndex"
-        :current-teleop-hits="currentTeleopHits"
-        :current-teleop-misses="currentTeleopMisses"
-        :current-teleop-attempts="currentTeleopAttempts"
-        :can-start-new-teleop-cycle="canStartNewTeleopCycle"
-        :teleop-pulsing-glow="teleopPulsingGlow"
-        :teleop-custom-definitions="teleopCustomDefinitions"
-        @add-teleop-cycle-shot="addTeleopCycleShot"
-        @add-teleop-miss="addTeleopMiss"
-        @set-teleop-preset-balls="setTeleopPresetBalls"
-        @handle-new-teleop-cycle="handleNewTeleopCycle"
-        @undo-teleop="undoTeleop"
-        @decrement-cycle-at-index="decrementCycleAtIndex($event, 'teleop')"
-        @remove-cycle-at-index="removeCycleAtIndex($event, 'teleop')"
-      />
+          <!-- STEP 2: TELEOP (120s) -->
+          <MobileWizardStepTeleop
+            v-else-if="currentStep === 2"
+            :team="team"
+            :teleop-score="teleopScore"
+            :teleop-balls-total="getTeleopBallsTotal()"
+            :teleop-missed-total="getTeleopMissedTotal()"
+            :teleop-accuracy="teleopAccuracy"
+            :last-teleop-cycle-index="lastTeleopCycleIndex"
+            :current-teleop-hits="currentTeleopHits"
+            :current-teleop-misses="currentTeleopMisses"
+            :current-teleop-attempts="currentTeleopAttempts"
+            :can-start-new-teleop-cycle="canStartNewTeleopCycle"
+            :teleop-pulsing-glow="teleopPulsingGlow"
+            :teleop-custom-definitions="teleopCustomDefinitions"
+            @add-teleop-cycle-shot="addTeleopCycleShot"
+            @add-teleop-miss="addTeleopMiss"
+            @set-teleop-preset-balls="setTeleopPresetBalls"
+            @handle-new-teleop-cycle="handleNewTeleopCycle"
+            @undo-teleop="undoTeleop"
+            @decrement-cycle-at-index="decrementCycleAtIndex($event, 'teleop')"
+            @remove-cycle-at-index="removeCycleAtIndex($event, 'teleop')"
+          />
 
-      <!-- STEP 3: ENDGAME (30s) -->
-      <MobileWizardStepEndgame
-        v-else-if="currentStep === 3"
-        :event-id="eventId"
-        :team="team"
-        :endgame-score="endgameScore"
-        :quick-notes-presets="quickNotesPresets"
-        :custom-definitions="customDefinitions"
-        @toggle-quick-note="toggleQuickNote"
-      />
+          <!-- STEP 3: ENDGAME (30s) -->
+          <MobileWizardStepEndgame
+            v-else-if="currentStep === 3"
+            :event-id="eventId"
+            :team="team"
+            :endgame-score="endgameScore"
+            :quick-notes-presets="quickNotesPresets"
+            :custom-definitions="customDefinitions"
+            @toggle-quick-note="toggleQuickNote"
+          />
 
-      <!-- STEP 4: SUMMARY & SUBMIT -->
-      <MobileWizardStepSummary
-        v-else-if="currentStep === 4"
-        :match-number="matchNumber"
-        :alliance-color="allianceColor"
-        :team="team"
-        :auto-score="autoScore"
-        :teleop-score="teleopScore"
-        :endgame-score="endgameScore"
-        :total-score="totalScore"
-        :teleop-balls-total="getTeleopBallsTotal()"
-        :submit-status="submitStatus"
-        :submit-error-msg="submitErrorMsg"
-      />
+          <!-- STEP 4: SUMMARY & SUBMIT -->
+          <MobileWizardStepSummary
+            v-else-if="currentStep === 4"
+            :match-number="matchNumber"
+            :alliance-color="allianceColor"
+            :team="team"
+            :auto-score="autoScore"
+            :teleop-score="teleopScore"
+            :endgame-score="endgameScore"
+            :total-score="totalScore"
+            :teleop-balls-total="getTeleopBallsTotal()"
+            :submit-status="submitStatus"
+            :submit-error-msg="submitErrorMsg"
+          />
+        </motion.div>
+      </MotionPresence>
     </div>
 
     <!-- Sticky Bottom Wizard Action Bar -->
@@ -349,8 +427,9 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-strong);
   color: var(--foreground);
   border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 11px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -386,31 +465,68 @@ onBeforeUnmount(() => {
 }
 
 .step-num-bubble {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-numeric);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 800;
   background: var(--surface-recessed);
   border: 1px solid var(--border);
-  color: var(--muted-foreground);
-  transition: background-color var(--motion-duration-moderate) var(--motion-ease-out), border-color var(--motion-duration-moderate) var(--motion-ease-out), color var(--motion-duration-moderate) var(--motion-ease-out);
+  color: var(--g-200);
+  transition: border-color var(--motion-duration-moderate) var(--motion-ease-out), color var(--motion-duration-moderate) var(--motion-ease-out);
+}
+
+.step-active-ring {
+  position: absolute;
+  inset: -1px;
+  border-radius: 999px;
+  background: var(--primary);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.step-active-ring.is-stretching-a {
+  animation: wizard-ring-stretch-a 320ms var(--motion-ease-liquid);
+}
+
+.step-active-ring.is-stretching-b {
+  animation: wizard-ring-stretch-b 320ms var(--motion-ease-liquid);
+}
+
+@keyframes wizard-ring-stretch-a {
+  0% { scale: 1 1; }
+  45% { scale: 1.35 0.88; }
+  100% { scale: 1 1; }
+}
+
+@keyframes wizard-ring-stretch-b {
+  0% { scale: 1 1; }
+  45% { scale: 1.35 0.88; }
+  100% { scale: 1 1; }
+}
+
+.step-bubble-num,
+.step-bubble-icon {
+  position: relative;
+  z-index: 1;
 }
 
 .step-label-text {
-  font-size: 10px;
-  color: var(--muted-foreground);
+  font-size: 11.5px;
+  letter-spacing: -0.01em;
+  color: var(--g-200);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .stepper-step.is-active .step-num-bubble {
-  background: var(--primary);
+  background: transparent;
   border-color: var(--primary);
   color: var(--on-primary);
   box-shadow: none;
@@ -515,5 +631,11 @@ onBeforeUnmount(() => {
 .btn-wizard-submit:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-active-ring {
+    animation: none;
+  }
 }
 </style>

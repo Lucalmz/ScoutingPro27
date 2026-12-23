@@ -14,6 +14,7 @@ import type {
 import type { FormulaValidationResult } from '@/utils/formula'
 import { useToastStore } from '@/stores/toast'
 import { hapticLight } from '@/utils/haptics'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
 import FormulaEditorPanel from './FormulaEditorPanel.vue'
 
 const props = defineProps<{
@@ -89,6 +90,62 @@ const cfgTierMid = ref<number | null>(null)
 const cfgTierDirection = ref<'higher_better' | 'lower_better'>('higher_better')
 
 const isTeamTarget = computed(() => props.activeTab === 'TEAM')
+
+const phaseOptions = computed<LiquidSelectOption<CustomFieldPhase>[]>(() => {
+  if (props.activeTab === 'MATCH') {
+    return [
+      { value: 'auto', label: t('custom_fields.phase_auto') },
+      { value: 'teleop', label: t('custom_fields.phase_teleop') },
+      { value: 'endgame', label: t('custom_fields.phase_endgame') },
+      { value: 'overall', label: t('custom_fields.phase_overall') }
+    ]
+  }
+  if (props.activeTab === 'PIT') {
+    return [
+      { value: 'hardware', label: t('custom_fields.phase_hardware') },
+      { value: 'strategy', label: t('custom_fields.phase_strategy') },
+      { value: 'overall', label: t('custom_fields.phase_pit_overall') }
+    ]
+  }
+  return [{ value: 'overall', label: t('custom_fields.phase_overall') }]
+})
+
+const aggregationModeOptions = computed<LiquidSelectOption<CustomFieldAggregationMode>[]>(() =>
+  AGGREGATION_MODES.map((m) => ({ value: m, label: t(`custom_fields.agg_${m}`) }))
+)
+
+const displayFormatOptions = computed<LiquidSelectOption<CustomFieldDisplayFormat>[]>(() =>
+  DISPLAY_FORMATS.map((fmt) => ({ value: fmt, label: t(`custom_fields.fmt_${fmt}`) }))
+)
+
+const tierDirectionOptions = computed<LiquidSelectOption<'higher_better' | 'lower_better'>[]>(() => [
+  { value: 'higher_better', label: t('custom_fields.tier_higher_better') },
+  { value: 'lower_better', label: t('custom_fields.tier_lower_better') }
+])
+
+const inputModeOptions = computed<LiquidSelectOption<'stepper' | 'slider' | 'counter' | 'direct'>[]>(() => [
+  { value: 'stepper', label: t('custom_fields.input_mode_stepper') },
+  { value: 'slider', label: t('custom_fields.input_mode_slider') },
+  { value: 'counter', label: t('custom_fields.input_mode_counter') },
+  { value: 'direct', label: t('custom_fields.input_mode_direct') }
+])
+
+const levelCountOptions = computed<LiquidSelectOption<number>[]>(() => [
+  { value: 3, label: t('custom_fields.level_3_desc') },
+  { value: 5, label: t('custom_fields.level_5_desc') },
+  { value: 7, label: t('custom_fields.level_7_desc') },
+  { value: 10, label: '10' }
+])
+
+const levelStyleOptions = computed<LiquidSelectOption<'blocks' | 'stars'>[]>(() => [
+  { value: 'blocks', label: t('custom_fields.level_style_blocks') },
+  { value: 'stars', label: t('custom_fields.level_style_stars') }
+])
+
+const selectStyleOptions = computed<LiquidSelectOption<'chips' | 'dropdown'>[]>(() => [
+  { value: 'chips', label: t('custom_fields.select_style_chips') },
+  { value: 'dropdown', label: t('custom_fields.select_style_dropdown') }
+])
 
 function parseConfig(f: CustomFieldDefinition): CustomFieldConfig {
   if (f.config && typeof f.config === 'object') return f.config
@@ -373,22 +430,13 @@ function submitForm() {
       <!-- 挂载阶段 -->
       <div class="form-group">
         <label>{{ t('custom_fields.field_phase') }}</label>
-        <select v-model="formPhase" :disabled="isTeamTarget">
-          <template v-if="activeTab === 'MATCH'">
-            <option value="auto">{{ t('custom_fields.phase_auto') }}</option>
-            <option value="teleop">{{ t('custom_fields.phase_teleop') }}</option>
-            <option value="endgame">{{ t('custom_fields.phase_endgame') }}</option>
-            <option value="overall">{{ t('custom_fields.phase_overall') }}</option>
-          </template>
-          <template v-else-if="activeTab === 'PIT'">
-            <option value="hardware">{{ t('custom_fields.phase_hardware') }}</option>
-            <option value="strategy">{{ t('custom_fields.phase_strategy') }}</option>
-            <option value="overall">{{ t('custom_fields.phase_pit_overall') }}</option>
-          </template>
-          <template v-else>
-            <option value="overall">{{ t('custom_fields.phase_overall') }}</option>
-          </template>
-        </select>
+        <LiquidSelect
+          v-model="formPhase"
+          :options="phaseOptions"
+          :disabled="isTeamTarget"
+          block
+          class="cf-builder-select"
+        />
       </div>
 
       <!-- 控件类型选择 -->
@@ -519,20 +567,22 @@ function submitForm() {
       <!-- 聚合方式 & 展示格式 -->
       <div class="form-group">
         <label>{{ t('custom_fields.aggregation_mode_label') }}</label>
-        <select v-model="formAggregationMode">
-          <option v-for="m in AGGREGATION_MODES" :key="m" :value="m">
-            {{ t(`custom_fields.agg_${m}`) }}
-          </option>
-        </select>
+        <LiquidSelect
+          v-model="formAggregationMode"
+          :options="aggregationModeOptions"
+          block
+          class="cf-builder-select"
+        />
       </div>
 
       <div class="form-group">
         <label>{{ t('custom_fields.display_format_label') }}</label>
-        <select v-model="formDisplayFormat">
-          <option v-for="fmt in DISPLAY_FORMATS" :key="fmt" :value="fmt">
-            {{ t(`custom_fields.fmt_${fmt}`) }}
-          </option>
-        </select>
+        <LiquidSelect
+          v-model="formDisplayFormat"
+          :options="displayFormatOptions"
+          block
+          class="cf-builder-select"
+        />
       </div>
 
       <!-- TIER 阈值配置 -->
@@ -547,10 +597,12 @@ function submitForm() {
         </div>
         <div class="form-group">
           <label>{{ t('custom_fields.tier_direction_label') }}</label>
-          <select v-model="cfgTierDirection">
-            <option value="higher_better">{{ t('custom_fields.tier_higher_better') }}</option>
-            <option value="lower_better">{{ t('custom_fields.tier_lower_better') }}</option>
-          </select>
+          <LiquidSelect
+            v-model="cfgTierDirection"
+            :options="tierDirectionOptions"
+            block
+            class="cf-builder-select"
+          />
         </div>
       </template>
 
@@ -558,12 +610,12 @@ function submitForm() {
       <template v-if="formType === 'number'">
         <div class="form-group">
           <label>{{ t('custom_fields.input_mode_label') }}</label>
-          <select v-model="cfgInputMode">
-            <option value="stepper">{{ t('custom_fields.input_mode_stepper') }}</option>
-            <option value="slider">{{ t('custom_fields.input_mode_slider') }}</option>
-            <option value="counter">{{ t('custom_fields.input_mode_counter') }}</option>
-            <option value="direct">{{ t('custom_fields.input_mode_direct') }}</option>
-          </select>
+          <LiquidSelect
+            v-model="cfgInputMode"
+            :options="inputModeOptions"
+            block
+            class="cf-builder-select"
+          />
         </div>
         <div v-if="cfgInputMode === 'stepper'" class="form-group">
           <label>{{ t('custom_fields.quick_steps_label') }}</label>
@@ -611,19 +663,22 @@ function submitForm() {
       <template v-if="formType === 'level'">
         <div class="form-group">
           <label>{{ t('custom_fields.level_count_label') }}</label>
-          <select v-model.number="formLevelCount">
-            <option :value="3">{{ t('custom_fields.level_3_desc') }}</option>
-            <option :value="5">{{ t('custom_fields.level_5_desc') }}</option>
-            <option :value="7">{{ t('custom_fields.level_7_desc') }}</option>
-            <option :value="10">10</option>
-          </select>
+          <LiquidSelect
+            :model-value="formLevelCount"
+            :options="levelCountOptions"
+            block
+            class="cf-builder-select"
+            @update:model-value="formLevelCount = Number($event)"
+          />
         </div>
         <div class="form-group">
           <label>{{ t('custom_fields.level_style_label') }}</label>
-          <select v-model="cfgLevelStyle">
-            <option value="blocks">{{ t('custom_fields.level_style_blocks') }}</option>
-            <option value="stars">{{ t('custom_fields.level_style_stars') }}</option>
-          </select>
+          <LiquidSelect
+            v-model="cfgLevelStyle"
+            :options="levelStyleOptions"
+            block
+            class="cf-builder-select"
+          />
         </div>
         <div class="form-group">
           <label>{{ t('custom_fields.level_low_label') }}</label>
@@ -639,10 +694,12 @@ function submitForm() {
       <template v-if="formType === 'select' || formType === 'multi_select'">
         <div v-if="formType === 'select'" class="form-group">
           <label>{{ t('custom_fields.select_style_label') }}</label>
-          <select v-model="cfgSelectStyle">
-            <option value="chips">{{ t('custom_fields.select_style_chips') }}</option>
-            <option value="dropdown">{{ t('custom_fields.select_style_dropdown') }}</option>
-          </select>
+          <LiquidSelect
+            v-model="cfgSelectStyle"
+            :options="selectStyleOptions"
+            block
+            class="cf-builder-select"
+          />
         </div>
 
         <div class="form-group full-width">
@@ -807,17 +864,13 @@ function submitForm() {
   outline: none;
 }
 
-.form-group select {
+.form-group :deep(.cf-builder-select) {
   background-color: var(--input);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 8px 30px 8px 12px;
+  padding: 8px 10px 8px 12px;
   color: var(--foreground);
   font-size: 13px;
-  outline: none;
-  cursor: pointer;
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
-              box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .form-group input:focus {
@@ -825,15 +878,10 @@ function submitForm() {
   box-shadow: var(--focus-ring-sm);
 }
 
-.form-group select:focus {
+.form-group :deep(.cf-builder-select:focus-visible),
+.form-group :deep(.cf-builder-select.open) {
   border-color: var(--primary);
   box-shadow: var(--focus-ring-sm);
-}
-
-.form-group select option {
-  background-color: var(--g-800);
-  color: var(--foreground);
-  padding: 8px 12px;
 }
 
 .types-selector-grid {

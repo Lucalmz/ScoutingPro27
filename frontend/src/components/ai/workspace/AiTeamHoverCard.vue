@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import { createLiquidPopoverMotion } from '@/utils/motion'
+
+const HOVER_CARD_POPOVER = createLiquidPopoverMotion('top-left')
 
 export interface TeamHoverPreview {
   teamNumber: number
@@ -20,9 +24,10 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div
+  <motion.div
     class="team-hover-card"
-    :style="{ left: `${preview.left}px`, top: `${preview.top}px` }"
+    :style="{ left: `${preview.left}px`, top: `${preview.top}px`, transformOrigin: 'top left' }"
+    v-bind="HOVER_CARD_POPOVER"
   >
     <div class="thc-head">
       <span>#{{ preview.teamNumber }}</span>
@@ -37,7 +42,7 @@ const { t } = useI18n()
       <span v-for="tg in preview.tags" :key="tg" class="thc-tag">{{ tg }}</span>
     </div>
     <div class="thc-hint">{{ t('ai.hover_click_detail') }}</div>
-  </div>
+  </motion.div>
 </template>
 
 <style scoped>
@@ -55,6 +60,7 @@ const { t } = useI18n()
   flex-direction: column;
   gap: 5px;
   font-size: 12px;
+  transform-origin: top left;
 }
 
 .thc-head {

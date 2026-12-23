@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { MotionConfig } from 'motion-v'
 import ToastProvider from '@/components/ToastProvider.vue'
 import ConfirmModal from '@/components/common/ConfirmModal.vue'
 import InboxWidget from '@/components/common/InboxWidget.vue'
@@ -107,30 +108,32 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
 </script>
 
 <template>
-  <div class="ambient-halo-stage" aria-hidden="true">
-    <div class="ambient-halo-layer is-default" :class="{ active: scoutAllianceHalo === 'none' }"></div>
-    <div class="ambient-halo-layer is-red" :class="{ active: scoutAllianceHalo === 'red' }"></div>
-    <div class="ambient-halo-layer is-blue" :class="{ active: scoutAllianceHalo === 'blue' }"></div>
-  </div>
-  <ToastProvider />
-  <ConfirmModal />
-  <!-- Minimal non-blocking boot line (no text) -->
-  <div v-if="bootActive" class="tactical-boot-overlay" aria-hidden="true">
-    <div class="tactical-boot-scanline"></div>
-  </div>
-  <div class="router-view-container">
-    <router-view v-slot="{ Component, route }">
-      <transition 
-        :name="isViewTransitionSupported ? 'none' : 'page'" 
-        :css="!isViewTransitionSupported"
-        :mode="isViewTransitionSupported ? undefined : 'out-in'">
-        <component :is="Component" :key="(route.name === 'event' || route.name === 'team-detail') ? 'event-view' : route.path" />
-      </transition>
-    </router-view>
-  </div>
-  <Teleport to="body">
-    <InboxWidget />
-  </Teleport>
+  <MotionConfig reduced-motion="user">
+    <div class="ambient-halo-stage" aria-hidden="true">
+      <div class="ambient-halo-layer is-default" :class="{ active: scoutAllianceHalo === 'none' }"></div>
+      <div class="ambient-halo-layer is-red" :class="{ active: scoutAllianceHalo === 'red' }"></div>
+      <div class="ambient-halo-layer is-blue" :class="{ active: scoutAllianceHalo === 'blue' }"></div>
+    </div>
+    <ToastProvider />
+    <ConfirmModal />
+    <!-- Minimal non-blocking boot line (no text) -->
+    <div v-if="bootActive" class="tactical-boot-overlay" aria-hidden="true">
+      <div class="tactical-boot-scanline"></div>
+    </div>
+    <div class="router-view-container">
+      <router-view v-slot="{ Component, route }">
+        <transition 
+          :name="isViewTransitionSupported ? 'none' : 'page'" 
+          :css="!isViewTransitionSupported"
+          :mode="isViewTransitionSupported ? undefined : 'out-in'">
+          <component :is="Component" :key="(route.name === 'event' || route.name === 'team-detail') ? 'event-view' : route.path" />
+        </transition>
+      </router-view>
+    </div>
+    <Teleport to="body">
+      <InboxWidget />
+    </Teleport>
+  </MotionConfig>
 </template>
 
 <style>
@@ -144,12 +147,12 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
 
 .page-enter-from {
   opacity: 0;
-  transform: translateX(80px);
+  transform: translate3d(24px, 0, 0) scale(0.994);
 }
 
 .page-leave-to {
   opacity: 0;
-  transform: translateX(-80px);
+  transform: translate3d(-20px, 0, 0) scale(0.996);
 }
 
 :root {
@@ -186,15 +189,23 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
 
 [data-direction='forward']::view-transition-new(page-view) {
   animation-name: slide-from-right;
+  animation-duration: 440ms;
+  animation-timing-function: var(--motion-ease-bloom);
 }
 [data-direction='forward']::view-transition-old(page-view) {
   animation-name: slide-to-left;
+  animation-duration: 280ms;
+  animation-timing-function: var(--motion-ease-out);
 }
 [data-direction='back']::view-transition-new(page-view) {
   animation-name: slide-from-left;
+  animation-duration: 440ms;
+  animation-timing-function: var(--motion-ease-bloom);
 }
 [data-direction='back']::view-transition-old(page-view) {
   animation-name: slide-to-right;
+  animation-duration: 280ms;
+  animation-timing-function: var(--motion-ease-out);
 }
 [data-direction='fade']::view-transition-old(page-view) {
   animation-name: fade-out;
@@ -203,40 +214,125 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
   animation-name: fade-in;
 }
 
-/* If a shared element is transitioning, tone down the page-view transition */
+/* Shared Dashboard <-> Event card-to-page Solid-Liquid expansion */
+html[data-transition-type='shared']:not([data-vt-scope='local']) .event-view .event-stage-shell {
+  view-transition-name: event-card-shell;
+}
+
+/* Keep EventView internal regions inside event-card-shell during Dashboard <-> EventView shared flight */
+html[data-transition-type='shared']:not([data-vt-scope='local']) .event-view .topbar,
+html[data-transition-type='shared']:not([data-vt-scope='local']) .event-view .topbar-right,
+html[data-transition-type='shared']:not([data-vt-scope='local']) .event-view .tab-bar,
+html[data-transition-type='shared']:not([data-vt-scope='local']) .event-view .tab-indicator,
+html[data-transition-type='shared']:not([data-vt-scope='local']) .event-view .tab-content {
+  view-transition-name: none !important;
+}
+
+::view-transition-group(event-card-shell) {
+  z-index: 20;
+  overflow: clip;
+  background: var(--background);
+  animation-duration: 540ms;
+  animation-timing-function: var(--motion-ease-bloom);
+}
+
+[data-direction='back']::view-transition-group(event-card-shell) {
+  animation-duration: 460ms;
+  animation-timing-function: var(--motion-ease-liquid);
+}
+
+/* Keep ::view-transition-group(event-card-shell) composited with spring timing without per-frame border-radius rasterization */
+::view-transition-image-pair(event-card-shell) {
+  overflow: clip;
+  border-radius: 12px;
+}
+
+::view-transition-old(event-card-shell),
+::view-transition-new(event-card-shell) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  mix-blend-mode: normal;
+  animation-duration: 540ms;
+  animation-timing-function: var(--motion-ease-spring-smooth);
+}
+
+[data-direction='back']::view-transition-old(event-card-shell),
+[data-direction='back']::view-transition-new(event-card-shell) {
+  animation-duration: 540ms;
+  animation-timing-function: var(--motion-ease-liquid);
+}
+
+/* If a shared element is transitioning, tone down and recede the non-selected page-view underneath */
+[data-transition-type='shared']::view-transition-group(page-view) {
+  z-index: 1;
+}
 [data-transition-type='shared']::view-transition-old(page-view) {
-  animation-name: fade-out;
-  animation-duration: var(--motion-duration-shared);
+  animation-name: shared-page-recede;
+  animation-duration: 360ms;
+  animation-timing-function: var(--motion-ease-out);
 }
 [data-transition-type='shared']::view-transition-new(page-view) {
-  animation-name: fade-in;
-  animation-duration: var(--motion-duration-shared);
+  animation-name: shared-page-reveal;
+  animation-duration: 520ms;
+  animation-timing-function: var(--motion-ease-bloom);
+}
+
+@keyframes shared-page-recede {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+}
+
+@keyframes shared-page-reveal {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes slide-from-right {
   from {
-    transform: translateX(48px) scale(0.98);
+    transform: translate3d(32px, 0, 0) scale(0.988);
     opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
   }
 }
 
 @keyframes slide-to-left {
   to {
-    transform: translateX(-48px) scale(0.98);
+    transform: translate3d(-24px, 0, 0) scale(0.992);
     opacity: 0;
   }
 }
 
 @keyframes slide-from-left {
   from {
-    transform: translateX(-48px) scale(0.98);
+    transform: translate3d(-32px, 0, 0) scale(0.988);
     opacity: 0;
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
   }
 }
 
 @keyframes slide-to-right {
   to {
-    transform: translateX(48px) scale(0.98);
+    transform: translate3d(24px, 0, 0) scale(0.992);
     opacity: 0;
   }
 }
@@ -253,6 +349,7 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
+  ::view-transition-image-pair(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
@@ -260,6 +357,13 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
 }
 
 /* EventView Staggered Entrance and Exit (Native View Transitions - 核心保留并调优) */
+::view-transition-group(event-topbar),
+::view-transition-group(event-tabs),
+::view-transition-group(event-content),
+::view-transition-group(event-status) {
+  z-index: 30;
+}
+
 ::view-transition-new(event-topbar),
 ::view-transition-new(event-tabs),
 ::view-transition-new(event-content),
@@ -269,14 +373,25 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
 ::view-transition-old(event-content),
 ::view-transition-old(event-status) {
   animation-duration: var(--motion-duration-page);
-  animation-timing-function: var(--motion-ease-page);
+  animation-timing-function: var(--motion-ease-bloom);
   animation-fill-mode: both;
 }
 
 ::view-transition-group(event-card-title) {
   z-index: 9999;
-  animation-duration: var(--motion-duration-shared);
-  animation-timing-function: var(--motion-ease-page);
+  animation-duration: 540ms;
+  animation-timing-function: var(--motion-ease-spring-smooth);
+}
+
+[data-direction='back']::view-transition-group(event-card-title),
+[data-direction='back']::view-transition-old(event-card-title),
+[data-direction='back']::view-transition-new(event-card-title) {
+  animation-duration: 540ms;
+  animation-timing-function: var(--motion-ease-liquid);
+}
+
+::view-transition-image-pair(event-card-title) {
+  overflow: clip;
 }
 
 /* The title snapshot keeps its aspect ratio, stays anchored to the text's left edge,
@@ -289,9 +404,9 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
   object-fit: contain;
   object-position: left center;
   overflow: clip;
-  mix-blend-mode: plus-lighter;
-  animation-duration: var(--motion-duration-shared);
-  animation-timing-function: var(--motion-ease-page);
+  mix-blend-mode: normal;
+  animation-duration: 540ms;
+  animation-timing-function: var(--motion-ease-spring-smooth);
 }
 
 /* Prevent router container, Inbox FAB, and EventView sections from participating in or overlapping
@@ -305,6 +420,91 @@ html[data-transition-type='user-profile'] .event-view .tab-bar,
 html[data-transition-type='user-profile'] .event-view .tab-content {
   view-transition-name: none !important;
 }
+
+/* Local View Transitions (tab-switch / liquid-*) isolate page-level shells so the rest
+   of the UI stays interactive and uncaptured. */
+html[data-vt-scope='local'] .router-view-container,
+html[data-vt-scope='local'] .inbox-widget,
+html[data-vt-scope='local'] .event-view .topbar,
+html[data-vt-scope='local'] .event-view .event-name,
+html[data-vt-scope='local'] .event-view .topbar-right,
+html[data-vt-scope='local'] .dashboard .event-name,
+html[data-vt-scope='local'] .event-view .tab-bar,
+html[data-vt-scope='local'] .event-view .tab-content {
+  view-transition-name: none !important;
+}
+
+/* Why: user-profile VT sets data-vt-scope='local' to isolate page shells while still pairing
+   the topbar profile pill & username text with RenameModal's .input-text-morph. */
+html[data-vt-scope='local']:not([data-transition-type='user-profile']) .event-view .user-profile-btn,
+html[data-vt-scope='local']:not([data-transition-type='user-profile']) .event-view .username-text,
+html[data-vt-scope='local']:not([data-transition-type='user-profile']) .dashboard .user-profile-btn,
+html[data-vt-scope='local']:not([data-transition-type='user-profile']) .dashboard .username-text {
+  view-transition-name: none !important;
+}
+
+html[data-vt-scope='local']:not([data-transition-type='liquid-expand']) .status-pill,
+html[data-vt-scope='local']:not([data-transition-type='liquid-expand']) .hud-popover {
+  view-transition-name: none !important;
+}
+
+/* Liquid VT group & snapshot rules (WAAPI takes over group geometry; no descendant space on :root) */
+html[data-vt-scope='local']::view-transition-group(status-island) {
+  background: var(--popover);
+}
+
+html[data-vt-scope='local']::view-transition-group(status-island),
+html[data-vt-scope='local']::view-transition-group(alliance-pick-flight),
+html[data-vt-scope='local']::view-transition-group(*.liquid-piece) {
+  animation: none;
+  overflow: clip;
+}
+
+html[data-vt-scope='local']::view-transition-old(status-island),
+html[data-vt-scope='local']::view-transition-new(status-island),
+html[data-vt-scope='local']::view-transition-old(alliance-pick-flight),
+html[data-vt-scope='local']::view-transition-new(alliance-pick-flight),
+html[data-vt-scope='local']::view-transition-old(*.liquid-piece),
+html[data-vt-scope='local']::view-transition-new(*.liquid-piece) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
+  mix-blend-mode: normal;
+}
+
+html[data-vt-scope='local']::view-transition-old(status-island),
+html[data-vt-scope='local']::view-transition-new(status-island) {
+  object-position: top center;
+}
+
+/* Local View Transitions isolate page-level shells so the rest of the UI stays interactive. */
+
+/* Image zoom shared VT + backdrop */
+html[data-vt-scope='local']::view-transition-group(image-zoom-backdrop) {
+  animation: none;
+  z-index: 9015;
+}
+html[data-vt-scope='local']::view-transition-old(image-zoom-backdrop),
+html[data-vt-scope='local']::view-transition-new(image-zoom-backdrop) {
+  animation: none;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: normal;
+}
+html[data-vt-scope='local']::view-transition-group(*.image-zoom-piece) {
+  overflow: clip;
+  z-index: 9020;
+}
+html[data-vt-scope='local']::view-transition-old(*.image-zoom-piece),
+html[data-vt-scope='local']::view-transition-new(*.image-zoom-piece) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: normal;
+}
+
+/* ScoutingForm Single <-> Alliance uses pure FLIP + GPU clip-path in ScoutingForm.vue (no VT bitmap capture) */
 
 [data-direction='forward']::view-transition-new(event-topbar) {
   animation-name: slide-down-fade-in;
@@ -428,46 +628,7 @@ html[data-transition-type='user-profile'] .event-view .tab-content {
   }
 }
 
-/* ----------------------------------------------------
-   Tab Switching View Transitions (精致从上至下滑刷入)
-   ---------------------------------------------------- */
-[data-transition-type='tab-switch']::view-transition-group(page-view) {
-  animation: none !important;
-}
-[data-transition-type='tab-switch']::view-transition-old(page-view),
-[data-transition-type='tab-switch']::view-transition-new(page-view) {
-  animation: none !important;
-}
-
-[data-transition-type='tab-switch']::view-transition-old(event-content) {
-  animation: tab-brush-out var(--motion-duration-fast) var(--motion-ease-out) both;
-}
-
-[data-transition-type='tab-switch']::view-transition-new(event-content) {
-  animation: tab-brush-in var(--motion-duration-moderate) var(--motion-ease-out) both;
-}
-
-@keyframes tab-brush-out {
-  from {
-    transform: translateY(0);
-    opacity: 1;
-  }
-  to {
-    transform: translateY(16px);
-    opacity: 0;
-  }
-}
-
-@keyframes tab-brush-in {
-  from {
-    transform: translateY(-24px) scale(0.995);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0) scale(1);
-    opacity: 1;
-  }
-}
+/* EventView tab transitions are pure GPU CSS + KeepAlive in EventView.vue / EventView.css (no VT bitmap capture) */
 
 /* ==============================================================
    Minimal boot line (non-blocking, no text)

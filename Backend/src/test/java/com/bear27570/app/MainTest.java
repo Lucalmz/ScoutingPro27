@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,5 +140,30 @@ class MainTest {
         if (failure.get() != null) {
             throw new AssertionError("Swing updateWindowShape check failed", failure.get());
         }
+    }
+
+    @Test
+    void awaitFrontendShutdownFlushRespectsMinDrainAndTimeoutCap() {
+        // 1. Latch completes promptly -> returns true and waits at least minRtcDrainMs
+        CountDownLatch completedLatch = new CountDownLatch(1);
+        AtomicBoolean triggered = new AtomicBoolean(false);
+        long t0 = System.nanoTime();
+        boolean flushed = Main.awaitFrontendShutdownFlush(() -> {
+            triggered.set(true);
+            completedLatch.countDown();
+        }, completedLatch, 80L, 1000L);
+        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+        assertThat(triggered.get()).isTrue();
+        assertThat(flushed).isTrue();
+        assertThat(elapsedMs).isGreaterThanOrEqualTo(60L);
+
+        // 2. Latch never fires -> safely returns false after maxFlushWaitMs without hanging
+        CountDownLatch stuckLatch = new CountDownLatch(1);
+        long t1 = System.nanoTime();
+        boolean timedOutResult = Main.awaitFrontendShutdownFlush(() -> {}, stuckLatch, 0L, 120L);
+        long waitElapsedMs = (System.nanoTime() - t1) / 1_000_000L;
+        assertThat(timedOutResult).isFalse();
+        assertThat(waitElapsedMs).isGreaterThanOrEqualTo(100L);
+        assertThat(waitElapsedMs).isLessThan(1500L);
     }
 }

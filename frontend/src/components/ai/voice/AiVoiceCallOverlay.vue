@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
 import type { AiProviderProfile } from '@/types'
 import { isZhLocale } from '@/components/ai/constants'
+import LiquidMorphPopover from '@/components/common/LiquidMorphPopover.vue'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { BLUR_CROSSFADE, INLINE_REVEAL, SPRING_CRISP, SPRING_GENTLE, SPRING_SNAPPY } from '@/utils/motion'
 import type { VoiceSessionStatus } from './useAiVoiceSession'
 import {
   GEMINI_LIVE_THINKING_LEVELS,
@@ -22,6 +27,8 @@ const props = withDefaults(
     engine: VoiceEngineKind
     capability: VoiceCapability
     isNativeLive: boolean
+    isFullDuplex?: boolean
+    supportsMidCallText?: boolean
     supportsThinkingLevel?: boolean
     canResumeSession?: boolean
     thinkingLevel?: GeminiLiveThinkingLevel
@@ -46,6 +53,8 @@ const props = withDefaults(
     goAwayWarning: string | null
   }>(),
   {
+    isFullDuplex: false,
+    supportsMidCallText: true,
     supportsThinkingLevel: false,
     canResumeSession: false,
     thinkingLevel: 'minimal'
@@ -75,10 +84,17 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const isZh = computed(() => isZhLocale(locale.value))
 
+type VoiceSelectKey = 'model' | 'voice' | 'thinking' | 'stt'
+
 const showSettings = ref(false)
 const quickText = ref('')
 const customModelDraft = ref('')
 const showCustomModelInput = ref(false)
+const openSelect = ref<VoiceSelectKey | null>(null)
+const modelTriggerRef = ref<HTMLButtonElement | null>(null)
+const voiceTriggerRef = ref<HTMLButtonElement | null>(null)
+const thinkingTriggerRef = ref<HTMLButtonElement | null>(null)
+const sttTriggerRef = ref<HTMLButtonElement | null>(null)
 
 const formattedTimer = computed(() => {
   const m = Math.floor(props.elapsedSeconds / 60)
@@ -87,7 +103,9 @@ const formattedTimer = computed(() => {
 })
 
 const engineLabel = computed(() => {
-  if (props.engine === 'gemini-live') return t('ai.voice.engine_gemini')
+  if (props.engine === 'gemini-live') {
+    return props.isFullDuplex ? t('ai.voice.engine_gemini_duplex') : t('ai.voice.engine_gemini')
+  }
   if (props.engine === 'openai-realtime') return t('ai.voice.engine_openai')
   return t('ai.voice.engine_turn')
 })
@@ -130,17 +148,88 @@ const isLegacyExtendedThinkingModel = computed(() =>
   /extended-thinking/i.test(props.selectedModel || '')
 )
 
+const isNoMinimalThinkingModel = computed(
+  () => props.isFullDuplex || isLegacyExtendedThinkingModel.value
+)
+
 const effectiveThinkingLevel = computed<GeminiLiveThinkingLevel>(() => {
-  // Gemini 3.8 Extended Thinking rejects `minimal`, so clamp display to `low` on that legacy model.
+  // Duplex 1 defaults to `medium`; Gemini 3.8 Extended Thinking clamps `minimal` to `low`.
+  if (props.isFullDuplex && props.thinkingLevel === 'minimal') {
+    return 'medium'
+  }
   if (isLegacyExtendedThinkingModel.value && props.thinkingLevel === 'minimal') {
     return 'low'
   }
   return props.thinkingLevel
 })
 
+const selectedModelLabel = computed(() => {
+  if (isPresetModel.value && !showCustomModelInput.value) {
+    const matched = modelOptions.value.find(m => m.id === props.selectedModel)
+    if (matched) return isZh.value ? matched.labelZh : matched.labelEn
+  }
+  return t('ai.voice.custom_model_option')
+})
+
+const selectedVoiceLabel = computed(() => {
+  const matched = voiceOptions.value.find(v => v.id === props.selectedVoice)
+  return matched ? (isZh.value ? matched.labelZh : matched.labelEn) : props.selectedVoice
+})
+
+const selectedThinkingLabel = computed(() => {
+  const matched = GEMINI_LIVE_THINKING_LEVELS.find(opt => opt.id === effectiveThinkingLevel.value)
+  return matched ? (isZh.value ? matched.labelZh : matched.labelEn) : effectiveThinkingLevel.value
+})
+
+const selectedSttLabel = computed(() => {
+  if (!props.sttHelperProfileId) {
+    return props.activeSttProfile
+      ? t('ai.voice.stt_auto_profile', { name: props.activeSttProfile.name })
+      : t('ai.voice.stt_auto_browser')
+  }
+  if (props.sttHelperProfileId === 'browser') {
+    return t('ai.voice.stt_browser_webspeech')
+  }
+  const matched = props.sttHelpers.find(h => h.id === props.sttHelperProfileId)
+  return matched ? `${matched.name} (${matched.protocol})` : props.sttHelperProfileId
+})
+
+watch(
+  () => [showSettings.value, props.isActive, props.isMinimized, props.isNativeLive],
+  () => {
+    openSelect.value = null
+  }
+)
+
+function toggleSelect(key: VoiceSelectKey) {
+  openSelect.value = openSelect.value === key ? null : key
+}
+
+function closeOpenSelect(refocus = false) {
+  const current = openSelect.value
+  if (!current) return
+  openSelect.value = null
+  if (!refocus) return
+  const triggerMap: Record<VoiceSelectKey, HTMLButtonElement | null> = {
+    model: modelTriggerRef.value,
+    voice: voiceTriggerRef.value,
+    thinking: thinkingTriggerRef.value,
+    stt: sttTriggerRef.value
+  }
+  triggerMap[current]?.focus()
+}
+
+function onDocClickClose(e: MouseEvent) {
+  if (!openSelect.value) return
+  const target = e.target as HTMLElement | null
+  if (!target?.closest('.voice-select-anchor')) {
+    openSelect.value = null
+  }
+}
+
 /** Switches preset voice model and triggers an immediate session reconnect with the new setup frame. */
-function onModelSelectChange(evt: Event) {
-  const val = (evt.target as HTMLSelectElement).value
+function selectModelOption(val: string) {
+  openSelect.value = null
   if (val === '__custom__') {
     showCustomModelInput.value = true
     customModelDraft.value = props.selectedModel
@@ -159,16 +248,22 @@ function applyCustomModel() {
   emit('applyAndReconnect')
 }
 
-function onVoiceSelectChange(evt: Event) {
-  const val = (evt.target as HTMLSelectElement).value
+function selectVoiceOption(val: string) {
+  openSelect.value = null
   emit('update:selectedVoice', val)
   emit('applyAndReconnect')
 }
 
-function onThinkingLevelChange(evt: Event) {
-  const val = (evt.target as HTMLSelectElement).value as GeminiLiveThinkingLevel
+function selectThinkingOption(val: GeminiLiveThinkingLevel) {
+  if (val === 'minimal' && isNoMinimalThinkingModel.value) return
+  openSelect.value = null
   emit('update:thinkingLevel', val)
   emit('applyAndReconnect')
+}
+
+function selectSttOption(val: string) {
+  openSelect.value = null
+  emit('update:sttHelperProfileId', val)
 }
 
 function submitQuickText() {
@@ -211,6 +306,7 @@ function handleGlobalKeyup(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  document.addEventListener('click', onDocClickClose)
   window.addEventListener('keydown', handleGlobalKeydown)
   window.addEventListener('keyup', handleGlobalKeyup)
   window.addEventListener('pointerup', onPttPointerUp)
@@ -218,6 +314,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  document.removeEventListener('click', onDocClickClose)
   window.removeEventListener('keydown', handleGlobalKeydown)
   window.removeEventListener('keyup', handleGlobalKeyup)
   window.removeEventListener('pointerup', onPttPointerUp)
@@ -234,13 +331,18 @@ const miniSnippet = computed(() => {
 
 <template>
   <!-- Expanded Full Voice Stage inside Copilot Workspace -->
-  <Transition name="voice-stage-zoom">
-    <section
+  <MotionPresence>
+    <motion.section
       v-if="isActive && !isMinimized"
+      key="voice-stage-overlay"
       class="voice-stage-overlay"
       role="dialog"
       aria-modal="false"
       :aria-label="t('ai.voice.stage_title')"
+      :initial="{ opacity: 0, scale: 0.95, y: 12 }"
+      :animate="{ opacity: 1, scale: 1, y: 0 }"
+      :exit="{ opacity: 0, scale: 0.95, y: 12 }"
+      :transition="SPRING_GENTLE"
     >
       <header class="voice-stage-header">
         <div class="voice-hdr-meta">
@@ -276,21 +378,86 @@ const miniSnippet = computed(() => {
       </header>
 
       <!-- Voice Configuration Drawer -->
-      <div v-if="showSettings" class="voice-settings-panel">
+      <MotionCollapse
+        :open="showSettings"
+        :allow-overflow-when-open="true"
+        :force-overflow="openSelect !== null"
+      >
+        <div class="voice-settings-panel">
         <template v-if="isNativeLive">
           <div class="voice-setting-row">
             <label for="voice-model-select">{{ t('ai.voice.model_label') }}</label>
-            <select
-              id="voice-model-select"
-              name="voiceModel"
-              :value="isPresetModel && !showCustomModelInput ? selectedModel : '__custom__'"
-              @change="onModelSelectChange"
-            >
-              <option v-for="m in modelOptions" :key="m.id" :value="m.id">
-                {{ isZh ? m.labelZh : m.labelEn }}
-              </option>
-              <option value="__custom__">{{ t('ai.voice.custom_model_option') }}</option>
-            </select>
+            <div class="voice-select-anchor" :class="{ 'is-open': openSelect === 'model' }">
+              <button
+                id="voice-model-select"
+                ref="modelTriggerRef"
+                type="button"
+                class="voice-select-trigger"
+                :class="{ open: openSelect === 'model' }"
+                data-select-name="voiceModel"
+                aria-haspopup="listbox"
+                :aria-expanded="openSelect === 'model' ? 'true' : 'false'"
+                @click.stop="toggleSelect('model')"
+                @keydown.esc.prevent="closeOpenSelect(true)"
+              >
+                <span class="voice-select-label">{{ selectedModelLabel }}</span>
+                <span
+                  class="material-icons voice-select-chevron"
+                  :class="{ rotated: openSelect === 'model' }"
+                  aria-hidden="true"
+                >expand_more</span>
+              </button>
+
+              <LiquidMorphPopover
+                :open="openSelect === 'model'"
+                anchor="top-left"
+                :trigger="modelTriggerRef"
+                class="voice-select-popover"
+                role="listbox"
+                @keydown.esc.prevent="closeOpenSelect(true)"
+              >
+                <LayoutGroup id="voice-select-model">
+                  <button
+                    v-for="m in modelOptions"
+                    :key="m.id"
+                    type="button"
+                    role="option"
+                    class="voice-select-option"
+                    :class="{ active: isPresetModel && !showCustomModelInput && m.id === selectedModel }"
+                    :aria-selected="isPresetModel && !showCustomModelInput && m.id === selectedModel ? 'true' : 'false'"
+                    :data-value="m.id"
+                    @click="selectModelOption(m.id)"
+                  >
+                    <motion.span
+                      v-if="isPresetModel && !showCustomModelInput && m.id === selectedModel"
+                      layout-id="voice-select-pill-model"
+                      :transition="SPRING_SNAPPY"
+                      class="voice-select-option-active-bg"
+                      aria-hidden="true"
+                    />
+                    <span class="voice-select-option-text">{{ isZh ? m.labelZh : m.labelEn }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="option"
+                    class="voice-select-option"
+                    :class="{ active: !isPresetModel || showCustomModelInput }"
+                    :aria-selected="!isPresetModel || showCustomModelInput ? 'true' : 'false'"
+                    data-value="__custom__"
+                    @click="selectModelOption('__custom__')"
+                  >
+                    <motion.span
+                      v-if="!isPresetModel || showCustomModelInput"
+                      layout-id="voice-select-pill-model"
+                      :transition="SPRING_SNAPPY"
+                      class="voice-select-option-active-bg"
+                      aria-hidden="true"
+                    />
+                    <span class="voice-select-option-text">{{ t('ai.voice.custom_model_option') }}</span>
+                  </button>
+                </LayoutGroup>
+              </LiquidMorphPopover>
+            </div>
           </div>
 
           <div v-if="showCustomModelInput || !isPresetModel" class="voice-custom-model-row">
@@ -312,37 +479,122 @@ const miniSnippet = computed(() => {
 
           <div class="voice-setting-row">
             <label for="voice-speaker-select">{{ t('ai.voice.voice_label') }}</label>
-            <select
-              id="voice-speaker-select"
-              name="voiceSpeaker"
-              :value="selectedVoice"
-              @change="onVoiceSelectChange"
-            >
-              <option v-for="v in voiceOptions" :key="v.id" :value="v.id">
-                {{ isZh ? v.labelZh : v.labelEn }}
-              </option>
-            </select>
+            <div class="voice-select-anchor" :class="{ 'is-open': openSelect === 'voice' }">
+              <button
+                id="voice-speaker-select"
+                ref="voiceTriggerRef"
+                type="button"
+                class="voice-select-trigger"
+                :class="{ open: openSelect === 'voice' }"
+                data-select-name="voiceSpeaker"
+                aria-haspopup="listbox"
+                :aria-expanded="openSelect === 'voice' ? 'true' : 'false'"
+                @click.stop="toggleSelect('voice')"
+                @keydown.esc.prevent="closeOpenSelect(true)"
+              >
+                <span class="voice-select-label">{{ selectedVoiceLabel }}</span>
+                <span
+                  class="material-icons voice-select-chevron"
+                  :class="{ rotated: openSelect === 'voice' }"
+                  aria-hidden="true"
+                >expand_more</span>
+              </button>
+
+              <LiquidMorphPopover
+                :open="openSelect === 'voice'"
+                anchor="top-left"
+                :trigger="voiceTriggerRef"
+                class="voice-select-popover"
+                role="listbox"
+                @keydown.esc.prevent="closeOpenSelect(true)"
+              >
+                <LayoutGroup id="voice-select-voice">
+                  <button
+                    v-for="v in voiceOptions"
+                    :key="v.id"
+                    type="button"
+                    role="option"
+                    class="voice-select-option"
+                    :class="{ active: v.id === selectedVoice }"
+                    :aria-selected="v.id === selectedVoice ? 'true' : 'false'"
+                    :data-value="v.id"
+                    @click="selectVoiceOption(v.id)"
+                  >
+                    <motion.span
+                      v-if="v.id === selectedVoice"
+                      layout-id="voice-select-pill-voice"
+                      :transition="SPRING_SNAPPY"
+                      class="voice-select-option-active-bg"
+                      aria-hidden="true"
+                    />
+                    <span class="voice-select-option-text">{{ isZh ? v.labelZh : v.labelEn }}</span>
+                  </button>
+                </LayoutGroup>
+              </LiquidMorphPopover>
+            </div>
           </div>
 
           <div v-if="supportsThinkingLevel" class="voice-setting-field">
             <div class="voice-setting-row">
               <label for="voice-thinking-select">{{ t('ai.voice.thinking_level_label') }}</label>
-              <select
-                id="voice-thinking-select"
-                name="geminiThinkingLevel"
-                :value="effectiveThinkingLevel"
-                aria-describedby="voice-thinking-hint"
-                @change="onThinkingLevelChange"
-              >
-                <option
-                  v-for="opt in GEMINI_LIVE_THINKING_LEVELS"
-                  :key="opt.id"
-                  :value="opt.id"
-                  :disabled="opt.id === 'minimal' && isLegacyExtendedThinkingModel"
+              <div class="voice-select-anchor" :class="{ 'is-open': openSelect === 'thinking' }">
+                <button
+                  id="voice-thinking-select"
+                  ref="thinkingTriggerRef"
+                  type="button"
+                  class="voice-select-trigger"
+                  :class="{ open: openSelect === 'thinking' }"
+                  data-select-name="geminiThinkingLevel"
+                  aria-haspopup="listbox"
+                  :aria-expanded="openSelect === 'thinking' ? 'true' : 'false'"
+                  aria-describedby="voice-thinking-hint"
+                  @click.stop="toggleSelect('thinking')"
+                  @keydown.esc.prevent="closeOpenSelect(true)"
                 >
-                  {{ isZh ? opt.labelZh : opt.labelEn }}
-                </option>
-              </select>
+                  <span class="voice-select-label">{{ selectedThinkingLabel }}</span>
+                  <span
+                    class="material-icons voice-select-chevron"
+                    :class="{ rotated: openSelect === 'thinking' }"
+                    aria-hidden="true"
+                  >expand_more</span>
+                </button>
+
+                <LiquidMorphPopover
+                  :open="openSelect === 'thinking'"
+                  anchor="top-left"
+                  :trigger="thinkingTriggerRef"
+                  class="voice-select-popover"
+                  role="listbox"
+                  @keydown.esc.prevent="closeOpenSelect(true)"
+                >
+                  <LayoutGroup id="voice-select-thinking">
+                    <button
+                      v-for="opt in GEMINI_LIVE_THINKING_LEVELS"
+                      :key="opt.id"
+                      type="button"
+                      role="option"
+                      class="voice-select-option"
+                      :class="{
+                        active: opt.id === effectiveThinkingLevel,
+                        disabled: opt.id === 'minimal' && isNoMinimalThinkingModel
+                      }"
+                      :aria-selected="opt.id === effectiveThinkingLevel ? 'true' : 'false'"
+                      :data-value="opt.id"
+                      :disabled="opt.id === 'minimal' && isNoMinimalThinkingModel"
+                      @click="selectThinkingOption(opt.id)"
+                    >
+                      <motion.span
+                        v-if="opt.id === effectiveThinkingLevel"
+                        layout-id="voice-select-pill-thinking"
+                        :transition="SPRING_SNAPPY"
+                        class="voice-select-option-active-bg"
+                        aria-hidden="true"
+                      />
+                      <span class="voice-select-option-text">{{ isZh ? opt.labelZh : opt.labelEn }}</span>
+                    </button>
+                  </LayoutGroup>
+                </LiquidMorphPopover>
+              </div>
             </div>
             <p id="voice-thinking-hint" class="voice-setting-hint">
               {{ t('ai.voice.thinking_level_hint') }}
@@ -353,25 +605,102 @@ const miniSnippet = computed(() => {
         <template v-else>
           <div class="voice-setting-row">
             <label for="voice-stt-select">{{ t('ai.voice.stt_source_label') }}</label>
-            <select
-              id="voice-stt-select"
-              :value="sttHelperProfileId"
-              @change="emit('update:sttHelperProfileId', ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">
-                {{
-                  activeSttProfile
-                    ? t('ai.voice.stt_auto_profile', { name: activeSttProfile.name })
-                    : t('ai.voice.stt_auto_browser')
-                }}
-              </option>
-              <option v-for="h in sttHelpers" :key="h.id" :value="h.id">
-                {{ h.name }} ({{ h.protocol }})
-              </option>
-              <option v-if="canUseBrowserSpeechRec" value="browser">
-                {{ t('ai.voice.stt_browser_webspeech') }}
-              </option>
-            </select>
+            <div class="voice-select-anchor" :class="{ 'is-open': openSelect === 'stt' }">
+              <button
+                id="voice-stt-select"
+                ref="sttTriggerRef"
+                type="button"
+                class="voice-select-trigger"
+                :class="{ open: openSelect === 'stt' }"
+                data-select-name="voiceSttSource"
+                aria-haspopup="listbox"
+                :aria-expanded="openSelect === 'stt' ? 'true' : 'false'"
+                @click.stop="toggleSelect('stt')"
+                @keydown.esc.prevent="closeOpenSelect(true)"
+              >
+                <span class="voice-select-label">{{ selectedSttLabel }}</span>
+                <span
+                  class="material-icons voice-select-chevron"
+                  :class="{ rotated: openSelect === 'stt' }"
+                  aria-hidden="true"
+                >expand_more</span>
+              </button>
+
+              <LiquidMorphPopover
+                :open="openSelect === 'stt'"
+                anchor="top-left"
+                :trigger="sttTriggerRef"
+                class="voice-select-popover"
+                role="listbox"
+                @keydown.esc.prevent="closeOpenSelect(true)"
+              >
+                <LayoutGroup id="voice-select-stt">
+                  <button
+                    type="button"
+                    role="option"
+                    class="voice-select-option"
+                    :class="{ active: sttHelperProfileId === '' }"
+                    :aria-selected="sttHelperProfileId === '' ? 'true' : 'false'"
+                    data-value=""
+                    @click="selectSttOption('')"
+                  >
+                    <motion.span
+                      v-if="sttHelperProfileId === ''"
+                      layout-id="voice-select-pill-stt"
+                      :transition="SPRING_SNAPPY"
+                      class="voice-select-option-active-bg"
+                      aria-hidden="true"
+                    />
+                    <span class="voice-select-option-text">
+                      {{
+                        activeSttProfile
+                          ? t('ai.voice.stt_auto_profile', { name: activeSttProfile.name })
+                          : t('ai.voice.stt_auto_browser')
+                      }}
+                    </span>
+                  </button>
+                  <button
+                    v-for="h in sttHelpers"
+                    :key="h.id"
+                    type="button"
+                    role="option"
+                    class="voice-select-option"
+                    :class="{ active: sttHelperProfileId === h.id }"
+                    :aria-selected="sttHelperProfileId === h.id ? 'true' : 'false'"
+                    :data-value="h.id"
+                    @click="selectSttOption(h.id)"
+                  >
+                    <motion.span
+                      v-if="sttHelperProfileId === h.id"
+                      layout-id="voice-select-pill-stt"
+                      :transition="SPRING_SNAPPY"
+                      class="voice-select-option-active-bg"
+                      aria-hidden="true"
+                    />
+                    <span class="voice-select-option-text">{{ h.name }} ({{ h.protocol }})</span>
+                  </button>
+                  <button
+                    v-if="canUseBrowserSpeechRec"
+                    type="button"
+                    role="option"
+                    class="voice-select-option"
+                    :class="{ active: sttHelperProfileId === 'browser' }"
+                    :aria-selected="sttHelperProfileId === 'browser' ? 'true' : 'false'"
+                    data-value="browser"
+                    @click="selectSttOption('browser')"
+                  >
+                    <motion.span
+                      v-if="sttHelperProfileId === 'browser'"
+                      layout-id="voice-select-pill-stt"
+                      :transition="SPRING_SNAPPY"
+                      class="voice-select-option-active-bg"
+                      aria-hidden="true"
+                    />
+                    <span class="voice-select-option-text">{{ t('ai.voice.stt_browser_webspeech') }}</span>
+                  </button>
+                </LayoutGroup>
+              </LiquidMorphPopover>
+            </div>
           </div>
 
           <label class="voice-setting-toggle">
@@ -395,28 +724,45 @@ const miniSnippet = computed(() => {
           />
           <span>{{ t('ai.voice.force_openai_realtime') }}</span>
         </label>
-      </div>
+        </div>
+      </MotionCollapse>
 
-      <div v-if="goAwayWarning" class="voice-banner-warn" role="status">
-        <span class="material-icons" aria-hidden="true">schedule</span>
-        <span class="warn-msg-text">{{ goAwayWarning }}</span>
-        <button
-          v-if="canResumeSession"
-          type="button"
-          class="btn-resume-inline"
-          @click="emit('resume')"
+      <MotionPresence>
+        <motion.div
+          v-if="goAwayWarning"
+          key="voice-banner-warn"
+          class="voice-banner-warn"
+          role="status"
+          v-bind="INLINE_REVEAL"
         >
-          {{ t('ai.voice.resume_now') }}
-        </button>
-      </div>
+          <span class="material-icons" aria-hidden="true">schedule</span>
+          <span class="warn-msg-text">{{ goAwayWarning }}</span>
+          <button
+            v-if="canResumeSession"
+            type="button"
+            class="btn-resume-inline"
+            @click="emit('resume')"
+          >
+            {{ t('ai.voice.resume_now') }}
+          </button>
+        </motion.div>
+      </MotionPresence>
 
-      <div v-if="errorMessage" class="voice-banner-error" role="alert">
-        <span class="material-icons" aria-hidden="true">error_outline</span>
-        <span class="err-msg-text">{{ errorMessage }}</span>
-        <button type="button" class="btn-retry-inline" @click="emit('retry')">
-          {{ t('ai.voice.retry') }}
-        </button>
-      </div>
+      <MotionPresence>
+        <motion.div
+          v-if="errorMessage"
+          key="voice-banner-error"
+          class="voice-banner-error"
+          role="alert"
+          v-bind="INLINE_REVEAL"
+        >
+          <span class="material-icons" aria-hidden="true">error_outline</span>
+          <span class="err-msg-text">{{ errorMessage }}</span>
+          <button type="button" class="btn-retry-inline" @click="emit('retry')">
+            {{ t('ai.voice.retry') }}
+          </button>
+        </motion.div>
+      </MotionPresence>
 
       <!-- Centerpiece Reactive Voice Orb -->
       <div class="voice-stage-center">
@@ -448,9 +794,11 @@ const miniSnippet = computed(() => {
         <div class="voice-sub-hint">
           <template v-if="isNativeLive">
             {{
-              inputMode === 'vad'
-                ? t('ai.voice.hint_vad')
-                : t('ai.voice.hint_ptt')
+              isFullDuplex
+                ? t('ai.voice.hint_duplex')
+                : inputMode === 'vad'
+                  ? t('ai.voice.hint_vad')
+                  : t('ai.voice.hint_ptt')
             }}
           </template>
           <template v-else>
@@ -464,34 +812,51 @@ const miniSnippet = computed(() => {
 
         <!-- Live Subtitle / Caption Stream -->
         <div class="voice-captions-box">
-          <div v-if="liveUserTranscript || liveAssistantTranscript" class="caption-turn">
-            <div v-if="liveUserTranscript" class="caption-line is-user">
-              <span class="cap-tag">{{ t('ai.role_you') }}</span>
-              <span>{{ liveUserTranscript }}</span>
-            </div>
-            <div v-if="liveAssistantTranscript" class="caption-line is-ai">
-              <span class="cap-tag">{{ t('ai.role_copilot') }}</span>
-              <span>{{ liveAssistantTranscript }}</span>
-            </div>
-          </div>
-          <div v-else-if="lastCompletedTurn" class="caption-turn is-past">
-            <div v-if="lastCompletedTurn.user" class="caption-line is-user">
-              <span class="cap-tag">{{ t('ai.role_you') }}</span>
-              <span>{{ lastCompletedTurn.user }}</span>
-            </div>
-            <div v-if="lastCompletedTurn.assistant" class="caption-line is-ai">
-              <span class="cap-tag">{{ t('ai.role_copilot') }}</span>
-              <span>{{ lastCompletedTurn.assistant }}</span>
-            </div>
-          </div>
-          <div v-else class="caption-placeholder">
-            {{ t('ai.voice.caption_placeholder') }}
-          </div>
+          <MotionPresence mode="popLayout">
+            <motion.div
+              v-if="liveUserTranscript || liveAssistantTranscript"
+              key="caption-live"
+              class="caption-turn"
+              v-bind="BLUR_CROSSFADE"
+            >
+              <div v-if="liveUserTranscript" class="caption-line is-user">
+                <span class="cap-tag">{{ t('ai.role_you') }}</span>
+                <span>{{ liveUserTranscript }}</span>
+              </div>
+              <div v-if="liveAssistantTranscript" class="caption-line is-ai">
+                <span class="cap-tag">{{ t('ai.role_copilot') }}</span>
+                <span>{{ liveAssistantTranscript }}</span>
+              </div>
+            </motion.div>
+            <motion.div
+              v-else-if="lastCompletedTurn"
+              key="caption-past"
+              class="caption-turn is-past"
+              v-bind="BLUR_CROSSFADE"
+            >
+              <div v-if="lastCompletedTurn.user" class="caption-line is-user">
+                <span class="cap-tag">{{ t('ai.role_you') }}</span>
+                <span>{{ lastCompletedTurn.user }}</span>
+              </div>
+              <div v-if="lastCompletedTurn.assistant" class="caption-line is-ai">
+                <span class="cap-tag">{{ t('ai.role_copilot') }}</span>
+                <span>{{ lastCompletedTurn.assistant }}</span>
+              </div>
+            </motion.div>
+            <motion.div
+              v-else
+              key="caption-placeholder"
+              class="caption-placeholder"
+              v-bind="BLUR_CROSSFADE"
+            >
+              {{ t('ai.voice.caption_placeholder') }}
+            </motion.div>
+          </MotionPresence>
         </div>
       </div>
 
-      <!-- Mid-call silent text input -->
-      <form class="voice-text-inject" @submit.prevent="submitQuickText">
+      <!-- Mid-call silent text input (hidden on full-duplex models that prohibit mid-session text turns) -->
+      <form v-if="supportsMidCallText" class="voice-text-inject" @submit.prevent="submitQuickText">
         <input
           v-model="quickText"
           type="text"
@@ -512,30 +877,46 @@ const miniSnippet = computed(() => {
 
       <!-- Bottom Call Controls -->
       <footer class="voice-controls-footer">
-        <div v-if="isNativeLive" class="voice-mode-pills" role="group" :aria-label="t('ai.voice.input_mode_label')">
-          <button
-            type="button"
-            class="mode-pill"
-            :class="{ active: inputMode === 'vad' }"
-            :aria-pressed="inputMode === 'vad'"
-            @click="emit('update:inputMode', 'vad')"
-          >
-            {{ t('ai.voice.mode_vad') }}
-          </button>
-          <button
-            type="button"
-            class="mode-pill"
-            :class="{ active: inputMode === 'ptt' }"
-            :aria-pressed="inputMode === 'ptt'"
-            @click="emit('update:inputMode', 'ptt')"
-          >
-            {{ t('ai.voice.mode_ptt') }}
-          </button>
-        </div>
+        <LayoutGroup id="ai-voice-mode">
+          <div v-if="isNativeLive && !isFullDuplex" class="voice-mode-pills" role="group" :aria-label="t('ai.voice.input_mode_label')">
+            <button
+              type="button"
+              class="mode-pill"
+              :class="{ active: inputMode === 'vad' }"
+              :aria-pressed="inputMode === 'vad'"
+              @click="emit('update:inputMode', 'vad')"
+            >
+              <motion.span
+                v-if="inputMode === 'vad'"
+                layout-id="ai-voice-mode-pill"
+                :transition="SPRING_SNAPPY"
+                class="mode-pill-active-bg"
+                aria-hidden="true"
+              />
+              <span class="mode-pill-label">{{ t('ai.voice.mode_vad') }}</span>
+            </button>
+            <button
+              type="button"
+              class="mode-pill"
+              :class="{ active: inputMode === 'ptt' }"
+              :aria-pressed="inputMode === 'ptt'"
+              @click="emit('update:inputMode', 'ptt')"
+            >
+              <motion.span
+                v-if="inputMode === 'ptt'"
+                layout-id="ai-voice-mode-pill"
+                :transition="SPRING_SNAPPY"
+                class="mode-pill-active-bg"
+                aria-hidden="true"
+              />
+              <span class="mode-pill-label">{{ t('ai.voice.mode_ptt') }}</span>
+            </button>
+          </div>
+        </LayoutGroup>
 
         <div class="voice-action-dock">
           <button
-            v-if="isNativeLive && inputMode === 'vad'"
+            v-if="isNativeLive && (isFullDuplex || inputMode === 'vad')"
             type="button"
             class="voice-ctrl-btn"
             :class="{ muted: isMuted }"
@@ -584,16 +965,21 @@ const miniSnippet = computed(() => {
           </button>
         </div>
       </footer>
-    </section>
-  </Transition>
+    </motion.section>
+  </MotionPresence>
 
   <!-- Minimized Floating Bar docked above Composer -->
-  <Transition name="voice-mini-slide">
-    <div
+  <MotionPresence>
+    <motion.div
       v-if="isActive && isMinimized"
+      key="voice-mini-bar"
       class="voice-mini-bar"
       role="region"
       :aria-label="t('ai.voice.mini_bar_label')"
+      :initial="{ y: '100%', opacity: 0 }"
+      :animate="{ y: 0, opacity: 1 }"
+      :exit="{ y: '100%', opacity: 0 }"
+      :transition="SPRING_CRISP"
     >
       <div class="mini-left" @click="emit('update:isMinimized', false)">
         <span class="mini-status-dot" :class="`state-${status}`" aria-hidden="true"></span>
@@ -605,7 +991,7 @@ const miniSnippet = computed(() => {
 
       <div class="mini-actions">
         <button
-          v-if="isNativeLive && inputMode === 'vad'"
+          v-if="isNativeLive && (isFullDuplex || inputMode === 'vad')"
           type="button"
           class="mini-btn"
           :class="{ muted: isMuted }"
@@ -659,8 +1045,8 @@ const miniSnippet = computed(() => {
           <span class="material-icons" aria-hidden="true">call_end</span>
         </button>
       </div>
-    </div>
-  </Transition>
+    </motion.div>
+  </MotionPresence>
 </template>
 
 <style scoped src="./AiVoiceCallOverlay.css"></style>

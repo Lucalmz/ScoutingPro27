@@ -12,6 +12,7 @@ import { usePitScoutStore } from '@/stores/pitScout'
 import { useAiStore } from '@/stores/ai'
 import { PLAYOFF_PACKAGE_FORMAT, PLAYOFF_PACKAGE_VERSION, usePlayoffStore } from '@/stores/playoff'
 import PlayoffSimulatorView from '@/components/playoff/PlayoffSimulatorView.vue'
+import { installLiquidOriginTracker, resetLiquidOriginTracker } from '@/utils/liquidOrigin'
 import type { OfficialMatch } from '@/types'
 
 const mockPush = vi.fn()
@@ -77,7 +78,15 @@ function makeOfficialPlayoffMatch(params: {
 
 async function waitForUiAndSim(): Promise<void> {
   await flushPromises()
+  const store = usePlayoffStore()
+  const deadline = Date.now() + 600
   await new Promise((r) => setTimeout(r, 100))
+  await flushPromises()
+  while (store.isSimulating && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 25))
+    await flushPromises()
+  }
+  await new Promise((r) => setTimeout(r, 30))
   await flushPromises()
 }
 
@@ -780,5 +789,408 @@ describe('PlayoffSimulatorView & Playoff Workbench Components', () => {
     await wrapper.find('[data-testid="bracket-highlight-1"]').trigger('click')
     await waitForUiAndSim()
     expect(wrapper.findAll('.po-bracket-connector.is-muted').length).toBe(0)
+  })
+
+  it('retires po-seg-active-bg across all sub-tabs while keeping po-seg-indicator active (§2.5 & §6.1)', async () => {
+    seedEventAndTeams()
+    const wrapper = track(
+      mount(PlayoffSimulatorView, {
+        props: { eventId: 'evt-po-1' },
+        global: { plugins: [i18n] }
+      })
+    )
+    await flushPromises()
+
+    // Positive precondition: sub-tab list, active tab, and indicator are mounted
+    const tablist = wrapper.find('[role="tablist"]')
+    expect(tablist.exists()).toBe(true)
+    const tabKeys = ['bracket', 'matrix', 'schedule', 'path'] as const
+    for (const key of tabKeys) {
+      expect(wrapper.find(`[data-testid="playoff-view-tab-${key}"]`).exists()).toBe(true)
+    }
+
+    const initialTab = wrapper.find('[data-testid="playoff-view-tab-bracket"]')
+    expect(initialTab.attributes('aria-selected')).toBe('true')
+    expect(initialTab.classes()).toContain('active')
+    expect(initialTab.find('.po-seg-indicator').exists()).toBe(true)
+
+    // Negative assertion: retired active-bg pill must not exist anywhere
+    expect(wrapper.findAll('.po-seg-active-bg')).toHaveLength(0)
+
+    // Switch through remaining sub-tabs and verify indicator moves without any active-bg pill
+    for (const key of ['matrix', 'schedule', 'path'] as const) {
+      await wrapper.find(`[data-testid="playoff-view-tab-${key}"]`).trigger('click')
+      await flushPromises()
+
+      const activeTab = wrapper.find(`[data-testid="playoff-view-tab-${key}"]`)
+      expect(activeTab.attributes('aria-selected')).toBe('true')
+      expect(activeTab.find('.po-seg-indicator').exists()).toBe(true)
+      expect(wrapper.findAll('.po-seg-indicator')).toHaveLength(1)
+      expect(wrapper.findAll('.po-seg-active-bg')).toHaveLength(0)
+    }
+  })
+
+  it('blooms Match Inspector & Import native dialogs from click origin and cleans up on exit (§4.1)', async () => {
+    seedEventAndTeams()
+    const playoffStore = usePlayoffStore()
+    playoffStore.loadEventState('evt-po-1')
+    enterFourAlliances(playoffStore)
+
+    const origAnimateDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origGetRectDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect')
+    const origMatchMedia = window.matchMedia
+    const animateCalls: Array<{ el: HTMLElement; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+
+    try {
+      installLiquidOriginTracker()
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+
+      Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+        configurable: true,
+        writable: true,
+        value: function (this: HTMLElement): DOMRect {
+          if (this.classList?.contains('po-dialog-inner')) {
+            return {
+              x: 100,
+              y: 80,
+              left: 100,
+              top: 80,
+              width: 560,
+              height: 420,
+              right: 660,
+              bottom: 500,
+              toJSON: () => ({})
+            } as DOMRect
+          }
+          return {
+            x: 0,
+            y: 0,
+            left: 0,
+            top: 0,
+            width: 120,
+            height: 40,
+            right: 120,
+            bottom: 40,
+            toJSON: () => ({})
+          } as DOMRect
+        }
+      })
+
+      Object.defineProperty(HTMLElement.prototype, 'animate', {
+        configurable: true,
+        writable: true,
+        value: function (
+          this: HTMLElement,
+          keyframes: Keyframe[],
+          options: KeyframeAnimationOptions
+        ): Animation {
+          animateCalls.push({ el: this, keyframes, options })
+          return { cancel: vi.fn() } as unknown as Animation
+        }
+      })
+
+      const wrapper = track(
+        mount(PlayoffSimulatorView, {
+          props: { eventId: 'evt-po-1' },
+          global: { plugins: [i18n] }
+        })
+      )
+      await waitForUiAndSim()
+      animateCalls.length = 0
+
+      // Simulate click pointer origin and open Match Inspector Modal
+      const EvtCtor = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent
+      document.dispatchEvent(new EvtCtor('pointerdown', { bubbles: true, clientX: 180, clientY: 140 }))
+      await wrapper.find('[data-testid="inspect-match-M1"]').trigger('click')
+      await flushPromises()
+
+      const inspectorDialog = wrapper.find('[data-testid="playoff-match-inspector-modal"]')
+      expect(inspectorDialog.exists()).toBe(true)
+      expect(inspectorDialog.element.tagName).toBe('DIALOG')
+      expect(inspectorDialog.element.hasAttribute('open')).toBe(true)
+
+      const inspectorInner = inspectorDialog.find('.po-dialog-inner')
+      expect(inspectorInner.exists()).toBe(true)
+
+      const cardBloom = animateCalls.find((c) => c.el === inspectorInner.element)
+      expect(cardBloom).toBeDefined()
+      expect(cardBloom!.options.duration).toBe(700)
+      expect((inspectorInner.element as HTMLElement).style.transformOrigin).toBe('80px 60px')
+      expect(String(cardBloom!.keyframes[0]?.transform)).toContain('scale(0.88)')
+
+      const bloomItemCalls = animateCalls.filter((c) => c.el.hasAttribute('data-bloom-item'))
+      expect(bloomItemCalls.length).toBeGreaterThanOrEqual(4)
+      expect(bloomItemCalls[0]!.options.duration).toBe(400)
+      expect(bloomItemCalls[0]!.options.delay).toBe(140)
+      expect(bloomItemCalls[1]!.options.delay).toBe(195)
+
+      // Close inspector modal -> native <dialog> closes immediately and inner cleans up after transitionend
+      await wrapper.find('[data-testid="inspector-close-btn"]').trigger('click')
+      await flushPromises()
+      expect(inspectorDialog.element.hasAttribute('open')).toBe(false)
+
+      const transEnd = new Event('transitionend')
+      Object.defineProperty(transEnd, 'propertyName', { value: 'opacity' })
+      inspectorDialog.element.dispatchEvent(transEnd)
+      await flushPromises()
+      expect(inspectorDialog.find('.po-dialog-inner').exists()).toBe(false)
+
+      // Open Import modal -> native <dialog> opens with v-liquid-bloom="'large'"
+      animateCalls.length = 0
+      const inputEl = wrapper.find('[data-testid="playoff-import-file-input"]').element as HTMLInputElement
+      Object.defineProperty(inputEl, 'files', {
+        configurable: true,
+        value: [{ name: 'test.playoff.json', type: 'application/json', text: async () => '{ bad' }]
+      })
+      await wrapper.find('[data-testid="playoff-import-file-input"]').trigger('change')
+      await flushPromises()
+
+      const importDialog = wrapper.find('[data-testid="playoff-import-modal"]')
+      expect(importDialog.element.tagName).toBe('DIALOG')
+      expect(importDialog.element.hasAttribute('open')).toBe(true)
+      const importInner = importDialog.find('.po-dialog-inner')
+      expect(importInner.exists()).toBe(true)
+      const importBloom = animateCalls.find((c) => c.el === importInner.element)
+      expect(importBloom).toBeDefined()
+      expect(importBloom!.options.duration).toBe(700)
+    } finally {
+      resetLiquidOriginTracker()
+      if (origAnimateDesc) {
+        Object.defineProperty(HTMLElement.prototype, 'animate', origAnimateDesc)
+      } else {
+        delete (HTMLElement.prototype as { animate?: unknown }).animate
+      }
+      if (origGetRectDesc) {
+        Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', origGetRectDesc)
+      } else {
+        delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
+      }
+      window.matchMedia = origMatchMedia
+    }
+  })
+
+  it('animates bracket columns, matrix diagonal vs crossfade, schedule/path staggers, ATE transform bar, and respects reduced motion (§5.2 & Polish #5)', async () => {
+    seedEventAndTeams()
+    const playoffStore = usePlayoffStore()
+    playoffStore.loadEventState('evt-po-1')
+    enterFourAlliances(playoffStore)
+
+    const origAnimateDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origSvgAnimateDesc = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'animate')
+    const origGetRectDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect')
+    const origMatchMedia = window.matchMedia
+    const animateCalls: Array<{ el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+
+    try {
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+
+      Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+        configurable: true,
+        writable: true,
+        value: function (this: HTMLElement): DOMRect {
+          if (this.classList?.contains('po-bracket-canvas')) {
+            return {
+              left: 0,
+              top: 0,
+              right: 900,
+              bottom: 500,
+              width: 900,
+              height: 500,
+              x: 0,
+              y: 0,
+              toJSON: () => ({})
+            } as DOMRect
+          }
+          if (this.classList?.contains('po-match-card')) {
+            const idx = Array.from(this.parentElement?.children ?? []).indexOf(this)
+            const left = Math.max(0, idx) * 180 + 20
+            const top = (Math.max(0, idx) % 2) * 140 + 20
+            return {
+              left,
+              top,
+              right: left + 160,
+              bottom: top + 90,
+              width: 160,
+              height: 90,
+              x: left,
+              y: top,
+              toJSON: () => ({})
+            } as DOMRect
+          }
+          return {
+            left: 0,
+            top: 0,
+            right: 200,
+            bottom: 80,
+            width: 200,
+            height: 80,
+            x: 0,
+            y: 0,
+            toJSON: () => ({})
+          } as DOMRect
+        }
+      })
+
+      const mockAnimate = function (
+        this: Element,
+        keyframes: Keyframe[],
+        options: KeyframeAnimationOptions
+      ): Animation {
+        animateCalls.push({ el: this, keyframes, options })
+        return { cancel: vi.fn() } as unknown as Animation
+      }
+
+      Object.defineProperty(HTMLElement.prototype, 'animate', {
+        configurable: true,
+        writable: true,
+        value: mockAnimate
+      })
+      Object.defineProperty(SVGElement.prototype, 'animate', {
+        configurable: true,
+        writable: true,
+        value: mockAnimate
+      })
+
+      const wrapper = track(
+        mount(PlayoffSimulatorView, {
+          props: { eventId: 'evt-po-1' },
+          global: { plugins: [i18n] }
+        })
+      )
+      await waitForUiAndSim()
+
+      // 1. PlayoffAllianceEditor ATE bar uses compositor transform scaleX (no width style)
+      const ateAuto = wrapper.find('.po-ate-auto')
+      expect(ateAuto.exists()).toBe(true)
+      expect(ateAuto.attributes('style')).toContain('scaleX(')
+      expect(ateAuto.attributes('style')).not.toContain('width:')
+
+      // 2. Bracket round columns reveal sequentially via pure compositor transform + opacity with 70ms stagger
+      const colCalls = animateCalls.filter(
+        (c) => c.el.classList.contains('po-round-col') || c.el.classList.contains('po-finals-col')
+      )
+      expect(colCalls.length).toBeGreaterThanOrEqual(3)
+      expect(Number(colCalls[0]!.options.duration)).toBeGreaterThanOrEqual(200)
+      expect(colCalls[0]!.keyframes[0]?.transform).toBe('translate3d(-18px, 0, 0) scaleX(0.97)')
+      expect(colCalls[0]!.keyframes[1]?.transform).toBe('translate3d(0px, 0, 0) scaleX(1)')
+      const delays = colCalls.map((c) => Number(c.options.delay ?? 0))
+      expect(delays).toContain(0)
+      expect(delays).toContain(70)
+
+      // 2b. Re-simulating / overriding winner path connectors reveals smoothly via transform + opacity
+      animateCalls.length = 0
+      await wrapper.find('[data-testid="match-blue-row-M1"]').trigger('click')
+      await waitForUiAndSim()
+      const connectorCalls = animateCalls.filter((c) =>
+        c.el.classList.contains('po-bracket-svg-winners')
+      )
+      expect(connectorCalls.length).toBeGreaterThanOrEqual(1)
+      expect(Number(connectorCalls[0]!.options.duration)).toBeGreaterThanOrEqual(200)
+      expect(connectorCalls[0]!.keyframes[0]?.transform).toBe('translate3d(-12px, 0, 0)')
+      expect(connectorCalls[0]!.keyframes[1]?.transform).toBe('translate3d(0px, 0, 0)')
+
+      // 3. Matrix view: first render lightweight row-level stagger (<= 10 rows instead of 80 cells), then crossfade on recalculation
+      animateCalls.length = 0
+      await wrapper.find('[data-testid="playoff-view-tab-matrix"]').trigger('click')
+      await flushPromises()
+
+      const rowCalls = animateCalls.filter(
+        (c) => c.el.tagName === 'TR' && c.el.closest('.po-matrix-table tbody')
+      )
+      expect(rowCalls.length).toBeGreaterThanOrEqual(4)
+      expect(Number(rowCalls[0]!.options.duration)).toBeGreaterThanOrEqual(240)
+      expect(rowCalls[0]!.keyframes[0]).toMatchObject({ opacity: 0, transform: 'translate3d(0, 8px, 0) scale(0.985)' })
+      expect(rowCalls[1]!.options.delay).toBe(45)
+
+      animateCalls.length = 0
+      playoffStore.setMatchOverride('M1', 'red')
+      await waitForUiAndSim()
+
+      const recalcCrossfade = animateCalls.find((c) => c.el.classList.contains('po-table-region'))
+      expect(recalcCrossfade).toBeDefined()
+      expect(Number(recalcCrossfade!.options.duration)).toBeGreaterThanOrEqual(240)
+      const recalcCellStagger = animateCalls.filter(
+        (c) => (c.el.tagName === 'TD' || c.el.tagName === 'TH') && c.el.closest('.po-matrix-table')
+      )
+      expect(recalcCellStagger).toHaveLength(0)
+
+      // 4. Schedule view: initial mount stagger (40ms capped, >=240ms)
+      animateCalls.length = 0
+      await wrapper.find('[data-testid="playoff-view-tab-schedule"]').trigger('click')
+      await flushPromises()
+      const scheduleCalls = animateCalls.filter((c) => c.el.classList.contains('po-schedule-card'))
+      expect(scheduleCalls.length).toBeGreaterThanOrEqual(4)
+      expect(Number(scheduleCalls[0]!.options.duration)).toBeGreaterThanOrEqual(240)
+      expect(scheduleCalls[0]!.options.delay).toBe(0)
+      expect(scheduleCalls[1]!.options.delay).toBe(40)
+
+      // 5. Path view: initial mount stagger (40ms, >=240ms)
+      animateCalls.length = 0
+      await wrapper.find('[data-testid="playoff-view-tab-path"]').trigger('click')
+      await flushPromises()
+      const pathCalls = animateCalls.filter((c) => c.el.hasAttribute('data-path-stagger'))
+      expect(pathCalls.length).toBeGreaterThanOrEqual(3)
+      expect(Number(pathCalls[0]!.options.duration)).toBeGreaterThanOrEqual(240)
+      expect(pathCalls[1]!.options.delay).toBe(40)
+
+      // 6. Reduced motion skips JS/WAAPI staggers cleanly
+      playoffStore.setViewMode('bracket')
+      await flushPromises()
+      animateCalls.length = 0
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+      const reducedWrapper = track(
+        mount(PlayoffSimulatorView, {
+          props: { eventId: 'evt-po-1' },
+          global: { plugins: [i18n] }
+        })
+      )
+      await waitForUiAndSim()
+      expect(reducedWrapper.find('[data-testid="playoff-bracket-tree"]').exists()).toBe(true)
+      expect(animateCalls).toHaveLength(0)
+    } finally {
+      if (origAnimateDesc) {
+        Object.defineProperty(HTMLElement.prototype, 'animate', origAnimateDesc)
+      } else {
+        delete (HTMLElement.prototype as { animate?: unknown }).animate
+      }
+      if (origSvgAnimateDesc) {
+        Object.defineProperty(SVGElement.prototype, 'animate', origSvgAnimateDesc)
+      } else {
+        delete (SVGElement.prototype as { animate?: unknown }).animate
+      }
+      if (origGetRectDesc) {
+        Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', origGetRectDesc)
+      } else {
+        delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
+      }
+      window.matchMedia = origMatchMedia
+    }
   })
 })

@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_ENABLE_E2E_BRIDGE?: string
+  readonly VITE_DISABLE_HOST_DEV_LOG?: string
 }
 
 interface ImportMeta {

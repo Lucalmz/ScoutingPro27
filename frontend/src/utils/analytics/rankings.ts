@@ -171,6 +171,8 @@ export function calculateScoutReliability(
 ): Record<string, 'low' | 'high'> {
   const matchAlliances: Record<string, { officialTotal: number; scouts: { scoutId: string; score: number }[] }> = {}
 
+  // 为什么只在统计读取阶段临时按最新 updatedAt 去重，而不修改源记录数组：
+  // 同场同队多人记录须完整保留并标红等待人工修改/删除（见 records.ts），此处仅防未消解前被重复计入偏差。
   const uniqueRecords = new Map<string, ScoutingRecord>()
   for (const record of records) {
     if (record.isDeleted) continue
@@ -259,6 +261,7 @@ export function calculateRankings(
   scoutReliability: Record<string, 'low' | 'high'>,
   advancementMap?: Map<number, AdvancementDetail>
 ): RankingRow[] {
+  // 同上：榜单聚合前仅做只读临时去重，保证源记录并存等待人工对账消解。
   const uniqueRecords = new Map<string, ScoutingRecord>()
   for (const record of records) {
     if (record.isDeleted) continue

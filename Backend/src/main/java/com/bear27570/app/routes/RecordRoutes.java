@@ -6,6 +6,7 @@ import com.bear27570.app.dao.UserDao;
 import com.bear27570.app.db.UserDeterministicIdMigrator;
 import com.bear27570.app.model.ScoutingRecord;
 import com.bear27570.app.model.User;
+import com.bear27570.app.service.CrdtProjectionService;
 import com.bear27570.app.util.DbUtil;
 import com.bear27570.app.util.EcdsaRecordVerifier;
 import com.google.gson.Gson;
@@ -264,12 +265,22 @@ public class RecordRoutes {
                                 newScoutName, newScoutId
                             );
 
-                            // Update all existing records for oldScoutId in this event
-                            handle.execute("""
-                                UPDATE scouting_records
-                                SET scout_id = ?, scout_name = ?, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP
-                                WHERE event_id = ? AND scout_id = ?
-                            """, newScoutId, newScoutName, eventId, oldScoutId);
+                            // Update all existing records for oldScoutId in this event.
+                            // When scout_id changes, clear stale ECDSA signatures bound to the old scoutId.
+                            if (!oldScoutId.equals(newScoutId)) {
+                                handle.execute("""
+                                    UPDATE scouting_records
+                                    SET scout_id = ?, scout_name = ?, author_pub_key = NULL, author_sig = NULL,
+                                        version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP
+                                    WHERE event_id = ? AND scout_id = ?
+                                """, newScoutId, newScoutName, eventId, oldScoutId);
+                            } else {
+                                handle.execute("""
+                                    UPDATE scouting_records
+                                    SET scout_name = ?, version = COALESCE(version, 1) + 1, updated_at = CURRENT_TIMESTAMP
+                                    WHERE event_id = ? AND scout_id = ?
+                                """, newScoutName, eventId, oldScoutId);
+                            }
 
                             handle.execute("""
                                 UPDATE scout_assignments
@@ -287,6 +298,9 @@ public class RecordRoutes {
                             handle.execute("DELETE FROM event_users WHERE event_id = ? AND user_id = ?", eventId, oldScoutId);
                             handle.execute("MERGE INTO event_users (event_id, user_id) KEY(event_id, user_id) VALUES (?, ?)", eventId, newScoutId);
                             handle.execute("UPDATE team_tags SET created_by = ? WHERE event_id = ? AND created_by = ?", newScoutId, eventId, oldScoutId);
+
+                            // Keep persisted CRDT snapshot in sync with the relational migration
+                            CrdtProjectionService.syncUserMigrationInCrdtSnapshots(handle, eventId, oldScoutId, newScoutId, newScoutName);
 
                             // Only cascade-merge placeholder accounts or caller-owned self-migrations; never delete another registered user's account
                             User oldUser = userDao.findById(oldScoutId);

@@ -581,7 +581,10 @@ public class AiEndToEndVerificationTest {
                 assertThat(lastAnthropicAuth.get()).isEqualTo("sk-ant-api03-testkey999|2023-06-01");
                 assertThat(lastAnthropicBearer.get()).isNull();
                 var sentAntJson = JsonParser.parseString(lastAnthropicBody.get()).getAsJsonObject();
-                assertThat(sentAntJson.get("system").getAsString()).isEqualTo("FTC Copilot");
+                assertThat(sentAntJson.get("system").isJsonArray()).isTrue();
+                var sysBlock0 = sentAntJson.getAsJsonArray("system").get(0).getAsJsonObject();
+                assertThat(sysBlock0.get("text").getAsString()).isEqualTo("FTC Copilot");
+                assertThat(sysBlock0.getAsJsonObject("cache_control").get("type").getAsString()).isEqualTo("ephemeral");
                 assertThat(sentAntJson.has("temperature")).isFalse();
                 assertThat(sentAntJson.get("max_tokens").getAsInt()).isGreaterThan(2048);
                 assertThat(anSse).contains("\"reasoning\":\"Claude planning...\"");
@@ -649,11 +652,19 @@ public class AiEndToEndVerificationTest {
             String path = exchange.getRequestURI().getPath();
             String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             geminiBodies.add(reqBody);
-            if (path.contains("gemini-2.5-pro-mock") && reqBody.contains("\"thinkingBudget\":0")) {
-                byte[] err = "{\"error\":{\"message\":\"Budget 0 is invalid for gemini-2.5-pro\"}}".getBytes(StandardCharsets.UTF_8);
-                exchange.sendResponseHeaders(400, err.length);
-                try (OutputStream os = exchange.getResponseBody()) { os.write(err); }
-                return;
+            if (path.contains("gemini-2.5-pro-mock")) {
+                if (reqBody.contains("\"thinkingLevel\"")) {
+                    byte[] err = "{\"error\":{\"message\":\"thinkingLevel is not supported for gemini-2.5-pro\"}}".getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(400, err.length);
+                    try (OutputStream os = exchange.getResponseBody()) { os.write(err); }
+                    return;
+                }
+                if (reqBody.contains("\"thinkingBudget\":0")) {
+                    byte[] err = "{\"error\":{\"message\":\"Budget 0 is invalid for gemini-2.5-pro\"}}".getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(400, err.length);
+                    try (OutputStream os = exchange.getResponseBody()) { os.write(err); }
+                    return;
+                }
             }
             exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=UTF-8");
             exchange.sendResponseHeaders(200, 0);
@@ -703,7 +714,7 @@ public class AiEndToEndVerificationTest {
                 HttpClient http = HttpClient.newHttpClient();
                 String streamUrl = "http://localhost:" + server.port() + "/api/ai/chat/stream";
 
-                // 1. Per-request override disables thinking on Gemini profile that had enableThinking=true
+                // 1. Per-request override disables thinking on Gemini profile -> unified thinkingLevel=MINIMAL
                 var req1 = HttpRequest.newBuilder(URI.create(streamUrl))
                         .header("Authorization", "Bearer " + token)
                         .header("Content-Type", "application/json")
@@ -714,9 +725,9 @@ public class AiEndToEndVerificationTest {
                 var sent1 = JsonParser.parseString(geminiBodies.get(0)).getAsJsonObject()
                         .getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig");
                 assertThat(sent1.get("includeThoughts").getAsBoolean()).isFalse();
-                assertThat(sent1.get("thinkingBudget").getAsInt()).isEqualTo(0);
+                assertThat(sent1.get("thinkingLevel").getAsString()).isEqualTo("MINIMAL");
 
-                // 2. Gemini 2.5 Pro fallback when thinkingBudget=0 is rejected -> retries with 128
+                // 2. Gemini 2.5 Pro fallback ladder: thinkingLevel -> thinkingBudget=0 -> thinkingBudget=128
                 geminiBodies.clear();
                 var req2 = HttpRequest.newBuilder(URI.create(streamUrl))
                         .header("Authorization", "Bearer " + token)
@@ -725,8 +736,8 @@ public class AiEndToEndVerificationTest {
                         .build();
                 String sse2 = http.send(req2, HttpResponse.BodyHandlers.ofString()).body();
                 assertThat(sse2).contains("Quick reply");
-                assertThat(geminiBodies).hasSize(2);
-                var retryCfg = JsonParser.parseString(geminiBodies.get(1)).getAsJsonObject()
+                assertThat(geminiBodies).hasSize(3);
+                var retryCfg = JsonParser.parseString(geminiBodies.get(2)).getAsJsonObject()
                         .getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig");
                 assertThat(retryCfg.get("includeThoughts").getAsBoolean()).isFalse();
                 assertThat(retryCfg.get("thinkingBudget").getAsInt()).isEqualTo(128);
@@ -744,6 +755,114 @@ public class AiEndToEndVerificationTest {
                 assertThat(antSent.getAsJsonObject("thinking").get("budget_tokens").getAsInt()).isEqualTo(2048);
             });
         } finally {
+            mockServer.stop(0);
+        }
+    }
+
+    @Test
+    void testNonStreamChatMetaAndImmediateSilentHangCancellation() throws Exception {
+        CountDownLatch silentHangEntered = new CountDownLatch(1);
+        CountDownLatch releaseSilentServer = new CountDownLatch(1);
+
+        HttpServer mockServer = HttpServer.create(new InetSocketAddress(0), 0);
+        mockServer.createContext("/ant-meta/v1/messages", ex -> {
+            ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=UTF-8");
+            ex.sendResponseHeaders(200, 0);
+            try (OutputStream os = ex.getResponseBody()) {
+                String sse = ""
+                        + "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":40,\"cache_creation_input_tokens\":10,\"cache_read_input_tokens\":20}}}\n\n"
+                        + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Planning\"}}\n\n"
+                        + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig-meta-1\"}}\n\n"
+                        + "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu-1\",\"name\":\"get_team_profile\"}}\n\n"
+                        + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"teamNumber\\\":27570}\"}}\n\n"
+                        + "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\n"
+                        + "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":12}}\n\n"
+                        + "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+                os.write(sse.getBytes(StandardCharsets.UTF_8));
+                os.flush();
+            }
+        });
+        mockServer.createContext("/silent-hang/v1/chat/completions", ex -> {
+            ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=UTF-8");
+            ex.sendResponseHeaders(200, 0);
+            // Flush HTTP 200 headers/comment then hang silently without closing or sending more data
+            OutputStream os = ex.getResponseBody();
+            os.write(": open\n\n".getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            silentHangEntered.countDown();
+            try {
+                releaseSilentServer.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {}
+            try { os.close(); } catch (Exception ignored) {}
+        });
+        mockServer.start();
+        int port = mockServer.getAddress().getPort();
+
+        try {
+            JavalinTest.test(app, (server, client) -> {
+                var regRes = client.post("/api/user/register", "{\"username\":\"meta_user\",\"password\":\"pass12345\"}");
+                var regJson = JsonParser.parseString(regRes.body().string()).getAsJsonObject();
+                String token = regJson.get("token").getAsString();
+                String userId = regJson.get("id").getAsString();
+
+                var antSave = client.post("/api/users/" + userId + "/ai-profiles",
+                        "{\"name\":\"AntMeta\",\"protocol\":\"ANTHROPIC\",\"baseUrl\":\"http://localhost:" + port + "/ant-meta\",\"apiKeyEncrypted\":\"sk-ant-1234\",\"modelName\":\"claude-sonnet-4-20250514\",\"enableThinking\":true}",
+                        b -> b.header("Authorization", "Bearer " + token));
+                String antId = JsonParser.parseString(antSave.body().string()).getAsJsonObject().get("id").getAsString();
+
+                // 1. Non-stream /api/ai/chat retains reasoning, thinkingSignature, usage, toolCalls
+                var chatRes = client.post("/api/ai/chat",
+                        "{\"profileId\":\"" + antId + "\",\"staticSystemPrefix\":\"Rule\",\"dynamicContext\":\"Ctx\",\"tools\":[{\"name\":\"get_team_profile\",\"description\":\"Get team\",\"parameters\":{\"type\":\"object\"}}],\"messages\":[{\"role\":\"user\",\"content\":\"Check 27570\"}]}",
+                        b -> b.header("Authorization", "Bearer " + token));
+                assertThat(chatRes.code()).isEqualTo(200);
+                var chatObj = JsonParser.parseString(chatRes.body().string()).getAsJsonObject();
+                assertThat(chatObj.get("reply").getAsString()).isEqualTo("");
+                assertThat(chatObj.get("reasoning").getAsString()).isEqualTo("Planning");
+                assertThat(chatObj.get("thinkingSignature").getAsString()).isEqualTo("sig-meta-1");
+                assertThat(chatObj.getAsJsonObject("usage").get("cachedTokens").getAsInt()).isEqualTo(20);
+                assertThat(chatObj.getAsJsonObject("usage").get("cacheCreationTokens").getAsInt()).isEqualTo(10);
+                assertThat(chatObj.getAsJsonArray("toolCalls")).hasSize(1);
+                assertThat(chatObj.getAsJsonArray("toolCalls").get(0).getAsJsonObject().get("name").getAsString())
+                        .isEqualTo("get_team_profile");
+
+                // 2. Stream /api/ai/chat/stream emits thinkingSignature, tool_call_start, tool_calls, usage
+                HttpClient http = HttpClient.newHttpClient();
+                String sse = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + server.port() + "/api/ai/chat/stream"))
+                        .header("Authorization", "Bearer " + token)
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"profileId\":\"" + antId + "\",\"tools\":[{\"name\":\"get_team_profile\",\"description\":\"Get team\",\"parameters\":{\"type\":\"object\"}}],\"messages\":[{\"role\":\"user\",\"content\":\"Check 27570\"}]}"))
+                        .build(), HttpResponse.BodyHandlers.ofString()).body();
+                assertThat(sse).contains("\"thinkingSignature\":\"sig-meta-1\"");
+                assertThat(sse).contains("\"tool_call_start\":");
+                assertThat(sse).contains("\"tool_calls\":");
+                assertThat(sse).contains("\"cachedTokens\":20");
+
+                // 3. Proactive StreamCancelHandle unblocks a silent hanging upstream InputStream immediately (< 2s vs 120s timeout)
+                var prof = new com.bear27570.app.model.AiProviderProfile();
+                prof.setProtocol("OPENAI");
+                prof.setBaseUrl("http://localhost:" + port + "/silent-hang/v1");
+                prof.setModelName("gpt-4o");
+                var cancelHandle = new com.bear27570.app.util.ai.AiStreamSupport.StreamCancelHandle();
+                long t0 = System.currentTimeMillis();
+                CompletableFuture<Void> streamTask = CompletableFuture.runAsync(() -> {
+                    try {
+                        com.bear27570.app.util.AiClient.chatStream(
+                                prof, "sys", null, null,
+                                java.util.List.of(java.util.Map.of("role", "user", "content", "hang")),
+                                null, null, null, null, null, chunk -> {}, cancelHandle
+                        );
+                    } catch (Exception ignored) {
+                    }
+                });
+                assertThat(silentHangEntered.await(5, TimeUnit.SECONDS)).isTrue();
+                Thread.sleep(60);
+                cancelHandle.cancel();
+                streamTask.get(3, TimeUnit.SECONDS);
+                long elapsed = System.currentTimeMillis() - t0;
+                assertThat(elapsed).isLessThan(3000L);
+            });
+        } finally {
+            releaseSilentServer.countDown();
             mockServer.stop(0);
         }
     }

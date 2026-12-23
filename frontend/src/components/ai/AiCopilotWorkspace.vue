@@ -18,19 +18,19 @@ import { PROTOCOL_META } from '@/components/ai/presets'
 import {
   DEFAULT_PERSONA_ID,
   assembleSystemPrompt,
+  buildDynamicEventContext,
+  buildStaticSystemPrefix,
   generateFollowUpSuggestions,
   type StarterCardItem
 } from '@/components/ai/personas'
 import { buildContextPreviewStats } from '@/components/ai/contextBuilder'
-import {
-  buildTurboEditableEntitySnapshot,
-  buildTurboSystemPromptSection,
-  stripTurboActionBlocks,
-  type TurboPlayoffSnapshot
-} from '@/components/ai/turboAgent'
+import { resolveIsHostForEvent } from '@/components/ai/turboAgent'
 import { exportThreadToMarkdown } from '@/components/ai/exportThread'
 import { buildTeamRegex } from '@/components/ai/teamMatcher'
 import { calculateBragIndex } from '@/utils/bragIndex'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { BLUR_CROSSFADE, SPRING_CRISP } from '@/utils/motion'
 import AiThreadSidebar from './AiThreadSidebar.vue'
 import AiEmptyState from './AiEmptyState.vue'
 import AiMessageItem from './AiMessageItem.vue'
@@ -146,17 +146,6 @@ const scopedSchedules = computed(() => {
   return scheduleStore.schedules.filter(s => !s.eventId || s.eventId === props.eventId)
 })
 
-const scopedAssignments = computed(() => {
-  if (!props.eventId) return scheduleStore.assignments
-  const out: typeof scheduleStore.assignments = {}
-  for (const [k, a] of Object.entries(scheduleStore.assignments)) {
-    if (!a.eventId || a.eventId === props.eventId) {
-      out[k] = a
-    }
-  }
-  return out
-})
-
 const scopedRankings = computed(() => {
   if (!props.eventId || !recordStore.currentEventId || recordStore.currentEventId === props.eventId) {
     return recordStore.rankings
@@ -228,22 +217,6 @@ const playoffContextText = computed(() => {
   return playoffStore.buildAiContextText(props.eventId)
 })
 
-const playoffTurboSnapshot = computed<TurboPlayoffSnapshot | null>(() => {
-  if (!props.eventId || playoffStore.currentEventId !== props.eventId) return null
-  return {
-    bracketSize: playoffStore.bracketSize,
-    allianceSize: playoffStore.allianceSize,
-    alliances: playoffStore.alliances,
-    overrides: playoffStore.overrides,
-    officialSyncStatus: playoffStore.officialSyncStatus,
-    lastOfficialSyncAt: playoffStore.lastOfficialSyncAt,
-    projections: playoffStore.projections,
-    viewMode: playoffStore.viewMode,
-    highlightedAlliance: playoffStore.highlightedAlliance,
-    scenarios: playoffStore.scenarios.map(s => ({ id: s.id, name: s.name }))
-  }
-})
-
 // Context Snapshot & Token Stats
 const contextStats = computed(() => {
   if (!contextConfig.value.enabled) {
@@ -272,7 +245,9 @@ const contextStats = computed(() => {
     focusTeams: contextConfig.value.focusTeams,
     focusMatch: contextConfig.value.focusMatch,
     playoffContextText: playoffContextText.value,
-    sections: contextConfig.value.sections
+    sections: contextConfig.value.sections,
+    modelName: aiStore.activeProfile?.modelName,
+    maxOutputTokens: aiStore.activeProfile?.maxTokens
   })
 })
 
@@ -294,7 +269,7 @@ const latestFollowUpSuggestions = computed(() => {
   if (!latestAssistantMessageId.value || isStreaming.value) return []
   const msg = messages.value.find(m => m.id === latestAssistantMessageId.value)
   if (!msg) return []
-  const cleanContent = stripTurboActionBlocks(msg.content || '').displayContent
+  const cleanContent = (msg.content || '').trim()
   if (!cleanContent) return []
   return generateFollowUpSuggestions(
     cleanContent,
@@ -304,41 +279,44 @@ const latestFollowUpSuggestions = computed(() => {
   )
 })
 
-function buildEffectiveSystemPrompt(opts?: { forVoice?: boolean }): string {
-  const baseDataContext = contextConfig.value.enabled ? contextStats.value.text : ''
-  let fullDataContext = baseDataContext
-
-  if (aiStore.aiMode === 'turbo' && !opts?.forVoice) {
-    if (props.eventId && playoffStore.currentEventId !== props.eventId) {
-      playoffStore.loadEventState(props.eventId)
-    }
-    const turboInstructions = buildTurboSystemPromptSection({
-      username: userStore.username || 'User',
-      userId: userStore.userId || '',
-      isHost: eventStore.isHost,
-      locale: locale.value
-    })
-    const entitySnapshot = buildTurboEditableEntitySnapshot({
-      userId: userStore.userId || '',
-      records: scopedRecords.value,
-      customFields: customFieldsStore.getFields(props.eventId),
-      schedules: scopedSchedules.value,
-      assignments: scopedAssignments.value,
-      tags: scopedTags.value,
-      bannedTeams: scopedBannedTeams.value,
-      playoff: playoffTurboSnapshot.value
-    })
-    fullDataContext = [baseDataContext, turboInstructions, entitySnapshot]
-      .filter(s => Boolean(s && s.trim()))
-      .join('\n\n')
-  }
-
-  return assembleSystemPrompt({
+function buildPromptParts(opts?: { forVoice?: boolean }): {
+  staticSystemPrefix: string
+  dynamicContext: string
+  effectiveSystemPrompt: string
+} {
+  const isHost = resolveIsHostForEvent(props.eventId, userStore.userId)
+  const staticSystemPrefix = buildStaticSystemPrefix({
     personaId: activePersonaId.value,
     profileSystemPrompt: aiStore.activeProfile?.systemPrompt,
-    dataContext: fullDataContext,
+    aiMode: opts?.forVoice ? 'turbo' : aiStore.aiMode,
+    isHost,
     locale: locale.value
   })
+  const dynamicContext = contextConfig.value.enabled
+    ? buildDynamicEventContext({ dataContext: contextStats.value.text })
+    : ''
+  const effectiveSystemPrompt = assembleSystemPrompt({
+    personaId: activePersonaId.value,
+    profileSystemPrompt: aiStore.activeProfile?.systemPrompt,
+    dataContext: [
+      opts?.forVoice ? '' : staticSystemPrefix.replace(assembleSystemPrompt({
+        personaId: activePersonaId.value,
+        profileSystemPrompt: aiStore.activeProfile?.systemPrompt,
+        locale: locale.value
+      }), '').trim(),
+      dynamicContext
+    ].filter(Boolean).join('\n\n'),
+    locale: locale.value
+  })
+  return {
+    staticSystemPrefix,
+    dynamicContext,
+    effectiveSystemPrompt: [staticSystemPrefix, dynamicContext].filter(Boolean).join('\n\n') || effectiveSystemPrompt
+  }
+}
+
+function buildEffectiveSystemPrompt(opts?: { forVoice?: boolean }): string {
+  return buildPromptParts(opts).effectiveSystemPrompt
 }
 
 function buildBriefContextLabel(): string | undefined {
@@ -382,10 +360,13 @@ async function handleSend(rawText: string) {
   }
   draftText.value = ''
   scrollToBottom(true)
+  const { staticSystemPrefix, dynamicContext, effectiveSystemPrompt } = buildPromptParts()
   await aiStore.sendChatMessage({
     eventId: props.eventId,
     prompt: clean,
-    effectiveSystemPrompt: buildEffectiveSystemPrompt(),
+    effectiveSystemPrompt,
+    staticSystemPrefix,
+    dynamicContext,
     contextSummary: buildBriefContextLabel(),
     errorPrefix: t('ai.error_prefix')
   })
@@ -407,21 +388,27 @@ async function handleStarterClick(card: StarterCardItem) {
 }
 
 async function handleRegenerate(messageId: string) {
+  const { staticSystemPrefix, dynamicContext, effectiveSystemPrompt } = buildPromptParts()
   await aiStore.regenerateAssistantMessage({
     eventId: props.eventId,
     messageId,
-    effectiveSystemPrompt: buildEffectiveSystemPrompt(),
+    effectiveSystemPrompt,
+    staticSystemPrefix,
+    dynamicContext,
     contextSummary: buildBriefContextLabel(),
     errorPrefix: t('ai.error_prefix')
   })
 }
 
 async function handleEditResend(payload: { messageId: string; newContent: string }) {
+  const { staticSystemPrefix, dynamicContext, effectiveSystemPrompt } = buildPromptParts()
   await aiStore.editAndResendUserMessage({
     eventId: props.eventId,
     messageId: payload.messageId,
     newContent: payload.newContent,
-    effectiveSystemPrompt: buildEffectiveSystemPrompt(),
+    effectiveSystemPrompt,
+    staticSystemPrefix,
+    dynamicContext,
     contextSummary: buildBriefContextLabel(),
     errorPrefix: t('ai.error_prefix')
   })
@@ -791,9 +778,10 @@ const activeProfileLabel = computed(() => {
 
     <!-- Main Body: Sidebar + Message Timeline -->
     <div class="workspace-body">
-      <Transition name="ai-sidebar-slide">
+      <MotionPresence>
         <AiThreadSidebar
           v-if="showSidebar"
+          key="ai-thread-sidebar"
           :threads="threads"
           :active-thread-id="activeThread?.id || ''"
           :streaming-by-thread="aiStore.streamingByThread"
@@ -806,49 +794,64 @@ const activeProfileLabel = computed(() => {
           @export-active="exportActiveThreadMarkdown"
           @close="aiStore.threadSidebarOpen = false"
         />
-      </Transition>
+      </MotionPresence>
 
       <div class="messages-column">
         <div ref="scrollRef" class="messages-scroll" @scroll="handleScroll">
-          <AiEmptyState
-            v-if="messages.length === 0"
-            :is-configured="aiStore.canSendWithActiveProfile"
-            :rankings="scopedRankings"
-            :schedules="scopedSchedules"
-            :my-team-number="aiStore.getMyTeamNumber(eventId)"
-            @open-settings="aiStore.openSettingsModal()"
-            @pick-starter="handleStarterClick"
-          />
+          <MotionPresence mode="popLayout">
+            <AiEmptyState
+              v-if="messages.length === 0"
+              key="ai-empty-state"
+              :is-configured="aiStore.canSendWithActiveProfile"
+              :rankings="scopedRankings"
+              :schedules="scopedSchedules"
+              :my-team-number="aiStore.getMyTeamNumber(eventId)"
+              @open-settings="aiStore.openSettingsModal()"
+              @pick-starter="handleStarterClick"
+            />
 
-          <AiMessageItem
-            v-for="msg in messages"
-            :key="msg.id"
-            :message="msg"
-            :is-streaming="Boolean(activeThread && aiStore.getStreamingMessageId(activeThread.id) === msg.id)"
-            :is-latest-assistant="msg.id === latestAssistantMessageId"
-            :known-team-regex="cachedTeamRegex"
-            :follow-up-suggestions="msg.id === latestAssistantMessageId ? latestFollowUpSuggestions : undefined"
-            @team-click="handleTeamClick"
-            @team-hover="handleTeamHover"
-            @team-leave="hoverPreview = null"
-            @regenerate="handleRegenerate"
-            @edit-resend="handleEditResend"
-            @delete-message="id => aiStore.deleteThreadMessage(eventId, id)"
-            @send-follow-up="prompt => handleSend(prompt)"
-          />
+            <motion.div
+              v-else
+              key="ai-messages-list"
+              class="messages-list-stack"
+              v-bind="BLUR_CROSSFADE"
+            >
+              <AiMessageItem
+                v-for="msg in messages"
+                :key="msg.id"
+                :message="msg"
+                :is-streaming="Boolean(activeThread && aiStore.getStreamingMessageId(activeThread.id) === msg.id)"
+                :is-latest-assistant="msg.id === latestAssistantMessageId"
+                :known-team-regex="cachedTeamRegex"
+                :follow-up-suggestions="msg.id === latestAssistantMessageId ? latestFollowUpSuggestions : undefined"
+                @team-click="handleTeamClick"
+                @team-hover="handleTeamHover"
+                @team-leave="hoverPreview = null"
+                @regenerate="handleRegenerate"
+                @edit-resend="handleEditResend"
+                @delete-message="id => aiStore.deleteThreadMessage(eventId, id)"
+                @send-follow-up="prompt => handleSend(prompt)"
+              />
+            </motion.div>
+          </MotionPresence>
         </div>
 
-        <Transition name="ai-pop">
-          <button
+        <MotionPresence>
+          <motion.button
             v-if="showScrollBottomBtn"
+            key="ai-scroll-bottom-btn"
             type="button"
             class="btn-scroll-bottom"
             :title="t('ai.scroll_to_bottom')"
+            :initial="{ opacity: 0, y: 8, scale: 0.88 }"
+            :animate="{ opacity: 1, y: 0, scale: 1 }"
+            :exit="{ opacity: 0, y: 6, scale: 0.9 }"
+            :transition="SPRING_CRISP"
             @click="scrollToBottom(true)"
           >
             <span class="material-icons">arrow_downward</span>
-          </button>
-        </Transition>
+          </motion.button>
+        </MotionPresence>
       </div>
     </div>
 
@@ -859,6 +862,8 @@ const activeProfileLabel = computed(() => {
       :engine="voiceSession.engine.value"
       :capability="voiceSession.capability.value"
       :is-native-live="voiceSession.isNativeLive.value"
+      :is-full-duplex="voiceSession.isFullDuplex.value"
+      :supports-mid-call-text="voiceSession.supportsMidCallText.value"
       :supports-thinking-level="voiceSession.supportsThinkingLevel.value"
       :can-resume-session="voiceSession.canResumeSession.value"
       :thinking-level="voiceSession.thinkingLevel.value"
@@ -918,9 +923,9 @@ const activeProfileLabel = computed(() => {
       @start-voice="handleStartOrFocusVoice"
     />
 
-    <Transition name="ai-pop">
-      <AiTeamHoverCard v-if="hoverPreview" :preview="hoverPreview" />
-    </Transition>
+    <MotionPresence>
+      <AiTeamHoverCard v-if="hoverPreview" key="ai-team-hover-card" :preview="hoverPreview" />
+    </MotionPresence>
   </section>
 </template>
 

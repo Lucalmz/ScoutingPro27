@@ -1,10 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion, LayoutGroup } from 'motion-v'
 import { useAiStore, type ConnectionCheckResponse } from '@/stores/ai'
 import { useUserStore } from '@/stores/user'
 import { useToastStore } from '@/stores/toast'
 import type { AiProtocol, AiProviderProfile } from '@/types'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
+import {
+  BLUR_CROSSFADE,
+  EASE_LIQUID,
+  ICON_SWAP,
+  INLINE_REVEAL,
+  SPRING_LIQUID,
+  isReducedMotionPreferred
+} from '@/utils/motion'
+import { useLiquidDetach } from '@/utils/liquidDetach'
 import {
   AI_PROFILE_DEFAULTS,
   API_KEY_ERR_LOST,
@@ -33,7 +46,11 @@ const toastStore = useToastStore()
 
 const isZh = computed(() => isZhLocale(locale.value))
 const dialogRef = ref<HTMLDialogElement | null>(null)
+const isShellMounted = ref(false)
 let pointerStartedOutside = false
+const { isDetachActive, openedWithVt, rememberedTrigger, open: openDetach, close: closeDetach, reset: resetDetach } =
+  useLiquidDetach({ vtName: 'liquid-modal-shell' })
+let dialogWatchSeq = 0
 
 const editingProfileId = ref<string>('')
 const isCreatingNew = ref(false)
@@ -239,6 +256,13 @@ function onPresetChange() {
   testResult.value = null
 }
 
+const presetSelectOptions = computed<LiquidSelectOption<string>[]>(() =>
+  protocolPresets.value.map((p) => ({
+    value: p.id,
+    label: p.name
+  }))
+)
+
 function onBaseUrlInput() {
   const matched = findPresetByBaseUrl(baseUrl.value, protocol.value)
   if (
@@ -324,26 +348,51 @@ function closeNativeDialog() {
 watch(
   () => aiStore.settingsModalOpen,
   async (isOpen) => {
+    const seq = ++dialogWatchSeq
     if (isOpen) {
-      if (
-        aiStore.profiles.length === 0 ||
-        (userStore.userId && aiStore.profiles.some(p => p.userId && p.userId !== userStore.userId))
-      ) {
-        await aiStore.fetchProfiles()
-      }
-      const targetId = aiStore.settingsModalTargetProfileId
-      const targetProfile =
-        (targetId && aiStore.profiles.find(p => p.id === targetId)) ||
-        aiStore.activeProfile ||
-        aiStore.profiles[0]
-      if (targetProfile) {
-        hydrateFormFromProfile(targetProfile)
-      } else {
-        startNewProfile('OPENAI')
-      }
-      await nextTick()
-      openNativeDialog()
+      isShellMounted.value = false
+      await openDetach({
+        size: 'large',
+        preload: async () => {
+          if (
+            aiStore.profiles.length === 0 ||
+            (userStore.userId && aiStore.profiles.some(p => p.userId && p.userId !== userStore.userId))
+          ) {
+            await aiStore.fetchProfiles()
+          }
+          const targetId = aiStore.settingsModalTargetProfileId
+          const targetProfile =
+            (targetId && aiStore.profiles.find(p => p.id === targetId)) ||
+            aiStore.activeProfile ||
+            aiStore.profiles[0]
+          if (targetProfile) {
+            hydrateFormFromProfile(targetProfile)
+          } else {
+            startNewProfile('OPENAI')
+          }
+          if (!dialogRef.value) {
+            await nextTick()
+          }
+        },
+        getTargetEl: () => dialogRef.value,
+        update: () => {
+          if (seq !== dialogWatchSeq) return
+          openNativeDialog()
+          isShellMounted.value = true
+        }
+      })
+    } else if (rememberedTrigger.value && !isReducedMotionPreferred()) {
+      await closeDetach({
+        getTargetEl: () => dialogRef.value,
+        update: () => {
+          if (seq !== dialogWatchSeq) return
+          isShellMounted.value = false
+          closeNativeDialog()
+        }
+      })
     } else {
+      resetDetach()
+      isShellMounted.value = false
       closeNativeDialog()
     }
   },
@@ -480,6 +529,7 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
   <dialog
     ref="dialogRef"
     class="ai-settings-dialog"
+    :class="{ 'is-liquid-vt': isDetachActive }"
     closedby="any"
     :aria-label="t('ai.config_title')"
     @cancel="handleCancel"
@@ -487,8 +537,13 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
     @pointerdown="onBackdropPointerDown"
     @pointerup="onBackdropPointerUp"
   >
-    <div class="dialog-shell">
-      <header class="dialog-header">
+    <div
+      v-if="isShellMounted"
+      v-liquid-bloom="'large'"
+      :data-liquid-vt-opened="openedWithVt ? 'true' : undefined"
+      class="dialog-shell"
+    >
+      <header class="dialog-header" data-bloom-item>
         <div class="header-title-group">
           <span class="material-icons header-ai-icon">auto_awesome</span>
           <div>
@@ -508,6 +563,7 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
 
       <div class="dialog-body">
         <AiProfileRoster
+          data-bloom-item
           :profiles="aiStore.profiles"
           :editing-profile-id="editingProfileId"
           :is-creating-new="isCreatingNew"
@@ -518,7 +574,7 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
         />
 
         <div class="config-form-pane">
-          <div class="form-row-two">
+          <div class="form-row-two" data-bloom-item>
             <div class="form-field">
               <label for="ai-profile-name">{{ t('ai.profile_name') }}</label>
               <input
@@ -538,7 +594,7 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
           </div>
 
           <!-- Three-Protocol Switcher -->
-          <div class="form-field">
+          <div class="form-field" data-bloom-item>
             <div class="field-label-row">
               <label>{{ t('ai.provider_protocol') }}</label>
               <button type="button" class="btn-link-guide" @click="showVendorGuide = !showVendorGuide">
@@ -546,34 +602,56 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
                 <span>{{ t('ai.vendor_guide_toggle') }}</span>
               </button>
             </div>
-            <div class="protocol-tabs">
-              <button
-                v-for="proto in (['OPENAI', 'GEMINI', 'ANTHROPIC'] as const)"
-                :key="proto"
-                type="button"
-                class="proto-tab-btn"
-                :class="{ active: protocol === proto }"
-                @click="switchProtocol(proto)"
+            <LayoutGroup id="ai-settings-protocol">
+              <div class="protocol-tabs">
+                <button
+                  v-for="proto in (['OPENAI', 'GEMINI', 'ANTHROPIC'] as const)"
+                  :key="proto"
+                  type="button"
+                  class="proto-tab-btn"
+                  :class="{ active: protocol === proto }"
+                  @click="switchProtocol(proto)"
+                >
+                  <motion.span
+                    v-if="protocol === proto"
+                    layout-id="ai-settings-protocol-pill"
+                    :animate="{ scaleX: [1, 1.07, 1], scaleY: [1, 0.93, 1] }"
+                    :transition="{ ...SPRING_LIQUID, scaleX: { duration: 0.26, ease: EASE_LIQUID }, scaleY: { duration: 0.26, ease: EASE_LIQUID } }"
+                    class="proto-tab-active-bg"
+                    aria-hidden="true"
+                  />
+                  <span class="proto-badge-mini proto-tab-content" :class="`proto-${proto.toLowerCase()}`">{{ PROTOCOL_META[proto].badge }}</span>
+                  <span class="proto-tab-title proto-tab-content">{{ isZh ? PROTOCOL_META[proto].labelZh : PROTOCOL_META[proto].labelEn }}</span>
+                </button>
+              </div>
+            </LayoutGroup>
+            <MotionPresence mode="popLayout">
+              <motion.p
+                :key="protocol"
+                class="protocol-summary-bar"
+                v-bind="BLUR_CROSSFADE"
               >
-                <span class="proto-badge-mini" :class="`proto-${proto.toLowerCase()}`">{{ PROTOCOL_META[proto].badge }}</span>
-                <span class="proto-tab-title">{{ isZh ? PROTOCOL_META[proto].labelZh : PROTOCOL_META[proto].labelEn }}</span>
-              </button>
-            </div>
-            <p class="protocol-summary-bar">
-              <code>{{ protocolMeta.authHeader }}</code>
-              <span>· {{ isZh ? protocolMeta.vendorsSummaryZh : protocolMeta.vendorsSummaryEn }}</span>
-            </p>
+                <code>{{ protocolMeta.authHeader }}</code>
+                <span>· {{ isZh ? protocolMeta.vendorsSummaryZh : protocolMeta.vendorsSummaryEn }}</span>
+              </motion.p>
+            </MotionPresence>
           </div>
 
-          <AiVendorGuideCard v-if="showVendorGuide" @fill="applyVendorGuideRow" />
+          <MotionCollapse :open="showVendorGuide">
+            <AiVendorGuideCard @fill="applyVendorGuideRow" />
+          </MotionCollapse>
 
           <!-- Preset Selector + Base URL -->
-          <div class="form-row-two">
+          <div class="form-row-two" data-bloom-item>
             <div class="form-field">
               <label for="ai-preset-select">{{ t('ai.provider_preset') }}</label>
-              <select id="ai-preset-select" v-model="presetId" @change="onPresetChange">
-                <option v-for="p in protocolPresets" :key="p.id" :value="p.id">{{ p.name }}</option>
-              </select>
+              <LiquidSelect
+                id="ai-preset-select"
+                v-model="presetId"
+                :options="presetSelectOptions"
+                block
+                @change="onPresetChange"
+              />
               <span class="field-hint">{{ presetDescText(currentPreset) }}</span>
             </div>
 
@@ -611,12 +689,20 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
               </a>
             </div>
 
-            <div v-if="keyLostError" class="key-lost-banner">
-              <span class="material-icons">warning</span>
-              <span>{{ t('ai.key_lost_warning') }}</span>
-            </div>
+            <MotionPresence>
+              <motion.div
+                v-if="keyLostError"
+                key="ai-key-lost-banner"
+                class="key-lost-banner"
+                v-bind="INLINE_REVEAL"
+              >
+                <span class="material-icons">warning</span>
+                <span>{{ t('ai.key_lost_warning') }}</span>
+              </motion.div>
+            </MotionPresence>
 
-            <div class="input-with-action">
+            <!-- 原因：包裹 <form> 消除 API Key 密码框未处于 form 内的 Chromium 控制台警告 -->
+            <form class="input-with-action" @submit.prevent>
               <input
                 id="ai-api-key"
                 v-model="apiKey"
@@ -630,18 +716,35 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
                 :title="showApiKey ? t('ai.hide_key') : t('ai.show_key')"
                 @click="showApiKey = !showApiKey"
               >
-                <span class="material-icons">{{ showApiKey ? 'visibility_off' : 'visibility' }}</span>
+                <span class="icon-swap-slot">
+                  <MotionPresence mode="popLayout">
+                    <motion.span
+                      :key="showApiKey ? 'hide' : 'show'"
+                      class="material-icons"
+                      v-bind="ICON_SWAP"
+                    >
+                      {{ showApiKey ? 'visibility_off' : 'visibility' }}
+                    </motion.span>
+                  </MotionPresence>
+                </span>
               </button>
-            </div>
+            </form>
             <span class="field-hint">{{ isZh ? protocolMeta.keyFormatHintZh : protocolMeta.keyFormatHintEn }}</span>
 
-            <div v-if="keyMismatch" class="mismatch-nudge">
-              <span class="material-icons">tips_and_updates</span>
-              <span class="mismatch-text">{{ t(keyMismatch.reasonKey) }}</span>
-              <button type="button" class="btn-switch-suggested" @click="applySuggestedProtocol(keyMismatch.suggestedProtocol)">
-                {{ t('ai.switch_to_protocol', { protocol: PROTOCOL_META[keyMismatch.suggestedProtocol].badge }) }}
-              </button>
-            </div>
+            <MotionPresence>
+              <motion.div
+                v-if="keyMismatch"
+                key="ai-key-mismatch"
+                class="mismatch-nudge"
+                v-bind="INLINE_REVEAL"
+              >
+                <span class="material-icons">tips_and_updates</span>
+                <span class="mismatch-text">{{ t(keyMismatch.reasonKey) }}</span>
+                <button type="button" class="btn-switch-suggested" @click="applySuggestedProtocol(keyMismatch.suggestedProtocol)">
+                  {{ t('ai.switch_to_protocol', { protocol: PROTOCOL_META[keyMismatch.suggestedProtocol].badge }) }}
+                </button>
+              </motion.div>
+            </MotionPresence>
           </div>
 
           <AiModelChipInput
@@ -674,11 +777,12 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
           <!-- Collapsible Advanced Parameters -->
           <div class="advanced-section">
             <button type="button" class="btn-advanced-toggle" @click="showAdvanced = !showAdvanced">
-              <span class="material-icons">{{ showAdvanced ? 'expand_less' : 'expand_more' }}</span>
+              <span class="material-icons adv-chevron" :class="{ rotated: showAdvanced }">expand_more</span>
               <span>{{ t('ai.advanced_params') }}</span>
             </button>
 
-            <div v-if="showAdvanced" class="advanced-grid">
+            <MotionCollapse :open="showAdvanced">
+              <div class="advanced-grid">
               <div class="form-field">
                 <label>{{ t('ai.temperature') }} ({{ temperature }})</label>
                 <input v-model.number="temperature" type="range" min="0" max="1.5" step="0.05" />
@@ -710,23 +814,32 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
                 <label>{{ t('ai.system_prompt') }}</label>
                 <textarea v-model="systemPrompt" rows="3" :placeholder="t('ai.persona_placeholder')"></textarea>
               </div>
-            </div>
+              </div>
+            </MotionCollapse>
           </div>
         </div>
       </div>
 
-      <footer class="dialog-footer">
+      <footer class="dialog-footer" data-bloom-item>
         <div class="footer-status">
-          <div v-if="testResult" class="test-pill" :class="{ ok: testResult.success, err: !testResult.success }">
-            <span class="material-icons">{{ testResult.success ? 'check_circle' : 'error' }}</span>
-            <span class="test-pill-text">
-              {{ formatProbeFeedback(testResult) }}
-              <template v-if="testResult.latencyMs !== undefined"> ({{ testResult.latencyMs }}ms)</template>
-              <template v-if="testResult.models && testResult.models.length > 0">
-                · {{ t('ai.models_found_count', { count: testResult.models.length }) }}
-              </template>
-            </span>
-          </div>
+          <MotionPresence>
+            <motion.div
+              v-if="testResult"
+              key="ai-test-pill"
+              class="test-pill"
+              :class="{ ok: testResult.success, err: !testResult.success }"
+              v-bind="INLINE_REVEAL"
+            >
+              <span class="material-icons">{{ testResult.success ? 'check_circle' : 'error' }}</span>
+              <span class="test-pill-text">
+                {{ formatProbeFeedback(testResult) }}
+                <template v-if="testResult.latencyMs !== undefined"> ({{ testResult.latencyMs }}ms)</template>
+                <template v-if="testResult.models && testResult.models.length > 0">
+                  · {{ t('ai.models_found_count', { count: testResult.models.length }) }}
+                </template>
+              </span>
+            </motion.div>
+          </MotionPresence>
         </div>
         <div class="footer-actions">
           <button type="button" class="btn-secondary" :disabled="isTesting" @click="handleTestConnection">
@@ -745,3 +858,49 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
 </template>
 
 <style scoped src="./AiSettingsModal.css"></style>
+<style scoped>
+/* Why: bounded position: relative slot keeps popLayout exiting eye icon centered inside the inline toggle button */
+.icon-swap-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.btn-dialog-close,
+.btn-inline-icon,
+.btn-secondary,
+.btn-ghost,
+.btn-primary-save,
+.btn-switch-suggested,
+.btn-link-guide,
+.btn-advanced-toggle {
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.proto-tab-btn {
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-dialog-close:active:not(:disabled),
+.btn-inline-icon:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-ghost:active:not(:disabled),
+.btn-primary-save:active:not(:disabled),
+.btn-switch-suggested:active:not(:disabled),
+.btn-link-guide:active:not(:disabled),
+.btn-advanced-toggle:active:not(:disabled),
+.proto-tab-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+</style>

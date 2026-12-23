@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mount, VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import ConfirmModal from '@/components/common/ConfirmModal.vue'
@@ -66,5 +66,31 @@ describe('ConfirmModal.vue & useConfirm', () => {
     const result = await confirmPromise
     expect(result).toBe(false)
     expect(confirmState.value).toBeNull()
+  })
+
+  it('applies small v-liquid-bloom (520ms, no item stagger) on ConfirmModal card mount', async () => {
+    const animateCalls: Array<{ el: Element; options: any }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = function (_keyframes: any, options?: any) {
+      animateCalls.push({ el: this, options })
+      return { cancel: vi.fn() } as unknown as Animation
+    }
+
+    try {
+      const { showConfirm, handleCancel } = useConfirm()
+      track(mount(ConfirmModal, { attachTo: document.body }))
+
+      const promise = showConfirm({ message: 'Bloom check', type: 'info' })
+      await nextTick()
+
+      const cardCall = animateCalls.find((c) => c.el.classList.contains('confirm-modal-card'))
+      expect(cardCall?.options?.duration).toBe(520)
+      expect(document.body.querySelectorAll('[data-bloom-item]')).toHaveLength(0)
+
+      handleCancel()
+      await promise
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
   })
 })

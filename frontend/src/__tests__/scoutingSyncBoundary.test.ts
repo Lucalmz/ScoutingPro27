@@ -4,7 +4,11 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { configureSyncNamespace, getSyncNamespaceConfig } from 'prometheus-sync/sync/namespaceConfig'
 import { getSyncHostAdapters } from 'prometheus-sync/sync/adapters'
-import { SCOUTING_BLOCKED_SIGNALING_TYPES, SCOUTING_NAMESPACE_CONFIG } from '@/services/scoutingSync/adapters'
+import {
+  SCOUTING_BLOCKED_SIGNALING_TYPES,
+  SCOUTING_NAMESPACE_CONFIG,
+  SCOUTING_SILENT_LOG_MESSAGE_TYPES
+} from '@/services/scoutingSync/adapters'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -33,6 +37,7 @@ describe('ScoutingSync Adapter Boundary & Kernel Retirement Guard', () => {
   it('installs ScoutingPro27 namespace and adapter hooks onto prometheus-sync', () => {
     expect(getSyncNamespaceConfig().namespace).toBe(SCOUTING_NAMESPACE_CONFIG.namespace)
     expect(getSyncHostAdapters().webrtc.blockedSignalingTypes).toEqual(SCOUTING_BLOCKED_SIGNALING_TYPES)
+    expect(getSyncHostAdapters().webrtc.silentLogMessageTypes).toEqual(SCOUTING_SILENT_LOG_MESSAGE_TYPES)
     configureSyncNamespace('custom-test-ns')
     expect(getSyncNamespaceConfig().namespace).toBe('custom-test-ns')
   })

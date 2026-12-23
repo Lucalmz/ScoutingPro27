@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { LayoutGroup, motion } from 'motion-v'
 import type { AiContextConfig, AiContextSections } from '@/types'
 import { isZhLocale } from '@/components/ai/constants'
 import { AI_PERSONAS } from '@/components/ai/personas'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidMorphPopover from '@/components/common/LiquidMorphPopover.vue'
+import {
+  SPRING_CRISP,
+  SPRING_SNAPPY
+} from '@/utils/motion'
 
-defineProps<{
+const props = defineProps<{
   activePersonaId: string
   contextConfig: AiContextConfig
   myTeamInput: string
@@ -24,10 +32,47 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 const isZh = computed(() => isZhLocale(locale.value))
 const showContextDetails = ref(false)
+const personaOpen = ref(false)
+const personaTriggerRef = ref<HTMLButtonElement | null>(null)
 
-function onPersonaSelectChange(e: Event) {
-  emit('change-persona', (e.target as HTMLSelectElement).value)
+const activePersona = computed(
+  () => AI_PERSONAS.find((p) => p.id === props.activePersonaId) ?? AI_PERSONAS[0]
+)
+
+function togglePersona() {
+  personaOpen.value = !personaOpen.value
 }
+
+function selectPersona(id: string) {
+  emit('change-persona', id)
+  if (personaOpen.value) {
+    personaOpen.value = false
+  }
+}
+
+function closePersona(refocus = false) {
+  if (!personaOpen.value) return
+  personaOpen.value = false
+  if (refocus) {
+    personaTriggerRef.value?.focus()
+  }
+}
+
+function onDocClickClose(e: MouseEvent) {
+  if (!personaOpen.value) return
+  const target = e.target as HTMLElement | null
+  if (!target?.closest('.persona-anchor')) {
+    personaOpen.value = false
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocClickClose)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClickClose)
+})
 
 function onMyTeamFieldInput(e: Event) {
   emit('update:myTeamInput', (e.target as HTMLInputElement).value)
@@ -37,16 +82,58 @@ function onMyTeamFieldInput(e: Event) {
 <template>
   <div class="context-ribbon">
     <div class="ribbon-top">
-      <select
-        class="persona-select"
-        :value="activePersonaId"
-        :title="t('ai.persona_select_title')"
-        @change="onPersonaSelectChange"
-      >
-        <option v-for="p in AI_PERSONAS" :key="p.id" :value="p.id">
-          {{ isZh ? p.nameZh : p.nameEn }}
-        </option>
-      </select>
+      <!-- Why: 替换原生 <select> 为液滴 listbox 浮层（系统原生下拉列表无法附加液滴动画），与同栏 AiModelQuickSwitcher 保持同一交互与视觉基线。 -->
+      <div class="persona-anchor">
+        <button
+          ref="personaTriggerRef"
+          type="button"
+          class="persona-select"
+          :class="{ open: personaOpen }"
+          :title="t('ai.persona_select_title')"
+          aria-haspopup="listbox"
+          :aria-expanded="personaOpen ? 'true' : 'false'"
+          @click.stop="togglePersona"
+          @keydown.esc.prevent="closePersona(true)"
+        >
+          <span class="persona-select-label">{{
+            isZh ? (activePersona?.nameZh ?? '') : (activePersona?.nameEn ?? '')
+          }}</span>
+          <span class="material-icons persona-chevron" :class="{ rotated: personaOpen }">expand_more</span>
+        </button>
+
+        <LiquidMorphPopover
+          :open="personaOpen"
+          anchor="top-left"
+          :trigger="personaTriggerRef"
+          class="persona-popover"
+          role="listbox"
+          @keydown.esc.prevent="closePersona(true)"
+        >
+          <LayoutGroup id="ai-persona-picker">
+            <button
+              v-for="p in AI_PERSONAS"
+              :key="p.id"
+              type="button"
+              role="option"
+              class="persona-option"
+              :class="{ active: p.id === activePersonaId }"
+              :aria-selected="p.id === activePersonaId ? 'true' : 'false'"
+              :data-persona="p.id"
+              @click="selectPersona(p.id)"
+            >
+              <motion.span
+                v-if="p.id === activePersonaId"
+                layout-id="ai-persona-active-pill"
+                :transition="SPRING_SNAPPY"
+                class="persona-option-active-bg"
+                aria-hidden="true"
+              />
+              <span class="material-icons persona-option-icon">{{ p.icon }}</span>
+              <span class="persona-option-name">{{ isZh ? p.nameZh : p.nameEn }}</span>
+            </button>
+          </LayoutGroup>
+        </LiquidMorphPopover>
+      </div>
 
       <button
         type="button"
@@ -83,19 +170,39 @@ function onMyTeamFieldInput(e: Event) {
     </div>
 
     <div v-if="contextConfig.focusTeams.length > 0 || contextConfig.focusMatch" class="focus-chips-bar">
-      <span v-if="contextConfig.focusMatch" class="focus-chip">
-        {{ (contextConfig.focusMatch.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'P' : 'Q'
-        }}{{ contextConfig.focusMatch.matchNumber }}
-        <button type="button" @click="emit('clear-focus-match')">×</button>
-      </span>
-      <span v-for="ft in contextConfig.focusTeams" :key="ft" class="focus-chip">
-        #{{ ft }}
-        <button type="button" @click="emit('remove-focus-team', ft)">×</button>
-      </span>
+      <MotionPresence>
+        <motion.span
+          v-if="contextConfig.focusMatch"
+          key="focus-match"
+          layout
+          :initial="{ opacity: 0, scale: 0.9 }"
+          :animate="{ opacity: 1, scale: 1 }"
+          :exit="{ opacity: 0, scale: 0.9 }"
+          :transition="SPRING_CRISP"
+          class="focus-chip"
+        >
+          {{ (contextConfig.focusMatch.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'P' : 'Q'
+          }}{{ contextConfig.focusMatch.matchNumber }}
+          <button type="button" @click="emit('clear-focus-match')">×</button>
+        </motion.span>
+        <motion.span
+          v-for="ft in contextConfig.focusTeams"
+          :key="ft"
+          layout
+          :initial="{ opacity: 0, scale: 0.9 }"
+          :animate="{ opacity: 1, scale: 1 }"
+          :exit="{ opacity: 0, scale: 0.9 }"
+          :transition="SPRING_CRISP"
+          class="focus-chip"
+        >
+          #{{ ft }}
+          <button type="button" @click="emit('remove-focus-team', ft)">×</button>
+        </motion.span>
+      </MotionPresence>
     </div>
 
-    <Transition name="ai-ribbon-reveal">
-      <div v-if="showContextDetails" class="section-toggles-bar">
+    <MotionCollapse :open="showContextDetails">
+      <div class="section-toggles-bar">
         <button
           v-for="sec in (['rankings', 'schedule', 'pit', 'matches', 'tags', 'playoff'] as const)"
           :key="sec"
@@ -107,7 +214,7 @@ function onMyTeamFieldInput(e: Event) {
           {{ t(`ai.ctx_sec_${sec}`) }}
         </button>
       </div>
-    </Transition>
+    </MotionCollapse>
   </div>
 </template>
 
@@ -129,7 +236,15 @@ function onMyTeamFieldInput(e: Event) {
   flex-wrap: wrap;
 }
 
+.persona-anchor {
+  position: relative;
+  min-width: 0;
+}
+
 .persona-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 4px 8px;
   border-radius: 7px;
   background: var(--input);
@@ -138,6 +253,102 @@ function onMyTeamFieldInput(e: Event) {
   font-size: 11.5px;
   font-weight: 600;
   max-width: 150px;
+  cursor: pointer;
+  transition: border-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.persona-select:hover,
+.persona-select.open {
+  border-color: var(--status-ai);
+}
+
+.persona-select-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.persona-chevron {
+  font-size: 15px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.persona-chevron.rotated {
+  transform: rotate(180deg);
+  color: var(--status-ai);
+}
+
+.persona-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 200px;
+  background: var(--popover);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-3);
+  padding: 6px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.persona-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.persona-option:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.persona-option.active {
+  border-color: var(--status-ai);
+  background: transparent;
+  font-weight: 700;
+}
+
+.persona-option-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--status-ai-bg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.persona-option-icon {
+  position: relative;
+  z-index: 1;
+  font-size: 15px;
+  color: var(--status-ai);
+  flex-shrink: 0;
+}
+
+.persona-option-name {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
 }
 
 .ctx-toggle-pill {
@@ -152,6 +363,10 @@ function onMyTeamFieldInput(e: Event) {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .ctx-toggle-pill.active {
@@ -253,29 +468,15 @@ function onMyTeamFieldInput(e: Event) {
   color: var(--muted-foreground);
   font-size: 11px;
   cursor: pointer;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .sec-pill.active {
   border-color: var(--primary);
   color: var(--primary);
   background: var(--status-success-bg);
-}
-
-.ai-ribbon-reveal-enter-active {
-  transition:
-    opacity 160ms var(--motion-ease-out),
-    transform 160ms var(--motion-profile-ease-flight);
-}
-
-.ai-ribbon-reveal-leave-active {
-  transition:
-    opacity 120ms var(--motion-profile-ease-exit),
-    transform 120ms var(--motion-profile-ease-exit);
-}
-
-.ai-ribbon-reveal-enter-from,
-.ai-ribbon-reveal-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
 }
 </style>

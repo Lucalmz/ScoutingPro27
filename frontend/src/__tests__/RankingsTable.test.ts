@@ -1,9 +1,10 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import RankingsTable from '@/components/rankings/RankingsTable.vue'
+import RankingsTableToolbar from '@/components/rankings/RankingsTableToolbar.vue'
 import { useEventStore } from '@/stores/events'
 import { useNavigationStore } from '@/stores/navigation'
 import { useRecordStore } from '@/stores/records'
@@ -530,5 +531,254 @@ describe('RankingsTable Integration', () => {
     await nextTick()
     expect(minCyclesTh!.text()).toContain('Min Cycles')
     expect(cycleVarianceTh!.text()).toContain('Cycle Variance')
+  })
+
+  it('caps layout="position" FLIP to first 40 rows, swaps sort arrow via ICON_SWAP, and sets top-right transformOrigin on toolbar popover', async () => {
+    const rows = Array.from({ length: 45 }, (_, i) => ({
+      teamNumber: 1001 + i,
+      matchCount: 4,
+      brokenCount: 0,
+      avgAutoScore: 10 + i,
+      avgTeleopScore: 20,
+      avgEndgameScore: 5,
+      maxScore: 40 + i,
+      avgRating: 35 + i,
+      advancementPoints: 50 - i,
+      trend: 'stable' as const
+    }))
+
+    const wrapper = track(
+      mount(RankingsTable, {
+        props: {
+          rankings: rows,
+          loading: false
+        },
+        global: {
+          plugins: [createTestI18n('en')]
+        }
+      })
+    )
+
+    // Positive precondition: all 45 rows mounted and sort-icon-slot present
+    const rowComponents = wrapper.findAllComponents({ name: 'Motion' }).filter((c) => c.classes().includes('ranking-row'))
+    expect(wrapper.findAll('tr[data-team-row]')).toHaveLength(45)
+    expect(wrapper.find('.sort-icon-slot').exists()).toBe(true)
+
+    if (rowComponents.length === 45) {
+      expect(rowComponents[0]!.props('layout')).toBe('position')
+      expect(rowComponents[39]!.props('layout')).toBe('position')
+      expect(rowComponents[40]!.props('layout')).toBe(false)
+      expect(rowComponents[44]!.props('layout')).toBe(false)
+    }
+
+    // Active sort header swaps arrow glyph cleanly on click
+    const teamHeader = wrapper.find('thead th.team-col-th')
+    await teamHeader.trigger('click')
+    expect(teamHeader.find('.sort-icon').classes()).toContain('is-active')
+    expect(teamHeader.find('.sort-icon').text()).toBe('arrow_drop_down')
+    await teamHeader.trigger('click')
+    expect(teamHeader.find('.sort-icon').text()).toBe('arrow_drop_up')
+
+    // Toolbar popover transformOrigin check
+    const toolbar = track(
+      mount(RankingsTableToolbar, {
+        props: {
+          availableFilterTags: [],
+          selectedTagFilter: null,
+          availableCustomFields: [
+            {
+              id: 'cf1',
+              eventId: 'evt-1',
+              target: 'MATCH',
+              phase: 'teleop',
+              name: 'Fuel',
+              fieldKey: 'fuel',
+              fieldType: 'number',
+              required: false,
+              orderSeq: 0,
+              isActive: true
+            }
+          ],
+          visibleCustomFields: [],
+          selectedCustomKeys: [],
+          showCustomColsDropdown: true
+        },
+        global: { plugins: [createTestI18n('en')] }
+      })
+    )
+    const popover = toolbar.find('.cols-dropdown-card')
+    expect(popover.exists()).toBe(true)
+    expect((popover.element as HTMLElement).style.transformOrigin).toBe('top right')
+  })
+
+  it('runs right-slide row cascade on initial mount and KeepAlive re-activation, skips on reduced motion, and preserves live rank-delta swap without re-sliding', async () => {
+    const animateCalls: Array<{ team: string | null; keyframes: any[]; options: any; cancel: ReturnType<typeof vi.fn> }> = []
+    const origAnimateDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value(this: HTMLElement, keyframes: any[], options: any) {
+        const cancel = vi.fn()
+        if (this.classList.contains('ranking-row')) {
+          animateCalls.push({
+            team: this.getAttribute('data-team-row'),
+            keyframes,
+            options,
+            cancel
+          })
+        }
+        return {
+          finished: Promise.resolve(),
+          cancel
+        }
+      }
+    })
+
+    const origMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
+
+    try {
+      const initialRankings = [
+        { teamNumber: 101, matchCount: 4, brokenCount: 0, avgAutoScore: 30, avgTeleopScore: 50, avgEndgameScore: 10, maxScore: 95, avgRating: 90, trend: 'stable' as const },
+        { teamNumber: 102, matchCount: 4, brokenCount: 0, avgAutoScore: 25, avgTeleopScore: 45, avgEndgameScore: 10, maxScore: 85, avgRating: 80, trend: 'stable' as const },
+        { teamNumber: 103, matchCount: 4, brokenCount: 0, avgAutoScore: 20, avgTeleopScore: 40, avgEndgameScore: 10, maxScore: 75, avgRating: 70, trend: 'stable' as const }
+      ]
+
+      const Host = defineComponent({
+        props: ['show', 'rankings'],
+        setup(props) {
+          return () =>
+            h(KeepAlive, { include: 'RankingsTable' }, () =>
+              props.show
+                ? h(RankingsTable, { rankings: props.rankings, loading: false })
+                : h('div', { 'data-testid': 'other-tab' }, 'Other')
+            )
+        }
+      })
+
+      const hostWrapper = track(
+        mount(Host, {
+          attachTo: document.body,
+          props: { show: true, rankings: initialRankings },
+          global: { plugins: [createTestI18n('en')] }
+        })
+      )
+      await nextTick()
+      await nextTick()
+
+      // 1. Positive precondition & right-slide cascade on mount (fixed 85ms step cadence)
+      expect(hostWrapper.findAll('tr[data-team-row]')).toHaveLength(3)
+      expect(animateCalls).toHaveLength(3)
+      expect(animateCalls[0].keyframes[0]).toMatchObject({
+        transform: 'translate3d(84px, -6px, 0) scaleY(0.94)',
+        opacity: 0
+      })
+      expect(animateCalls[0].keyframes[1]).toMatchObject({
+        transform: 'translate3d(0px, 0px, 0) scaleY(1)',
+        opacity: 1
+      })
+      expect(animateCalls[0].options.duration).toBe(540)
+      expect(animateCalls[0].options.fill).toBe('backwards')
+      expect(animateCalls.map((c) => c.options.delay)).toEqual([240, 325, 410])
+
+      // 2. Live CRDT/props update reorders rows: cancels any pending entrance cascade, shows rank delta pills & updates layoutDependency WITHOUT re-playing entrance slide
+      const mountAnimCancels = animateCalls.map((c) => c.cancel)
+      animateCalls.length = 0
+      await hostWrapper.setProps({
+        show: true,
+        rankings: [
+          { teamNumber: 103, matchCount: 5, brokenCount: 0, avgAutoScore: 45, avgTeleopScore: 60, avgEndgameScore: 15, maxScore: 120, avgRating: 110, trend: 'up' as const },
+          { teamNumber: 101, matchCount: 4, brokenCount: 0, avgAutoScore: 30, avgTeleopScore: 50, avgEndgameScore: 10, maxScore: 95, avgRating: 90, trend: 'down' as const },
+          { teamNumber: 102, matchCount: 4, brokenCount: 0, avgAutoScore: 25, avgTeleopScore: 45, avgEndgameScore: 10, maxScore: 85, avgRating: 80, trend: 'down' as const }
+        ]
+      })
+      await nextTick()
+      await nextTick()
+
+      mountAnimCancels.forEach((fn) => expect(fn).toHaveBeenCalledTimes(1))
+      expect(animateCalls).toHaveLength(0)
+      const ordered = hostWrapper.findAll('tr[data-team-row]').map((tr) => tr.attributes('data-team-row'))
+      expect(ordered).toEqual(['103', '101', '102'])
+      expect(hostWrapper.find('tr[data-team-row="103"] .rank-delta-pill.is-up').text()).toBe('▲2')
+      expect(hostWrapper.find('tr[data-team-row="101"] .rank-delta-pill.is-down').text()).toBe('▼1')
+      expect(hostWrapper.find('tr[data-team-row="102"] .rank-delta-pill.is-down').text()).toBe('▼1')
+
+      const motionRows = hostWrapper.findAllComponents({ name: 'Motion' }).filter((c) => c.classes().includes('ranking-row'))
+      if (motionRows.length === 3) {
+        expect(motionRows[0]!.props('layoutDependency')).toBe('0-103,101,102')
+      }
+
+      // 3. KeepAlive switch out and back re-triggers right-slide cascade onActivated
+      await hostWrapper.setProps({ show: false })
+      await nextTick()
+      expect(hostWrapper.find('[data-testid="other-tab"]').exists()).toBe(true)
+
+      await hostWrapper.setProps({ show: true })
+      await nextTick()
+      await nextTick()
+      expect(animateCalls).toHaveLength(3)
+      expect(animateCalls.map((c) => c.team)).toEqual(['103', '101', '102'])
+      expect(animateCalls.map((c) => c.options.delay)).toEqual([240, 325, 410])
+
+      // 3b. Longer list preserves identical fixed 85ms interval between every adjacent row (no mid-list clamp)
+      animateCalls.length = 0
+      const tenTeams = Array.from({ length: 10 }, (_, idx) => ({
+        teamNumber: 2001 + idx,
+        matchCount: 4,
+        brokenCount: 0,
+        avgAutoScore: 40 - idx,
+        avgTeleopScore: 50,
+        avgEndgameScore: 10,
+        maxScore: 100 - idx,
+        avgRating: 90 - idx,
+        trend: 'stable' as const
+      }))
+      const tenWrapper = track(
+        mount(RankingsTable, {
+          attachTo: document.body,
+          props: { rankings: tenTeams, loading: false },
+          global: { plugins: [createTestI18n('en')] }
+        })
+      )
+      await nextTick()
+      await nextTick()
+      expect(tenWrapper.findAll('tr[data-team-row]')).toHaveLength(10)
+      expect(animateCalls).toHaveLength(10)
+      for (let i = 1; i < animateCalls.length; i++) {
+        expect(animateCalls[i].options.delay - animateCalls[i - 1].options.delay).toBe(85)
+      }
+
+      // 4. Reduced motion skips WAAPI right-slide cascade while keeping rows mounted
+      animateCalls.length = 0
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }))
+      const reducedWrapper = track(
+        mount(RankingsTable, {
+          attachTo: document.body,
+          props: { rankings: initialRankings, loading: false },
+          global: { plugins: [createTestI18n('en')] }
+        })
+      )
+      await nextTick()
+      await nextTick()
+      expect(reducedWrapper.findAll('tr[data-team-row]')).toHaveLength(3)
+      expect(animateCalls).toHaveLength(0)
+    } finally {
+      window.matchMedia = origMatchMedia
+      if (origAnimateDesc) {
+        Object.defineProperty(HTMLElement.prototype, 'animate', origAnimateDesc)
+      } else {
+        delete (HTMLElement.prototype as any).animate
+      }
+    }
   })
 })

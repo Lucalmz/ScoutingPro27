@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import LiquidMorphPopover from '@/components/common/LiquidMorphPopover.vue'
 import { usePitScoutStore } from '@/stores/pitScout'
 import { useRecordStore } from '@/stores/records'
 import { useAiStore } from '@/stores/ai'
+import {
+  animateVtPseudo,
+  canUseViewTransition,
+  rectFrame,
+  runLocalViewTransition
+} from '@/utils/viewTransition'
 import type {
   AllianceSize,
   AllianceStrength,
@@ -43,6 +50,20 @@ const aiStore = useAiStore()
 
 const activeSlotKey = ref<string | null>(null)
 const draftInputs = ref<Record<string, string>>({})
+const flyingSourceKey = ref<string | null>(null)
+const flyingTargetSlot = ref<string | null>(null)
+const slotInputEls = new Map<string, HTMLInputElement>()
+const optionBtnEls = new Map<string, HTMLButtonElement>()
+
+function setSlotInputRef(key: string, el: unknown) {
+  if (el instanceof HTMLInputElement) slotInputEls.set(key, el)
+  else slotInputEls.delete(key)
+}
+
+function setOptionBtnRef(key: string, el: unknown) {
+  if (el instanceof HTMLButtonElement) optionBtnEls.set(key, el)
+  else optionBtnEls.delete(key)
+}
 
 const myTeamNumber = computed<number | null>(() => {
   if (!props.eventId) return null
@@ -180,11 +201,83 @@ function onBlurSlot(alliance: PlayoffAlliance, slotIdx: number): void {
   }, 120)
 }
 
-function selectAutocompleteTeam(allianceNum: number, slotIdx: number, teamNumber: number): void {
-  const key = slotKey(allianceNum, slotIdx)
-  draftInputs.value[key] = String(teamNumber)
-  emit('setTeam', allianceNum, slotIdx, teamNumber)
-  activeSlotKey.value = null
+async function selectAutocompleteTeam(allianceNum: number, slotIdx: number, teamNumber: number): Promise<void> {
+  const sKey = slotKey(allianceNum, slotIdx)
+  const optKey = `${sKey}-${teamNumber}`
+
+  const commitSelection = () => {
+    draftInputs.value[sKey] = String(teamNumber)
+    emit('setTeam', allianceNum, slotIdx, teamNumber)
+    activeSlotKey.value = null
+  }
+
+  if (!canUseViewTransition()) {
+    commitSelection()
+    return
+  }
+
+  flyingTargetSlot.value = null
+  flyingSourceKey.value = optKey
+  await nextTick()
+
+  const oldEl = optionBtnEls.get(optKey)
+  const oldRect = oldEl ? oldEl.getBoundingClientRect() : null
+  if (!oldRect || oldRect.width === 0) {
+    flyingSourceKey.value = null
+    commitSelection()
+    return
+  }
+
+  await runLocalViewTransition({
+    type: 'liquid-merge',
+    update: () => {
+      flyingSourceKey.value = null
+      flyingTargetSlot.value = sKey
+      commitSelection()
+    },
+    onReady: () => {
+      const newEl = slotInputEls.get(sKey)
+      const newRect = newEl ? newEl.getBoundingClientRect() : null
+      if (newRect && newRect.width > 0) {
+        const ballSize = Math.max(16, Math.min(26, Math.round(Math.min(oldRect.height, newRect.height) * 0.78)))
+        const midCx = (oldRect.left + oldRect.width * 0.5 + newRect.left + newRect.width * 0.5) * 0.5
+        const midCy = (oldRect.top + oldRect.height * 0.5 + newRect.top + newRect.height * 0.5) * 0.5
+        const ballRect = {
+          left: Math.round((midCx - ballSize * 0.5) * 100) / 100,
+          top: Math.round((midCy - ballSize * 0.5) * 100) / 100,
+          width: ballSize,
+          height: ballSize
+        } as DOMRect
+        animateVtPseudo(
+          '::view-transition-group(alliance-pick-flight)',
+          [
+            { offset: 0, ...rectFrame(oldRect, { borderRadius: '8px' }) },
+            { offset: 0.45, ...rectFrame(ballRect, { borderRadius: '999px' }) },
+            { offset: 1, ...rectFrame(newRect, { borderRadius: '8px' }) }
+          ],
+          { duration: 380, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+        )
+        animateVtPseudo(
+          '::view-transition-new(alliance-pick-flight)',
+          [
+            { opacity: 0, transform: 'scale(0.96)' },
+            { offset: 0.7, opacity: 1, transform: 'scale(1.04)' },
+            { opacity: 1, transform: 'scale(1)' }
+          ],
+          { duration: 380, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+        )
+        animateVtPseudo(
+          '::view-transition-old(alliance-pick-flight)',
+          [{ opacity: 1 }, { opacity: 0 }],
+          { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+        )
+      }
+    },
+    onFinish: () => {
+      flyingSourceKey.value = null
+      flyingTargetSlot.value = null
+    }
+  })
 }
 
 function isStarterSlot(alliance: PlayoffAlliance, slotIdx: number): boolean {
@@ -208,19 +301,48 @@ function toggleStarterSlot(alliance: PlayoffAlliance, slotIdx: number): void {
   }
 }
 
-function getAtePercentages(strength: AllianceStrength | undefined): {
-  autoPct: number
-  telePct: number
-  endPct: number
-} {
-  if (!strength) return { autoPct: 0, telePct: 0, endPct: 0 }
-  const total = strength.autoMean + strength.teleopMean + strength.endgameMean
-  if (total <= 0) return { autoPct: 0, telePct: 0, endPct: 0 }
-  const autoPct = Math.round((strength.autoMean / total) * 100)
-  const telePct = Math.round((strength.teleopMean / total) * 100)
-  const endPct = Math.max(0, 100 - autoPct - telePct)
-  return { autoPct, telePct, endPct }
+interface AteSegmentTransforms {
+  auto: string
+  tele: string
+  end: string
 }
+
+function getAteSegmentTransforms(strength: AllianceStrength | undefined): AteSegmentTransforms {
+  if (!strength) {
+    return {
+      auto: 'translateX(0%) scaleX(0)',
+      tele: 'translateX(0%) scaleX(0)',
+      end: 'translateX(0%) scaleX(0)'
+    }
+  }
+  const total = strength.autoMean + strength.teleopMean + strength.endgameMean
+  if (total <= 0) {
+    return {
+      auto: 'translateX(0%) scaleX(0)',
+      tele: 'translateX(0%) scaleX(0)',
+      end: 'translateX(0%) scaleX(0)'
+    }
+  }
+  const autoPct = Math.min(100, Math.max(0, Math.round((strength.autoMean / total) * 100)))
+  const telePct = Math.min(100 - autoPct, Math.max(0, Math.round((strength.teleopMean / total) * 100)))
+  const endPct = Math.max(0, 100 - autoPct - telePct)
+  const autoScale = Number((autoPct / 100).toFixed(4))
+  const teleScale = Number((telePct / 100).toFixed(4))
+  const endScale = Number((endPct / 100).toFixed(4))
+  return {
+    auto: `translateX(0%) scaleX(${autoScale})`,
+    tele: `translateX(${autoPct}%) scaleX(${teleScale})`,
+    end: `translateX(${autoPct + telePct}%) scaleX(${endScale})`
+  }
+}
+
+const ateTransformsByAlliance = computed<Map<number, AteSegmentTransforms>>(() => {
+  const map = new Map<number, AteSegmentTransforms>()
+  for (const alliance of props.alliances) {
+    map.set(alliance.number, getAteSegmentTransforms(strengthByAlliance.value.get(alliance.number)))
+  }
+  return map
+})
 </script>
 
 <template>
@@ -295,15 +417,15 @@ function getAtePercentages(strength: AllianceStrength | undefined): {
         >
           <div
             class="po-ate-auto"
-            :style="{ width: `${getAtePercentages(strengthByAlliance.get(alliance.number)).autoPct}%` }"
+            :style="{ transform: ateTransformsByAlliance.get(alliance.number)?.auto ?? 'translateX(0%) scaleX(0)' }"
           />
           <div
             class="po-ate-tele"
-            :style="{ width: `${getAtePercentages(strengthByAlliance.get(alliance.number)).telePct}%` }"
+            :style="{ transform: ateTransformsByAlliance.get(alliance.number)?.tele ?? 'translateX(0%) scaleX(0)' }"
           />
           <div
             class="po-ate-end"
-            :style="{ width: `${getAtePercentages(strengthByAlliance.get(alliance.number)).endPct}%` }"
+            :style="{ transform: ateTransformsByAlliance.get(alliance.number)?.end ?? 'translateX(0%) scaleX(0)' }"
           />
         </div>
 
@@ -323,12 +445,19 @@ function getAtePercentages(strength: AllianceStrength | undefined): {
             <div class="po-slot-input-wrap">
               <input
                 :id="`po-a${alliance.number}-s${slotIdx - 1}`"
+                :ref="(el) => setSlotInputRef(slotKey(alliance.number, slotIdx - 1), el)"
                 type="number"
                 min="1"
                 step="1"
                 inputmode="numeric"
                 autocomplete="off"
                 class="po-slot-input"
+                :style="{
+                  viewTransitionName:
+                    flyingTargetSlot === slotKey(alliance.number, slotIdx - 1)
+                      ? 'alliance-pick-flight'
+                      : 'none'
+                }"
                 :class="{
                   'is-my-team':
                     myTeamNumber !== null && alliance.teams[slotIdx - 1] === myTeamNumber,
@@ -347,19 +476,32 @@ function getAtePercentages(strength: AllianceStrength | undefined): {
                 @blur="onBlurSlot(alliance, slotIdx - 1)"
               />
 
-              <div
-                v-if="
+              <LiquidMorphPopover
+                :open="
                   activeSlotKey === slotKey(alliance.number, slotIdx - 1) &&
                   knownTeams.length > 0
                 "
+                anchor="top-center"
+                :trigger="slotInputEls.get(slotKey(alliance.number, slotIdx - 1)) ?? null"
+                :seed-width="56"
+                :seed-height="30"
+                :seed-radius="8"
+                :content-delay-ms="80"
                 class="po-autocomplete-menu"
                 role="listbox"
               >
                 <button
                   v-for="opt in getAutocompleteOptions(alliance.number, slotIdx - 1)"
                   :key="opt.teamNumber"
+                  :ref="(el) => setOptionBtnRef(`${slotKey(alliance.number, slotIdx - 1)}-${opt.teamNumber}`, el)"
                   type="button"
                   class="po-autocomplete-item"
+                  :style="{
+                    viewTransitionName:
+                      flyingSourceKey === `${slotKey(alliance.number, slotIdx - 1)}-${opt.teamNumber}`
+                        ? 'alliance-pick-flight'
+                        : 'none'
+                  }"
                   @mousedown.prevent="selectAutocompleteTeam(alliance.number, slotIdx - 1, opt.teamNumber)"
                 >
                   <span class="po-ac-team">#{{ opt.teamNumber }}</span>
@@ -375,7 +517,7 @@ function getAtePercentages(strength: AllianceStrength | undefined): {
                 >
                   {{ t('playoff.autocomplete_no_match') }}
                 </div>
-              </div>
+              </LiquidMorphPopover>
             </div>
 
             <div class="po-slot-badges">

@@ -1,15 +1,19 @@
 package com.bear27570.app.util.ai;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 
 import java.net.URLEncoder;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -23,9 +27,13 @@ public final class OpenAiRealtimeRelaySession extends AbstractVoiceWsRelay {
     private final String voice;
     private volatile String systemPrompt;
     private final List<Map<String, String>> history;
+    private final List<JsonObject> tools;
     private final boolean isBetaPreview;
     private volatile String inputMode;
     private final AtomicBoolean initialized = new AtomicBoolean(false);
+    private final Object toolBatchLock = new Object();
+    private final List<JsonObject> bufferedResponseToolCalls = new ArrayList<>();
+    private final Set<String> pendingToolResultIds = new LinkedHashSet<>();
 
     public OpenAiRealtimeRelaySession(
             String baseUrl,
@@ -53,11 +61,29 @@ public final class OpenAiRealtimeRelaySession extends AbstractVoiceWsRelay {
             Integer proxyPort,
             RelayEventListener listener
     ) {
+        this(baseUrl, rawApiKey, modelName, voiceName, systemPrompt, history, inputMode,
+                null, proxyHost, proxyPort, listener);
+    }
+
+    public OpenAiRealtimeRelaySession(
+            String baseUrl,
+            String rawApiKey,
+            String modelName,
+            String voiceName,
+            String systemPrompt,
+            List<Map<String, String>> history,
+            String inputMode,
+            List<JsonObject> tools,
+            String proxyHost,
+            Integer proxyPort,
+            RelayEventListener listener
+    ) {
         super(resolveWebSocketUrl(baseUrl, modelName), rawApiKey, proxyHost, proxyPort, listener);
         this.model = (modelName != null && !modelName.isBlank()) ? modelName.trim() : DEFAULT_REALTIME_MODEL;
         this.voice = (voiceName != null && !voiceName.isBlank()) ? voiceName.trim() : DEFAULT_VOICE;
         this.systemPrompt = systemPrompt != null ? systemPrompt.trim() : "";
         this.history = trimRecentHistory(history);
+        this.tools = tools != null ? List.copyOf(tools) : List.of();
         this.isBetaPreview = this.model.toLowerCase(Locale.ROOT).contains("preview");
         this.inputMode = normalizeInputMode(inputMode);
     }
@@ -188,10 +214,47 @@ public final class OpenAiRealtimeRelaySession extends AbstractVoiceWsRelay {
                     listener.onEvent(evt);
                 }
             }
-            case "input_audio_buffer.speech_started" -> {
-                JsonObject evt = new JsonObject();
-                evt.addProperty("type", "interrupted");
-                listener.onEvent(evt);
+            case "response.function_call_arguments.done" -> {
+                String callId = AiStreamSupport.getNonEmptyString(root, "call_id");
+                String name = AiStreamSupport.getNonEmptyString(root, "name");
+                String args = root.has("arguments") && root.get("arguments").isJsonPrimitive()
+                        ? root.get("arguments").getAsString()
+                        : "{}";
+                if (callId != null && name != null) {
+                    JsonObject call = new JsonObject();
+                    call.addProperty("callId", callId);
+                    call.addProperty("name", name);
+                    call.addProperty("arguments", args);
+                    String parseErr = AiStreamSupport.validateToolArgumentsObject(args);
+                    if (parseErr != null) {
+                        call.addProperty("malformed", true);
+                        call.addProperty("parseError", parseErr);
+                    }
+                    synchronized (toolBatchLock) {
+                        bufferedResponseToolCalls.add(call);
+                    }
+                }
+            }
+            case "input_audio_buffer.speech_started", "response.cancelled" -> {
+                JsonArray cancelledIds = new JsonArray();
+                synchronized (toolBatchLock) {
+                    bufferedResponseToolCalls.clear();
+                    for (String id : pendingToolResultIds) {
+                        cancelledIds.add(id);
+                    }
+                    pendingToolResultIds.clear();
+                }
+                if (!cancelledIds.isEmpty()) {
+                    JsonObject cancelEvt = new JsonObject();
+                    cancelEvt.addProperty("type", "tool_call_cancelled");
+                    cancelEvt.add("ids", cancelledIds);
+                    listener.onEvent(cancelEvt);
+                }
+                if ("input_audio_buffer.speech_started".equals(type)) {
+                    JsonObject evt = new JsonObject();
+                    evt.addProperty("type", "interrupted");
+                    listener.onEvent(evt);
+                }
             }
             case "response.done" -> {
                 if (root.has("response") && root.get("response").isJsonObject()) {
@@ -211,10 +274,33 @@ public final class OpenAiRealtimeRelaySession extends AbstractVoiceWsRelay {
                         listener.onEvent(usageEvt);
                     }
                 }
-                JsonObject doneEvt = new JsonObject();
-                doneEvt.addProperty("type", "turn_complete");
-                doneEvt.addProperty("turnComplete", true);
-                listener.onEvent(doneEvt);
+                List<JsonObject> flushedCalls;
+                synchronized (toolBatchLock) {
+                    if (bufferedResponseToolCalls.isEmpty()) {
+                        flushedCalls = List.of();
+                    } else {
+                        flushedCalls = new ArrayList<>(bufferedResponseToolCalls);
+                        bufferedResponseToolCalls.clear();
+                        for (JsonObject c : flushedCalls) {
+                            pendingToolResultIds.add(c.get("callId").getAsString());
+                        }
+                    }
+                }
+                if (!flushedCalls.isEmpty()) {
+                    JsonArray callsArr = new JsonArray();
+                    for (JsonObject c : flushedCalls) {
+                        callsArr.add(c);
+                    }
+                    JsonObject tcEvt = new JsonObject();
+                    tcEvt.addProperty("type", "tool_calls");
+                    tcEvt.add("calls", callsArr);
+                    listener.onEvent(tcEvt);
+                } else {
+                    JsonObject doneEvt = new JsonObject();
+                    doneEvt.addProperty("type", "turn_complete");
+                    doneEvt.addProperty("turnComplete", true);
+                    listener.onEvent(doneEvt);
+                }
             }
             case "error" -> {
                 String msg = "Upstream realtime error";
@@ -313,6 +399,32 @@ public final class OpenAiRealtimeRelaySession extends AbstractVoiceWsRelay {
             session.add("audio", audio);
         }
 
+        if (!tools.isEmpty()) {
+            JsonArray rtTools = new JsonArray();
+            for (JsonObject t : tools) {
+                if (t == null) continue;
+                String name = AiStreamSupport.getNonEmptyString(t, "name");
+                if (name == null) continue;
+                JsonObject rtTool = new JsonObject();
+                rtTool.addProperty("type", "function");
+                rtTool.addProperty("name", name);
+                rtTool.addProperty("description", t.has("description") && !t.get("description").isJsonNull() ? t.get("description").getAsString() : "");
+                if (t.has("parameters") && t.get("parameters").isJsonObject()) {
+                    rtTool.add("parameters", t.getAsJsonObject("parameters").deepCopy());
+                } else {
+                    JsonObject emptyParams = new JsonObject();
+                    emptyParams.addProperty("type", "object");
+                    emptyParams.add("properties", new JsonObject());
+                    rtTool.add("parameters", emptyParams);
+                }
+                rtTools.add(rtTool);
+            }
+            if (!rtTools.isEmpty()) {
+                session.add("tools", rtTools);
+                session.addProperty("tool_choice", "auto");
+            }
+        }
+
         JsonObject update = new JsonObject();
         update.addProperty("type", "session.update");
         update.add("session", session);
@@ -394,6 +506,36 @@ public final class OpenAiRealtimeRelaySession extends AbstractVoiceWsRelay {
         this.systemPrompt = newSystemPrompt.trim();
         if (initialized.get()) {
             sendSessionUpdate();
+        }
+    }
+
+    @Override
+    public void sendToolResult(String callId, String name, JsonElement result) {
+        if (isClosed() || callId == null || callId.isBlank()) return;
+        String trimmedId = callId.trim();
+        JsonObject item = new JsonObject();
+        item.addProperty("type", "function_call_output");
+        item.addProperty("call_id", trimmedId);
+        item.addProperty("output", AiStreamSupport.GSON.toJson(result != null ? result : JsonNull.INSTANCE));
+
+        JsonObject create = new JsonObject();
+        create.addProperty("type", "conversation.item.create");
+        create.add("item", item);
+        sendJson(create);
+
+        boolean shouldCreateResponse;
+        synchronized (toolBatchLock) {
+            if (pendingToolResultIds.isEmpty()) {
+                shouldCreateResponse = true;
+            } else {
+                pendingToolResultIds.remove(trimmedId);
+                shouldCreateResponse = pendingToolResultIds.isEmpty();
+            }
+        }
+        if (shouldCreateResponse) {
+            JsonObject respEvt = new JsonObject();
+            respEvt.addProperty("type", "response.create");
+            sendJson(respEvt);
         }
     }
 

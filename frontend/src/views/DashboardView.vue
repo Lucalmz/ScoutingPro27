@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { switchLanguage } from '@/i18n'
@@ -15,6 +15,16 @@ import { useUserProfileTransition } from '@/composables/useUserProfileTransition
 import { hapticLight } from '@/utils/haptics'
 import { transitionState } from '@/utils/transitionState'
 import { hasDesktopTitleBar } from '@/utils/desktopShell'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import {
+  BLUR_CROSSFADE,
+  LIQUID_BUD,
+  LIQUID_MS,
+  EASE_BLOOM,
+  isReducedMotionPreferred
+} from '@/utils/motion'
+import LiquidModal from '@/components/common/LiquidModal.vue'
 import RenameModal from '@/components/common/RenameModal.vue'
 import QrScannerModal from '@/components/common/QrScannerModal.vue'
 import MobileQrModal from '@/components/common/MobileQrModal.vue'
@@ -39,7 +49,7 @@ const eventStore = useEventStore()
 const inboxStore = useInboxStore()
 const { showConfirm } = useConfirm()
 const { isMobile } = useIsMobile()
-const { openProfileModal } = useUserProfileTransition()
+const { openProfileModal, isProfileTransitioning } = useUserProfileTransition()
 const inDesktopShell = hasDesktopTitleBar()
 const isMobileClient = computed(() => isMobile.value && !isDesktopHost())
 
@@ -55,6 +65,8 @@ const inviteCode = ref('')
 const creating = ref(false)
 const joining = ref(false)
 const enteringEventId = ref<string | null>(null)
+const hasInitialListRendered = ref(false)
+const newlyCreatedEventIds = new Set<string>()
 
 function openCardQr(evt: { inviteCode: string }) {
   selectedQrInviteCode.value = evt.inviteCode
@@ -126,6 +138,8 @@ async function handleClearAllCache() {
   }
 }
 
+let prewarmCleanup: (() => void) | null = null
+
 onMounted(async () => {
   if (!userStore.isLoggedIn) {
     router.replace('/')
@@ -136,6 +150,31 @@ onMounted(async () => {
   }
   eventStore.restoreFromCache()
   await eventStore.fetchEvents(userStore.userId)
+
+  if (import.meta.env.MODE !== 'test' && typeof window !== 'undefined') {
+    // Why: 在 Dashboard 空闲期提前把轻量化 EventView 壳层 chunk 预热进内存，
+    // 让点击赛事卡片触发 startViewTransition 时跳过模块拉取等待。
+    const prewarm = () => {
+      prewarmCleanup = null
+      void import('@/views/EventView.vue')
+    }
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(prewarm, { timeout: 1200 })
+      prewarmCleanup = () => win.cancelIdleCallback?.(idleId)
+    } else {
+      const timerId = setTimeout(prewarm, 1200)
+      prewarmCleanup = () => clearTimeout(timerId)
+    }
+  }
+})
+
+onUnmounted(() => {
+  prewarmCleanup?.()
+  prewarmCleanup = null
 })
 
 async function handleCreate() {
@@ -144,6 +183,7 @@ async function handleCreate() {
   const evt = await eventStore.create(newEventName.value.trim())
   creating.value = false
   if (evt) {
+    newlyCreatedEventIds.add(evt.id)
     showCreateModal.value = false
     newEventName.value = ''
     router.push(`/event/${evt.id}`)
@@ -165,34 +205,94 @@ async function handleJoin() {
   }
 }
 
+watch(
+  () => eventStore.events.length,
+  (len) => {
+    if (len > 0 && !hasInitialListRendered.value) {
+      nextTick(() => {
+        hasInitialListRendered.value = true
+      })
+    }
+  },
+  { immediate: true }
+)
+
 function beforeEnter(el: Element) {
-  if (transitionState.sharedElementId) return
+  if (transitionState.sharedElementId || isReducedMotionPreferred()) return
   const htmlEl = el as HTMLElement
+  const eventId = htmlEl.dataset.eventId || ''
+  if (eventId && newlyCreatedEventIds.has(eventId)) {
+    htmlEl.style.opacity = String(LIQUID_BUD.initial.opacity)
+    htmlEl.style.transform = `translateX(${LIQUID_BUD.initial.x}px) scale(${LIQUID_BUD.initial.scaleX}, ${LIQUID_BUD.initial.scaleY})`
+    return
+  }
   htmlEl.style.opacity = '0'
-  htmlEl.style.transform = 'translateY(20px)'
+  htmlEl.style.transform = 'translateY(12px)'
 }
 
 function enter(el: Element, done: () => void) {
-  if (transitionState.sharedElementId) {
+  const htmlEl = el as HTMLElement
+  const clearInline = () => {
+    htmlEl.style.removeProperty('transition')
+    htmlEl.style.removeProperty('opacity')
+    htmlEl.style.removeProperty('transform')
     done()
+  }
+
+  if (transitionState.sharedElementId || isReducedMotionPreferred()) {
+    clearInline()
     return
   }
-  const htmlEl = el as HTMLElement
+
+  const eventId = htmlEl.dataset.eventId || ''
+  if (eventId && (newlyCreatedEventIds.has(eventId) || hasInitialListRendered.value)) {
+    newlyCreatedEventIds.delete(eventId)
+    if (typeof htmlEl.animate === 'function') {
+      htmlEl.style.removeProperty('opacity')
+      htmlEl.style.removeProperty('transform')
+      const anim = htmlEl.animate(
+        [
+          {
+            opacity: LIQUID_BUD.initial.opacity,
+            transform: `translateX(${LIQUID_BUD.initial.x}px) scale(${LIQUID_BUD.initial.scaleX}, ${LIQUID_BUD.initial.scaleY})`
+          },
+          {
+            opacity: LIQUID_BUD.animate.opacity,
+            transform: 'translateX(0px) scale(1, 1)'
+          }
+        ],
+        {
+          duration: 480,
+          easing: `cubic-bezier(${EASE_BLOOM.join(', ')})`,
+          fill: 'none'
+        }
+      )
+      if (anim) {
+        let finished = false
+        const finish = () => {
+          if (finished) return
+          finished = true
+          clearInline()
+        }
+        anim.onfinish = finish
+        anim.oncancel = finish
+        setTimeout(finish, 360)
+        return
+      }
+    }
+  }
+
   const index = parseInt(htmlEl.dataset.index || '0', 10)
-  const delay = Math.min(index, 15) * 40
+  const delay = Math.min(index, LIQUID_MS.listStaggerMax) * LIQUID_MS.listStagger
 
   requestAnimationFrame(() => {
     setTimeout(() => {
-      htmlEl.style.setProperty('transition', 'all var(--motion-duration-normal) var(--motion-ease-out)', 'important')
+      htmlEl.style.transition =
+        'transform 280ms var(--motion-ease-bloom), opacity 260ms var(--motion-ease-out)'
       htmlEl.style.opacity = '1'
       htmlEl.style.transform = 'translateY(0)'
 
-      setTimeout(() => {
-        htmlEl.style.removeProperty('transition')
-        htmlEl.style.removeProperty('opacity')
-        htmlEl.style.removeProperty('transform')
-        done()
-      }, 360)
+      setTimeout(clearInline, 300)
     }, delay)
   })
 }
@@ -218,20 +318,6 @@ async function handleLogout() {
   router.replace('/')
 }
 
-let mouseMoveRaf: number | null = null
-function onCardMouseMove(e: MouseEvent) {
-  const card = e.currentTarget as HTMLElement
-  const clientX = e.clientX
-  const clientY = e.clientY
-
-  if (mouseMoveRaf !== null) return
-  mouseMoveRaf = requestAnimationFrame(() => {
-    mouseMoveRaf = null
-    const rect = card.getBoundingClientRect()
-    card.style.setProperty('--mouse-x', `${clientX - rect.left}px`)
-    card.style.setProperty('--mouse-y', `${clientY - rect.top}px`)
-  })
-}
 function handleOpenRenameModal(e?: MouseEvent) {
   const triggerEl = (e?.currentTarget as HTMLElement | null) ?? null
   openProfileModal((val) => {
@@ -280,15 +366,14 @@ function handleOpenRenameModal(e?: MouseEvent) {
         </button>
         <button
           class="user-tag-btn user-profile-btn"
-          :class="{ 'is-profile-open': showRenameModal }"
           @click="handleOpenRenameModal"
           :title="t('user.edit_nickname')"
-          :style="{ viewTransitionName: !showRenameModal ? 'user-profile-box' : 'none' }"
+          :style="{ viewTransitionName: isProfileTransitioning && !showRenameModal ? 'user-profile-box' : 'none' }"
         >
           <span class="material-icons" style="font-size: 18px; margin-right: 4px;">account_circle</span>
           <span
             class="username-text"
-            :style="{ viewTransitionName: !showRenameModal ? 'user-profile-text' : 'none' }"
+            :style="{ viewTransitionName: isProfileTransitioning && !showRenameModal ? 'user-profile-text' : 'none' }"
           >{{ userStore.username }}</span>
           <span class="material-icons edit-icon" style="font-size: 14px; margin-left: 4px;">edit</span>
         </button>
@@ -333,34 +418,52 @@ function handleOpenRenameModal(e?: MouseEvent) {
       </div>
 
       <!-- Event List -->
-      <div v-if="eventStore.loading && eventStore.events.length === 0" class="loading-msg">{{ t('dashboard.loading') }}</div>
-      <p v-else-if="eventStore.error && eventStore.events.length === 0" class="error-msg">{{ eventStore.error }}</p>
-      <div v-else-if="eventStore.events.length === 0" class="empty-state">
-        <p>{{ t('dashboard.no_events') }}</p>
-        <p v-if="!isDesktopHost()" class="mobile-tip">
-          {{ t('dashboard.mobile_no_events_tip') }}
-        </p>
-      </div>
-      <transition-group 
-        v-else 
-        class="event-list"
-        tag="div"
-        appear
-        :css="false"
-        @before-enter="beforeEnter"
-        @enter="enter"
-        @before-appear="beforeEnter"
-        @appear="enter"
-      >
-        <div
-          v-for="(evt, index) in eventStore.events"
-          :key="evt.id"
-          :data-index="index"
-          class="event-card"
-          :class="{ 'slide-out-right': enteringEventId === evt.id }"
-          @click="enterEvent(evt)"
-          @mousemove="onCardMouseMove"
+      <MotionPresence mode="popLayout">
+        <motion.div
+          v-if="eventStore.loading && eventStore.events.length === 0"
+          key="dash-loading"
+          class="loading-msg"
+          v-bind="BLUR_CROSSFADE"
+        >{{ t('dashboard.loading') }}</motion.div>
+        <motion.p
+          v-else-if="eventStore.error && eventStore.events.length === 0"
+          key="dash-error"
+          class="error-msg"
+          v-bind="BLUR_CROSSFADE"
+        >{{ eventStore.error }}</motion.p>
+        <motion.div
+          v-else-if="eventStore.events.length === 0"
+          key="dash-empty"
+          class="empty-state"
+          v-bind="BLUR_CROSSFADE"
         >
+          <p>{{ t('dashboard.no_events') }}</p>
+          <p v-if="!isDesktopHost()" class="mobile-tip">
+            {{ t('dashboard.mobile_no_events_tip') }}
+          </p>
+        </motion.div>
+        <transition-group
+          v-else
+          key="dash-list"
+          class="event-list"
+          tag="div"
+          appear
+          :css="false"
+          @before-enter="beforeEnter"
+          @enter="enter"
+          @before-appear="beforeEnter"
+          @appear="enter"
+        >
+          <div
+            v-for="(evt, index) in eventStore.events"
+            :key="evt.id"
+            :data-index="index"
+            :data-event-id="evt.id"
+            class="event-card"
+            :class="{ 'slide-out-right': enteringEventId === evt.id }"
+            :style="{ viewTransitionName: transitionState.sharedElementId === `event-card-${evt.id}` ? 'event-card-shell' : 'none' }"
+            @click="enterEvent(evt)"
+          >
           <div class="event-info">
             <span class="event-name" :style="{ viewTransitionName: transitionState.sharedElementId === `event-card-${evt.id}` ? 'event-card-title' : 'none' }">{{ evt.name }}</span>
             <span class="event-meta">
@@ -389,14 +492,25 @@ function handleOpenRenameModal(e?: MouseEvent) {
           </div>
           <span class="event-arrow material-icons" style="font-size: 20px;">arrow_forward</span>
         </div>
-      </transition-group>
+        </transition-group>
+      </MotionPresence>
     </main>
 
     <!-- Create Event Modal -->
-    <Transition name="modal">
-      <div v-if="showCreateModal" class="modal-overlay" @click.self="showCreateModal = false">
-        <div class="modal-card">
-          <h3>{{ t('dashboard.modal_create_title') }}</h3>
+    <LiquidModal
+      :open="showCreateModal"
+      size="large"
+      max-width="400px"
+      :z-index="1100"
+      padding="28px"
+      border-radius="18px"
+      :teleport="true"
+      :disable-teleport-in-test="true"
+      @close="showCreateModal = false"
+    >
+      <div class="dashboard-modal-body">
+        <h3 data-bloom-item>{{ t('dashboard.modal_create_title') }}</h3>
+        <div class="modal-field" data-bloom-item>
           <label>{{ t('dashboard.modal_create_name') }}</label>
           <input
             v-model="newEventName"
@@ -405,21 +519,31 @@ function handleOpenRenameModal(e?: MouseEvent) {
             :disabled="creating"
             @keyup.enter="handleCreate"
           />
-          <div class="modal-actions">
-            <button class="btn-cancel" @click="showCreateModal = false">{{ t('dashboard.btn_cancel') }}</button>
-            <button class="btn-confirm" :disabled="creating || !newEventName.trim()" @click="handleCreate">
-              {{ creating ? t('dashboard.btn_creating') : t('dashboard.btn_create') }}
-            </button>
-          </div>
+        </div>
+        <div class="modal-actions" data-bloom-item>
+          <button class="btn-cancel" @click="showCreateModal = false">{{ t('dashboard.btn_cancel') }}</button>
+          <button class="btn-confirm" :disabled="creating || !newEventName.trim()" @click="handleCreate">
+            {{ creating ? t('dashboard.btn_creating') : t('dashboard.btn_create') }}
+          </button>
         </div>
       </div>
-    </Transition>
+    </LiquidModal>
 
     <!-- Join Event Modal -->
-    <Transition name="modal">
-      <div v-if="showJoinModal" class="modal-overlay" @click.self="showJoinModal = false">
-        <div class="modal-card">
-          <h3>{{ t('dashboard.modal_join_title') }}</h3>
+    <LiquidModal
+      :open="showJoinModal"
+      size="large"
+      max-width="400px"
+      :z-index="1100"
+      padding="28px"
+      border-radius="18px"
+      :teleport="true"
+      :disable-teleport-in-test="true"
+      @close="showJoinModal = false"
+    >
+      <div class="dashboard-modal-body">
+        <h3 data-bloom-item>{{ t('dashboard.modal_join_title') }}</h3>
+        <div class="modal-field" data-bloom-item>
           <label>{{ t('dashboard.modal_join_code') }}</label>
           <div class="join-input-group">
             <input
@@ -434,15 +558,15 @@ function handleOpenRenameModal(e?: MouseEvent) {
               <span class="material-icons">qr_code_scanner</span>
             </button>
           </div>
-          <div class="modal-actions">
-            <button class="btn-cancel" @click="showJoinModal = false">{{ t('dashboard.btn_cancel') }}</button>
-            <button class="btn-confirm" :disabled="joining || !inviteCode.trim()" @click="handleJoin">
-              {{ joining ? t('dashboard.btn_joining') : t('dashboard.btn_join') }}
-            </button>
-          </div>
+        </div>
+        <div class="modal-actions" data-bloom-item>
+          <button class="btn-cancel" @click="showJoinModal = false">{{ t('dashboard.btn_cancel') }}</button>
+          <button class="btn-confirm" :disabled="joining || !inviteCode.trim()" @click="handleJoin">
+            {{ joining ? t('dashboard.btn_joining') : t('dashboard.btn_join') }}
+          </button>
         </div>
       </div>
-    </Transition>
+    </LiquidModal>
 
     <!-- Rename User Modal -->
     <RenameModal v-model:visible="showRenameModal" />

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import MotionCollapse from '@/components/common/MotionCollapse.vue'
+import LiquidSelect, { type LiquidSelectOption } from '@/components/common/LiquidSelect.vue'
 import type {
   CustomFieldDefinition,
   CustomFieldDisplayFormat,
@@ -62,6 +64,14 @@ try {
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const selectedTeamNumber = ref<number | 'sample'>('sample')
+
+const teamPreviewOptions = computed<LiquidSelectOption<number | 'sample'>[]>(() => [
+  { value: 'sample', label: t('custom_fields.formula_editor.sample_context') },
+  ...availableTeams.value.map((tm) => ({
+    value: tm,
+    label: t('custom_fields.formula_editor.team_option', { team: tm })
+  }))
+])
 
 let recordStore: ReturnType<typeof useRecordStore> | null = null
 let pitStore: ReturnType<typeof usePitScoutStore> | null = null
@@ -334,23 +344,26 @@ function insertText(snippet: string, cursorOffsetBack = 0) {
       @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
     ></textarea>
 
-    <div v-if="!validation.valid && modelValue.trim()" class="formula-error-box">
-      <div class="error-msg">{{ validation.error }}</div>
-      <div v-if="validation.cyclePath && validation.cyclePath.length" class="cycle-path">
-        {{ validation.cyclePath.join(' -> ') }}
+    <MotionCollapse :open="Boolean(!validation.valid && modelValue.trim())">
+      <div class="formula-error-box">
+        <div class="error-msg">{{ validation.error }}</div>
+        <div v-if="validation.cyclePath && validation.cyclePath.length" class="cycle-path">
+          {{ validation.cyclePath.join(' -> ') }}
+        </div>
       </div>
-    </div>
+    </MotionCollapse>
 
     <!-- Live Preview -->
     <div class="formula-preview-bar">
       <div class="preview-left">
         <span class="preview-title">{{ t('custom_fields.formula_editor.preview_title') }}</span>
-        <select v-model="selectedTeamNumber" class="preview-team-select">
-          <option value="sample">{{ t('custom_fields.formula_editor.sample_context') }}</option>
-          <option v-for="tm in availableTeams" :key="tm" :value="tm">
-            {{ t('custom_fields.formula_editor.team_option', { team: tm }) }}
-          </option>
-        </select>
+        <LiquidSelect
+          v-model="selectedTeamNumber"
+          :options="teamPreviewOptions"
+          size="xs"
+          class="preview-team-select"
+          :aria-label="t('custom_fields.formula_editor.preview_title')"
+        />
       </div>
       <div class="preview-result">
         <span class="preview-value">{{ previewResult.display }}</span>

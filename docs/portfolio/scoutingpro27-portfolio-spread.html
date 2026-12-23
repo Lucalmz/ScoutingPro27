@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Not Another Scouting App. — FTC 27570 Engineering Portfolio</title>
+  <style>
+    :root {
+      --bg-viewport: #f1f5f9;
+      --paper: #ffffff;
+      --ink: #0f172a;
+      --ink-secondary: #334155;
+      --ink-muted: #64748b;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --surface-soft: #f8fafc;
+      --emerald-ink: #166534;
+      --emerald-bg: #f0fdf4;
+      --emerald-border: #bbf7d0;
+      --signal: #39ff14;
+      --font-sans: "PingFang SC", "Microsoft YaHei", "Inter", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      /* Why: keep UI hover transitions >= 200ms per repo motion floor baseline */
+      --motion-duration-fast: 200ms;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-viewport);
+      color: var(--ink);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      padding: 20px 16px 48px;
+    }
+
+    /* Non-printing toolbar */
+    .toolbar {
+      max-width: 210mm;
+      margin: 0 auto 14px;
+      padding: 10px 16px;
+      background: var(--ink);
+      color: #f8fafc;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12.5px;
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .toolbar-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--signal);
+      flex-shrink: 0;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn-print {
+      appearance: none;
+      border: 1px solid rgba(57, 255, 20, 0.55);
+      background: rgba(57, 255, 20, 0.12);
+      color: #f8fafc;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background var(--motion-duration-fast) ease, border-color var(--motion-duration-fast) ease, transform var(--motion-duration-fast) ease;
+    }
+
+    .btn-print:hover {
+      background: rgba(57, 255, 20, 0.24);
+      border-color: var(--signal);
+    }
+
+    .btn-print:active {
+      transform: scale(0.98);
+    }
+
+    /* Printable A4 canvas — sized so the content occupies ~65-75% of an A4 page ("大半页") */
+    .portfolio-page {
+      width: 210mm;
+      max-width: 100%;
+      margin: 0 auto;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+      padding: 13mm 14mm 12mm;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Crisp top tactical accent bar instead of heavy gradients */
+    .portfolio-page::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3.5mm;
+      background: var(--ink);
+    }
+
+    .portfolio-page::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 14mm;
+      width: 34mm;
+      height: 3.5mm;
+      background: var(--signal);
+    }
+
+    /* 1. Hero Header (Inverted Pyramid + Von Restorff) */
+    .hero {
+      padding-top: 2.5mm;
+      padding-bottom: 5mm;
+      border-bottom: 1.5px solid var(--ink);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--emerald-ink);
+      background: var(--emerald-bg);
+      border: 1px solid var(--emerald-border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 3.5mm;
+    }
+
+    .hero h1 {
+      font-size: 31px;
+      line-height: 1.05;
+      font-weight: 900;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      margin-bottom: 2.5mm;
+    }
+
+    .subtitle {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--emerald-ink);
+      margin-bottom: 3mm;
+      letter-spacing: -0.01em;
+    }
+
+    .lead {
+      font-size: 10.6px;
+      line-height: 1.62;
+      color: var(--ink-secondary);
+      max-width: 100%;
+    }
+
+    .lead strong {
+      color: var(--ink);
+      font-weight: 700;
+      background: linear-gradient(transparent 62%, rgba(57, 255, 20, 0.28) 62%);
+      padding: 0 2px;
+    }
+
+    /* 2. ELM Authority KPI Strip */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0;
+      background: var(--ink);
+      color: #ffffff;
+      border-radius: 6px;
+      overflow: hidden;
+      margin: 4.5mm 0 5.5mm;
+    }
+
+    .kpi-item {
+      padding: 3.2mm 3.5mm;
+      position: relative;
+    }
+
+    .kpi-item + .kpi-item::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 22%;
+      bottom: 22%;
+      width: 1px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .kpi-value {
+      font-family: var(--font-mono);
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--signal);
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+    }
+
+    .kpi-label {
+      font-size: 8.8px;
+      color: #cbd5e1;
+      margin-top: 1mm;
+      line-height: 1.25;
+    }
+
+    /* 3. Modules (Z-Pattern alternating visual/copy grid) */
+    .module {
+      display: grid;
+      gap: 5.5mm;
+      align-items: start;
+      padding: 4.5mm 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .module--01 {
+      grid-template-columns: 1.28fr 0.92fr;
+    }
+
+    .module--02 {
+      grid-template-columns: 0.98fr 1.18fr;
+    }
+
+    .module-header {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      margin-bottom: 2.8mm;
+    }
+
+    .module-badge {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 800;
+      background: var(--ink);
+      color: var(--signal);
+      padding: 2px 6.5px;
+      border-radius: 4px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .module-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: -0.015em;
+    }
+
+    .module-bullets {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 2.6mm;
+    }
+
+    .module-bullets li {
+      position: relative;
+      padding-left: 11px;
+      font-size: 9.8px;
+      line-height: 1.56;
+      color: var(--ink-secondary);
+    }
+
+    .module-bullets li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 5.5px;
+      width: 5px;
+      height: 5px;
+      border-radius: 1.5px;
+      background: var(--emerald-ink);
+    }
+
+    .module-bullets li strong {
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .module-bullets li em {
+      font-style: italic;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .inline-code {
+      font-family: var(--font-mono);
+      font-size: 8.6px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      padding: 0 3px;
+      border-radius: 3px;
+      color: var(--ink);
+    }
+
+    /* Visual Placeholder Cards */
+    .visual-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 2.8mm;
+    }
+
+    .img-slot {
+      border: 1.5px dashed var(--border-strong);
+      background: var(--surface-soft);
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 3.5mm;
+      color: var(--ink-muted);
+    }
+
+    .img-slot--16x10 {
+      aspect-ratio: 16 / 10;
+    }
+
+    .img-slot--16x9 {
+      aspect-ratio: 16 / 9;
+    }
+
+    .img-slot-label {
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      margin-bottom: 1mm;
+    }
+
+    .img-slot-hint {
+      font-size: 8.2px;
+      line-height: 1.35;
+      color: var(--ink-muted);
+    }
+
+    /* Compact QR Callout */
+    .qr-card {
+      display: flex;
+      align-items: center;
+      gap: 3mm;
+      border: 1px solid var(--emerald-border);
+      background: var(--emerald-bg);
+      border-radius: 6px;
+      padding: 2.2mm 2.8mm;
+    }
+
+    .qr-box {
+      width: 14mm;
+      height: 14mm;
+      border: 1.5px dashed var(--emerald-ink);
+      background: #ffffff;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 7.5px;
+      font-weight: 700;
+      color: var(--emerald-ink);
+      flex-shrink: 0;
+      text-align: center;
+      line-height: 1.15;
+    }
+
+    .qr-meta {
+      min-width: 0;
+    }
+
+    .qr-title {
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+
+    .qr-url {
+      font-family: var(--font-mono);
+      font-size: 8px;
+      color: var(--emerald-ink);
+      font-weight: 600;
+      margin-top: 0.5mm;
+      word-break: break-all;
+    }
+
+    /* Mini Code Proof Block (Module 02) */
+    .code-proof {
+      background: var(--ink);
+      border-radius: 6px;
+      padding: 2.6mm 3.2mm;
+      border-left: 3px solid var(--signal);
+      overflow-x: auto;
+    }
+
+    .code-proof pre {
+      font-family: var(--font-mono);
+      font-size: 7.8px;
+      line-height: 1.5;
+      color: #e2e8f0;
+      white-space: pre;
+    }
+
+    .code-kw { color: #86efac; font-weight: 600; }
+    .code-str { color: #fde68a; }
+    .code-cm { color: #94a3b8; }
+
+    /* 4. Bottom Dual Highlight Bar */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4.5mm;
+      padding-top: 4.5mm;
+    }
+
+    .callout-card {
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      border-radius: 6px;
+      padding: 3.4mm 3.8mm;
+      position: relative;
+    }
+
+    .callout-card--boundary {
+      border-top: 2.5px solid var(--ink);
+    }
+
+    .callout-card--impact {
+      border-top: 2.5px solid var(--emerald-ink);
+      background: #f8fffa;
+    }
+
+    .callout-title {
+      font-size: 9.8px;
+      font-weight: 800;
+      color: var(--ink);
+      margin-bottom: 1.8mm;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .callout-body {
+      font-size: 9.1px;
+      line-height: 1.56;
+      color: var(--ink-secondary);
+    }
+
+    .callout-body strong {
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .callout-body mark {
+      background: #fef08a;
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      padding: 0 3px;
+      border-radius: 3px;
+    }
+
+    .spread-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 3.8mm;
+      padding-top: 2.2mm;
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 7.8px;
+      color: var(--ink-muted);
+    }
+
+    /* Non-printing Editorial Strategy Card */
+    .notes-card {
+      width: 210mm;
+      max-width: 100%;
+      margin: 18px auto 0;
+      background: #ffffff;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 18px 22px;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+    }
+
+    .notes-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--ink);
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .notes-sub {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 14px;
+    }
+
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .note-item {
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      border-radius: 7px;
+      padding: 11px 13px;
+    }
+
+    .note-item h3 {
+      font-size: 12.2px;
+      font-weight: 700;
+      color: var(--emerald-ink);
+      margin-bottom: 4px;
+    }
+
+    .note-item p {
+      font-size: 11.6px;
+      line-height: 1.55;
+      color: var(--ink-secondary);
+    }
+
+    /* Accessibility: reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      .btn-print {
+        transition: none;
+      }
+    }
+
+    /* Print / PDF Export */
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      .portfolio-page {
+        width: 100%;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        padding: 11mm 10mm 9mm;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .portfolio-page::after {
+        left: 10mm;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <div class="toolbar-left">
+      <span class="toolbar-dot" aria-hidden="true"></span>
+      <span>FTC Engineering Portfolio · 大半页版式预览（打印 / 导出 PDF 时本栏与底部传播学批注自动隐藏）</span>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" class="btn-print" onclick="window.print()">打印 / 导出 PDF</button>
+    </div>
+  </div>
+
+  <article class="portfolio-page" aria-label="ScoutingPro27 与 Prometheus Engineering Portfolio 排版">
+    <!-- Hero: Inverted Pyramid + Von Restorff Effect -->
+    <header class="hero">
+      <div class="eyebrow">FTC 27570 B.E.A.R. · Open-Source Ecosystem</div>
+      <h1>Not Another Scouting App.</h1>
+      <p class="subtitle">拒绝“凑数表单”——从 $0 赛场神器到一行代码的开源内核，为全社区拆掉网络与经费高墙</p>
+      <p class="lead">
+        联队选拔前网络波动卡死上传、主控电脑突发宕机让全天记录归零——难道没有经费买云服务器的小队，就活该受这种气吗？为终结“跨网同步必花钱”的定式，我们打造了<strong>“授人以鱼 + 授人以渔”</strong>的双层开源生态。
+      </p>
+    </header>
+
+    <!-- ELM Authority KPI Strip -->
+    <section class="kpi-strip" aria-label="核心可验证指标">
+      <div class="kpi-item">
+        <div class="kpi-value">$0 / 年</div>
+        <div class="kpi-label">云端服务器账单</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-value">开 TUN 照通</div>
+        <div class="kpi-label">WebRTC 跨网直连打洞</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-value">1 行 import</div>
+        <div class="kpi-label">Prometheus 接入成本</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-value">1,200+</div>
+        <div class="kpi-label">单测与多端 E2E 校验</div>
+      </div>
+    </section>
+
+    <!-- Module 01: Left Copy / Right Visual -->
+    <section class="module module--01" aria-label="01 授人以鱼：ScoutingPro27">
+      <div>
+        <div class="module-header">
+          <span class="module-badge">01 授人以鱼</span>
+          <h2 class="module-title">ScoutingPro27 · 全社区可用的 $0 赛场协同平台</h2>
+        </div>
+        <ul class="module-bullets">
+          <li>
+            <strong>像爵士乐队一样协同：</strong>WebRTC 点对点直连（电脑开 TUN 照常打洞），每台手机自带 126 项离线缓存；主机宕机旁机秒接棒，看台刚松手，对面已收到。
+          </li>
+          <li>
+            <strong>免费，绝不等于简陋：</strong>秉持 <em>"Make it extraordinary, or don't bother."</em>——$0/年 下依然实现私钥防篡改、3D 维修区模型、万次胜率推演与 1,200+ 测试。
+          </li>
+          <li>
+            <strong>零门槛 30 秒上手：</strong>扫码直达 <span class="inline-code">scoutingpro27.pages.dev</span>，无需安装，10 步网页沙盒打开即用。
+          </li>
+        </ul>
+      </div>
+
+      <div class="visual-stack">
+        <div class="img-slot img-slot--16x10">
+          <div class="img-slot-label">[ 配图位 A · 建议 16:10 ]</div>
+          <div class="img-slot-hint">ScoutingPro27 官网介绍页或赛场实战界面截图<br />（导出前替换为高清 PNG/JPG）</div>
+        </div>
+        <div class="qr-card">
+          <div class="qr-box">QR 位<br />扫码体验</div>
+          <div class="qr-meta">
+            <div class="qr-title">免安装 10 步交互沙盒</div>
+            <div class="qr-url">scoutingpro27.pages.dev/#/demo?guide=1</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 02: Left Visual + Code / Right Copy (Z-Pattern Reversal) -->
+    <section class="module module--02" aria-label="02 授人以渔：Prometheus">
+      <div class="visual-stack">
+        <div class="img-slot img-slot--16x9">
+          <div class="img-slot-label">[ 配图位 B · 建议 16:9 ]</div>
+          <div class="img-slot-hint">Prometheus 同步内核介绍页或双栈架构示意图<br />（导出前替换为高清 PNG/JPG）</div>
+        </div>
+        <div class="code-proof" aria-label="一行代码接入示例">
+<pre><span class="code-kw">import</span> { useSyncRoomRuntime } <span class="code-kw">from</span> <span class="code-str">'prometheus-sync'</span>
+<span class="code-cm">// P2P WebRTC + TinyBase CRDT + ECDH/SAS — Ready.</span></pre>
+        </div>
+      </div>
+
+      <div>
+        <div class="module-header">
+          <span class="module-badge">02 授人以渔</span>
+          <h2 class="module-title">Prometheus · 面向开发者的开源实时同步内核</h2>
+        </div>
+        <ul class="module-bullets">
+          <li>
+            <strong>打破“硬核 = 难用”的偏见：</strong>我们没有把最难啃的弱网打洞、加密防重放与断网自愈藏在业务里，而是彻底抽离为<strong>零框架依赖</strong>的 MIT 独立引擎。
+          </li>
+          <li>
+            <strong>一行代码，终结重复造轮子：</strong>正如它的口号 <em>"Your real-time P2P sync is one import away."</em>——全球队伍开发者直接引入，即可拥有同款弱网直连能力。
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Bottom Dual Highlight Bar -->
+    <section class="bottom-grid" aria-label="工程边界与社区印记">
+      <div class="callout-card callout-card--boundary">
+        <div class="callout-title">工程边界与诚实取舍</div>
+        <p class="callout-body">
+          FTC 赛场严禁私建局域网；若遇场馆彻底断绝外网的 <strong>1% 极端场景</strong>，设备无法打洞直连。为此我们专设<strong>离线文件夹自动扫描与按需勾选合并</strong>——宁可保留这一步人工交接，也绝不向收费云端妥协。
+        </p>
+      </div>
+
+      <div class="callout-card callout-card--impact">
+        <div class="callout-title">全球社区印记与初心</div>
+        <p class="callout-body">
+          已在 GitHub / Chief Delphi / DEV.to 完全开源，累计触达 <mark>[X]</mark> 名开发者、收获 <mark>[X]</mark> 条社区反馈并完成 <mark>[X]</mark> 次迭代。我们希望让每支无经费小队，都用上不被网速卡脖子、不被资金设门槛的顶级工具。
+        </p>
+      </div>
+    </section>
+
+    <footer class="spread-footer">
+      <span>MIT OPEN SOURCE · SCOUTINGPRO27 &amp; PROMETHEUS-SYNC</span>
+      <span>FTC 27570 B.E.A.R. · BIOBUZZ 2026–2027</span>
+    </footer>
+  </article>
+
+  <!-- Non-printing Journalism & Communication Craft Breakdown -->
+  <aside class="notes-card no-print" aria-label="新闻与传播学排版策略说明">
+    <div class="notes-title">新闻与传播学设计批注（打印 / 导出 PDF 时自动隐藏）</div>
+    <p class="notes-sub">本页按 FTC 评委单页停留 15–30 秒的真实阅卷习惯重构，融合 6 项经典传播与编辑学策略。导出前请替换 <strong>配图位 A/B</strong>、<strong>QR 位</strong> 与 <strong>3 处黄色 [X] 真实数据</strong>。</p>
+    <div class="notes-grid">
+      <div class="note-item">
+        <h3>1. 孤立效应 + 倒金字塔（3 秒定生死）</h3>
+        <p>大号英文主标题 <code>Not Another Scouting App.</code> 配合反差副标题，先破“又一个凑数工具”的预设；导语直接把最痛的“选拔前断网 + 主机暴毙”前置到第一句，2 句话交代完痛点与双层生态解法。</p>
+      </div>
+      <div class="note-item">
+        <h3>2. ELM 外围路径（数字锚点替代形容词）</h3>
+        <p>删掉“很快、很稳、免费好用”等空洞形容词，用深色反白 KPI 条给出 4 个硬数字/事实：<code>$0/年</code>、<code>开 TUN 照通</code>、<code>1 行 import</code>、<code>1,200+</code>，让扫读的评委瞬间建立权威信任。</p>
+      </div>
+      <div class="note-item">
+        <h3>3. Z-Pattern 图文交错（消除视觉疲劳）</h3>
+        <p>模块 01 采用“左文右图”，模块 02 反转成“左图+代码、右文”，自然形成 Z 字形视线流动，打破纯文字块带来的劝退感；两行真实 <code>import</code> 代码直接充当“一行接入”的视觉铁证。</p>
+      </div>
+      <div class="note-item">
+        <h3>4. SUCCESs 具体隐喻（降维理解）</h3>
+        <p>不堆 WebRTC/HLC/Fencing 术语，直接用“像爵士乐队一样协同”“看台刚松手，对面已收到”把复杂分布式系统挂钩到常识画面，让非 CS 背景的评委 3 秒听懂价值。</p>
+      </div>
+      <div class="note-item">
+        <h3>5. 接种理论 / 双面论证（诚实赢得高信任）</h3>
+        <p>底部左侧主动亮出“赛场禁私建 LAN、彻底断外网 1% 极端场景无法打洞”的真实边界，并紧跟“离线文件夹扫描按需勾选合并”方案——先替评委提出质疑再给出解法，远比自夸 100% 完美更显工程成熟。</p>
+      </div>
+      <div class="note-item">
+        <h3>6. 低摩擦 CTA（把阅读转化为体验）</h3>
+        <p>把官网 <code>scoutingpro27.pages.dev</code> 包装成“扫码免安装 10 步沙盒”，极大降低评委验证成本；黄色高亮的 <code>[X]</code> 占位符严格避免编造社区数据，填入真实数据后即可形成闭环说服力。</p>
+      </div>
+    </div>
+  </aside>
+</body>
+</html>

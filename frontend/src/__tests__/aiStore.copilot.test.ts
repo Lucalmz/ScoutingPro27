@@ -583,7 +583,7 @@ describe('aiStore & streamAiChat Copilot v2', () => {
     expect(thread.messages.map(m => m.content)).toEqual(['First Q', 'First A', 'u2' === 'u2' ? 'Second Q' : ''])
   })
 
-  it('strips sp27-action from persisted content and sidebar preview, keeps action-only replies free of no_content_returned, and flags malformed empty blocks', async () => {
+  it('executes native tool_calls in Turbo mode with [Turbo] preview, ignores legacy sp27-action text, and enforces ReAct maxSteps=5 + 400 fallback', async () => {
     const userStore = useUserStore()
     userStore.$patch({ user: { id: 'u-turbo-1', username: 'captain', token: 'jwt-t' } })
     const eventStore = useEventStore()
@@ -593,10 +593,13 @@ describe('aiStore & streamAiChat Copilot v2', () => {
     })
     const aiStore = useAiStore()
 
-    let streamIndex = 0
+    const capturedRequests: any[] = []
+    let scenario = 1
+    let stepInScenario = 0
+
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockImplementation(async (url: string) => {
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url === '/api/users/u-turbo-1/ai-profiles') {
           return new Response(
             JSON.stringify([
@@ -612,17 +615,88 @@ describe('aiStore & streamAiChat Copilot v2', () => {
           )
         }
         if (url === '/api/ai/chat/stream') {
-          streamIndex++
-          if (streamIndex === 1) {
+          const reqBody = JSON.parse(String(init?.body || '{}'))
+          capturedRequests.push(reqBody)
+          stepInScenario++
+
+          // Scenario 1: native tool_calls set_my_team -> action-only step, followed by final empty/summary
+          if (scenario === 1) {
+            if (stepInScenario === 1) {
+              return makeSseResponse([
+                `data: ${JSON.stringify({
+                  tool_calls: [{ id: 'c_my_team', name: 'set_my_team', arguments: JSON.stringify({ teamNumber: 27570 }) }]
+                })}\n\n`,
+                'data: [DONE]\n\n'
+              ])
+            }
+            return makeSseResponse(['data: {"text":""}\n\ndata: [DONE]\n\n'])
+          }
+
+          // Scenario 2: Anti-regression — literal sp27-action fence text MUST NOT be parsed or executed
+          if (scenario === 2) {
             return makeSseResponse([
-              'data: {"text":"```sp27-action\\n{\\"actions\\":[{\\"type\\":\\"set_my_team\\",\\"teamNumber\\":27570}]}\\n```"}\n\n',
+              'data: {"text":"```sp27-action\\n{\\"actions\\":[{\\"type\\":\\"set_my_team\\",\\"teamNumber\\":99999}]}\\n```"}\n\n',
               'data: [DONE]\n\n'
             ])
           }
-          return makeSseResponse([
-            'data: {"text":"```sp27-action\\n{broken-unclosed"}\n\n',
-            'data: [DONE]\n\n'
-          ])
+
+          // Scenario 3: Ask mode ReAct: read tool succeeds, hallucinated write tool rejected without mutating
+          if (scenario === 3) {
+            if (stepInScenario === 1) {
+              return makeSseResponse([
+                `data: ${JSON.stringify({
+                  tool_calls: [
+                    { id: 'c_read', name: 'get_event_overview', arguments: '{}' },
+                    { id: 'c_bad_write', name: 'set_my_team', arguments: JSON.stringify({ teamNumber: 11111 }) }
+                  ]
+                })}\n\n`,
+                'data: [DONE]\n\n'
+              ])
+            }
+            return makeSseResponse(['data: {"text":"Read-only analysis complete."}\n\ndata: [DONE]\n\n'])
+          }
+
+          // Scenario 4: Malformed JSON tool call self-correction -> step 1 malformed, step 2 corrected
+          if (scenario === 4) {
+            if (stepInScenario === 1) {
+              return makeSseResponse([
+                `data: ${JSON.stringify({
+                  tool_calls: [{ id: 'c_bad_json', name: 'set_my_team', arguments: '{bad-json', malformed: true, parseError: 'Unexpected token' }]
+                })}\n\n`,
+                'data: [DONE]\n\n'
+              ])
+            }
+            if (stepInScenario === 2) {
+              return makeSseResponse([
+                `data: ${JSON.stringify({
+                  tool_calls: [{ id: 'c_fixed', name: 'set_my_team', arguments: JSON.stringify({ teamNumber: 19600 }) }]
+                })}\n\n`,
+                'data: [DONE]\n\n'
+              ])
+            }
+            return makeSseResponse(['data: {"text":"Updated my team to #19600 after fixing JSON."}\n\ndata: [DONE]\n\n'])
+          }
+
+          // Scenario 5: Endless tool loop stops strictly at maxSteps = 5
+          if (scenario === 5) {
+            return makeSseResponse([
+              `data: ${JSON.stringify({
+                tool_calls: [{ id: `c_loop_${stepInScenario}`, name: 'get_event_overview', arguments: '{}' }]
+              })}\n\n`,
+              'data: [DONE]\n\n'
+            ])
+          }
+
+          // Scenario 6: HTTP 400 tools-unsupported fallback (Ask retries without tools; Turbo fails explicitly)
+          if (scenario === 6) {
+            if (reqBody.tools && reqBody.tools.length > 0) {
+              return new Response(JSON.stringify({ error: 'tools parameter is not supported by this model' }), {
+                status: 400,
+                headers: { 'Content-Type': 'application/json' }
+              })
+            }
+            return makeSseResponse(['data: {"text":"Answered without tools."}\n\ndata: [DONE]\n\n'])
+          }
         }
         return new Response(JSON.stringify({ id: 'th-t' }), { status: 200 })
       })
@@ -630,29 +704,105 @@ describe('aiStore & streamAiChat Copilot v2', () => {
 
     await aiStore.fetchProfiles()
     await aiStore.createThread('evt-t')
+    const thread = aiStore.threadDetailsById['th-t']!
 
-    // 1. Valid action-only reply: executes action, strips raw sp27-action, does NOT write no_content_returned, preview uses [Turbo] summary
+    // 1. Native tool call executes set_my_team, keeps action-only message free of no_content_returned, preview shows [Turbo]
+    scenario = 1
+    stepInScenario = 0
     await aiStore.sendChatMessage({
       eventId: 'evt-t',
       prompt: 'Set my team 27570',
       effectiveSystemPrompt: 'sys',
       aiMode: 'turbo'
     })
-    const thread = aiStore.threadDetailsById['th-t']!
+    expect(aiStore.getMyTeamNumber('evt-t')).toBe(27570)
     const msg1 = thread.messages.find(m => m.role === 'assistant')!
     expect(msg1.turboActions?.length).toBe(1)
     expect(msg1.content).toBe('')
     expect(aiStore.threadsByEvent['evt-t']?.[0]?.lastMessagePreview).toContain('[Turbo]')
-    expect(aiStore.threadsByEvent['evt-t']?.[0]?.lastMessagePreview).not.toContain('sp27-action')
 
-    // 2. Malformed unclosed sp27-action with no parsed actions: falls back to no_content_returned instead of blank bubble
+    // 2. Anti-regression: literal sp27-action fence text is NOT parsed or executed
+    scenario = 2
+    stepInScenario = 0
     await aiStore.sendChatMessage({
       eventId: 'evt-t',
-      prompt: 'Broken block',
+      prompt: 'Emit legacy block',
       effectiveSystemPrompt: 'sys',
       aiMode: 'turbo'
     })
-    const asstMsgs = thread.messages.filter(m => m.role === 'assistant')
-    expect(asstMsgs[1]?.content).toBe(i18n.global.t('ai.no_content_returned'))
+    expect(aiStore.getMyTeamNumber('evt-t')).toBe(27570) // unchanged, NOT 99999!
+    const msg2 = thread.messages.filter(m => m.role === 'assistant')[1]!
+    expect(msg2.turboActions).toBeUndefined()
+
+    // 3. Ask mode ReAct: passes read tools only and rejects hallucinated write tool without mutating
+    scenario = 3
+    stepInScenario = 0
+    const askReqStart = capturedRequests.length
+    await aiStore.sendChatMessage({
+      eventId: 'evt-t',
+      prompt: 'Inspect event',
+      effectiveSystemPrompt: 'sys',
+      aiMode: 'ask'
+    })
+    expect(aiStore.getMyTeamNumber('evt-t')).toBe(27570) // NOT mutated to 11111
+    expect(capturedRequests[askReqStart].tools.map((t: any) => t.name)).toEqual([
+      'get_event_overview',
+      'get_team_profile',
+      'search_records',
+      'get_schedule',
+      'get_playoff_state'
+    ])
+    const askToolMsgs = capturedRequests[askReqStart + 1].messages.filter((m: any) => m.role === 'tool')
+    expect(JSON.parse(askToolMsgs[0].content).ok).toBe(true)
+    expect(JSON.parse(askToolMsgs[1].content)).toEqual({ ok: false, error: 'Write/sandbox tools are disabled in Ask mode' })
+
+    // 4. Malformed JSON self-correction on step 2
+    scenario = 4
+    stepInScenario = 0
+    const malStart = capturedRequests.length
+    await aiStore.sendChatMessage({
+      eventId: 'evt-t',
+      prompt: 'Switch my team to 19600',
+      effectiveSystemPrompt: 'sys',
+      aiMode: 'turbo'
+    })
+    expect(aiStore.getMyTeamNumber('evt-t')).toBe(19600)
+    const errFeedbackMsg = capturedRequests[malStart + 1].messages.find((m: any) => m.role === 'tool')
+    expect(JSON.parse(errFeedbackMsg.content).ok).toBe(false)
+
+    // 5. Loop stops at MAX_REACT_STEPS = 5
+    scenario = 5
+    stepInScenario = 0
+    const loopStart = capturedRequests.length
+    await aiStore.sendChatMessage({
+      eventId: 'evt-t',
+      prompt: 'Loop forever',
+      effectiveSystemPrompt: 'sys',
+      aiMode: 'turbo'
+    })
+    expect(capturedRequests.length - loopStart).toBe(5)
+    expect(thread.messages.at(-1)?.stopped).toBe(true)
+    expect(thread.messages.at(-1)?.content).toContain('5')
+
+    // 6. HTTP 400 tools-unsupported: Ask retries once without tools; Turbo fails explicitly
+    scenario = 6
+    stepInScenario = 0
+    const askFallbackOk = await aiStore.sendChatMessage({
+      eventId: 'evt-t',
+      prompt: 'Ask with legacy model',
+      effectiveSystemPrompt: 'sys',
+      aiMode: 'ask'
+    })
+    expect(askFallbackOk).toBe(true)
+    expect(thread.messages.at(-1)?.content).toContain('Answered without tools.')
+    expect(thread.messages.at(-1)?.content).toContain(i18n.global.t('ai.warn_tools_unsupported_ask'))
+
+    const turboFallbackOk = await aiStore.sendChatMessage({
+      eventId: 'evt-t',
+      prompt: 'Turbo with legacy model',
+      effectiveSystemPrompt: 'sys',
+      aiMode: 'turbo'
+    })
+    expect(turboFallbackOk).toBe(false)
   })
 })

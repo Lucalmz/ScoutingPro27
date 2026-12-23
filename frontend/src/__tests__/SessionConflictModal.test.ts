@@ -220,5 +220,24 @@ describe('SessionConflictModal.vue', () => {
       expect(connStore.sessionConflict).toBeNull()
       expect(disconnectSpy).toHaveBeenCalled()
     })
+
+    it('uses large v-liquid-bloom (700ms) and keeps option-block conflict cards split cleanly', () => {
+      const animateCalls: Array<{ el: Element; options: any }> = []
+      const origAnimate = HTMLElement.prototype.animate
+      HTMLElement.prototype.animate = function (_keyframes: any, options?: any) {
+        animateCalls.push({ el: this, options })
+        return { cancel: vi.fn() } as unknown as Animation
+      }
+
+      try {
+        const wrapper = mountModal()
+        const cardCall = animateCalls.find((c) => c.el.classList.contains('modal-card'))
+        expect(cardCall?.options?.duration).toBe(700)
+        expect(wrapper.findAll('[data-bloom-item]').length).toBeGreaterThanOrEqual(2)
+        expect(wrapper.findAll('.option-block')).toHaveLength(2)
+      } finally {
+        HTMLElement.prototype.animate = origAnimate
+      }
+    })
   })
 })

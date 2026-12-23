@@ -231,16 +231,10 @@ const formulaContext = computed(() =>
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: pane-fade var(--motion-duration-moderate) var(--motion-ease-out);
 }
 
 .step-teleop {
   --phase-color: var(--phase-teleop);
-}
-
-@keyframes pane-fade {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .pane-header {
@@ -725,28 +719,30 @@ const formulaContext = computed(() =>
 
 @keyframes pulsing-glow {
   0%, 100% {
-    background: var(--primary);
-    border-color: var(--primary);
-    box-shadow: var(--shadow-1);
+    opacity: 1;
     transform: scale(1);
   }
   50% {
-    background: var(--s-300);
-    border-color: var(--s-200);
-    box-shadow: var(--shadow-2);
+    opacity: 0.86;
     transform: scale(1.02);
   }
 }
 
-.pulsing-glow {
-  animation: pulsing-glow 1.2s var(--motion-ease-in-out) infinite !important;
-  border-color: var(--primary) !important;
-  background: var(--primary) !important;
-  color: var(--on-primary) !important;
+.btn-new-cycle.pulsing-glow {
+  animation: pulsing-glow 1.2s var(--motion-ease-in-out) infinite;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
-.pulsing-glow .new-cycle-hint {
-  color: var(--on-primary) !important;
+.btn-new-cycle.pulsing-glow .new-cycle-hint {
+  color: var(--on-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-new-cycle.pulsing-glow {
+    animation: none;
+  }
 }
 
 .text-red { color: var(--status-error-text); }

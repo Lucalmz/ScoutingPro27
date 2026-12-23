@@ -9,10 +9,22 @@
   box-shadow: var(--shadow-3);
   margin: auto;
   overflow: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--motion-duration-normal) var(--motion-ease-out),
+    overlay var(--motion-duration-normal) allow-discrete,
+    display var(--motion-duration-normal) allow-discrete;
 }
 
 .ai-settings-dialog[open] {
   display: flex;
+  opacity: 1;
+}
+
+@starting-style {
+  .ai-settings-dialog[open] {
+    opacity: 0;
+  }
 }
 
 .ai-settings-dialog:modal {
@@ -20,10 +32,38 @@
 }
 
 .ai-settings-dialog::backdrop {
-  background: rgba(7, 9, 10, 0.74);
-  backdrop-filter: blur(6px);
+  background: rgba(7, 9, 10, 0);
   overflow: hidden;
   overscroll-behavior: contain;
+  transition:
+    background-color var(--motion-duration-normal) var(--motion-ease-out),
+    overlay var(--motion-duration-normal) allow-discrete,
+    display var(--motion-duration-normal) allow-discrete;
+}
+
+.ai-settings-dialog[open]::backdrop {
+  background: rgba(7, 9, 10, 0.82);
+}
+
+@starting-style {
+  .ai-settings-dialog[open]::backdrop {
+    background: rgba(7, 9, 10, 0);
+  }
+}
+
+.ai-settings-dialog.is-liquid-vt {
+  transition: none !important;
+}
+
+.ai-settings-dialog.is-liquid-vt[open] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-settings-dialog,
+  .ai-settings-dialog::backdrop {
+    transition: none;
+  }
 }
 
 .dialog-shell {
@@ -161,8 +201,8 @@
 .form-field input[type='text'],
 .form-field input[type='password'],
 .form-field input[type='number'],
-.form-field select,
-.form-field textarea {
+.form-field textarea,
+.form-field :deep(.liquid-select-trigger) {
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
@@ -175,10 +215,12 @@
 }
 
 .form-field input:focus,
-.form-field select:focus,
-.form-field textarea:focus {
+.form-field textarea:focus,
+.form-field :deep(.liquid-select-trigger:focus-visible),
+.form-field :deep(.liquid-select-trigger.open) {
   outline: none;
   border-color: var(--status-ai);
+  box-shadow: none;
 }
 
 .field-hint {
@@ -203,6 +245,7 @@
 }
 
 .proto-tab-btn {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -215,6 +258,9 @@
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .proto-tab-btn:hover {
@@ -224,8 +270,30 @@
 
 .proto-tab-btn.active {
   border-color: var(--status-ai);
-  background: var(--status-ai-bg);
+  background: transparent;
   color: var(--foreground);
+}
+
+.proto-tab-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--status-ai-bg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.proto-tab-content {
+  position: relative;
+  z-index: 1;
+}
+
+.adv-chevron {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.adv-chevron.rotated {
+  transform: rotate(180deg);
 }
 
 .protocol-summary-bar {

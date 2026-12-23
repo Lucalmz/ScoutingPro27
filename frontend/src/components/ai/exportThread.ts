@@ -1,5 +1,4 @@
 import type { AiChatThread } from '@/types'
-import { stripTurboActionBlocks } from './turboAgent'
 
 export interface ThreadExportLabels {
   event: string
@@ -26,9 +25,7 @@ export function exportThreadToMarkdown(params: {
     if (m.reasoning) {
       lines.push(`<details><summary>${labels.reasoning}</summary>\n\n${m.reasoning}\n\n</details>\n`)
     }
-    const cleanBody = m.role === 'assistant'
-      ? stripTurboActionBlocks(m.content || '').displayContent
-      : (m.content || '')
+    const cleanBody = (m.content || '').trim()
     if (cleanBody) {
       lines.push(cleanBody)
     }

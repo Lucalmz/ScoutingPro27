@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import { ICON_SWAP } from '@/utils/motion'
 import { useEventStore } from '@/stores/events'
 import { usePitBoxStore } from '@/stores/pitBox'
 import { useToastStore } from '@/stores/toast'
@@ -202,7 +205,17 @@ onBeforeUnmount(() => {
           data-testid="pitbox-fullscreen-btn"
           @click="toggleFullscreenDisplay"
         >
-          <span class="material-icons">fullscreen</span>
+          <span class="pitbox-fs-icon-slot">
+            <MotionPresence mode="popLayout">
+              <motion.span
+                :key="pitBoxStore.isFullscreenDisplay ? 'fullscreen_exit' : 'fullscreen'"
+                class="material-icons"
+                v-bind="ICON_SWAP"
+              >
+                {{ pitBoxStore.isFullscreenDisplay ? 'fullscreen_exit' : 'fullscreen' }}
+              </motion.span>
+            </MotionPresence>
+          </span>
           <span>{{ t('pitbox.fullscreen_display_btn') }}</span>
         </button>
       </div>
@@ -251,7 +264,17 @@ onBeforeUnmount(() => {
             data-testid="pitbox-exit-fullscreen-btn"
             @click="toggleFullscreenDisplay"
           >
-            <span class="material-icons">fullscreen_exit</span>
+            <span class="pitbox-fs-icon-slot">
+              <MotionPresence mode="popLayout">
+                <motion.span
+                  :key="pitBoxStore.isFullscreenDisplay ? 'fullscreen_exit' : 'fullscreen'"
+                  class="material-icons"
+                  v-bind="ICON_SWAP"
+                >
+                  {{ pitBoxStore.isFullscreenDisplay ? 'fullscreen_exit' : 'fullscreen' }}
+                </motion.span>
+              </MotionPresence>
+            </span>
             <span>{{ t('pitbox.exit_fullscreen_btn') }}</span>
           </button>
         </div>
@@ -289,3 +312,33 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped src="./PitBoxView.css"></style>
+
+<style scoped>
+/* Why: keep PitBoxView.css untouched (out of scope) while adding scoped tool micro-motion */
+.btn-pitbox-tool {
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-pitbox-tool:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.btn-pitbox-tool:active {
+  transform: scale(0.97);
+}
+
+/* Why: fixed 16x16 positioned slot prevents button width jitter during popLayout icon swap */
+.pitbox-fs-icon-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+</style>

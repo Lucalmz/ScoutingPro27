@@ -17,6 +17,9 @@ import {
   findBestSttHelperProfiles,
   stripMarkdownForSpeech,
   isGemini4LiveModel,
+  isGeminiDuplexModel,
+  isGeminiUnifiedLiveModel,
+  supportsGeminiContextUpdate,
   supportsGeminiThinkingLevel,
   normalizeGeminiThinkingLevel,
   loadVoicePrefs,
@@ -27,6 +30,7 @@ import {
   int16ToBase64,
   base64ToInt16,
   encodeWavBase64,
+  PcmAudioPlayer,
   StreamingSpeechSynthesizer
 } from '@/components/ai/voice/audioEngine'
 import { useAiVoiceSession } from '@/components/ai/voice/useAiVoiceSession'
@@ -93,21 +97,31 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
     const gemCap = resolveVoiceCapability(geminiChat)
     expect(gemCap.tier).toBe('native-live')
     expect(gemCap.engine).toBe('gemini-live')
-    expect(gemCap.defaultModel).toBe('gemini-4-live')
+    expect(gemCap.defaultModel).toBe('gemini-live-1')
 
-    expect(GEMINI_LIVE_MODELS[0].id).toBe('gemini-4-live')
+    expect(GEMINI_LIVE_MODELS[0].id).toBe('gemini-live-1')
+    expect(GEMINI_LIVE_MODELS[1].id).toBe('gemini-live-duplex-1')
     expect(GEMINI_VOICES.map(v => v.id)).toEqual(
-      expect.arrayContaining(['Orus', 'Umbriel', 'Erinome', 'Laomedeia'])
+      expect.arrayContaining(['Kore', 'Fola', 'Orus', 'Umbriel', 'Erinome', 'Laomedeia'])
     )
     expect(GEMINI_LIVE_THINKING_LEVELS.map(l => l.id)).toEqual(['minimal', 'low', 'medium', 'high'])
+    expect(isGeminiUnifiedLiveModel('gemini-live-1')).toBe(true)
+    expect(isGeminiUnifiedLiveModel('gemini-4-live')).toBe(true)
+    expect(isGeminiUnifiedLiveModel('gemini-live-duplex-1')).toBe(false)
+    expect(isGeminiDuplexModel('gemini-live-duplex-1')).toBe(true)
     expect(isGemini4LiveModel('gemini-4-live')).toBe(true)
     expect(isGemini4LiveModel('gemini-3.8-live')).toBe(false)
+    expect(supportsGeminiThinkingLevel('gemini-live-1')).toBe(true)
+    expect(supportsGeminiThinkingLevel('gemini-live-duplex-1')).toBe(true)
     expect(supportsGeminiThinkingLevel('gemini-4-live')).toBe(true)
     expect(supportsGeminiThinkingLevel('gemini-3.8-live')).toBe(false)
+    expect(supportsGeminiContextUpdate('gemini-live-1')).toBe(true)
+    expect(supportsGeminiContextUpdate('gemini-4-live')).toBe(true)
+    expect(supportsGeminiContextUpdate('gemini-live-duplex-1')).toBe(false)
     expect(normalizeGeminiThinkingLevel('HIGH')).toBe('high')
     expect(normalizeGeminiThinkingLevel(undefined)).toBe('minimal')
 
-    // Legacy v1 prefs defaulting to gemini-3.8-live auto-migrate once to gemini-4-live; explicit v2 choice is kept
+    // Legacy v1 (3.8) and v2 (4-live) defaults auto-migrate once to gemini-live-1; explicit v3+ choices stay untouched
     saveVoicePrefs({ ...loadVoicePrefs(), geminiModel: 'gemini-3.8-live', geminiThinkingLevel: 'minimal' })
     const prefsStorageKey = Object.keys(localStorage).find(k => localStorage.getItem(k)?.includes('geminiModel'))
     expect(prefsStorageKey).toBeTruthy()
@@ -115,17 +129,24 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
       prefsStorageKey!,
       JSON.stringify({ geminiModel: 'gemini-3.8-live', geminiVoice: 'Kore' })
     )
-    const migrated = loadVoicePrefs()
-    expect(migrated.geminiModel).toBe('gemini-4-live')
-    expect(migrated.geminiThinkingLevel).toBe('minimal')
+    const migratedV1 = loadVoicePrefs()
+    expect(migratedV1.geminiModel).toBe('gemini-live-1')
+    expect(migratedV1.geminiThinkingLevel).toBe('minimal')
 
     localStorage.setItem(
       prefsStorageKey!,
-      JSON.stringify({ prefsVersion: 2, geminiModel: 'gemini-3.8-live', geminiVoice: 'Puck', geminiThinkingLevel: 'high' })
+      JSON.stringify({ prefsVersion: 2, geminiModel: 'gemini-4-live', geminiVoice: 'Kore' })
     )
-    const explicitV2 = loadVoicePrefs()
-    expect(explicitV2.geminiModel).toBe('gemini-3.8-live')
-    expect(explicitV2.geminiThinkingLevel).toBe('high')
+    const migratedV2 = loadVoicePrefs()
+    expect(migratedV2.geminiModel).toBe('gemini-live-1')
+
+    localStorage.setItem(
+      prefsStorageKey!,
+      JSON.stringify({ prefsVersion: 3, geminiModel: 'gemini-4-live', geminiVoice: 'Puck', geminiThinkingLevel: 'high' })
+    )
+    const explicitV3 = loadVoicePrefs()
+    expect(explicitV3.geminiModel).toBe('gemini-4-live')
+    expect(explicitV3.geminiThinkingLevel).toBe('high')
 
     const geminiThinking = makeProfile({
       id: 'p-gem-t',
@@ -350,22 +371,29 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
       goAwayWarning: null
     })
     await overlay.find('.voice-hdr-actions button[aria-expanded]').trigger('click')
+    expect(overlay.find('.voice-settings-panel').exists()).toBe(true)
     expect(overlay.find('#voice-model-select').exists()).toBe(true)
-    expect(overlay.find('select[name="geminiThinkingLevel"]').exists()).toBe(false)
+    expect(overlay.find('select').exists()).toBe(false)
+    expect(overlay.find('[data-select-name="geminiThinkingLevel"]').exists()).toBe(false)
 
     await overlay.setProps({
-      selectedModel: 'gemini-4-live',
+      selectedModel: 'gemini-live-1',
       supportsThinkingLevel: true,
       thinkingLevel: 'minimal',
       canResumeSession: true,
       goAwayWarning: 'Connection expiring in 30s'
     })
-    const thinkingSelect = overlay.find('select[name="geminiThinkingLevel"]')
-    expect(thinkingSelect.exists()).toBe(true)
-    expect(thinkingSelect.attributes('aria-describedby')).toBe('voice-thinking-hint')
-    await thinkingSelect.setValue('high')
+    const thinkingTrigger = overlay.find('#voice-thinking-select')
+    expect(thinkingTrigger.exists()).toBe(true)
+    expect(thinkingTrigger.attributes('aria-haspopup')).toBe('listbox')
+    expect(thinkingTrigger.attributes('aria-describedby')).toBe('voice-thinking-hint')
+    await thinkingTrigger.trigger('click')
+    const thinkingPopover = overlay.find('.voice-select-popover')
+    expect(thinkingPopover.exists()).toBe(true)
+    await thinkingPopover.find('button.voice-select-option[data-value="high"]').trigger('click')
     expect(overlay.emitted('update:thinkingLevel')?.[0]).toEqual(['high'])
     expect(overlay.emitted('applyAndReconnect')).toHaveLength(1)
+    expect(overlay.find('.voice-select-popover').exists()).toBe(false)
 
     const goAwayBanner = overlay.find('.voice-banner-warn')
     expect(goAwayBanner.exists()).toBe(true)
@@ -374,6 +402,26 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
     expect(resumeBtn.exists()).toBe(true)
     await resumeBtn.trigger('click')
     expect(overlay.emitted('resume')).toHaveLength(1)
+
+    // Full-Duplex mode: Duplex badge, minimal disabled & effective level medium, hidden mode pills & mid-call text form
+    await overlay.setProps({
+      selectedModel: 'gemini-live-duplex-1',
+      isFullDuplex: true,
+      supportsMidCallText: false,
+      supportsThinkingLevel: true,
+      thinkingLevel: 'minimal'
+    })
+    expect(overlay.find('.voice-engine-badge').text()).toContain('Gemini Live Duplex')
+    expect(overlay.find('.voice-mode-pills').exists()).toBe(false)
+    expect(overlay.find('.voice-text-inject').exists()).toBe(false)
+    const duplexThinkingTrigger = overlay.find('#voice-thinking-select')
+    expect(duplexThinkingTrigger.text()).toContain('Medium')
+    await duplexThinkingTrigger.trigger('click')
+    const minimalOpt = overlay.find('.voice-select-popover button.voice-select-option[data-value="minimal"]')
+    expect(minimalOpt.exists()).toBe(true)
+    expect(minimalOpt.attributes('disabled')).toBeDefined()
+    await minimalOpt.trigger('click')
+    expect(overlay.emitted('update:thinkingLevel')).toHaveLength(1)
   })
 
   it('displays voice badge and toggles Read Aloud on assistant messages in AiMessageItem', async () => {
@@ -570,7 +618,7 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
       type: 'start',
       token: 'jwt-voice-1',
       profileId: 'prof-gem-live',
-      model: 'gemini-4-live',
+      model: 'gemini-live-1',
       voice: 'Kore',
       thinkingLevel: 'minimal'
     })
@@ -580,7 +628,7 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
       data: JSON.stringify({
         type: 'ready',
         engine: 'gemini-live',
-        model: 'gemini-4-live',
+        model: 'gemini-live-1',
         inputSampleRate: 16000,
         outputSampleRate: 24000
       })
@@ -905,7 +953,7 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
       ws1.onopen?.()
       expect(sentFrames[0]).toMatchObject({
         type: 'start',
-        model: 'gemini-4-live',
+        model: 'gemini-live-1',
         thinkingLevel: 'high'
       })
 
@@ -913,7 +961,7 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
         data: JSON.stringify({
           type: 'ready',
           engine: 'gemini-live',
-          model: 'gemini-4-live',
+          model: 'gemini-live-1',
           inputSampleRate: 16000,
           outputSampleRate: 24000
         })
@@ -926,6 +974,18 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
         })
       })
       expect(session.canResumeSession).toBe(true)
+
+      // generationComplete-only frame (turnComplete: false) while IN_PROGRESS must NOT prematurely end thinking or commit
+      await ws1.onmessage?.({ data: JSON.stringify({ type: 'status', interactionStatus: 'IN_PROGRESS' }) })
+      expect(session.status).toBe('thinking')
+      await ws1.onmessage?.({ data: JSON.stringify({ type: 'transcript', role: 'user', text: 'Wait check', interim: false }) })
+      await ws1.onmessage?.({ data: JSON.stringify({ type: 'turn_complete', turnComplete: false, generationComplete: true }) })
+      expect(session.status).toBe('thinking')
+      expect(thread.messages).toHaveLength(0)
+      await ws1.onmessage?.({ data: JSON.stringify({ type: 'status', interactionStatus: 'IDLE' }) })
+      expect(session.status).toBe('listening')
+      expect(thread.messages).toHaveLength(1)
+      thread.messages.length = 0
 
       // Live context mutation triggers debounced context_update after 450ms
       dynamicFocusPrompt.value = 'Focus on Team 27570 endgame climb'
@@ -986,7 +1046,7 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
 
       // Same guard on pre-ready socket.onerror
       await ws5.onmessage?.({
-        data: JSON.stringify({ type: 'ready', engine: 'gemini-live', model: 'gemini-4-live', inputSampleRate: 16000, outputSampleRate: 24000 })
+        data: JSON.stringify({ type: 'ready', engine: 'gemini-live', model: 'gemini-live-1', inputSampleRate: 16000, outputSampleRate: 24000 })
       })
       await ws5.onmessage?.({
         data: JSON.stringify({ type: 'session_resumption', handle: 'gem4-handle-err-test', resumable: true })
@@ -998,9 +1058,64 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
       await nextTick()
       expect(session.status).toBe('error')
       expect(session.canResumeSession).toBe(false)
+
+      // Full-Duplex session guards: no context_update, no mid-call text, no audio_end on mute
+      sentFrames.length = 0
+      session.selectedModel = 'gemini-live-duplex-1'
+      expect(session.isFullDuplex).toBe(true)
+      expect(session.supportsMidCallText).toBe(false)
+      await session.startSession()
+      const ws7 = sockets[6]
+      ws7.onopen?.()
+      await ws7.onmessage?.({
+        data: JSON.stringify({ type: 'ready', engine: 'gemini-live', model: 'gemini-live-duplex-1', duplex: true, inputSampleRate: 16000, outputSampleRate: 24000 })
+      })
+      dynamicFocusPrompt.value = 'Should not trigger context_update on Duplex 1'
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      await session.sendTextInCall('Should be ignored on Duplex 1')
+      session.toggleMute()
+      expect(sentFrames.some(f => f.type === 'context_update')).toBe(false)
+      expect(sentFrames.some(f => f.type === 'text')).toBe(false)
+      expect(sentFrames.some(f => f.type === 'audio_end')).toBe(false)
+      session.stopSession()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('caps PcmAudioPlayer ahead buffer when maxBufferedSeconds is set for Duplex 1', () => {
+    const stoppedCount = { n: 0 }
+    class FakeAudioCtx {
+      currentTime = 1.0
+      state = 'running'
+      createBuffer = (_c: number, len: number, sr: number) => ({
+        duration: len / sr,
+        copyToChannel: vi.fn()
+      })
+      createBufferSource = () => ({
+        buffer: null,
+        connect: vi.fn(),
+        start: vi.fn(),
+        stop: () => {
+          stoppedCount.n += 1
+        },
+        disconnect: vi.fn(),
+        onended: null
+      })
+      resume = vi.fn().mockResolvedValue(undefined)
+      close = vi.fn().mockResolvedValue(undefined)
+    }
+    vi.stubGlobal('AudioContext', FakeAudioCtx as any)
+
+    const player = new PcmAudioPlayer({ maxBufferedSeconds: 0.28 })
+    // 4800 samples at 24kHz = 0.2s per chunk
+    const b64Chunk = int16ToBase64(new Int16Array(4800))
+    player.enqueue(b64Chunk, 24000) // nextPlayTime -> 1.225
+    player.enqueue(b64Chunk, 24000) // nextPlayTime -> 1.425 (1.425 - 1.0 = 0.425 > 0.28)
+    player.enqueue(b64Chunk, 24000) // clamps earlier sources to keep latency bounded
+    expect(stoppedCount.n).toBe(2)
+    player.close()
   })
 
   it('preserves .voice-banner-error visual styling tokens in AiVoiceCallOverlay.css', () => {
@@ -1009,5 +1124,120 @@ describe('AI Voice Catalog, Audio Engine, Components & Session', () => {
     expect(css).toMatch(/\.voice-banner-error\s*\{[\s\S]*?background:\s*var\(--status-error-bg\)/)
     expect(css).toMatch(/\.voice-banner-error\s*\{[\s\S]*?color:\s*var\(--status-error-text\)/)
     expect(css).toMatch(/\.voice-banner-error\s*\{[\s\S]*?border-bottom:\s*1px solid var\(--status-error-border\)/)
+  })
+
+  it('retires native <select> in AiVoiceCallOverlay and renders liquid listbox popovers for Model, Voice, and STT', async () => {
+    const dir = path.dirname(fileURLToPath(import.meta.url))
+    const vueSrc = fs.readFileSync(path.resolve(dir, '../components/ai/voice/AiVoiceCallOverlay.vue'), 'utf8')
+    const cssSrc = fs.readFileSync(path.resolve(dir, '../components/ai/voice/AiVoiceCallOverlay.css'), 'utf8')
+    expect(vueSrc).not.toContain('<select')
+    expect(cssSrc).not.toContain('.voice-setting-row select')
+
+    const capability = resolveVoiceCapability(makeProfile({ protocol: 'GEMINI' }))
+    const overlay = track(
+      mount(AiVoiceCallOverlay, {
+        attachTo: document.body,
+        props: {
+          isActive: true,
+          isMinimized: false,
+          status: 'listening',
+          engine: capability.engine,
+          capability,
+          isNativeLive: true,
+          supportsThinkingLevel: true,
+          thinkingLevel: 'minimal',
+          inputMode: 'vad',
+          isMuted: false,
+          isPttHolding: false,
+          inputLevel: 0,
+          outputLevel: 0,
+          elapsedSeconds: 40,
+          selectedModel: 'gemini-live-1',
+          selectedVoice: 'Kore',
+          sttHelperProfileId: '',
+          sttHelpers: [makeProfile({ id: 'stt-1', name: 'Groq Whisper', protocol: 'OPENAI' })],
+          activeSttProfile: null,
+          autoSpeakTurnVoice: true,
+          forceOpenAiRealtime: false,
+          canUseBrowserSpeechRec: true,
+          liveUserTranscript: '',
+          liveAssistantTranscript: '',
+          lastCompletedTurn: null,
+          errorMessage: null,
+          goAwayWarning: null
+        },
+        global: { plugins: [i18n] }
+      })
+    )
+
+    await overlay.find('.voice-hdr-actions button[aria-expanded]').trigger('click')
+    await nextTick()
+    expect(overlay.find('.voice-settings-panel').exists()).toBe(true)
+    expect(overlay.find('select').exists()).toBe(false)
+
+    // Voice selector opens all GEMINI_VOICES and emits update:selectedVoice + applyAndReconnect
+    const voiceTrigger = overlay.find('#voice-speaker-select')
+    expect(voiceTrigger.exists()).toBe(true)
+    expect(voiceTrigger.attributes('aria-expanded')).toBe('false')
+    await voiceTrigger.trigger('click')
+    await nextTick()
+
+    expect(voiceTrigger.attributes('aria-expanded')).toBe('true')
+    const voicePopovers = overlay.findAll('.voice-select-popover')
+    expect(voicePopovers).toHaveLength(1)
+    expect(voicePopovers[0]!.findAll('.voice-select-option')).toHaveLength(capability.voices.length)
+
+    await voicePopovers[0]!.find('.voice-select-option[data-value="Puck"]').trigger('click')
+    await nextTick()
+    expect(overlay.emitted('update:selectedVoice')).toEqual([['Puck']])
+    expect(overlay.emitted('applyAndReconnect')).toHaveLength(1)
+    expect(overlay.find('.voice-select-popover').exists()).toBe(false)
+
+    // Mutual exclusion: opening Model closes Voice when switching triggers
+    await voiceTrigger.trigger('click')
+    await nextTick()
+    expect(voiceTrigger.attributes('aria-expanded')).toBe('true')
+
+    const modelTrigger = overlay.find('#voice-model-select')
+    await modelTrigger.trigger('click')
+    await nextTick()
+    expect(voiceTrigger.attributes('aria-expanded')).toBe('false')
+    expect(modelTrigger.attributes('aria-expanded')).toBe('true')
+    expect(overlay.findAll('.voice-select-popover')).toHaveLength(1)
+
+    // Selecting __custom__ reveals custom model input and closes popover
+    await overlay.find('.voice-select-popover .voice-select-option[data-value="__custom__"]').trigger('click')
+    await nextTick()
+    expect(overlay.find('.voice-custom-model-row').exists()).toBe(true)
+    expect(overlay.find('.voice-select-popover').exists()).toBe(false)
+
+    // Outside document.body click closes open popover
+    await voiceTrigger.trigger('click')
+    await nextTick()
+    expect(overlay.find('.voice-select-popover').exists()).toBe(true)
+    document.body.click()
+    await nextTick()
+    expect(overlay.find('.voice-select-popover').exists()).toBe(false)
+
+    // Escape closes open popover
+    await voiceTrigger.trigger('click')
+    await nextTick()
+    expect(overlay.find('.voice-select-popover').exists()).toBe(true)
+    await voiceTrigger.trigger('keydown.esc')
+    await nextTick()
+    expect(overlay.find('.voice-select-popover').exists()).toBe(false)
+
+    // Turn-Voice STT selector also uses liquid listbox without <select>
+    await overlay.setProps({ isNativeLive: false })
+    await nextTick()
+    const sttTrigger = overlay.find('#voice-stt-select')
+    expect(sttTrigger.exists()).toBe(true)
+    expect(overlay.find('select').exists()).toBe(false)
+    await sttTrigger.trigger('click')
+    await nextTick()
+    await overlay.find('.voice-select-popover .voice-select-option[data-value="browser"]').trigger('click')
+    await nextTick()
+    expect(overlay.emitted('update:sttHelperProfileId')).toEqual([['browser']])
+    expect(overlay.find('.voice-select-popover').exists()).toBe(false)
   })
 })

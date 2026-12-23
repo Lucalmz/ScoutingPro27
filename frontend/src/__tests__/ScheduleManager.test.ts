@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
@@ -211,9 +212,15 @@ describe('ScheduleManager business logic & UI flows', () => {
       global: { plugins: [i18n], stubs: { PitStatusIndicator: true, ScheduleImportModal: true, ScheduleAuditModal: true } }
     }))
 
-    const firstSelect = wrapper.find('select.scout-select')
+    expect(wrapper.find('select').exists()).toBe(false)
+    const firstSelect = wrapper.find('button.scout-select')
     expect(firstSelect.exists()).toBe(true)
-    const optionTexts = firstSelect.findAll('option').slice(1).map((o) => o.text())
+    await firstSelect.trigger('click')
+    await nextTick()
+    const optionTexts = wrapper
+      .findAll('[role="listbox"] [role="option"]')
+      .slice(1)
+      .map((o) => o.find('.liquid-select-option-label').text())
 
     // Deduplicated (online-b appears once) and sorted: online alphabetically (AliceOnline, BobOnline, MeScout), then offline (ZedOffline)
     expect(optionTexts).toEqual([
@@ -234,9 +241,15 @@ describe('ScheduleManager business logic & UI flows', () => {
       global: { plugins: [i18n], stubs: { PitStatusIndicator: true, ScheduleImportModal: true, ScheduleAuditModal: true } }
     }))
 
-    // Single station assignment on first select
-    const firstSelect = wrapper.find('select.scout-select')
-    await firstSelect.setValue('scout-2')
+    // Single station assignment on first LiquidSelect
+    const firstSelect = wrapper.find('button.scout-select')
+    expect(firstSelect.exists()).toBe(true)
+    await firstSelect.trigger('click')
+    await nextTick()
+    const scoutTwoOption = wrapper.find('[role="listbox"] [role="option"][data-value="scout-2"]')
+    expect(scoutTwoOption.exists()).toBe(true)
+    await scoutTwoOption.trigger('click')
+    await nextTick()
     expect(scheduleStore.assignStation).toHaveBeenCalledWith(
       'evt-1',
       1,
@@ -274,14 +287,15 @@ describe('ScheduleManager business logic & UI flows', () => {
     expect(wrapper.find('.schedule-toolbar').exists()).toBe(true)
     expect(wrapper.find('.btn-tool.primary').exists()).toBe(true)
     expect(wrapper.find('.btn-tool.danger').exists()).toBe(true)
-    expect(wrapper.find('select.scout-select').exists()).toBe(true)
+    expect(wrapper.find('button.scout-select').exists()).toBe(true)
+    expect(wrapper.find('select').exists()).toBe(false)
 
     // Flip to scout mode: host buttons and select controls hidden, Go Scout button visible for assigned station
     await wrapper.setProps({ isHost: false })
     expect(wrapper.find('.schedule-toolbar').exists()).toBe(true)
     expect(wrapper.find('.btn-tool.primary').exists()).toBe(false)
     expect(wrapper.find('.btn-tool.danger').exists()).toBe(false)
-    expect(wrapper.find('select.scout-select').exists()).toBe(false)
+    expect(wrapper.find('button.scout-select').exists()).toBe(false)
 
     const goScoutBtn = wrapper.find('.btn-go-scout.red')
     expect(goScoutBtn.exists()).toBe(true)

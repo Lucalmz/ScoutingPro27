@@ -1,4 +1,4 @@
-import { ref, computed, nextTick, type Ref } from 'vue'
+import { ref, computed, watch, type Ref } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import { useEventStore } from '@/stores/events'
 import { useAiStore } from '@/stores/ai'
@@ -9,13 +9,28 @@ import {
   type EventNavigationState
 } from '@/stores/navigation'
 
+export type TabTransitionDirection = 'forward' | 'back' | 'rise'
+
 export interface EventTransitionsOptions {
   route: RouteLocationNormalizedLoaded
   router: Router
   eventId: Ref<string>
   contentRef: Ref<HTMLElement | null>
+  tabBarRef?: Ref<HTMLElement | null>
   isMobile?: Ref<boolean>
+  preloadTab?: (tab: EventTab) => Promise<void> | null
   t: (key: string, values?: Record<string, any>) => string
+}
+
+const MOBILE_PRIMARY_SLOT_INDEX: Partial<Record<EventTab, number>> = {
+  scout: 0,
+  pit: 1,
+  schedule: 2,
+  rankings: 3
+}
+
+function getMobileDockSlot(tab: EventTab): number {
+  return MOBILE_PRIMARY_SLOT_INDEX[tab] ?? 4
 }
 
 export function useEventTransitions({
@@ -24,11 +39,14 @@ export function useEventTransitions({
   eventId,
   contentRef,
   isMobile,
+  preloadTab,
   t
 }: EventTransitionsOptions) {
   const eventStore = useEventStore()
   const aiStore = useAiStore()
   const navStore = useNavigationStore()
+  const isSyncingTabQuery = ref(false)
+  const tabDirection = ref<TabTransitionDirection>('forward')
 
   function getInitialTab(): EventTab {
     const id = (route.params.eventId as string) || ''
@@ -73,7 +91,50 @@ export function useEventTransitions({
     return baseTabs
   })
 
-  function switchTab(newTabKey: EventTab) {
+  const activeTabIndex = computed(() => {
+    const idx = tabs.value.findIndex((tb) => tb.key === activeTab.value)
+    return idx >= 0 ? idx : 0
+  })
+
+  function computeTabDirection(prevTab: EventTab, nextTab: EventTab): TabTransitionDirection {
+    if (isMobile?.value) {
+      const prevSlot = getMobileDockSlot(prevTab)
+      const nextSlot = getMobileDockSlot(nextTab)
+      if (prevSlot === 4 && nextSlot === 4) {
+        return 'rise'
+      }
+      return nextSlot >= prevSlot ? 'forward' : 'back'
+    }
+    const prevIdx = tabs.value.findIndex((tb) => tb.key === prevTab)
+    const nextIdx = tabs.value.findIndex((tb) => tb.key === nextTab)
+    if (prevIdx !== -1 && nextIdx !== -1) {
+      return nextIdx >= prevIdx ? 'forward' : 'back'
+    }
+    return 'forward'
+  }
+
+  watch(activeTab, (nextTab, prevTab) => {
+    if (!prevTab || nextTab === prevTab) return
+    tabDirection.value = computeTabDirection(prevTab, nextTab)
+  })
+
+  function syncTabRouteQuery(newTabKey: EventTab) {
+    isSyncingTabQuery.value = true
+    Promise.resolve(
+      router.replace({
+        query: {
+          ...route.query,
+          tab: newTabKey
+        }
+      })
+    )
+      .catch(() => {})
+      .finally(() => {
+        isSyncingTabQuery.value = false
+      })
+  }
+
+  async function switchTab(newTabKey: EventTab) {
     // Desktop: 'ai' toggles/opens docked Copilot sidebar instead of swapping left main view
     if (newTabKey === 'ai' && !(isMobile?.value)) {
       aiStore.setDockOpen(true)
@@ -81,12 +142,7 @@ export function useEventTransitions({
     }
     if (activeTab.value === newTabKey) return
 
-    router.replace({
-      query: {
-        ...route.query,
-        tab: newTabKey
-      }
-    })
+    tabDirection.value = computeTabDirection(activeTab.value, newTabKey)
 
     if (eventId.value) {
       const tabContent = contentRef.value
@@ -103,7 +159,12 @@ export function useEventTransitions({
       })
     }
 
+    if (preloadTab) {
+      void preloadTab(newTabKey)
+    }
+
     activeTab.value = newTabKey
+    syncTabRouteQuery(newTabKey)
   }
 
   function restorePosition(savedPos: EventNavigationState) {
@@ -113,25 +174,23 @@ export function useEventTransitions({
     } else {
       activeTab.value = savedPos.fromTab
     }
-    nextTick(() => {
-      setTimeout(() => {
-        if (contentRef.value && savedPos.contentScrollTop) {
-          contentRef.value.scrollTop = savedPos.contentScrollTop
+    setTimeout(() => {
+      if (contentRef.value && savedPos.contentScrollTop) {
+        contentRef.value.scrollTop = savedPos.contentScrollTop
+      }
+      if (activeTab.value === 'rankings') {
+        const tableWrapper = document.querySelector('.table-wrapper') as HTMLElement | null
+        if (tableWrapper && savedPos.tableScrollLeft) {
+          tableWrapper.scrollLeft = savedPos.tableScrollLeft
         }
-        if (activeTab.value === 'rankings') {
-          const tableWrapper = document.querySelector('.table-wrapper') as HTMLElement | null
-          if (tableWrapper && savedPos.tableScrollLeft) {
-            tableWrapper.scrollLeft = savedPos.tableScrollLeft
-          }
-          if (savedPos.teamNumber) {
-            const targetRow = document.querySelector(`[data-team-row="${savedPos.teamNumber}"]`) as HTMLElement | null
-            if (targetRow && !savedPos.contentScrollTop) {
-              targetRow.scrollIntoView({ block: 'center' })
-            }
+        if (savedPos.teamNumber) {
+          const targetRow = document.querySelector(`[data-team-row="${savedPos.teamNumber}"]`) as HTMLElement | null
+          if (targetRow && !savedPos.contentScrollTop) {
+            targetRow.scrollIntoView({ block: 'center' })
           }
         }
-      }, 20)
-    })
+      }
+    }, 20)
   }
 
   function saveLeavePosition(toTeamNumber?: number | null) {
@@ -151,6 +210,9 @@ export function useEventTransitions({
 
   return {
     activeTab,
+    tabDirection,
+    activeTabIndex,
+    isSyncingTabQuery,
     tabs,
     switchTab,
     restorePosition,

@@ -4,6 +4,14 @@ import { useI18n } from 'vue-i18n'
 import { useConnectionStore } from '@/stores/connection'
 import { useToastStore } from '@/stores/toast'
 import { hapticLight, hapticMedium } from '@/utils/haptics'
+import { motion } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import {
+  MODAL_BACKDROP,
+  POPOVER_DROP
+} from '@/utils/motion'
+import { buildLiquidVtCloseFrames, buildLiquidVtOpenFrames } from '@/utils/liquidDetach'
+import { animateVtPseudo, canUseViewTransition, runLocalViewTransition, VT_INSTANT_TRANSITION } from '@/utils/viewTransition'
 
 const props = defineProps<{
   eventName?: string
@@ -15,6 +23,17 @@ const connStore = useConnectionStore()
 const toastStore = useToastStore()
 
 const showHud = ref(false)
+const liquidActive = ref(false)
+// Why: Prevent an aborted/superseded HUD VT's onFinish from clearing liquidActive for a newer transition.
+let hudTransitionEpoch = 0
+const pillRef = ref<HTMLButtonElement | null>(null)
+const hudRef = ref<HTMLElement | { $el?: HTMLElement } | null>(null)
+
+function resolveEl(target: HTMLElement | { $el?: HTMLElement } | null): HTMLElement | null {
+  if (!target) return null
+  if (target instanceof HTMLElement) return target
+  return target.$el instanceof HTMLElement ? target.$el : null
+}
 
 const statusStateClass = computed<'is-connected' | 'is-warning' | 'is-error'>(() => {
   if (connStore.isCongested) return 'is-warning'
@@ -111,9 +130,89 @@ const transportDisplayLabel = computed(() => {
   }
 })
 
+async function setHudOpen(nextOpen: boolean) {
+  if (showHud.value === nextOpen) return
+  if (!canUseViewTransition()) {
+    showHud.value = nextOpen
+    return
+  }
+
+  const oldEl = nextOpen ? pillRef.value : resolveEl(hudRef.value)
+  const oldRect = oldEl ? oldEl.getBoundingClientRect() : null
+  if (!oldRect || oldRect.width === 0) {
+    showHud.value = nextOpen
+    return
+  }
+
+  const epoch = ++hudTransitionEpoch
+  liquidActive.value = true
+  await runLocalViewTransition({
+    type: 'liquid-expand',
+    update: () => {
+      // Why: MotionPresence defers DOM removal while v-if unmounts without patching :style,
+      // so clear status-island from the outgoing popover synchronously before pillRef claims it.
+      if (!nextOpen) {
+        const closingHudEl = resolveEl(hudRef.value)
+        if (closingHudEl) closingHudEl.style.viewTransitionName = 'none'
+      }
+      showHud.value = nextOpen
+    },
+    onReady: () => {
+      if (epoch !== hudTransitionEpoch) return
+      const newEl = nextOpen ? resolveEl(hudRef.value) : pillRef.value
+      const newRect = newEl ? newEl.getBoundingClientRect() : null
+      if (newRect && newRect.width > 0) {
+        if (nextOpen) {
+          animateVtPseudo(
+            '::view-transition-group(status-island)',
+            buildLiquidVtOpenFrames(oldRect, newRect, '999px', '16px'),
+            { duration: 480, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+          )
+          animateVtPseudo(
+            '::view-transition-old(status-island)',
+            [{ offset: 0, opacity: 1 }, { offset: 0.32, opacity: 0 }, { offset: 1, opacity: 0 }],
+            { duration: 480, easing: 'linear' }
+          )
+          animateVtPseudo(
+            '::view-transition-new(status-island)',
+            [
+              { offset: 0, opacity: 0 },
+              { offset: 0.24, opacity: 0 },
+              { offset: 0.78, opacity: 1 },
+              { offset: 1, opacity: 1 }
+            ],
+            { duration: 480, easing: 'linear' }
+          )
+        } else {
+          animateVtPseudo(
+            '::view-transition-group(status-island)',
+            buildLiquidVtCloseFrames(oldRect, newRect, '16px', '999px'),
+            { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+          )
+          animateVtPseudo(
+            '::view-transition-old(status-island)',
+            [{ offset: 0, opacity: 1 }, { offset: 0.54, opacity: 0.12 }, { offset: 1, opacity: 0 }],
+            { duration: 340, easing: 'linear' }
+          )
+          animateVtPseudo(
+            '::view-transition-new(status-island)',
+            [{ offset: 0, opacity: 0 }, { offset: 0.48, opacity: 0.16 }, { offset: 1, opacity: 1 }],
+            { duration: 340, easing: 'linear' }
+          )
+        }
+      }
+    },
+    onFinish: () => {
+      if (epoch === hudTransitionEpoch) {
+        liquidActive.value = false
+      }
+    }
+  })
+}
+
 function toggleHud() {
   hapticLight()
-  showHud.value = !showHud.value
+  void setHudOpen(!showHud.value)
 }
 </script>
 
@@ -121,9 +220,11 @@ function toggleHud() {
   <div class="mobile-status-pill-wrap">
     <!-- Floating Minimal Pill (Height 28px) -->
     <button
+      ref="pillRef"
       type="button"
       class="status-pill"
       :class="{ 'is-active': showHud }"
+      :style="{ viewTransitionName: !showHud ? 'status-island' : 'none' }"
       @click="toggleHud"
       :title="statusLabel"
     >
@@ -148,18 +249,37 @@ function toggleHud() {
 
     <!-- Quick HUD Popover Dialog -->
     <Teleport to="body">
-      <Transition name="hud-fade">
-        <div v-if="showHud" class="hud-backdrop" @click="showHud = false" />
-      </Transition>
+      <MotionPresence>
+        <motion.div
+          v-if="showHud"
+          :initial="MODAL_BACKDROP.initial"
+          :animate="MODAL_BACKDROP.animate"
+          :exit="MODAL_BACKDROP.exit"
+          :transition="MODAL_BACKDROP.transition"
+          class="hud-backdrop"
+          @click="setHudOpen(false)"
+        />
+      </MotionPresence>
 
-      <Transition name="hud-pop">
-        <div v-if="showHud" class="hud-popover" role="dialog" aria-modal="true">
+      <MotionPresence>
+        <motion.div
+          v-if="showHud"
+          ref="hudRef"
+          :initial="liquidActive ? false : { opacity: 0, x: '-50%', y: POPOVER_DROP.initial.y, scale: POPOVER_DROP.initial.scale, clipPath: POPOVER_DROP.initial.clipPath }"
+          :animate="liquidActive ? { opacity: 1, x: '-50%', y: 0, scale: 1 } : { ...POPOVER_DROP.animate, x: '-50%' }"
+          :exit="liquidActive ? undefined : { opacity: 0, x: '-50%', y: POPOVER_DROP.exit.y, scale: POPOVER_DROP.exit.scale, clipPath: POPOVER_DROP.exit.clipPath, transition: POPOVER_DROP.exit.transition }"
+          :transition="liquidActive ? VT_INSTANT_TRANSITION : POPOVER_DROP.transition"
+          :style="{ viewTransitionName: showHud ? 'status-island' : 'none', transformOrigin: 'top center' }"
+          class="hud-popover"
+          role="dialog"
+          aria-modal="true"
+        >
           <div class="hud-header">
             <div class="hud-header-left">
               <span class="status-indicator-dot" :class="statusStateClass"></span>
               <span class="hud-title">{{ eventName || 'ScoutingPro 27' }}</span>
             </div>
-            <button type="button" class="btn-close-hud" @click="showHud = false">
+            <button type="button" class="btn-close-hud" @click="setHudOpen(false)">
               <span class="material-icons" style="font-size: 18px;">close</span>
             </button>
           </div>
@@ -188,8 +308,8 @@ function toggleHud() {
               <span class="hud-value">{{ t('event.client') }}</span>
             </div>
           </div>
-        </div>
-      </Transition>
+        </motion.div>
+      </MotionPresence>
     </Teleport>
   </div>
 </template>
@@ -288,6 +408,10 @@ function toggleHud() {
   height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+.status-indicator-dot.is-warning,
+.status-indicator-dot.is-error {
   animation: pill-pulse 2.4s ease-in-out infinite;
 }
 
@@ -340,7 +464,6 @@ function toggleHud() {
   position: fixed;
   top: max(48px, calc(env(safe-area-inset-top, 8px) + 38px));
   left: 50%;
-  transform: translateX(-50%);
   width: min(340px, 92vw);
   background: var(--popover);
   border: 1px solid var(--border-strong);
@@ -457,28 +580,5 @@ function toggleHud() {
   color: var(--primary);
 }
 
-/* Transitions */
-.hud-fade-enter-active,
-.hud-fade-leave-active {
-  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
-}
-.hud-fade-enter-from,
-.hud-fade-leave-to {
-  opacity: 0;
-}
-
-.hud-pop-enter-active {
-  transition: transform var(--motion-duration-moderate) var(--motion-ease-out), opacity var(--motion-duration-moderate) var(--motion-ease-out);
-}
-.hud-pop-leave-active {
-  transition: transform var(--motion-duration-fast) var(--motion-ease-in), opacity var(--motion-duration-fast) var(--motion-ease-in);
-}
-.hud-pop-enter-from {
-  opacity: 0;
-  transform: translate(-50%, -10px) scale(0.95);
-}
-.hud-pop-leave-to {
-  opacity: 0;
-  transform: translate(-50%, -8px) scale(0.95);
-}
+/* HUD backdrop & popover spring transitions handled by MotionPresence */
 </style>

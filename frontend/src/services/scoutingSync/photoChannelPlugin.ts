@@ -13,10 +13,17 @@ interface PhotoChunkBuffer {
 }
 
 const photoChunkBuffers = new Map<string, PhotoChunkBuffer>()
-const MAX_PHOTO_CHUNK_TRANSFERS = 16
+const MAX_PHOTO_CHUNK_TRANSFERS = 64
 
 export function clearPhotoChunkBuffers(): void {
   photoChunkBuffers.clear()
+}
+
+// 为什么 Host 端用当前权威 eventId 覆盖入站照片 eventId：
+// 离线端在迁入完成前可能仍携带 ext_<CODE> 占位符；统一绑定到 Host 当前权威赛事 ID 可防止照片跨赛事串目录落盘。
+function resolveAuthoritativePhotoEventId(ctx: WebRtcCustomHandlerContext, incomingEventId: string): string {
+  const hostAuthEventId = ctx.getCurrentEventId?.()?.trim()
+  return hostAuthEventId || incomingEventId
 }
 
 function evictOverflowPhotoChunkBuffers(): void {
@@ -59,13 +66,14 @@ export async function handleChannelPhotoMessage(
   switch (msg.type) {
     case 'PIT_PHOTO_UPLOAD': {
       if (isHostMode && msg.eventId && msg.key && msg.dataUrl) {
+        const effectiveEventId = resolveAuthoritativePhotoEventId(ctx, msg.eventId)
         try {
-          await api.uploadPitPhoto(msg.eventId, msg.key, msg.dataUrl)
-          console.log(`[WebRTC Host] Successfully saved pit photo ${msg.key} for event ${msg.eventId}`)
+          await api.uploadPitPhoto(effectiveEventId, msg.key, msg.dataUrl)
+          console.log(`[WebRTC Host] Successfully saved pit photo ${msg.key} for event ${effectiveEventId}`)
           await ctx.sendMessage(
             {
               type: 'PIT_PHOTO_ACK',
-              eventId: msg.eventId,
+              eventId: effectiveEventId,
               key: msg.key,
               success: true,
               authCode: currentInviteCode
@@ -77,7 +85,7 @@ export async function handleChannelPhotoMessage(
           await ctx.sendMessage(
             {
               type: 'PIT_PHOTO_ACK',
-              eventId: msg.eventId,
+              eventId: effectiveEventId,
               key: msg.key,
               success: false,
               authCode: currentInviteCode
@@ -109,15 +117,10 @@ export async function handleChannelPhotoMessage(
         return true
       }
 
-      const hostAuthEventId = ctx.getCurrentEventId?.()
-      const rawEventUpper = eventId.trim().toUpperCase()
-      const codeUpper = (currentInviteCode || '').trim().toUpperCase()
-      const effectiveEventId =
-        hostAuthEventId &&
-        codeUpper &&
-        (rawEventUpper === `EVT-${codeUpper}` || rawEventUpper === `EXT_${codeUpper}`)
-          ? hostAuthEventId
-          : eventId
+      const effectiveEventId = resolveAuthoritativePhotoEventId(ctx, eventId)
+      // 为什么分片缓冲键包含 senderId::transferId：防止不同手机端并发生成相同 transferId 时互相污染分片，
+      // 配合 64 槽位上限避免多端同时传图时提前淘汰未完成任务。
+      const bufferKey = `${senderId || 'peer'}::${transferId}`
 
       // 清理超过 5 分钟未完成的过期分片缓冲
       const now = Date.now()
@@ -127,7 +130,7 @@ export async function handleChannelPhotoMessage(
         }
       }
 
-      let buffer = photoChunkBuffers.get(transferId)
+      let buffer = photoChunkBuffers.get(bufferKey)
       if (!buffer) {
         evictOverflowPhotoChunkBuffers()
         buffer = {
@@ -139,7 +142,7 @@ export async function handleChannelPhotoMessage(
           receivedCount: 0,
           updatedAt: now
         }
-        photoChunkBuffers.set(transferId, buffer)
+        photoChunkBuffers.set(bufferKey, buffer)
       } else if (
         buffer.totalChunks !== totalChunks ||
         buffer.key !== key ||
@@ -147,7 +150,7 @@ export async function handleChannelPhotoMessage(
         chunkIndex >= buffer.totalChunks
       ) {
         console.warn(
-          `[WebRTC Host] Dropped mismatched PIT_PHOTO_CHUNK for transfer ${transferId} (expected total=${buffer.totalChunks}, key=${buffer.key}, event=${buffer.eventId})`
+          `[WebRTC Host] Dropped mismatched PIT_PHOTO_CHUNK for transfer ${bufferKey} (expected total=${buffer.totalChunks}, key=${buffer.key}, event=${buffer.eventId})`
         )
         return true
       }
@@ -159,7 +162,7 @@ export async function handleChannelPhotoMessage(
       }
 
       if (buffer.receivedCount === buffer.totalChunks) {
-        photoChunkBuffers.delete(transferId)
+        photoChunkBuffers.delete(bufferKey)
         const assembledDataUrl = buffer.chunks.join('')
         try {
           await api.uploadPitPhoto(buffer.eventId, buffer.key, assembledDataUrl)

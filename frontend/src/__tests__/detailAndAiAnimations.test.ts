@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -10,6 +13,7 @@ import EventView from '@/views/EventView.vue'
 import TeamDetailView from '@/views/TeamDetailView.vue'
 import AiCopilotDock from '@/components/ai/AiCopilotDock.vue'
 import AiCopilotWorkspace from '@/components/ai/AiCopilotWorkspace.vue'
+import AiChatComposer from '@/components/ai/AiChatComposer.vue'
 import AiVoiceCallOverlay from '@/components/ai/voice/AiVoiceCallOverlay.vue'
 import { resolveVoiceCapability } from '@/components/ai/voice/voiceCatalog'
 import { useAiStore } from '@/stores/ai'
@@ -411,5 +415,213 @@ describe('TeamDetailView Live Backdrop & AI Copilot Animations', () => {
     await nextTick()
     expect(voiceWrapper.find('.voice-stage-overlay').exists()).toBe(false)
     expect(voiceWrapper.find('.voice-mini-bar').exists()).toBe(false)
+  })
+
+  it('applies pure-compositor WAAPI surface-tension transform to AiCopilotDock & AiThreadSidebar drawers and removes backdrop-filter from AiCopilotDock.css', async () => {
+    const origAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origMatchMedia = window.matchMedia
+    const animateCalls: Array<{ el: HTMLElement; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: false,
+      media: q,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        animateCalls.push({ el: this, keyframes, options })
+        return { cancel: vi.fn(), finished: Promise.resolve() } as unknown as Animation
+      }
+    })
+
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 960 })
+      const aiStore = useAiStore()
+      aiStore.setDockOpen(false)
+      aiStore.setDockExpanded(false)
+
+      const dockWrapper = track(
+        mount(AiCopilotDock, {
+          props: { eventId: 'evt-dock-surf' },
+          global: {
+            plugins: [i18n],
+            stubs: {
+              AiCopilotWorkspace: { template: '<div class="stub-workspace" />' }
+            }
+          }
+        })
+      )
+
+      aiStore.setDockOpen(true)
+      await nextTick()
+
+      const dockEl = dockWrapper.find('.ai-copilot-dock')
+      expect(dockEl.exists()).toBe(true)
+      const dockCall = animateCalls.find((c) => c.el === dockEl.element)
+      expect(dockCall).toBeDefined()
+      expect(dockCall!.options.duration).toBe(640)
+      expect(dockCall!.keyframes[0]?.transform).toBe('translate3d(24px, 0, 0) scaleX(0.975)')
+      expect(dockCall!.keyframes[1]?.transform).toBe('translate3d(0px, 0, 0) scaleX(1)')
+
+      // AiThreadSidebar drawer surface tension
+      animateCalls.length = 0
+      aiStore.threadSidebarOpen = false
+      const wsWrapper = track(
+        mount(AiCopilotWorkspace, {
+          props: { eventId: 'evt-ws-surf', mode: 'dock' },
+          global: { plugins: [i18n] }
+        })
+      )
+      await flushPromises()
+      await wsWrapper.find('.hdr-icon-btn').trigger('click')
+      await nextTick()
+
+      const sidebar = wsWrapper.find('.thread-sidebar')
+      expect(sidebar.exists()).toBe(true)
+      const sidebarCall = animateCalls.find((c) => c.el === sidebar.element)
+      expect(sidebarCall).toBeDefined()
+      expect(sidebarCall!.options.duration).toBe(640)
+      expect(sidebarCall!.keyframes[0]?.transform).toBe('translate3d(-18px, 0, 0) scaleX(0.975)')
+      expect(sidebarCall!.keyframes[1]?.transform).toBe('translate3d(0px, 0, 0) scaleX(1)')
+
+      const dir = path.dirname(fileURLToPath(import.meta.url))
+      const dockCss = fs.readFileSync(path.resolve(dir, '../components/ai/AiCopilotDock.css'), 'utf-8')
+      expect(dockCss).not.toContain('backdrop-filter')
+      expect(dockCss).not.toMatch(/width\s+\d+ms/)
+    } finally {
+      if (origAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', origAnimate)
+      else delete (HTMLElement.prototype as { animate?: unknown }).animate
+      window.matchMedia = origMatchMedia
+    }
+  })
+
+  it('animates AiChatComposer mode pill symmetrically in both ask->turbo and turbo->ask directions', async () => {
+    const dir = path.dirname(fileURLToPath(import.meta.url))
+    const composerSrc = fs.readFileSync(path.resolve(dir, '../components/ai/AiChatComposer.vue'), 'utf-8')
+    expect(composerSrc).not.toContain('ai-composer-mode-pill')
+    expect(composerSrc).not.toContain('LayoutGroup')
+
+    const origAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    const origMatchMedia = window.matchMedia
+    let reducedMotion = false
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('prefers-reduced-motion') ? reducedMotion : false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+
+    const animateCalls: Array<{ el: HTMLElement; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = []
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        animateCalls.push({ el: this, keyframes, options })
+        return { cancel: vi.fn(), finished: Promise.resolve() } as unknown as Animation
+      }
+    })
+
+    const origOffsetLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft')
+    const origOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList?.contains('mode-seg-btn')) {
+          return this.classList.contains('turbo') ? 36 : 2
+        }
+        return 0
+      }
+    })
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList?.contains('mode-seg-btn')) {
+          return this.classList.contains('turbo') ? 60 : 34
+        }
+        if (this.classList?.contains('mode-segmented')) return 100
+        return 0
+      }
+    })
+
+    try {
+      const wrapper = track(
+        mount(AiChatComposer, {
+          props: {
+            modelValue: '',
+            isStreaming: false,
+            knownTeams: [],
+            aiMode: 'ask'
+          },
+          global: { plugins: [i18n] }
+        })
+      )
+      await nextTick()
+
+      // Positive preconditions: single persistent pill positioned on Ask button
+      const pills = wrapper.findAll('.mode-seg-active-bg')
+      expect(pills).toHaveLength(1)
+      const pill = pills[0]!
+      const pillEl = pill.element as HTMLElement
+      expect(pill.classes()).toContain('is-positioned')
+      expect(pill.classes()).not.toContain('is-turbo')
+      expect(pillEl.style.left).toBe('2px')
+      expect(pillEl.style.width).toBe('34px')
+
+      // 1. ask -> turbo
+      animateCalls.length = 0
+      await wrapper.setProps({ aiMode: 'turbo' })
+      await nextTick()
+      await nextTick()
+
+      expect(pill.classes()).toContain('is-turbo')
+      expect(pillEl.style.left).toBe('36px')
+      expect(pillEl.style.width).toBe('60px')
+      const toTurboAnim = animateCalls.find((c) => c.el === pillEl)
+      expect(toTurboAnim).toBeDefined()
+      expect(Number(toTurboAnim!.options.duration)).toBeGreaterThanOrEqual(200)
+      expect(String(toTurboAnim!.keyframes[0]?.transform)).toContain('translate3d(-34px, 0, 0)')
+      expect(String(toTurboAnim!.keyframes[1]?.transform)).toBe('translate3d(0px, 0, 0) scale(1, 1)')
+
+      // 2. turbo -> ask (the previously broken reverse direction)
+      animateCalls.length = 0
+      await wrapper.setProps({ aiMode: 'ask' })
+      await nextTick()
+      await nextTick()
+
+      expect(pill.classes()).not.toContain('is-turbo')
+      expect(pillEl.style.left).toBe('2px')
+      expect(pillEl.style.width).toBe('34px')
+      const toAskAnim = animateCalls.find((c) => c.el === pillEl)
+      expect(toAskAnim).toBeDefined()
+      expect(Number(toAskAnim!.options.duration)).toBeGreaterThanOrEqual(200)
+      expect(String(toAskAnim!.keyframes[0]?.transform)).toContain('translate3d(34px, 0, 0)')
+      expect(String(toAskAnim!.keyframes[1]?.transform)).toBe('translate3d(0px, 0, 0) scale(1, 1)')
+
+      // 3. Reduced motion skips WAAPI while preserving target layout & state
+      reducedMotion = true
+      animateCalls.length = 0
+      await wrapper.setProps({ aiMode: 'turbo' })
+      await nextTick()
+      await nextTick()
+      expect(animateCalls.filter((c) => c.el === pillEl)).toHaveLength(0)
+      expect(pill.classes()).toContain('is-turbo')
+      expect(pillEl.style.left).toBe('36px')
+    } finally {
+      if (origOffsetLeft) Object.defineProperty(HTMLElement.prototype, 'offsetLeft', origOffsetLeft)
+      else delete (HTMLElement.prototype as { offsetLeft?: unknown }).offsetLeft
+      if (origOffsetWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origOffsetWidth)
+      else delete (HTMLElement.prototype as { offsetWidth?: unknown }).offsetWidth
+      if (origAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', origAnimate)
+      else delete (HTMLElement.prototype as { animate?: unknown }).animate
+      window.matchMedia = origMatchMedia
+    }
   })
 })

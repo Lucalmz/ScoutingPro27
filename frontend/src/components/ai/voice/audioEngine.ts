@@ -335,14 +335,23 @@ export class PcmAudioPlayer {
   private readonly activeSources = new Set<AudioBufferSourceNode>()
   private readonly onLevel?: (level: number) => void
   private readonly onPlayingChange?: (playing: boolean) => void
+  private maxBufferedSeconds?: number
   private closed = false
 
   constructor(options?: {
     onLevel?: (level: number) => void
     onPlayingChange?: (playing: boolean) => void
+    maxBufferedSeconds?: number
   }) {
     this.onLevel = options?.onLevel
     this.onPlayingChange = options?.onPlayingChange
+    this.maxBufferedSeconds =
+      options?.maxBufferedSeconds && options.maxBufferedSeconds > 0 ? options.maxBufferedSeconds : undefined
+  }
+
+  /** Caps ahead-queued audio duration (e.g. ~0.28s for Duplex 1 shallow playback) or clears the cap. */
+  setMaxBufferedSeconds(seconds?: number): void {
+    this.maxBufferedSeconds = seconds && seconds > 0 ? seconds : undefined
   }
 
   async warmup(): Promise<void> {
@@ -377,7 +386,17 @@ export class PcmAudioPlayer {
     source.connect(ctx.destination)
 
     const now = ctx.currentTime
-    if (this.nextPlayTime < now + 0.015) {
+    if (this.maxBufferedSeconds && this.maxBufferedSeconds > 0 && this.nextPlayTime - now > this.maxBufferedSeconds) {
+      for (const src of this.activeSources) {
+        try {
+          src.onended = null
+          src.stop()
+          src.disconnect()
+        } catch {}
+      }
+      this.activeSources.clear()
+      this.nextPlayTime = now + 0.025
+    } else if (this.nextPlayTime < now + 0.015) {
       this.nextPlayTime = now + 0.025
     }
 

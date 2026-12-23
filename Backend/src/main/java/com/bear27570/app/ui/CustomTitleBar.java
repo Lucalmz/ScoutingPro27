@@ -12,22 +12,38 @@ import java.awt.image.BufferedImage;
 import java.io.InputStream;
 
 /**
- * Custom Cyberpunk / Fluent Window Title Bar for ScoutingPro27.
- * Replaces the system default title bar with custom SP27 branding and window controls.
+ * Custom Pit Wall window title bar for ScoutingPro27 (Scheme A: recessed shell).
+ * 28px tall #07090A header with no bottom border, 14px logo + muted title,
+ * and Win11-inspired Fluent window controls with 200ms ease-out micro-animations.
  */
 public class CustomTitleBar extends JPanel {
-    private static final int TITLE_BAR_HEIGHT = 38;
-    private static final Color BG_COLOR = new Color(0x0B, 0x0E, 0x10);     // Pit Wall --g-900 #0B0E10
-    private static final Color BORDER_COLOR = new Color(0x1B, 0x21, 0x26); // Pit Wall --g-750 #1B2126
-    private static final Color TEXT_COLOR = new Color(0xE6, 0xEB, 0xEE);   // Pit Wall --g-100 #E6EBEE
-    private static final Color NEON_GREEN = new Color(0x39, 0xFF, 0x14);   // Pit Wall --primary #39FF14
-    private static final Color BADGE_BG = new Color(0x0E, 0x22, 0x10);     // Pit Wall --s-900 #0E2210
-    private static final Color BADGE_BORDER = new Color(0x24, 0x66, 0x1A); // Pit Wall --s-700 #24661A
+    private static final int TITLE_BAR_HEIGHT = 28;
+    private static final int BUTTON_WIDTH = 44;
+    private static final long ANIM_DURATION_NANOS = 200_000_000L; // 200ms
+
+    private static final Color BG_COLOR = new Color(0x07, 0x09, 0x0A);          // Pit Wall --g-950 #07090A
+    private static final Color TEXT_COLOR = new Color(0xE6, 0xEB, 0xEE);        // Pit Wall --g-100 #E6EBEE
+    private static final Color MUTED_COLOR = new Color(0x8A, 0x95, 0x9D);       // Muted title #8A959D
+    private static final Color DIM_COLOR = new Color(0x5C, 0x66, 0x6D);         // Inactive dimmed text #5C666D
+    private static final Color ICON_IDLE_COLOR = new Color(0xC3, 0xCB, 0xD1);   // Pit Wall --g-200 #C3CBD1
+    private static final Color ICON_INACTIVE_COLOR = new Color(0x6B, 0x75, 0x7C); // Inactive control icon #6B757C
+    private static final Color ICON_HOVER_COLOR = new Color(0xF6, 0xF8, 0xF9);  // Pit Wall --g-50 #F6F8F9
+    private static final Color CLOSE_HOVER_COLOR = new Color(0xFF, 0x55, 0x77); // Pit Wall error #FF5577
+    private static final Color CLOSE_PRESS_COLOR = new Color(0xE0, 0x40, 0x5F); // Pressed close #E0405F
 
     private final JFrame frame;
     private Point mouseClickScreen;
     private Point frameStartLocation;
-    private JButton maximizeButton;
+    private final JLabel titleLabel;
+    private final AnimatedControlButton minimizeButton;
+    private final AnimatedControlButton maximizeButton;
+    private final AnimatedControlButton closeButton;
+
+    private float activeProgress = 1.0f;
+    private float activeFrom = 1.0f;
+    private float activeTarget = 1.0f;
+    private long activeStartNanos = 0L;
+    private final Timer focusTimer;
 
     public CustomTitleBar(JFrame frame) {
         this.frame = frame;
@@ -35,77 +51,33 @@ public class CustomTitleBar extends JPanel {
         setBackground(BG_COLOR);
         setLayout(new BorderLayout());
 
-        // 1. Left side: Icon + Title + Cyberpunk Badge
-        JPanel leftPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        // 1. Left side: 14px Logo + "ScoutingPro 27" vertically centered via GridBagLayout
+        JPanel leftPanel = new JPanel(new GridBagLayout());
         leftPanel.setOpaque(false);
-        leftPanel.setBorder(new EmptyBorder(4, 14, 4, 0));
+        leftPanel.setBorder(new EmptyBorder(0, 10, 0, 0));
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridy = 0;
+        gbc.anchor = GridBagConstraints.CENTER;
 
         BufferedImage logoImg = loadLogoImage();
         if (logoImg != null) {
-            HighResLogoComponent logoComponent = new HighResLogoComponent(logoImg, 30);
+            HighResLogoComponent logoComponent = new HighResLogoComponent(logoImg, 14);
             setupDragListeners(logoComponent);
-            leftPanel.add(logoComponent);
+            gbc.gridx = 0;
+            gbc.insets = new Insets(0, 0, 0, 7);
+            leftPanel.add(logoComponent, gbc);
         }
 
-        JLabel titleLabel = new JLabel("ScoutingPro 27") {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
-                g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-                super.paintComponent(g2);
-                g2.dispose();
-            }
-        };
-        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        titleLabel.setForeground(TEXT_COLOR);
-        leftPanel.add(titleLabel);
+        titleLabel = new AntialiasedLabel("ScoutingPro 27");
+        titleLabel.setFont(resolveTitleFont());
+        titleLabel.setForeground(MUTED_COLOR);
+        // Reserve breathing width so the final glyph isn't clipped under fractional metrics
+        titleLabel.setBorder(new EmptyBorder(0, 0, 0, 4));
+        gbc.gridx = 1;
+        gbc.insets = new Insets(0, 0, 0, 0);
+        leftPanel.add(titleLabel, gbc);
 
-        // Cyberpunk Capsule Pill Badge
-        JPanel badgePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0)) {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                double w = getWidth();
-                double h = getHeight();
-                // Pit Wall Signal 900 badge background (#0E2210)
-                g2.setColor(BADGE_BG);
-                g2.fill(new RoundRectangle2D.Double(0.0, 0.0, w, h, 12.0, 12.0));
-                // Crisp 1px Signal 700 border (#24661A)
-                g2.setColor(BADGE_BORDER);
-                g2.setStroke(new BasicStroke(1.0f));
-                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, w - 1.0, h - 1.0, 12.0, 12.0));
-                g2.dispose();
-                super.paintComponent(g);
-            }
-        };
-        badgePanel.setOpaque(false);
-        badgePanel.setBorder(new EmptyBorder(2, 8, 2, 8));
-
-        // Pulsing green beacon indicator
-        JLabel dotLabel = new JLabel("●");
-        dotLabel.setFont(new Font("Segoe UI", Font.PLAIN, 8));
-        dotLabel.setForeground(NEON_GREEN);
-        badgePanel.add(dotLabel);
-
-        JLabel badgeLabel = new JLabel("FTC 27570 B.E.A.R.") {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
-                g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-                super.paintComponent(g2);
-                g2.dispose();
-            }
-        };
-        badgeLabel.setFont(new Font("Segoe UI", Font.BOLD, 10));
-        badgeLabel.setForeground(NEON_GREEN);
-        badgePanel.add(badgeLabel);
-
-        leftPanel.add(badgePanel);
         add(leftPanel, BorderLayout.WEST);
 
         // 2. Center: Draggable Spacer
@@ -117,9 +89,9 @@ public class CustomTitleBar extends JPanel {
         JPanel controlsPanel = new JPanel(new GridLayout(1, 3, 0, 0));
         controlsPanel.setOpaque(false);
 
-        JButton minimizeButton = createControlButton("min");
-        maximizeButton = createControlButton("max");
-        JButton closeButton = createControlButton("close");
+        minimizeButton = (AnimatedControlButton) createControlButton("min");
+        maximizeButton = (AnimatedControlButton) createControlButton("max");
+        closeButton = (AnimatedControlButton) createControlButton("close");
 
         controlsPanel.add(minimizeButton);
         controlsPanel.add(maximizeButton);
@@ -127,21 +99,103 @@ public class CustomTitleBar extends JPanel {
 
         add(controlsPanel, BorderLayout.EAST);
 
-        // Setup drag listeners on all non-button title bar areas
+        // Setup drag listeners on all non-button title bar areas (first listener on leftPanel & centerPanel)
         setupDragListeners(this);
         setupDragListeners(leftPanel);
         setupDragListeners(titleLabel);
-        setupDragListeners(badgePanel);
-        setupDragListeners(dotLabel);
-        setupDragListeners(badgeLabel);
         setupDragListeners(centerPanel);
 
-        // Repaint maximize button on window state changes
-        frame.addWindowStateListener(e -> {
-            if (maximizeButton != null) {
-                maximizeButton.repaint();
+        // Smooth 200ms ease-out fade on window activate / deactivate
+        focusTimer = new Timer(16, e -> {
+            long elapsed = System.nanoTime() - activeStartNanos;
+            float t = clamp01((float) elapsed / (float) ANIM_DURATION_NANOS);
+            activeProgress = activeFrom + (activeTarget - activeFrom) * easeOutCubic(t);
+            if (t >= 1.0f) {
+                activeProgress = activeTarget;
+                ((Timer) e.getSource()).stop();
+            }
+            titleLabel.setForeground(lerpColor(DIM_COLOR, MUTED_COLOR, activeProgress));
+            minimizeButton.setActiveProgress(activeProgress);
+            maximizeButton.setActiveProgress(activeProgress);
+            closeButton.setActiveProgress(activeProgress);
+            repaint();
+        });
+
+        frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowActivated(WindowEvent e) {
+                startFocusTween(1.0f);
+            }
+
+            @Override
+            public void windowDeactivated(WindowEvent e) {
+                startFocusTween(0.0f);
             }
         });
+
+        // Crossfade maximize/restore glyph on window state changes
+        frame.addWindowStateListener(e -> {
+            if (maximizeButton != null) {
+                boolean isMax = (e.getNewState() & JFrame.MAXIMIZED_BOTH) != 0;
+                maximizeButton.animateMaximizedState(isMax);
+            }
+        });
+    }
+
+    private void startFocusTween(float target) {
+        if (Math.abs(activeTarget - target) < 0.001f && !focusTimer.isRunning()) {
+            return;
+        }
+        activeFrom = activeProgress;
+        activeTarget = target;
+        activeStartNanos = System.nanoTime();
+        if (!focusTimer.isRunning()) {
+            focusTimer.start();
+        }
+    }
+
+    private static Font resolveTitleFont() {
+        Font semi = new Font("Segoe UI Semibold", Font.PLAIN, 12).deriveFont(11.5f);
+        if (semi.getFamily().toLowerCase().contains("segoe")) {
+            return semi;
+        }
+        return new Font("Segoe UI", Font.BOLD, 12).deriveFont(11.5f);
+    }
+
+    private static float clamp01(float v) {
+        return Math.max(0.0f, Math.min(1.0f, v));
+    }
+
+    private static int clamp255(int v) {
+        return Math.max(0, Math.min(255, v));
+    }
+
+    private static float easeOutCubic(float t) {
+        float inv = 1.0f - clamp01(t);
+        return 1.0f - inv * inv * inv;
+    }
+
+    private static Color lerpColor(Color from, Color to, float t) {
+        float k = clamp01(t);
+        int r = clamp255(Math.round(from.getRed() + (to.getRed() - from.getRed()) * k));
+        int g = clamp255(Math.round(from.getGreen() + (to.getGreen() - from.getGreen()) * k));
+        int b = clamp255(Math.round(from.getBlue() + (to.getBlue() - from.getBlue()) * k));
+        return new Color(r, g, b);
+    }
+
+    private static class AntialiasedLabel extends JLabel {
+        AntialiasedLabel(String text) {
+            super(text);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+            g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+            super.paintComponent(g2);
+            g2.dispose();
+        }
     }
 
     private BufferedImage loadLogoImage() {
@@ -388,7 +442,8 @@ public class CustomTitleBar extends JPanel {
         }
         Main.updateWindowShape(frame);
         if (maximizeButton != null) {
-            maximizeButton.repaint();
+            boolean isMax = (frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) != 0;
+            maximizeButton.animateMaximizedState(isMax);
         }
     }
 
@@ -405,22 +460,36 @@ public class CustomTitleBar extends JPanel {
     }
 
     /**
-     * Modern Fluent animated control button with 60 FPS micro-motion
-     * (smooth rotation, scale, line expansion, dynamic high-contrast acrylic highlights).
+     * Win11-inspired Fluent window control button with time-based 200ms ease-out hover fade,
+     * 200ms maximize/restore glyph crossfade, smooth inactive glyph dimming,
+     * instant discrete press state, and crisp 1px vector glyphs.
      */
     private static class AnimatedControlButton extends JButton {
         private final String type;
-        private final JFrame frame;
         private float hoverProgress = 0.0f;
-        private float pressProgress = 0.0f;
-        private float targetHover = 0.0f;
-        private float targetPress = 0.0f;
+        private float hoverFrom = 0.0f;
+        private float hoverTarget = 0.0f;
+        private long hoverStartNanos = 0L;
+        private boolean hoverAnimating = false;
+
+        private float maxMorph;
+        private float maxFrom;
+        private float maxTarget;
+        private long maxStartNanos = 0L;
+        private boolean maxAnimating = false;
+
+        private float activeProgress = 1.0f;
+        private boolean pressed = false;
         private final Timer animTimer;
 
         public AnimatedControlButton(String type, JFrame frame, Runnable action) {
             this.type = type;
-            this.frame = frame;
-            setPreferredSize(new Dimension(46, TITLE_BAR_HEIGHT));
+            boolean initiallyMax = (frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) != 0;
+            this.maxMorph = initiallyMax ? 1.0f : 0.0f;
+            this.maxFrom = this.maxMorph;
+            this.maxTarget = this.maxMorph;
+
+            setPreferredSize(new Dimension(BUTTON_WIDTH, TITLE_BAR_HEIGHT));
             setFocusable(false);
             setBorderPainted(false);
             setContentAreaFilled(false);
@@ -429,28 +498,25 @@ public class CustomTitleBar extends JPanel {
             setCursor(Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR));
 
             animTimer = new Timer(16, e -> {
-                boolean changed = false;
-                float dh = targetHover - hoverProgress;
-                if (Math.abs(dh) > 0.005f) {
-                    hoverProgress += dh * 0.25f;
-                    changed = true;
-                } else if (hoverProgress != targetHover) {
-                    hoverProgress = targetHover;
-                    changed = true;
+                long now = System.nanoTime();
+                if (hoverAnimating) {
+                    float t = clamp01((float) (now - hoverStartNanos) / (float) ANIM_DURATION_NANOS);
+                    hoverProgress = hoverFrom + (hoverTarget - hoverFrom) * easeOutCubic(t);
+                    if (t >= 1.0f) {
+                        hoverProgress = hoverTarget;
+                        hoverAnimating = false;
+                    }
                 }
-
-                float dp = targetPress - pressProgress;
-                if (Math.abs(dp) > 0.005f) {
-                    pressProgress += dp * 0.35f;
-                    changed = true;
-                } else if (pressProgress != targetPress) {
-                    pressProgress = targetPress;
-                    changed = true;
+                if (maxAnimating) {
+                    float t = clamp01((float) (now - maxStartNanos) / (float) ANIM_DURATION_NANOS);
+                    maxMorph = maxFrom + (maxTarget - maxFrom) * easeOutCubic(t);
+                    if (t >= 1.0f) {
+                        maxMorph = maxTarget;
+                        maxAnimating = false;
+                    }
                 }
-
-                if (changed) {
-                    repaint();
-                } else {
+                repaint();
+                if (!hoverAnimating && !maxAnimating) {
                     ((Timer) e.getSource()).stop();
                 }
             });
@@ -458,30 +524,28 @@ public class CustomTitleBar extends JPanel {
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseEntered(MouseEvent e) {
-                    targetHover = 1.0f;
-                    if (!animTimer.isRunning()) animTimer.start();
+                    startHoverTween(1.0f);
                 }
 
                 @Override
                 public void mouseExited(MouseEvent e) {
-                    targetHover = 0.0f;
-                    targetPress = 0.0f;
-                    if (!animTimer.isRunning()) animTimer.start();
+                    pressed = false; // motion-exempt: 0ms 离散按下态切换，无可见插值
+                    startHoverTween(0.0f);
                 }
 
                 @Override
                 public void mousePressed(MouseEvent e) {
                     if (SwingUtilities.isLeftMouseButton(e)) {
-                        targetPress = 1.0f;
-                        if (!animTimer.isRunning()) animTimer.start();
+                        pressed = true; // motion-exempt: 0ms 离散按下态切换，无可见插值
+                        repaint();
                     }
                 }
 
                 @Override
                 public void mouseReleased(MouseEvent e) {
                     if (SwingUtilities.isLeftMouseButton(e)) {
-                        targetPress = 0.0f;
-                        if (!animTimer.isRunning()) animTimer.start();
+                        pressed = false; // motion-exempt: 0ms 离散按下态切换，无可见插值
+                        repaint();
                     }
                 }
             });
@@ -489,6 +553,41 @@ public class CustomTitleBar extends JPanel {
             if (action != null) {
                 addActionListener(e -> action.run());
             }
+        }
+
+        private void startHoverTween(float target) {
+            hoverFrom = hoverProgress;
+            hoverTarget = target;
+            hoverStartNanos = System.nanoTime();
+            hoverAnimating = true;
+            if (!animTimer.isRunning()) {
+                animTimer.start();
+            }
+        }
+
+        void animateMaximizedState(boolean maximized) {
+            if (!"max".equals(type)) {
+                return;
+            }
+            float target = maximized ? 1.0f : 0.0f;
+            if (Math.abs(maxTarget - target) < 0.001f && !maxAnimating) {
+                return;
+            }
+            if (Math.abs(maxTarget - target) < 0.001f && maxAnimating) {
+                return;
+            }
+            maxFrom = maxMorph;
+            maxTarget = target;
+            maxStartNanos = System.nanoTime();
+            maxAnimating = true;
+            if (!animTimer.isRunning()) {
+                animTimer.start();
+            }
+        }
+
+        void setActiveProgress(float progress) {
+            this.activeProgress = clamp01(progress);
+            repaint();
         }
 
         @Override
@@ -502,69 +601,64 @@ public class CustomTitleBar extends JPanel {
             int h = getHeight();
             boolean isClose = "close".equals(type);
 
-            // 1. Pit Wall background highlight
+            // 1. Background highlight (no bottom divider line to preserve in Scheme A)
             if (isClose) {
-                if (hoverProgress > 0.001f) {
-                    // Pit Wall Status Error #FF5577 (255, 85, 119), deepening on press to #E0405F (224, 64, 95)
-                    int r = Math.round(255 - 31 * pressProgress);
-                    int gr = Math.round(85 - 21 * pressProgress);
-                    int b = Math.round(119 - 24 * pressProgress);
-                    int a = Math.min(255, Math.max(0, Math.round(255 * hoverProgress)));
-                    g2.setColor(new Color(r, gr, b, a));
-                    g2.fillRect(0, 0, w, h - 1); // keep the title bar's bottom highlight line visible
+                if (pressed) {
+                    // motion-exempt: 0ms 离散按下态切换，无可见插值
+                    g2.setColor(CLOSE_PRESS_COLOR);
+                    g2.fillRect(0, 0, w, h);
+                } else if (hoverProgress > 0.001f) {
+                    int a = clamp255(Math.round(255.0f * hoverProgress));
+                    g2.setColor(new Color(CLOSE_HOVER_COLOR.getRed(), CLOSE_HOVER_COLOR.getGreen(), CLOSE_HOVER_COLOR.getBlue(), a));
+                    g2.fillRect(0, 0, w, h);
                 }
             } else {
-                if (hoverProgress > 0.001f || pressProgress > 0.001f) {
-                    // Cold Graphite hover highlight
-                    int alpha = Math.min(255, Math.round(48 * hoverProgress + 36 * pressProgress));
-                    g2.setColor(new Color(230, 235, 238, alpha));
-                    g2.fillRect(0, 0, w, h - 1); // keep the title bar's bottom highlight line visible
+                if (pressed) {
+                    // motion-exempt: 0ms 离散按下态切换，无可见插值
+                    g2.setColor(new Color(TEXT_COLOR.getRed(), TEXT_COLOR.getGreen(), TEXT_COLOR.getBlue(), 18));
+                    g2.fillRect(0, 0, w, h);
+                } else if (hoverProgress > 0.001f) {
+                    int a = clamp255(Math.round(26.0f * hoverProgress));
+                    g2.setColor(new Color(TEXT_COLOR.getRed(), TEXT_COLOR.getGreen(), TEXT_COLOR.getBlue(), a));
+                    g2.fillRect(0, 0, w, h);
                 }
             }
 
-            // 2. Icon color (Idle: --g-200 #C3CBD1 -> Hover: --g-50 #F6F8F9 / #FFFFFF)
-            int rCol = Math.min(255, Math.round(0xC3 + (0xF6 - 0xC3) * hoverProgress));
-            int gCol = Math.min(255, Math.round(0xCB + (0xF8 - 0xCB) * hoverProgress));
-            int bCol = Math.min(255, Math.round(0xD1 + (0xF9 - 0xD1) * hoverProgress));
-            Color iconColor = new Color(rCol, gCol, bCol);
-            g2.setColor(iconColor);
+            // 2. Icon color (Idle interpolated by activeProgress -> Hover: #F6F8F9 / #FFFFFF on close)
+            Color baseColor = lerpColor(ICON_INACTIVE_COLOR, ICON_IDLE_COLOR, activeProgress);
+            Color targetColor = isClose ? Color.WHITE : ICON_HOVER_COLOR;
+            g2.setColor(lerpColor(baseColor, targetColor, pressed ? 1.0f : hoverProgress));
 
-            // 3. Dynamic micro-motion transform
-            double cx = w / 2.0;
-            double cy = h / 2.0;
+            // 3. Crisp 1px Fluent 10px glyphs aligned on half-pixels (no scale/rotation)
+            int cx = w / 2;
+            int cy = h / 2;
             g2.translate(cx, cy);
-
-            // Interactive scale feedback: scales up on hover, compresses down on press
-            double scale = (1.0 + 0.16 * hoverProgress) * (1.0 - 0.14 * pressProgress);
-            g2.scale(scale, scale);
+            g2.setStroke(new BasicStroke(1.0f, BasicStroke.CAP_SQUARE, BasicStroke.JOIN_MITER));
 
             if ("min".equals(type)) {
-                // Minimize: line smoothly extends and thickens on hover
-                double halfLen = 5.0 + 3.0 * hoverProgress;
-                float strokeW = 1.35f + 0.65f * hoverProgress;
-                g2.setStroke(new BasicStroke(strokeW, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g2.draw(new Line2D.Double(-halfLen, 1.5, halfLen, 1.5));
+                g2.draw(new Line2D.Double(-5.0, 0.5, 5.0, 0.5));
             } else if ("max".equals(type)) {
-                boolean isMax = (frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) != 0;
-                float strokeW = 1.35f + 0.25f * hoverProgress;
-                g2.setStroke(new BasicStroke(strokeW, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                if (isMax) {
-                    // Restore: 2 overlapping squares that shift smoothly
-                    double offset = 2.0 + 0.5 * hoverProgress;
-                    g2.draw(new RoundRectangle2D.Double(-4.5 + offset, -4.5 - offset, 8.0, 8.0, 1.0, 1.0));
-                    g2.draw(new RoundRectangle2D.Double(-4.5, -4.5, 8.0, 8.0, 1.0, 1.0));
-                } else {
-                    // Maximize: clean crisp square
-                    g2.draw(new RoundRectangle2D.Double(-5.0, -5.0, 10.0, 10.0, 1.2, 1.2));
+                Composite original = g2.getComposite();
+                float maxAlpha = 1.0f - maxMorph;
+                if (maxAlpha >= 0.01f) {
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, clamp01(maxAlpha)));
+                    g2.draw(new RoundRectangle2D.Double(-4.5, -4.5, 9.0, 9.0, 1.2, 1.2));
                 }
+                if (maxMorph >= 0.01f) {
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, clamp01(maxMorph)));
+                    g2.draw(new RoundRectangle2D.Double(-4.5, -2.5, 7.0, 7.0, 1.0, 1.0));
+                    Path2D.Double back = new Path2D.Double();
+                    back.moveTo(-2.5, -2.5);
+                    back.lineTo(-2.5, -4.5);
+                    back.lineTo(4.5, -4.5);
+                    back.lineTo(4.5, 2.5);
+                    back.lineTo(2.5, 2.5);
+                    g2.draw(back);
+                }
+                g2.setComposite(original);
             } else if ("close".equals(type)) {
-                // Close: spins 45 degrees on hover, snappy and distinct!
-                g2.rotate(Math.toRadians(45.0 * hoverProgress));
-                float strokeW = 1.4f + 0.35f * hoverProgress;
-                g2.setStroke(new BasicStroke(strokeW, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                double len = 4.8;
-                g2.draw(new Line2D.Double(-len, -len, len, len));
-                g2.draw(new Line2D.Double(len, -len, -len, len));
+                g2.draw(new Line2D.Double(-4.5, -4.5, 4.5, 4.5));
+                g2.draw(new Line2D.Double(4.5, -4.5, -4.5, 4.5));
             }
 
             g2.dispose();
@@ -574,18 +668,9 @@ public class CustomTitleBar extends JPanel {
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
-        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
-        g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-
-        // Pure black background for clean OLED/HiDPI look
+        // Recessed shell background (--g-950 #07090A), layered by tone with no bottom border
         g2.setColor(BG_COLOR);
         g2.fillRect(0, 0, getWidth(), getHeight());
-
-        // Subtle dark border line
-        g2.setColor(BORDER_COLOR);
-        g2.drawLine(0, getHeight() - 1, getWidth(), getHeight() - 1);
         g2.dispose();
     }
 }

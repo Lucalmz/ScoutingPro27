@@ -56,6 +56,7 @@
 }
 
 .pill-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -67,9 +68,11 @@
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
+  /* Why: Include transform so global button:active scale(0.97) animates smoothly alongside color changes */
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .pill-btn:hover {
@@ -77,7 +80,7 @@
 }
 
 .pill-btn.active {
-  background: var(--status-success-bg);
+  background: transparent;
   color: var(--primary);
   border-color: var(--primary);
 }
@@ -88,9 +91,31 @@
 }
 
 .pill-btn.warning-pill.active {
-  background: var(--status-warning-bg);
+  background: transparent;
   border-color: var(--status-warning);
   color: var(--status-warning);
+}
+
+/* Why: Sliding layout-id pill sits behind .pill-btn-content (z-index: 1) without overflow:hidden on .pill-btn so cross-pill glide is never clipped */
+.pill-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--status-success-bg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pill-active-bg.is-warning {
+  background: var(--status-warning-bg);
+}
+
+.pill-btn-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .pill-icon {
@@ -115,7 +140,8 @@
   border: 1px solid transparent;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-tool.audit-btn {
@@ -202,20 +228,13 @@
   background-color: var(--input);
   border: 1px solid var(--border);
   color: var(--foreground);
-  padding: 5px 28px 5px 10px;
+  padding: 5px 8px 5px 10px;
   border-radius: 6px;
   font-size: 0.82rem;
   font-weight: 500;
   outline: none;
   cursor: pointer;
-  color-scheme: dark;
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2397a2ab' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-  background-size: 12px 12px;
+  min-width: 110px;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
               box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
@@ -224,21 +243,10 @@
   border-color: var(--border-strong);
 }
 
-.bulk-select:focus {
+.bulk-select:focus,
+.bulk-select.open {
   border-color: var(--primary);
   box-shadow: var(--focus-ring-sm);
-}
-
-.bulk-select option {
-  background-color: var(--g-800);
-  color: var(--foreground);
-  padding: 6px 10px;
-}
-
-.bulk-select option:checked {
-  background-color: var(--s-900);
-  color: var(--primary);
-  font-weight: 600;
 }
 
 .scout-chip-list {
@@ -262,7 +270,8 @@
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .scout-assign-chip:hover {
@@ -301,6 +310,9 @@
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 4px;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-text:hover {
@@ -352,7 +364,8 @@
   font-size: 0.9rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-empty-import:hover {
@@ -392,12 +405,14 @@
 
 .hover-highlight {
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
   background: color-mix(in srgb, var(--g-50) 4%, transparent);
   border: 1px solid color-mix(in srgb, var(--g-50) 8%, transparent);
   pointer-events: none;
-  transition: top var(--motion-duration-moderate) var(--motion-ease-out), height var(--motion-duration-moderate) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+  /* Why: GPU transform avoids per-frame layout recalculations when sliding row highlight */
+  transition: transform var(--motion-duration-moderate) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
   z-index: 5;
   border-radius: 6px;
 }
@@ -488,7 +503,8 @@
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-match-whiteboard .material-icons {
@@ -519,6 +535,8 @@
   background: var(--status-ai-bg);
   color: var(--status-ai);
   cursor: pointer;
+  transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-match-ai .material-icons {
@@ -538,6 +556,7 @@
 }
 
 .match-row {
+  contain: layout style;
   border-bottom: 1px solid var(--border-subtle);
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
   cursor: pointer;
@@ -654,17 +673,9 @@
   font-size: 0.78rem;
   font-weight: 600;
   border-radius: 6px;
-  padding: 4px 22px 4px 7px;
+  padding: 4px 6px 4px 8px;
   outline: none;
   cursor: pointer;
-  color-scheme: dark;
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2397a2ab' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 6px center;
-  background-size: 11px 11px;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
               box-shadow var(--motion-duration-fast) var(--motion-ease-out),
               background-color var(--motion-duration-fast) var(--motion-ease-out);
@@ -675,23 +686,10 @@
   background-color: var(--surface-hover);
 }
 
-.scout-select:focus {
+.scout-select:focus,
+.scout-select.open {
   border-color: var(--primary);
   box-shadow: var(--focus-ring-sm);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2339ff14' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-}
-
-.scout-select option {
-  background-color: var(--g-800);
-  color: var(--foreground);
-  padding: 6px 10px;
-  font-size: 12px;
-}
-
-.scout-select option:checked {
-  background-color: var(--s-900);
-  color: var(--primary);
-  font-weight: 600;
 }
 
 .scout-view-box {
@@ -717,7 +715,8 @@
   border: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-go-scout.red { background: var(--alliance-red-fill); color: var(--on-primary); }
@@ -783,15 +782,10 @@
   50% { opacity: 0.75; transform: scale(0.96); }
 }
 
-.slide-down-enter-active,
-.slide-down-leave-active {
-  transition: opacity var(--motion-duration-moderate) var(--motion-ease-out),
-              transform var(--motion-duration-moderate) var(--motion-ease-out);
-}
-.slide-down-enter-from,
-.slide-down-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
+@media (prefers-reduced-motion: reduce) {
+  .discrepancy-pill.rank-top5 {
+    animation: none;
+  }
 }
 
 @media (max-width: 680px) {
@@ -893,11 +887,22 @@
   color: var(--foreground);
   font-size: 0.75rem;
   cursor: pointer;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .pace-outlier-btn .material-icons {
   font-size: 14px;
   color: var(--primary);
+}
+
+.pace-outlier-btn .pace-outlier-chevron {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.pace-outlier-btn .pace-outlier-chevron.rotated {
+  transform: rotate(180deg);
 }
 
 .pace-finish-tag {

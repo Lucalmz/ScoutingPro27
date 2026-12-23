@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import QRCode from 'qrcode'
 import { useToastStore } from '@/stores/toast'
 import { useI18n } from 'vue-i18n'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import { getNetworkInfo } from '@/services/api'
+import { motion, LayoutGroup } from 'motion-v'
+import MotionPresence from '@/components/common/MotionPresence.vue'
+import LiquidModal from '@/components/common/LiquidModal.vue'
+import {
+  EASE_BLOOM,
+  INLINE_REVEAL,
+  SPRING_LIQUID,
+  isReducedMotionPreferred
+} from '@/utils/motion'
 
 const props = defineProps<{
   modelValue: boolean
@@ -49,8 +58,40 @@ function saveCloudUrl() {
 }
 
 const qrCanvasRef = ref<HTMLCanvasElement | null>(null)
+const qrFrameRef = ref<HTMLElement | null>(null)
 const copied = ref(false)
 const copiedCode = ref(false)
+let qrRevealAnim: Animation | null = null
+
+function cancelQrReveal() {
+  if (qrRevealAnim && typeof qrRevealAnim.cancel === 'function') {
+    qrRevealAnim.cancel()
+  }
+  qrRevealAnim = null
+}
+
+function runQrApertureReveal() {
+  cancelQrReveal()
+  if (isReducedMotionPreferred()) return
+  const frameEl = qrFrameRef.value
+  if (!frameEl || typeof frameEl.animate !== 'function') return
+  qrRevealAnim = frameEl.animate(
+    [
+      { clipPath: 'circle(0% at 50% 50%)' },
+      { clipPath: 'circle(75% at 50% 50%)' }
+    ],
+    {
+      duration: 340,
+      delay: 140,
+      easing: `cubic-bezier(${EASE_BLOOM.join(', ')})`,
+      fill: 'both'
+    }
+  )
+}
+
+onUnmounted(() => {
+  cancelQrReveal()
+})
 
 const joinUrl = computed(() => {
   if (qrChannelMode.value === 'lan' && networkInfo.value?.joinBaseUrl) {
@@ -82,6 +123,9 @@ watch(
     if (open) {
       await nextTick()
       renderQrCode()
+      runQrApertureReveal()
+    } else {
+      cancelQrReveal()
     }
   },
   { immediate: true }
@@ -128,11 +172,18 @@ function close() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="modelValue" class="qr-modal-backdrop" @click.self="close">
-      <div class="qr-modal-dialog" role="dialog" aria-modal="true">
+  <LiquidModal
+    :open="modelValue"
+    size="large"
+    overlay-class="qr-modal-backdrop"
+    card-class="qr-modal-dialog"
+    max-width="440px"
+    :z-index="1000"
+    border-radius="18px"
+    @close="close"
+  >
         <!-- 头部 -->
-        <div class="qr-modal-header">
+        <div class="qr-modal-header" data-bloom-item>
           <div class="title-with-icon">
             <span class="material-icons header-icon">qr_code_2</span>
             <h3>{{ t('qr_modal.title') }}</h3>
@@ -144,34 +195,48 @@ function close() {
 
         <!-- 主体 -->
         <div class="qr-modal-body">
-          <p class="subtitle">
+          <p class="subtitle" data-bloom-item>
             {{ t('qr_modal.subtitle_simple') }}
           </p>
 
           <!-- 赛场离线热点 / 公网云端 信道一键切换 -->
-          <div v-if="networkInfo?.joinBaseUrl" class="channel-pill-bar">
-            <button
-              type="button"
-              class="channel-pill-item"
-              :class="{ active: qrChannelMode === 'cloud' }"
-              @click="qrChannelMode = 'cloud'"
-            >
-              <span class="material-icons pill-icon">cloud</span>
-              <span>{{ t('qr_modal.channel_cloud') }}</span>
-            </button>
-            <button
-              type="button"
-              class="channel-pill-item"
-              :class="{ active: qrChannelMode === 'lan' }"
-              @click="qrChannelMode = 'lan'"
-            >
-              <span class="material-icons pill-icon">wifi_tethering</span>
-              <span>{{ t('qr_modal.channel_lan') }}</span>
-            </button>
-          </div>
+          <LayoutGroup id="mobile-qr-channel">
+            <div v-if="networkInfo?.joinBaseUrl" class="channel-pill-bar">
+              <button
+                type="button"
+                class="channel-pill-item"
+                :class="{ active: qrChannelMode === 'cloud' }"
+                @click="qrChannelMode = 'cloud'"
+              >
+                <motion.span
+                  v-if="qrChannelMode === 'cloud'"
+                  layout-id="mobile-qr-channel-pill"
+                  :transition="SPRING_LIQUID"
+                  class="channel-pill-active-bg"
+                />
+                <span class="material-icons pill-icon">cloud</span>
+                <span class="channel-pill-text">{{ t('qr_modal.channel_cloud') }}</span>
+              </button>
+              <button
+                type="button"
+                class="channel-pill-item"
+                :class="{ active: qrChannelMode === 'lan' }"
+                @click="qrChannelMode = 'lan'"
+              >
+                <motion.span
+                  v-if="qrChannelMode === 'lan'"
+                  layout-id="mobile-qr-channel-pill"
+                  :transition="SPRING_LIQUID"
+                  class="channel-pill-active-bg"
+                />
+                <span class="material-icons pill-icon">wifi_tethering</span>
+                <span class="channel-pill-text">{{ t('qr_modal.channel_lan') }}</span>
+              </button>
+            </div>
+          </LayoutGroup>
 
           <!-- 邀请码高亮大磁贴 -->
-          <div class="code-badge-bar" @click="copyInviteCode" :title="t('qr_modal.click_copy_code')">
+          <div class="code-badge-bar" data-bloom-item @click="copyInviteCode" :title="t('qr_modal.click_copy_code')">
             <div class="code-badge-left">
               <span class="code-label">{{ t('qr_modal.invite_code_label') }}</span>
               <span class="code-value">{{ inviteCode }}</span>
@@ -183,8 +248,10 @@ function close() {
           </div>
 
           <!-- 二维码展示卡片 -->
-          <div class="qr-canvas-container">
-            <canvas ref="qrCanvasRef"></canvas>
+          <div class="qr-canvas-container" data-bloom-item>
+            <div ref="qrFrameRef" class="qr-matte-frame">
+              <canvas ref="qrCanvasRef"></canvas>
+            </div>
             <div class="qr-scan-tip">
               <span class="material-icons" style="font-size: 16px;">photo_camera</span>
               <span>{{ t('qr_modal.scan_hint_simple') }}</span>
@@ -192,7 +259,7 @@ function close() {
           </div>
 
           <!-- 访问链接一键复制 -->
-          <div class="url-copy-box">
+          <div class="url-copy-box" data-bloom-item>
             <input readonly :value="joinUrl" class="url-input" />
             <button class="btn-copy" @click="copyUrl">
               <span class="material-icons">{{ copied ? 'check' : 'content_copy' }}</span>
@@ -201,7 +268,7 @@ function close() {
           </div>
 
           <!-- 自定义部署地址（轻量折叠） -->
-          <div class="cloud-url-config-row">
+          <div class="cloud-url-config-row" data-bloom-item>
             <div class="cloud-url-header">
               <span class="cloud-url-title">{{ t('qr_modal.cloud_url_label') }}</span>
               <button
@@ -213,26 +280,35 @@ function close() {
                 <span>{{ isEditingCloudUrl ? t('common.cancel') : t('qr_modal.cloud_url_config_btn') }}</span>
               </button>
             </div>
-            <div v-if="isEditingCloudUrl" class="cloud-url-editor">
-              <input
-                v-model="cloudUrlInput"
-                type="text"
-                class="cloud-url-input"
-                :placeholder="t('qr_modal.cloud_url_placeholder')"
-              />
-              <button type="button" class="btn-save-cloud-url" @click="saveCloudUrl">
-                <span class="material-icons">check</span>
-                <span>{{ t('common.save') }}</span>
-              </button>
-            </div>
-            <p v-if="isEditingCloudUrl" class="cloud-url-hint">
-              {{ t('qr_modal.cloud_url_hint') }}
-            </p>
+            <MotionPresence>
+              <motion.div
+                v-if="isEditingCloudUrl"
+                :initial="INLINE_REVEAL.initial"
+                :animate="INLINE_REVEAL.animate"
+                :exit="INLINE_REVEAL.exit"
+                :transition="INLINE_REVEAL.transition"
+                class="cloud-url-editor-wrap"
+              >
+                <div class="cloud-url-editor">
+                  <input
+                    v-model="cloudUrlInput"
+                    type="text"
+                    class="cloud-url-input"
+                    :placeholder="t('qr_modal.cloud_url_placeholder')"
+                  />
+                  <button type="button" class="btn-save-cloud-url" @click="saveCloudUrl">
+                    <span class="material-icons">check</span>
+                    <span>{{ t('common.save') }}</span>
+                  </button>
+                </div>
+                <p class="cloud-url-hint">
+                  {{ t('qr_modal.cloud_url_hint') }}
+                </p>
+              </motion.div>
+            </MotionPresence>
           </div>
         </div>
-      </div>
-    </div>
-  </Teleport>
+  </LiquidModal>
 </template>
 
 <style scoped>
@@ -261,18 +337,6 @@ function close() {
   color: var(--foreground);
   font-family: inherit;
   overflow: hidden;
-  animation: modalPop var(--motion-duration-moderate) var(--motion-ease-out);
-}
-
-@keyframes modalPop {
-  from {
-    opacity: 0;
-    transform: scale(0.94) translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
 }
 
 .qr-modal-header {
@@ -347,6 +411,7 @@ function close() {
 }
 
 .channel-pill-item {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
@@ -360,18 +425,36 @@ function close() {
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.channel-pill-item:hover {
+.channel-pill-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  z-index: 0;
+}
+
+.channel-pill-item .pill-icon,
+.channel-pill-item .channel-pill-text {
+  position: relative;
+  z-index: 1;
+}
+
+.channel-pill-item:hover:not(.active) {
   color: var(--foreground);
-  background: var(--surface-hover);
 }
 
 .channel-pill-item.active {
-  background: var(--status-success-bg);
   color: var(--primary);
-  border-color: var(--status-success-border);
+}
+
+.cloud-url-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .pill-icon {
@@ -457,15 +540,26 @@ function close() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: var(--g-50);
-  border-radius: 12px;
-  padding: 16px;
-  box-shadow: var(--shadow-2);
-  border: 1px solid var(--border);
+  background: var(--surface-recessed);
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: none;
+  border: 1px solid var(--border-strong);
   margin: 0 auto;
 }
 
-.qr-canvas-container canvas {
+.qr-matte-frame {
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--g-950);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-matte-frame canvas {
   border-radius: 6px;
   display: block;
 }
@@ -477,7 +571,7 @@ function close() {
   margin-top: 10px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--g-900);
+  color: var(--g-200);
 }
 
 /* 链接输入框与复制 */
