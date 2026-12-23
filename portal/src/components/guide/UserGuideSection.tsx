@@ -18,6 +18,7 @@ import {
   DEPLOYMENT_MODES,
   ENGINEERING_PROOF_CARDS,
   ROLE_WORKFLOWS,
+  VERIFIED_PORTAL_LINKS,
   type DeploymentModeConfig,
   type RoleWorkflowConfig,
 } from '@/data/portalContent';
@@ -119,8 +120,8 @@ function renderRoleHeading(locale: PortalLocale) {
 
       <p className="mt-4 max-w-[66ch] text-sm sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
         {isZh
-          ? '在线 Demo 直接全量复用 ScoutingPro27 原版程序与全部样式，仅替换为浏览器内存预置数据供体（省略 WebRTC/CRDT 同步内核，并将 AI/配对弹窗替换为功能说明），同时可在此对照四类赛场岗位与部署拓扑参数。'
-          : 'The Live Demo runs the full original ScoutingPro27 web application and styling directly against local pre-seeded tournament data (omitting the sync kernel and replacing AI/pairing dialogs with feature overviews), while keeping role playbooks and topology specs right here.'}
+          ? '授人以鱼，也授人以渔：赛队可直接打开下方免安装原版 Vue 3 工作台 Demo（剥离同步内核，预置 BIOBUZZ 模拟数据）；开发者则可将底层 P2P + CRDT 内核作为零框架依赖 npm 包一行引入。'
+          : 'Ready for match day and reusable as code: launch the real Vue 3 workbench Demo against pre-seeded BIOBUZZ data below, or import the framework-agnostic P2P + CRDT kernel directly from npm.'}
       </p>
     </div>
   );
@@ -643,6 +644,82 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               <div className="edge-fading-hairline w-full" aria-hidden="true" />
             </article>
           ))}
+        </div>
+      </div>
+
+      {/* Part 5: Honest Boundaries (The Last 1%) & Reusable Kernel Callout */}
+      <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 double-bezel">
+          <div className="double-bezel-inner surface-machined-card p-5 sm:p-6 h-full flex flex-col justify-between gap-3">
+            <div>
+              <div className="mono-micro-label text-[var(--status-warn-fg)]">
+                {isZh ? '诚实边界 · 最后 1% 与物理兜底' : 'HONEST BOUNDARIES · THE LAST 1%'}
+              </div>
+              <h3 className="mt-2 text-base sm:text-lg font-medium tracking-[-0.015em] text-[var(--foreground)] m-0">
+                {isZh ? '我们主动做出的取舍与极端场馆方案' : 'Explicit trade-offs and physical fallbacks'}
+              </h3>
+              <ul className="mt-3 m-0 pl-4 space-y-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                <li>
+                  {isZh
+                    ? '跨赛季换代需改代码与公式：为深度内置 Rule A215 invErf、Brag 吹牛指数与 3D 备战，我们舍弃了通用 JSON 拖拽表单。'
+                    : 'Cross-season rewrites need code updates: we traded generic JSON form builders for exact Rule A215 invErf math, Brag Index, and 3D Pit Hub workflows.'}
+                </li>
+                <li>
+                  {isZh
+                    ? '禁私建热点且无外网场馆：WebRTC 无法打洞时自动退守 U 盘 / AirDrop .event 与 .info 文件夹扫描与按需合并，绝不依赖收费云端。'
+                    : 'No-rogue-Wi-Fi & zero-WAN arenas: when WebRTC cannot punch holes, fall back to USB/AirDrop .event & .info folder scans and selective merge.'}
+                </li>
+                <li>
+                  {isZh
+                    ? 'macOS ad-hoc 签名与 iOS 后台挂起：开源 .dmg 首次启动需一次 Gatekeeper 放行；iPhone 切后台暂停 WebRTC，回到前台自动反熵补齐。'
+                    : 'macOS Gatekeeper & iOS backgrounding: ad-hoc .dmg builds need one-time Open Anyway approval; iOS pauses WebRTC in background and resumes cleanly.'}
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 double-bezel">
+          <div className="double-bezel-inner surface-machined-card p-5 sm:p-6 h-full flex flex-col justify-between gap-4">
+            <div>
+              <div className="mono-micro-label text-[var(--signal-live-ink)]">
+                {isZh ? '授人以渔 · 开发者开源内核' : 'FOR DEVELOPERS · REUSABLE KERNEL'}
+              </div>
+              <h3 className="mt-2 text-base sm:text-lg font-medium tracking-[-0.015em] text-[var(--foreground)] m-0">
+                prometheus-sync@0.2.1
+              </h3>
+              <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)] m-0">
+                {isZh
+                  ? '零框架依赖的 WebRTC P2P + TinyBase CRDT + 晶振单调钟内核（263 项独立单测），内置 60 KiB keepalive 守卫与 Fail-Closed 入站鉴权钩子。'
+                  : 'Framework-agnostic WebRTC P2P + TinyBase CRDT + calibrated clock SDK (263 kernel tests) with 60 KiB keepalive guard and fail-closed inbound auth hooks.'}
+              </p>
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2 min-w-0">
+                <code className="min-w-0 flex-1 font-mono text-[11.5px] text-[var(--foreground)] overflow-x-auto whitespace-nowrap">
+                  npm i prometheus-sync
+                </code>
+                <CopyCommandButton value="npm i prometheus-sync" locale={locale} compact />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <a
+                href={VERIFIED_PORTAL_LINKS.prometheusSyncNpm}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[var(--signal-live-ink)] hover:underline no-underline"
+              >
+                npm package -&gt;
+              </a>
+              <a
+                href={VERIFIED_PORTAL_LINKS.prometheusSyncRepo}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[var(--text-secondary)] hover:text-[var(--foreground)] no-underline"
+              >
+                Prometheus-sync-core -&gt;
+              </a>
+            </div>
+          </div>
         </div>
       </div>
     </section>

@@ -49,6 +49,10 @@ export function PortalFooter({ locale }: PortalSectionProps) {
       href: VERIFIED_PORTAL_LINKS.contractMd,
     },
     {
+      label: { zh: 'prometheus-sync (npm 0.2.1)', en: 'prometheus-sync (npm 0.2.1)' },
+      href: VERIFIED_PORTAL_LINKS.prometheusSyncNpm,
+    },
+    {
       label: { zh: 'DEV.to 工程架构长文', en: 'DEV.to Architecture Post' },
       href: VERIFIED_PORTAL_LINKS.devToArticle,
     },
@@ -181,8 +185,8 @@ export function PortalFooter({ locale }: PortalSectionProps) {
         <span>MIT License · Copyright (c) 2026 LucaLmz · FTC Team 27570 B.E.A.R.</span>
         <span>
           {isZh
-            ? 'BIOBUZZ 2026–2027 · $0/yr 云端托管 · 1,208 项自动化测试'
-            : 'BIOBUZZ 2026–2027 · $0/yr Cloud Hosting · 1,208 Automated Tests'}
+            ? 'BIOBUZZ 2026–2027 · $0/yr 云端托管 · 1,373 单测 + 10 E2E'
+            : 'BIOBUZZ 2026–2027 · $0/yr Cloud Hosting · 1,373 Unit + 10 E2E'}
         </span>
       </div>
     </footer>

@@ -21,6 +21,8 @@ export const VERIFIED_PORTAL_LINKS = {
   contractMd: 'https://github.com/Lucalmz/ScoutingPro27/blob/master/CONTRACT.md',
   devToArticle:
     'https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk',
+  prometheusSyncNpm: 'https://www.npmjs.com/package/prometheus-sync',
+  prometheusSyncRepo: 'https://github.com/Lucalmz/Prometheus-sync-core',
 } as const;
 
 export interface DeploymentProfileSpec {
@@ -70,10 +72,10 @@ export const DEPLOYMENT_MODES: readonly DeploymentModeConfig[] = [
       },
       bindEndpoint: '127.0.0.1:8080 (JCEF) · 0.0.0.0:8080 (LAN)',
       portsAndTransport: 'TCP 8080 (Hotspot QR) · WS /ws/signal/{room} · LAN UDP',
-      syncAndLatency: '<15 ms LAN · 1500ms/5000ms H2 Flyway V11 dirtyRows',
+      syncAndLatency: '<15 ms LAN · 1500ms/5000ms H2 V11 dirtyRows (60 KiB guard)',
       securityGate: {
-        zh: '127.0.0.1 回环守卫 + H2 仅绑回环 + Host RBAC 脏行校验',
-        en: '127.0.0.1 loopback UAC guard · H2 loopback-only · Host RBAC rollback',
+        zh: '127.0.0.1 回环守卫 + Fail-Closed 入站 RBAC + 关机强制刷盘',
+        en: '127.0.0.1 loopback guard · fail-closed Host RBAC · shutdown flush',
       },
       commandLabel: {
         zh: '无头服务端 / 赛场热点模式启动命令',
@@ -116,8 +118,8 @@ export const DEPLOYMENT_MODES: readonly DeploymentModeConfig[] = [
     },
     badge: 'VUE 3.5 + WORKBOX',
     summary: {
-      zh: '126 项静态资源离线预缓存，看台手机扫码即用单手五步计分向导，断网秒存 IndexedDB，有信号即反熵合流。',
-      en: '126 Workbox precached assets with a thumb-first 5-step wizard: instant IndexedDB offline writes and automatic anti-entropy merge.',
+      zh: '148 项静态资源离线预缓存，看台手机扫码即用单手五步计分向导，断网秒存 IndexedDB，有信号即反熵合流。',
+      en: '148 Workbox precached assets with a thumb-first 5-step wizard: instant IndexedDB offline writes and automatic anti-entropy merge.',
     },
     offline: {
       modeLabel: {
@@ -130,7 +132,7 @@ export const DEPLOYMENT_MODES: readonly DeploymentModeConfig[] = [
         zh: '由主机 :8080 热点直接下发，无任何外网流量',
         en: 'Served directly from Host :8080 hotspot, zero WAN',
       },
-      bindEndpoint: 'http://<HOST_LAN_IP>:8080/ · IndexedDB (126 assets)',
+      bindEndpoint: 'http://<HOST_LAN_IP>:8080/ · IndexedDB (148 assets)',
       portsAndTransport: 'LAN WebRTC UDP + WS /ws/signal/{room} · IDB Offline Queue',
       syncAndLatency: '0 ms local IDB write · TinyBase 10-table cell CRDT',
       securityGate: {
@@ -519,12 +521,12 @@ export const ROLE_WORKFLOWS: readonly RoleWorkflowConfig[] = [
       {
         step: '04',
         title: {
-          zh: '多协议 AI Ask / ⚡ Turbo 与实时语音',
+          zh: '多协议 AI Ask / ⚡ Turbo 与全双工语音',
           en: 'Multi-Protocol AI Ask / Turbo / Voice',
         },
         body: {
-          zh: '按 Alt+I 绑定 Gemini / OpenAI / Claude / DeepSeek / Ollama；Ask 只读分析，Turbo 单轮可执行至多 20 条 RBAC 动作，或开启 0.39s 实时语音。',
-          en: 'Press Alt+I to bind Gemini, OpenAI, Claude, DeepSeek, or Ollama; use Ask for read-only briefs, Turbo for up to 20 RBAC actions/turn, or Gemini Live (~0.39s) voice.',
+          zh: '按 Alt+I 绑定 Gemini / OpenAI / Claude / DeepSeek / Ollama；Ask 只读分析，Turbo 提供 25 个原生工具（预检暂存 + 风险确认卡 + 一键 LWW 回滚），或直连 Gemini Live Duplex 1 / Live 1 / OpenAI Realtime 语音工具调用。',
+          en: 'Press Alt+I to bind Gemini, OpenAI, Claude, DeepSeek, or Ollama; Ask stays read-only, Turbo exposes 25 native tools (preflight staging + confirmation cards + LWW undo), and Duplex 1 / Live 1 / OpenAI Realtime support live voice tool calls.',
         },
         commandOrAction: 'Alt+I -> /pick | /compare | /audit | /playoff -> Live Voice',
       },
@@ -545,58 +547,58 @@ export const ENGINEERING_PROOF_CARDS: readonly EngineeringProofCard[] = [
   {
     id: 'automated-tests',
     eyebrow: 'QA GATE · CI VERIFIED',
-    metric: '1,208',
+    metric: '1,373',
     title: {
-      zh: '自动化测试 + 8 套全栈 E2E',
-      en: 'Automated Unit & E2E Suites',
+      zh: '自动化单测 + 10 套全栈 E2E',
+      en: 'Automated Unit & 10 E2E Suites',
     },
     detail: {
-      zh: '931 个 Vitest 前端用例（116 文件）+ 277 个 JUnit 5 后端用例（51 类，JaCoCo ≥76% 行覆盖）+ 8 套 Puppeteer 真浏览器多节点容灾 E2E。',
-      en: '931 Vitest specs (116 files) + 277 JUnit 5 tests (51 classes, JaCoCo >=76% line coverage) + 8 multi-node Puppeteer E2E disaster-recovery suites.',
+      zh: '1,077 个 Vitest 前端用例（131 文件）+ 296 个 JUnit 5 后端用例（53 类，JaCoCo ≥76% 行覆盖）+ 10 套 Puppeteer E2E（另含 prometheus-sync@0.2.1 263 项内核单测）。',
+      en: '1,077 Vitest specs (131 files) + 296 JUnit 5 tests (53 classes, JaCoCo >=76% line coverage) + 10 Puppeteer E2E suites (plus 263 kernel tests in prometheus-sync@0.2.1).',
     },
     sourceRef: 'README.md · Backend/pom.xml',
   },
   {
     id: 'i18n-zero-cloud',
     eyebrow: 'BILINGUAL · $0 CLOUD COST',
-    metric: '2,030',
+    metric: '2,083',
     title: {
       zh: '双语词条 · 年云端运维 $0/yr',
       en: 'i18n Keys · $0/yr Cloud Hosting',
     },
     detail: {
-      zh: 'en.json / zh.json 2,030 条中英双语键全覆盖，配合 Workbox 126 项离线资源预缓存，无任何付费云端数据库或后端月租。',
-      en: 'Complete en.json / zh.json bilingual coverage across 2,030 keys plus 126 Workbox precached PWA assets — zero recurring cloud server fees.',
+      zh: 'en.json / zh.json 2,083 条中英双语键全覆盖，配合 Workbox 148 项离线资源预缓存，零云端数据库与后端月租。',
+      en: 'Complete en.json / zh.json bilingual coverage across 2,083 keys plus 148 Workbox precached PWA assets — zero recurring cloud server fees.',
     },
     sourceRef: 'CONTRACT.md §16 · README.md',
   },
   {
     id: 'crdt-hlc',
-    eyebrow: 'PROMETHEUS-SYNC · CRDT',
+    eyebrow: 'PROMETHEUS-SYNC 0.2.1 · CRDT',
     metric: '10-Table',
     title: {
       zh: 'TinyBase CRDT · 3-RTT 晶振时钟',
       en: 'TinyBase CRDT · 3-RTT HLC',
     },
     detail: {
-      zh: '10 张规范化表单元格级合并，3 轮 min-RTT 校准晶振单调钟（绝不信任 Date.now()），拒收 >300s 未来时钟包并增量投影至 H2 Flyway V11。',
-      en: '10 normalized cell-level CRDT tables, 3-RTT performance.now() clock calibration rejecting >300s future skew, and H2 Flyway V11 dirty-row projection.',
+      zh: '10 表单元格级合并，3 轮 min-RTT 校准（拒收 >300s 偏移包），内置 60 KiB keepalive 守卫、Fail-Closed 入站鉴权与关机强制刷盘至 H2 V11。',
+      en: '10 cell-level CRDT tables, 3-RTT clock calibration (rejects >300s skew), 60 KiB keepalive guard, fail-closed host RBAC, and shutdown flush to H2 V11.',
     },
-    sourceRef: 'CONTRACT.md §10 · §16.4',
+    sourceRef: 'CONTRACT.md §10 · prometheus-sync@0.2.1',
   },
   {
     id: 'analytics-ast',
-    eyebrow: 'ISOMORPHIC ENGINE · A215',
-    metric: '27 Funcs',
+    eyebrow: 'AI NATIVE TOOLS · MOTION >=200MS',
+    metric: '25 Tools',
     title: {
-      zh: 'Rule A215 invErf · 27 函数公式 AST',
-      en: 'Rule A215 invErf · 27 AST Funcs',
+      zh: '25 原生 AI 工具 · 27 函数公式 AST',
+      en: '25 Native AI Tools · 27 AST Funcs',
     },
     detail: {
-      zh: 'Java + TypeScript 双端同步实现 FTC Rule A215 晋级分（ALPHA=1.07），手写递归下降零 eval AST 引擎与 5,000 次蒙特卡洛模拟锁定一致。',
-      en: 'Synchronized Java + TS Rule A215 invErf advancement engine (ALPHA=1.07), zero-eval AST parser (depth<=20, 500-step cap), and 5,000-iter playoff worker.',
+      zh: 'Java + TS 双端同步 Rule A215（ALPHA=1.07）与零 eval AST 引擎；AI 升级为 25 个原生工具配预检暂存与一键 LWW 回滚，全站动效受 >=200ms 扫描守卫。',
+      en: 'Isomorphic Rule A215 (ALPHA=1.07) & zero-eval AST parser; 25 native AI tools with preflight staging & LWW undo, plus automated >=200ms motion-floor checks.',
     },
-    sourceRef: 'shared/formula-conformance-cases.json',
+    sourceRef: 'turboAgent.ts · motionDurationFloor.test.ts',
   },
 ] as const;
 
@@ -684,7 +686,7 @@ export const QUICKSTART_DISTRIBUTIONS: readonly QuickstartDistributionSpec[] = [
       zh: '云端 / 局域网 PWA',
       en: 'Cloud / LAN PWA',
     },
-    microBadge: 'WORKBOX · 126 PRECACHED ASSETS',
+    microBadge: 'WORKBOX · 148 PRECACHED ASSETS',
     headline: {
       zh: '看台侦察员零下载，扫码或浏览器直开',
       en: 'Zero-download bleacher scouting via Cloud PWA or Host hotspot',
@@ -743,7 +745,7 @@ export const QUICKSTART_DISTRIBUTIONS: readonly QuickstartDistributionSpec[] = [
     },
     microBadge: 'JDK 21+ · MAVEN 3.8+ · NODE >=22.18 / 24.12',
     headline: {
-      zh: '前后端源码编译、无头启动与 1,208 项全量回归',
+      zh: '前后端源码编译、无头启动与 1,373 项全量回归',
       en: 'Compile frontend into Backend classpath, launch, and verify',
     },
     summary: {
@@ -786,12 +788,12 @@ export const QUICKSTART_DISTRIBUTIONS: readonly QuickstartDistributionSpec[] = [
         id: 'verify-suites',
         badge: 'STEP 3 · QA SUITES',
         title: {
-          zh: '运行 1,208 项单元与 8 套 Puppeteer E2E 套件',
-          en: 'Run 1,208 Unit Tests & 8 Puppeteer E2E Suites',
+          zh: '运行 1,373 项单元与 10 套 Puppeteer E2E 套件',
+          en: 'Run 1,373 Unit Tests & 10 Puppeteer E2E Suites',
         },
         description: {
-          zh: '分别在 frontend/ 与 Backend/ 运行 Vitest（931）、JUnit 5（277，含 JaCoCo ≥76% 门禁）与全栈 E2E。',
-          en: 'Execute frontend Vitest (931), backend JUnit 5 (277 w/ JaCoCo >=76% gate), and full-stack multi-node Puppeteer E2E.',
+          zh: '分别在 frontend/ 与 Backend/ 运行 Vitest（1,077）、JUnit 5（296，含 JaCoCo ≥76% 门禁）与 10 套全栈 E2E。',
+          en: 'Execute frontend Vitest (1,077), backend JUnit 5 (296 w/ JaCoCo >=76% gate), and 10 full-stack Puppeteer E2E suites.',
         },
         command: 'cd frontend && npm run type-check && npx vitest run',
         note: {

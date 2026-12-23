@@ -4,6 +4,8 @@ import DemoRootApp from './DemoRootApp.vue';
 import router from '@sp27/router';
 import '@sp27/assets/main.css';
 import { i18n, switchLanguage } from '@sp27/i18n';
+import { installLiquidOriginTracker } from '@sp27/utils/liquidOrigin';
+import { vLiquidBloom } from '@sp27/directives/liquidBloom';
 import { useNavigationStore } from '@/stores/navigation';
 import { useUserStore } from '@sp27/stores/user';
 import { ensureDemoSeeded } from './bootstrapDemo';
@@ -102,6 +104,7 @@ function normalizeInitialHash(): void {
 }
 
 async function bootstrap() {
+  installLiquidOriginTracker();
   const initialLocale = resolveInitialLocale();
   switchLanguage(initialLocale);
   persistSharedLocale(initialLocale);
@@ -127,6 +130,7 @@ async function bootstrap() {
   useUserStore().restoreFromCache();
   app.use(router);
   app.use(i18n);
+  app.directive('liquid-bloom', vLiquidBloom);
 
   app.mount('#app');
 

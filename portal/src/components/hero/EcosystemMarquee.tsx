@@ -5,9 +5,9 @@ import type { EcosystemIconKey, EcosystemStackItem, PortalLocale } from '@/types
 const VERIFIED_ECOSYSTEM_STACK: readonly EcosystemStackItem[] = [
   {
     id: 'vue3',
-    name: 'Vue 3.5 + Pinia 4',
+    name: 'Vue 3.5 + Pinia 4 + motion-v',
     category: { zh: '同源前端', en: 'Unified UI' },
-    detail: { zh: '桌面与看台共享界面', en: 'Desktop & PWA shared UI' },
+    detail: { zh: '液体微交互 (>=200ms)', en: 'Liquid UI (>=200ms floor)' },
     iconKey: 'vue',
   },
   {
@@ -21,7 +21,7 @@ const VERIFIED_ECOSYSTEM_STACK: readonly EcosystemStackItem[] = [
     id: 'vite-pwa',
     name: 'Vite 8 + Workbox',
     category: { zh: '离线 PWA', en: 'Offline PWA' },
-    detail: { zh: '126 项静态资源预缓存', en: '126 precached assets' },
+    detail: { zh: '148 项静态资源预缓存', en: '148 precached assets' },
     iconKey: 'vite',
   },
   {
@@ -61,9 +61,9 @@ const VERIFIED_ECOSYSTEM_STACK: readonly EcosystemStackItem[] = [
   },
   {
     id: 'prometheus-sync',
-    name: 'prometheus-sync',
+    name: 'prometheus-sync 0.2.1',
     category: { zh: '同步内核', en: 'Sync Kernel' },
-    detail: { zh: '3-RTT 晶振单调时钟', en: '3-RTT crystal HLC' },
+    detail: { zh: '3-RTT 晶振时钟 · 60 KiB 守卫', en: '3-RTT HLC · 60 KiB guard' },
     iconKey: 'sync',
   },
   {
@@ -112,7 +112,7 @@ const VERIFIED_ECOSYSTEM_STACK: readonly EcosystemStackItem[] = [
     id: 'qa-suite',
     name: 'Vitest · JUnit 5 · Puppeteer',
     category: { zh: '质量门禁', en: 'QA Gate' },
-    detail: { zh: '1,208 单测 + 8 E2E', en: '1,208 unit + 8 E2E' },
+    detail: { zh: '1,373 单测 + 10 E2E', en: '1,373 unit + 10 E2E' },
     iconKey: 'qa',
   },
 ] as const;

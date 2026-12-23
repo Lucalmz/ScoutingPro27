@@ -81,21 +81,21 @@ const COPILOT_MODES: readonly CopilotModeSpec[] = [
   {
     id: 'turbo',
     label: 'Turbo',
-    badge: 'sp27-action',
+    badge: '25 Tools · Undo',
     promptLine: '> /pick #27570 + #11115 -> assign Q6',
     outputLine: {
-      zh: 'sp27-action · 最多 20 指令/轮 · Host/Scout RBAC 校验',
-      en: 'sp27-action · up to 20 actions/turn · Host/Scout RBAC',
+      zh: '25 个原生工具 · 预检暂存 + 风险确认卡 + 一键 LWW 回滚',
+      en: '25 native tools · preflight + confirmation card + LWW undo',
     },
   },
   {
     id: 'voice',
     label: 'Live Voice',
-    badge: '0.39s',
-    promptLine: 'WS /ws/ai/voice · gemini-4-live (VAD)',
+    badge: 'Duplex 1 · Live',
+    promptLine: 'WS /ws/ai/voice · gemini-live-duplex-1 (Live API)',
     outputLine: {
-      zh: '全双工语音打断 ~0.39s · OpenAI Realtime / STT 兜底',
-      en: 'Full-duplex barge-in ~0.39s · OpenAI Realtime / STT',
+      zh: 'Gemini Live Duplex 1 / Live 1 + OpenAI Realtime 原生语音工具调用',
+      en: 'Gemini Live Duplex 1 / Live 1 & OpenAI Realtime native voice tools',
     },
   },
 ];
@@ -106,10 +106,10 @@ const WHITEBOARD_ROWS = ['1', '2', '3', '4', '5', '6'] as const;
 const GUARDRAIL_ROWS = [
   { label: 'ECDSA P-256 SP27_REC_V1', status: 'IEEE P1363' },
   { label: '4-Digit SAS TOFU (60s)', status: 'Trust Gate' },
-  { label: 'Host RBAC Rollback', status: 'Strip Non-Host' },
+  { label: 'Fail-Closed Inbound RBAC', status: 'Host Only' },
   { label: 'hostEpoch Fencing', status: 'Split-Brain Lock' },
   { label: '127.0.0.1 Loopback Guard', status: 'UAC Firewall' },
-  { label: 'AiUrlGuard SSRF Filter', status: 'Block Private IP' },
+  { label: 'AiUrlGuard HTTP/WS SSRF', status: 'Block Private IP' },
 ] as const;
 
 function capsuleGradientClass(tone: ScheduleReadinessCol['tone']): string {

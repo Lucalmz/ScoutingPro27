@@ -673,3 +673,10 @@ export async function deleteCustomField(
 export async function getNetworkInfo(): Promise<null> {
   return null;
 }
+
+export async function uploadDevLogBatch(
+  _source: string,
+  _entries: string[],
+): Promise<{ success: boolean; written: number }> {
+  return { success: false, written: 0 };
+}

@@ -435,8 +435,8 @@ export function ClosingCtaSection({ locale }: PortalSectionProps) {
 
           <p className="mt-4 max-w-[58ch] mx-auto text-sm sm:text-[15px] leading-relaxed text-[var(--text-secondary)]">
             {isZh
-              ? '领队电脑一键安装 Windows .msi / macOS .dmg，看台手机免安装直开离线 PWA；源码开放全部契约与 1,208 项自动化测试。'
-              : 'Run native Windows .msi or macOS .dmg on the Host laptop, hand bleacher scouts the zero-install PWA, or compile the full stack from source.'}
+              ? '赛队直接装 Windows .msi / macOS .dmg 主机与零安装 PWA；开发者可一行引入 prometheus-sync@0.2.1。全部契约开源，含 1,373 项单测与 10 套 E2E。'
+              : 'Teams run Windows .msi or macOS .dmg hosts plus the zero-install PWA; developers can import prometheus-sync@0.2.1 directly — backed by 1,373 unit tests and 10 E2E suites.'}
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">

@@ -24,7 +24,7 @@ const featureCards = computed(() =>
         {
           icon: 'hub',
           title: '多协议自带密钥 (BYOK)',
-          desc: '支持 OpenAI、Anthropic Claude、Google Gemini、DeepSeek 及本地 Ollama，API Key 在 Java 后端 AES-256-GCM 加密托管，永不明文暴露给前端。',
+          desc: '支持 OpenAI、Anthropic Claude、Google Gemini、DeepSeek 及本地 Ollama；API Key 由 Java 后端 AES-256-GCM 加密托管，AiUrlGuard 对 HTTP/WS/代理统一拦截 SSRF。',
         },
         {
           icon: 'data_object',
@@ -33,20 +33,20 @@ const featureCards = computed(() =>
         },
         {
           icon: 'bolt',
-          title: 'Ask 只读 / ⚡ Turbo 执行模式',
-          desc: 'Ask 模式仅分析不改数；Turbo 模式可经用户二次确认后执行 sp27-action，直接写入战队标签、禁选名单或淘汰赛 What-If 推演胜者。',
+          title: 'Ask 只读 / ⚡ 25 原生工具 Turbo',
+          desc: 'Ask 模式严格只读；Turbo 提供 25 个原生工具（ReAct 最多 5 步），带批次预检暂存、高危动作二次确认卡与一键 LWW 逆序回滚（支持重创建字段 ID 重映射）。',
         },
         {
           icon: 'graphic_eq',
-          title: 'Gemini Live 全双工实时语音',
-          desc: '赛场嘈杂环境下通过低延迟 WebSocket 语音通话直接询问联队推荐与赛前简报，支持自动 VAD 打断与实时字幕转录。',
+          title: '全双工实时语音与原生工具调用',
+          desc: '支持 Gemini Live Duplex 1（Live Interactions API）、Gemini Live 1 与 OpenAI Realtime 双向语音，具备 200ms 静音保活、自动 VAD 打断与语音中原生工具调用。',
         },
       ]
     : [
         {
           icon: 'hub',
           title: 'Multi-Protocol BYOK Vault',
-          desc: 'Supports OpenAI, Anthropic Claude, Google Gemini, DeepSeek, and local Ollama. Keys are AES-256-GCM encrypted in the desktop Java host.',
+          desc: 'Supports OpenAI, Anthropic Claude, Google Gemini, DeepSeek, and local Ollama. Keys are AES-256-GCM encrypted in Java with AiUrlGuard SSRF checks across HTTP/WS/proxies.',
         },
         {
           icon: 'data_object',
@@ -55,13 +55,13 @@ const featureCards = computed(() =>
         },
         {
           icon: 'bolt',
-          title: 'Ask Read-Only vs ⚡ Turbo Actions',
-          desc: 'Ask mode stays strictly read-only; Turbo mode emits confirmed sp27-action commands to update team tags, ban lists, and playoff What-If overrides.',
+          title: 'Ask Read-Only vs ⚡ 25 Native Tools',
+          desc: 'Ask mode stays strictly read-only; Turbo exposes 25 native tools (ReAct max 5 steps) with preflight batch staging, risk-tiered confirmation cards, and one-click LWW undo.',
         },
         {
           icon: 'graphic_eq',
-          title: 'Gemini Live Full-Duplex Voice',
-          desc: 'Hands-free WebSocket voice calls in noisy arena pits with server-side VAD barge-in and live transcript cards.',
+          title: 'Full-Duplex Voice & Live Tool Calls',
+          desc: 'Connects to Gemini Live Duplex 1 (Live Interactions API), Gemini Live 1, or OpenAI Realtime with 200ms silence keepalive, VAD barge-in, and native voice tool calling.',
         },
       ],
 );
