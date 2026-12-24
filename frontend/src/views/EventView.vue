@@ -797,6 +797,8 @@ async function handleTakeoverHost() {
           <button
             type="button"
             class="copilot-topbar-btn"
+            @pointerenter="void loadAiCopilotDock()"
+            @focus="void loadAiCopilotDock()"
             @click="aiStore.toggleDock()"
             :title="`${t('ai.copilot_btn')} (Alt+I)`"
           >
@@ -807,6 +809,8 @@ async function handleTakeoverHost() {
           <button
             type="button"
             class="copilot-settings-btn"
+            @pointerenter="void loadAiSettingsModal()"
+            @focus="void loadAiSettingsModal()"
             @click="void loadAiSettingsModal().then(() => aiStore.openSettingsModal())"
             :title="t('ai.config_title')"
           >

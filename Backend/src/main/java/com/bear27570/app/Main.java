@@ -4,7 +4,6 @@ import com.bear27570.app.db.JdbiConfig;
 import com.bear27570.app.routes.ApiRoutes;
 import com.bear27570.app.util.NetworkUtil;
 import io.javalin.Javalin;
-import io.javalin.http.staticfiles.Location;
 import me.friwi.jcefmaven.CefAppBuilder;
 import org.cef.CefApp;
 import org.cef.CefClient;
@@ -556,7 +555,11 @@ public class Main {
             CefAppBuilder builder = new CefAppBuilder();
             builder.setInstallDir(jcefBundleDir);
             builder.getCefSettings().windowless_rendering_enabled = false;
+            // Why: Paint Pit Wall dark background before first frame to avoid a white flash on cold launch.
+            builder.getCefSettings().background_color =
+                    builder.getCefSettings().new ColorType(255, 0x0B, 0x0E, 0x10);
             builder.addJcefArgs("--use-fake-ui-for-media-stream");
+            builder.addJcefArgs("--proxy-bypass-list=localhost;127.0.0.1;[::1];<local>");
             builder.addJcefArgs("--disable-features=WebRtcHideLocalIpsWithMdns,WebUsb,MediaRouter");
             // 开启 Chromium libwebrtc IPv6 默认探测、按物理网卡索引绑定 Socket（per-socket 设置，不修改系统路由）、快速 ICE 提名探测与 BBR 拥塞控制
             builder.addJcefArgs("--force-fieldtrials=WebRTC-IPv6Default/Enabled/WebRTC-BindUsingInterfaceIndex/Enabled/WebRTC-IceFieldTrials/send_ping_on_switch_ice_controlling:true,send_ping_on_selected_ice_controlling:true,send_ping_on_nomination_ice_controlled:true/WebRTC-Bwe-Bbr/Enabled/");
@@ -632,6 +635,47 @@ public class Main {
             if (splash != null) splash.updateProgress(88, "Loading interface...");
             final boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
             String browserUrl = buildLocalAppUrl(app.port(), isWindows);
+            final String expectedOriginPrefix = "http://localhost:" + app.port() + "/";
+            final java.util.concurrent.atomic.AtomicInteger mainLoadRetries = new java.util.concurrent.atomic.AtomicInteger(0);
+            final long[] retryDelaysMs = { 400L, 800L, 1500L };
+            cefClient.addLoadHandler(new org.cef.handler.CefLoadHandlerAdapter() {
+                @Override
+                public void onLoadEnd(CefBrowser browser, org.cef.browser.CefFrame frame, int httpStatusCode) {
+                    if (frame != null && frame.isMain() && httpStatusCode >= 200 && httpStatusCode < 400) {
+                        mainLoadRetries.set(0);
+                    }
+                }
+
+                @Override
+                public void onLoadError(CefBrowser browser, org.cef.browser.CefFrame frame,
+                                        org.cef.handler.CefLoadHandler.ErrorCode errorCode,
+                                        String errorText, String failedUrl) {
+                    if (frame == null || !frame.isMain()
+                            || errorCode == org.cef.handler.CefLoadHandler.ErrorCode.ERR_ABORTED) {
+                        return;
+                    }
+                    logger.warn("[JCEF] Main frame load failed: url={}, errorCode={}, errorText={}",
+                            failedUrl, errorCode, errorText);
+                    if (failedUrl != null && failedUrl.startsWith(expectedOriginPrefix)) {
+                        int attempt = mainLoadRetries.getAndIncrement();
+                        if (attempt < retryDelaysMs.length) {
+                            long delayMs = retryDelaysMs[attempt];
+                            Thread retryThread = new Thread(() -> {
+                                try {
+                                    Thread.sleep(delayMs);
+                                    if (!shuttingDown.get()) {
+                                        browser.loadURL(browserUrl);
+                                    }
+                                } catch (InterruptedException ignored) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }, "jcef-load-retry-" + (attempt + 1));
+                            retryThread.setDaemon(true);
+                            retryThread.start();
+                        }
+                    }
+                }
+            });
             CefBrowser browser = cefClient.createBrowser(browserUrl, false, false);
             Component browserUI = browser.getUIComponent();
 
@@ -794,7 +838,7 @@ public class Main {
         }
     }
 
-    private static Javalin createJavalinApp(ApiRoutes apiRoutes) {
+    static Javalin createJavalinApp(ApiRoutes apiRoutes) {
         return Javalin.create(config -> {
             config.http.maxRequestSize = 15_000_000L; // 允许最大 15MB 请求体（支持移动端多张高清特写照片 Base64 批量回传）
             config.jetty.modifyWebSocketServletFactory(factory -> {
@@ -802,22 +846,169 @@ public class Main {
                 factory.setMaxBinaryMessageSize(2 * 1024 * 1024);
                 factory.setIdleTimeout(java.time.Duration.ofMinutes(15));
             });
-            config.staticFiles.add(staticFiles -> {
-                staticFiles.hostedPath = "/";
-                staticFiles.directory = "/public";
-                staticFiles.location = Location.CLASSPATH;
-            });
-            config.staticFiles.add(staticFiles -> {
-                staticFiles.hostedPath = "/assets";
-                staticFiles.directory = "/assets";
-                staticFiles.location = Location.CLASSPATH;
-            });
             config.bundledPlugins.enableCors(cors -> {
                 cors.addRule(rule -> rule.anyHost());
             });
             apiRoutes.register(config.routes);
+            registerClasspathStaticRoutes(config.routes);
             config.events.serverStopped(apiRoutes::shutdown);
         });
+    }
+
+    // Why: Javalin 7.2.3 + Jetty 12.1.12 Location.CLASSPATH returns 404 for jar:file:/// URLs whose
+    // parent directory contains percent-encoded non-ASCII/CJK characters (e.g. D:\测试\ScoutingPro27).
+    // Serving via Class.getResource() + JarURLConnection handles Unicode install paths reliably.
+    static void registerClasspathStaticRoutes(io.javalin.config.RoutesConfig routes) {
+        routes.get("/", ctx -> serveClasspathStaticResource(ctx, "/", false));
+        routes.head("/", ctx -> serveClasspathStaticResource(ctx, "/", true));
+        routes.get("/<path>", ctx -> serveClasspathStaticResource(ctx, ctx.req().getRequestURI(), false));
+        routes.head("/<path>", ctx -> serveClasspathStaticResource(ctx, ctx.req().getRequestURI(), true));
+    }
+
+    private static void serveClasspathStaticResource(io.javalin.http.Context ctx, String rawUriPath, boolean headOnly) {
+        String normalizedPath = resolveStaticResourcePath(rawUriPath);
+        if (normalizedPath == null) {
+            throw new io.javalin.http.NotFoundResponse(
+                    "Endpoint " + ctx.method() + " " + (rawUriPath != null ? rawUriPath : "/") + " not found");
+        }
+        if (normalizedPath.equals("api") || normalizedPath.startsWith("api/")
+                || normalizedPath.equals("ws") || normalizedPath.startsWith("ws/")) {
+            throw new io.javalin.http.NotFoundResponse(
+                    "Endpoint " + ctx.method() + " /" + normalizedPath + " not found");
+        }
+
+        StaticResourcePayload payload = openClasspathStaticResource("/public/" + normalizedPath, headOnly);
+        if (payload == null && normalizedPath.startsWith("assets/")) {
+            payload = openClasspathStaticResource("/" + normalizedPath, headOnly);
+        }
+        if (payload == null) {
+            throw new io.javalin.http.NotFoundResponse(
+                    "Endpoint " + ctx.method() + " /" + normalizedPath + " not found");
+        }
+
+        ctx.status(200);
+        ctx.contentType(guessContentType(normalizedPath));
+        ctx.header("Cache-Control", "max-age=0");
+        if (headOnly) {
+            if (payload.contentLength >= 0L) {
+                ctx.header("Content-Length", String.valueOf(payload.contentLength));
+            }
+        } else {
+            ctx.result(payload.bytes);
+        }
+    }
+
+    private record StaticResourcePayload(byte[] bytes, long contentLength) {}
+
+    static String resolveStaticResourcePath(String rawUriPath) {
+        if (rawUriPath == null || rawUriPath.isEmpty() || "/".equals(rawUriPath)) {
+            return "index.html";
+        }
+        int queryIdx = rawUriPath.indexOf('?');
+        String cleanRaw = queryIdx >= 0 ? rawUriPath.substring(0, queryIdx) : rawUriPath;
+        if (cleanRaw.isEmpty() || "/".equals(cleanRaw)) {
+            return "index.html";
+        }
+        String lowerRaw = cleanRaw.toLowerCase(java.util.Locale.ROOT);
+        if (lowerRaw.contains("%2e") || lowerRaw.contains("%2f") || lowerRaw.contains("%5c")
+                || lowerRaw.contains("%00") || cleanRaw.contains("\\")) {
+            return null;
+        }
+        String decoded;
+        try {
+            decoded = java.net.URLDecoder.decode(cleanRaw.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (decoded.contains("\\")) {
+            return null;
+        }
+        for (int i = 0; i < decoded.length(); i++) {
+            char c = decoded.charAt(i);
+            if (c < 0x20 || c == 0x7F) {
+                return null;
+            }
+        }
+        String rel = decoded.startsWith("/") ? decoded.substring(1) : decoded;
+        if (rel.isEmpty()) {
+            return "index.html";
+        }
+        String[] segments = rel.split("/", -1);
+        for (String seg : segments) {
+            if (seg.isEmpty() || ".".equals(seg) || "..".equals(seg)) {
+                return null;
+            }
+        }
+        return rel;
+    }
+
+    private static StaticResourcePayload openClasspathStaticResource(String classpathLocation, boolean headOnly) {
+        java.net.URL url = Main.class.getResource(classpathLocation);
+        if (url == null) {
+            return null;
+        }
+        try {
+            String protocol = url.getProtocol();
+            if ("file".equalsIgnoreCase(protocol)) {
+                File file = new File(url.toURI());
+                if (!file.isFile()) {
+                    return null;
+                }
+                if (headOnly) {
+                    return new StaticResourcePayload(null, file.length());
+                }
+                byte[] bytes = Files.readAllBytes(file.toPath());
+                return new StaticResourcePayload(bytes, bytes.length);
+            }
+            java.net.URLConnection conn = url.openConnection();
+            if (conn instanceof java.net.JarURLConnection juc) {
+                java.util.jar.JarEntry entry = juc.getJarEntry();
+                if (entry == null || entry.isDirectory()) {
+                    return null;
+                }
+                if (headOnly) {
+                    return new StaticResourcePayload(null, entry.getSize());
+                }
+                try (InputStream in = juc.getInputStream()) {
+                    byte[] bytes = in.readAllBytes();
+                    return new StaticResourcePayload(bytes, bytes.length);
+                }
+            }
+            if (headOnly) {
+                return new StaticResourcePayload(null, conn.getContentLengthLong());
+            }
+            try (InputStream in = conn.getInputStream()) {
+                byte[] bytes = in.readAllBytes();
+                return new StaticResourcePayload(bytes, bytes.length);
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static String guessContentType(String path) {
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html; charset=utf-8";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "text/javascript; charset=utf-8";
+        if (lower.endsWith(".css")) return "text/css; charset=utf-8";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".json")) return "application/json; charset=utf-8";
+        if (lower.endsWith(".webmanifest")) return "application/manifest+json; charset=utf-8";
+        if (lower.endsWith(".wasm")) return "application/wasm";
+        if (lower.endsWith(".ttf")) return "font/ttf";
+        if (lower.endsWith(".otf")) return "font/otf";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".glb")) return "model/gltf-binary";
+        if (lower.endsWith(".stl")) return "model/stl";
+        if (lower.endsWith(".3mf")) return "model/3mf";
+        if (lower.endsWith(".txt")) return "text/plain; charset=utf-8";
+        if (lower.endsWith(".xml")) return "application/xml; charset=utf-8";
+        return "application/octet-stream";
     }
 
     public static final int WINDOW_CORNER_RADIUS = 24;

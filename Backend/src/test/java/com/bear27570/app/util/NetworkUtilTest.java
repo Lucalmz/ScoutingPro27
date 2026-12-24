@@ -299,5 +299,98 @@ class NetworkUtilTest {
             }
         }
     }
+
+    @Test
+    void testMatchesJavaExeInLineWrappedNetshOutput() {
+        String longExe = "C:\\Program Files\\CustomFolder\\ScoutingPro27\\runtime\\bin\\java.exe";
+        String wrapped = "Rule Name:                            ScoutingPro27 WebRTC UDP v2\r\n"
+                + "Program:                              C:\\Program Files\\CustomFolder\\ScoutingPro27\\runtime\\bin\\ja\r\n"
+                + "va.exe\r\n"
+                + "Action:                               Allow\r\n";
+        assertThat(NetworkUtil.matchesJavaExeInNetshOutput(
+                wrapped.getBytes(java.nio.charset.StandardCharsets.UTF_8), longExe)).isTrue();
+    }
+
+    @Test
+    void testHasScoutingProInboundBlockRuleEnglishAndChinese() {
+        String enBlock = "Rule Name:                            ScoutingPro27 Block Test\r\n"
+                + "Enabled:                              Yes\r\n"
+                + "Direction:                            In\r\n"
+                + "Action:                               Block\r\n\r\n";
+        String zhBlock = "规则名称:                             ScoutingPro27 阻止测试\r\n"
+                + "已启用:                               是\r\n"
+                + "方向:                                 入\r\n"
+                + "操作:                                 阻止\r\n\r\n";
+        String allowRule = "Rule Name:                            ScoutingPro27 Inbound (8080)\r\n"
+                + "Enabled:                              Yes\r\n"
+                + "Direction:                            In\r\n"
+                + "Action:                               Allow\r\n\r\n";
+        String disabledBlock = "Rule Name:                            ScoutingPro27 Disabled Block\r\n"
+                + "Enabled:                              No\r\n"
+                + "Direction:                            In\r\n"
+                + "Action:                               Block\r\n\r\n";
+        String otherAppBlock = "Rule Name:                            OtherApp\r\n"
+                + "Enabled:                              Yes\r\n"
+                + "Direction:                            In\r\n"
+                + "Action:                               Block\r\n\r\n";
+
+        assertThat(NetworkUtil.hasScoutingProInboundBlockRule(enBlock)).isTrue();
+        assertThat(NetworkUtil.findScoutingProInboundBlockRuleNames(enBlock))
+                .containsExactly("ScoutingPro27 Block Test");
+        assertThat(NetworkUtil.hasScoutingProInboundBlockRule(zhBlock)).isTrue();
+        assertThat(NetworkUtil.findScoutingProInboundBlockRuleNames(zhBlock))
+                .containsExactly("ScoutingPro27 阻止测试");
+        assertThat(NetworkUtil.hasScoutingProInboundBlockRule(allowRule)).isFalse();
+        assertThat(NetworkUtil.hasScoutingProInboundBlockRule(disabledBlock)).isFalse();
+        assertThat(NetworkUtil.hasScoutingProInboundBlockRule(otherAppBlock)).isFalse();
+        assertThat(NetworkUtil.hasScoutingProInboundBlockRule("")).isFalse();
+    }
+
+    @Test
+    void testApplyWindowsFirewallPortStaysSilentWhenNonAdminAndUsesDirectNetshWhenAdmin() {
+        // 1. Rules already satisfied -> short-circuit without calling direct netsh
+        AtomicInteger adminApplyCount = new AtomicInteger(0);
+        assertThat(NetworkUtil.applyWindowsFirewallPort(
+                8080,
+                () -> true,
+                () -> true,
+                () -> true,
+                () -> false,
+                () -> {
+                    adminApplyCount.incrementAndGet();
+                    return true;
+                }
+        )).isTrue();
+        assertThat(adminApplyCount.get()).isZero();
+
+        // 2. Non-admin with missing rules -> MUST skip silently (no prompt, no direct apply)
+        AtomicInteger nonAdminApplyCount = new AtomicInteger(0);
+        assertThat(NetworkUtil.applyWindowsFirewallPort(
+                8080,
+                () -> false,
+                () -> false,
+                () -> false,
+                () -> false,
+                () -> {
+                    nonAdminApplyCount.incrementAndGet();
+                    return true;
+                }
+        )).isFalse();
+        assertThat(nonAdminApplyCount.get()).isZero();
+
+        // 3. Admin with missing rules -> invokes direct netsh callback
+        assertThat(NetworkUtil.applyWindowsFirewallPort(
+                8080,
+                () -> true,
+                () -> false,
+                () -> true,
+                () -> false,
+                () -> {
+                    adminApplyCount.incrementAndGet();
+                    return true;
+                }
+        )).isTrue();
+        assertThat(adminApplyCount.get()).isEqualTo(1);
+    }
 }
 

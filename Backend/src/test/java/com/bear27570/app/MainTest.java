@@ -166,4 +166,87 @@ class MainTest {
         assertThat(waitElapsedMs).isGreaterThanOrEqualTo(100L);
         assertThat(waitElapsedMs).isLessThan(1500L);
     }
+
+    @Test
+    void resolveStaticResourcePathRejectsTraversalAndEncodings() {
+        assertThat(Main.resolveStaticResourcePath("/")).isEqualTo("index.html");
+        assertThat(Main.resolveStaticResourcePath("")).isEqualTo("index.html");
+        assertThat(Main.resolveStaticResourcePath("/index.html?shell=desktop")).isEqualTo("index.html");
+        assertThat(Main.resolveStaticResourcePath("/assets/logo-bear.png")).isEqualTo("assets/logo-bear.png");
+
+        assertThat(Main.resolveStaticResourcePath("/../db/V1__init.sql")).isNull();
+        assertThat(Main.resolveStaticResourcePath("/..%2fjwt.secret")).isNull();
+        assertThat(Main.resolveStaticResourcePath("/%2e%2e/secret")).isNull();
+        assertThat(Main.resolveStaticResourcePath("/assets\\logo-bear.png")).isNull();
+        assertThat(Main.resolveStaticResourcePath("/public//index.html")).isNull();
+    }
+
+    @Test
+    void createJavalinAppServesClasspathAssetsAndPreserves404And401(@TempDir Path tempDir) {
+        String prevDataDir = System.getProperty("scouting.data.dir");
+        System.setProperty("scouting.data.dir", tempDir.toAbsolutePath().toString());
+        com.bear27570.app.util.JwtUtil.resetForTest();
+        com.bear27570.app.util.AESUtil.resetForTest();
+
+        String dbUrl = "jdbc:h2:mem:maintest_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1";
+        org.flywaydb.core.Flyway.configure()
+                .dataSource(dbUrl, "sa", "")
+                .locations("classpath:db")
+                .load()
+                .migrate();
+        org.jdbi.v3.core.Jdbi jdbi = com.bear27570.app.db.JdbiConfig.create(dbUrl, "sa", "");
+        com.bear27570.app.routes.ApiRoutes apiRoutes = new com.bear27570.app.routes.ApiRoutes(jdbi);
+        io.javalin.Javalin app = Main.createJavalinApp(apiRoutes);
+
+        try {
+            io.javalin.testtools.JavalinTest.test(app, (server, client) -> {
+                var rootRes = client.get("/");
+                assertThat(rootRes.code()).isEqualTo(200);
+                assertThat(rootRes.headers().get("Content-Type")).anyMatch(ct -> ct.startsWith("text/html"));
+                assertThat(rootRes.body().string()).contains("<!DOCTYPE html>");
+
+                var indexRes = client.get("/index.html?shell=desktop");
+                assertThat(indexRes.code()).isEqualTo(200);
+                assertThat(indexRes.headers().get("Content-Type")).anyMatch(ct -> ct.startsWith("text/html"));
+
+                var httpClient = java.net.http.HttpClient.newHttpClient();
+                var bearReq = java.net.http.HttpRequest.newBuilder()
+                        .uri(java.net.URI.create(client.getOrigin() + "/assets/logo-bear.png"))
+                        .GET()
+                        .build();
+                var bearRes = httpClient.send(bearReq, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+                assertThat(bearRes.statusCode()).isEqualTo(200);
+                assertThat(bearRes.headers().firstValue("Content-Type")).hasValue("image/png");
+                byte[] pngBytes = bearRes.body();
+                assertThat(pngBytes.length).isGreaterThan(8);
+                assertThat(pngBytes[0]).isEqualTo((byte) 0x89);
+                assertThat(pngBytes[1]).isEqualTo((byte) 'P');
+                assertThat(pngBytes[2]).isEqualTo((byte) 'N');
+                assertThat(pngBytes[3]).isEqualTo((byte) 'G');
+
+                var traversalEncoded = client.get("/..%2fjwt.secret");
+                assertThat(traversalEncoded.code()).isEqualTo(404);
+
+                var traversalDb = client.get("/db/V1__init.sql");
+                assertThat(traversalDb.code()).isEqualTo(404);
+
+                var missing = client.get("/does-not-exist");
+                assertThat(missing.code()).isEqualTo(404);
+                assertThat(missing.body().string()).contains("Endpoint GET /does-not-exist not found");
+
+                var unauthApi = client.get("/api/nonexistent");
+                assertThat(unauthApi.code()).isEqualTo(401);
+            });
+        } finally {
+            apiRoutes.shutdown();
+            com.bear27570.app.db.JdbiConfig.closeDataSources();
+            com.bear27570.app.util.JwtUtil.resetForTest();
+            com.bear27570.app.util.AESUtil.resetForTest();
+            if (prevDataDir == null) {
+                System.clearProperty("scouting.data.dir");
+            } else {
+                System.setProperty("scouting.data.dir", prevDataDir);
+            }
+        }
+    }
 }

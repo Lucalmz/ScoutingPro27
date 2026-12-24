@@ -333,42 +333,136 @@ public class NetworkUtil {
         if (!os.contains("win")) {
             return;
         }
-        boolean tcpAllowed = isWindowsFirewallPortAllowed(port);
-        boolean udpAllowed = isWindowsFirewallWebRtcUdpAllowed();
-        boolean hasAppBlock = hasWindowsFirewallAppBlockRule();
+        String javaExe = resolveCurrentJavaExe();
+        String jcefHelperExe = new java.io.File(
+                System.getProperty("user.home"),
+                ".scoutingpro27\\jcef-bundle\\jcef_helper.exe"
+        ).getAbsolutePath();
+        applyWindowsFirewallPort(
+                port,
+                NetworkUtil::isCurrentProcessAdmin,
+                () -> isWindowsFirewallPortAllowed(port),
+                NetworkUtil::isWindowsFirewallWebRtcUdpAllowed,
+                NetworkUtil::hasWindowsFirewallAppBlockRule,
+                () -> applyWindowsFirewallRulesDirectly(port, javaExe, jcefHelperExe)
+        );
+    }
+
+    // Why: Startup firewall setup must never spawn PowerShell or unsolicited UAC prompts on Windows 11
+    // (where Windows Terminal ignores -WindowStyle Hidden and flashes consoles on every launch).
+    // Already-elevated processes apply rules directly via netsh; standard user launches stay silent
+    // and rely on Windows Defender's prompt or explicit loopback POST /api/system/open-firewall-cmd.
+    static boolean applyWindowsFirewallPort(
+            int port,
+            java.util.function.BooleanSupplier isAdmin,
+            java.util.function.BooleanSupplier isTcpAllowed,
+            java.util.function.BooleanSupplier isUdpAllowed,
+            java.util.function.BooleanSupplier hasBlockRule,
+            java.util.function.BooleanSupplier applyDirectlyAction) {
+        boolean tcpAllowed = isTcpAllowed.getAsBoolean();
+        boolean udpAllowed = isUdpAllowed.getAsBoolean();
+        boolean hasAppBlock = hasBlockRule.getAsBoolean();
 
         if (tcpAllowed && udpAllowed && !hasAppBlock) {
             System.out.println("[Firewall] Windows 防火墙规则 (TCP " + port + " & WebRTC UDP 1024-65535 edge=yes) 已就绪");
-            return;
+            return true;
         }
 
-        String psScript = buildWindowsNetworkAndFirewallSetupScript(port);
-        String encodedCommand = java.util.Base64.getEncoder().encodeToString(
-                psScript.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)
-        );
+        if (isAdmin.getAsBoolean()) {
+            boolean applied = applyDirectlyAction.getAsBoolean();
+            if (applied) {
+                System.out.println("[Firewall] 已在管理员权限下通过 netsh 静默完成 Windows 防火墙放行配置");
+            } else {
+                System.err.println("[Firewall] 警告：管理员模式下 netsh 配置防火墙规则未完全生效");
+            }
+            return applied;
+        }
 
+        System.out.println("[Firewall] 当前非管理员权限，已跳过启动期自动 UAC/PowerShell 防火墙配置（避免弹窗打扰；可依赖 Windows 防火墙默认提示或通过本机 /api/system/open-firewall-cmd 按需放行）");
+        return false;
+    }
+
+    private static boolean applyWindowsFirewallRulesDirectly(int port, String javaExe, String jcefHelperExe) {
+        String cleanJavaExe = javaExe == null ? "" : javaExe.replace("\"", "").trim();
+        String cleanJcefExe = jcefHelperExe == null ? "" : jcefHelperExe.replace("\"", "").trim();
         try {
-            // 仅当当前已是管理员进程时才直接执行，避免非管理员下白白耗时 25 秒失败后再弹 UAC
-            if (isCurrentProcessAdmin()) {
-                ProcessBuilder pb = new ProcessBuilder(
-                        "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand
+            // 1. Delete only ScoutingPro27's own prior rules and any ScoutingPro27* inbound block rules
+            runNetshSilently("advfirewall", "firewall", "delete", "rule", "name=ScoutingPro27 WebRTC UDP");
+            runNetshSilently("advfirewall", "firewall", "delete", "rule", "name=ScoutingPro27 WebRTC UDP v2");
+            runNetshSilently("advfirewall", "firewall", "delete", "rule", "name=ScoutingPro27 Inbound (" + port + ")");
+            runNetshSilently("advfirewall", "firewall", "delete", "rule", "name=ScoutingPro27 App Java");
+            runNetshSilently("advfirewall", "firewall", "delete", "rule", "name=ScoutingPro27 App JCEF");
+
+            byte[] rulesRaw = runNetshCapture("advfirewall", "firewall", "show", "rule", "name=all", "dir=in");
+            for (String blockName : findScoutingProInboundBlockRuleNamesFromBytes(rulesRaw)) {
+                runNetshSilently("advfirewall", "firewall", "delete", "rule", "name=" + blockName, "dir=in");
+            }
+
+            // 2. Allow TCP service port (scoped to current Java executable when known)
+            List<String> tcpCmd = new ArrayList<>(List.of(
+                    "advfirewall", "firewall", "add", "rule",
+                    "name=ScoutingPro27 Inbound (" + port + ")",
+                    "dir=in", "action=allow", "protocol=TCP", "localport=" + port
+            ));
+            if (!cleanJavaExe.isEmpty()) {
+                tcpCmd.add("program=" + cleanJavaExe);
+            }
+            tcpCmd.add("profile=any");
+            runNetshSilently(tcpCmd.toArray(new String[0]));
+
+            // 3. Scope WebRTC UDP & Java app rules strictly to the current Java executable
+            if (!cleanJavaExe.isEmpty()) {
+                runNetshSilently(
+                        "advfirewall", "firewall", "add", "rule",
+                        "name=ScoutingPro27 WebRTC UDP v2",
+                        "dir=in", "action=allow", "protocol=UDP", "localport=1024-65535",
+                        "program=" + cleanJavaExe, "profile=any", "edge=yes"
                 );
-                pb.redirectErrorStream(true);
-                Process p = pb.start();
-                p.getInputStream().readAllBytes();
-                int code = p.waitFor();
-                if (code == 0 && isWindowsFirewallPortAllowed(port) && isWindowsFirewallWebRtcUdpAllowed()) {
-                    System.out.println("[Firewall] 已在管理员权限下完成 Windows 防火墙放行配置");
-                    return;
-                }
+                runNetshSilently(
+                        "advfirewall", "firewall", "add", "rule",
+                        "name=ScoutingPro27 App Java",
+                        "dir=in", "action=allow",
+                        "program=" + cleanJavaExe, "profile=any", "edge=yes"
+                );
             }
-            System.out.println("[Firewall] 检测到防火墙规则需更新，正在唤起 UAC 管理员提权 (<1s)...");
-            if (!openWindowsFirewallPrompt(port, encodedCommand)) {
-                System.err.println("[Firewall] 警告：UAC 提权未完成或被拒绝，入站 WebRTC 直连可能受阻");
+
+            // 4. Allow jcef_helper.exe when present
+            if (!cleanJcefExe.isEmpty() && new File(cleanJcefExe).exists()) {
+                runNetshSilently(
+                        "advfirewall", "firewall", "add", "rule",
+                        "name=ScoutingPro27 App JCEF",
+                        "dir=in", "action=allow",
+                        "program=" + cleanJcefExe, "profile=any", "edge=yes"
+                );
             }
+            return isWindowsFirewallPortAllowed(port) && isWindowsFirewallWebRtcUdpAllowed();
         } catch (Exception e) {
-            System.err.println("[Firewall] 配置 Windows 防火墙与 IPv6 路由异常: " + e.getMessage());
+            System.err.println("[Firewall] 直接通过 netsh 配置 Windows 防火墙异常: " + e.getMessage());
+            return false;
         }
+    }
+
+    private static int runNetshSilently(String... args) throws Exception {
+        List<String> cmd = new ArrayList<>(args.length + 1);
+        cmd.add("netsh");
+        Collections.addAll(cmd, args);
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        p.getInputStream().readAllBytes();
+        return p.waitFor();
+    }
+
+    private static byte[] runNetshCapture(String... args) throws Exception {
+        List<String> cmd = new ArrayList<>(args.length + 1);
+        cmd.add("netsh");
+        Collections.addAll(cmd, args);
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        byte[] out = p.getInputStream().readAllBytes();
+        p.waitFor();
+        return out;
     }
 
     static String buildWindowsNetworkAndFirewallSetupScript(int port) {
@@ -443,7 +537,7 @@ public class NetworkUtil {
     private static boolean openWindowsFirewallPrompt(int port, String encodedCommand) {
         try {
             ProcessBuilder pb = new ProcessBuilder(
-                    "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                    "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
                     "Start-Process powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','" +
                     encodedCommand + "' -Verb RunAs -Wait -WindowStyle Hidden"
             );
@@ -479,14 +573,43 @@ public class NetworkUtil {
         return new ArrayList<>(charsets);
     }
 
+    private static final java.util.regex.Pattern NETSH_HEADER_LINE =
+            java.util.regex.Pattern.compile("^[A-Za-z\\u4e00-\\u9fa5][A-Za-z0-9\\u4e00-\\u9fa5 _-]{1,28}:(?:\\s+|$)");
+
+    static String unwrapNetshLines(String netshOutput) {
+        if (netshOutput == null || netshOutput.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(netshOutput.length());
+        String[] lines = netshOutput.split("\\r?\\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("---")) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(line);
+            } else if (sb.length() == 0 || NETSH_HEADER_LINE.matcher(line).find()) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(line);
+            } else {
+                // Why: netsh wraps long Program: paths across lines without spaces (e.g. "...scoutingpro27\r\n.exe").
+                sb.append(line);
+            }
+        }
+        return sb.toString();
+    }
+
     static boolean matchesJavaExeInNetshOutput(byte[] rawOutput, String javaExe) {
         if (rawOutput == null || rawOutput.length == 0 || javaExe == null || javaExe.isBlank()) {
             return false;
         }
         String needle = javaExe.toLowerCase(Locale.ROOT);
         for (Charset cs : resolveWindowsConsoleCharsets()) {
-            String decoded = new String(rawOutput, cs).toLowerCase(Locale.ROOT);
-            if (decoded.contains(needle)) {
+            String decoded = new String(rawOutput, cs);
+            if (decoded.toLowerCase(Locale.ROOT).contains(needle)) {
+                return true;
+            }
+            if (unwrapNetshLines(decoded).toLowerCase(Locale.ROOT).contains(needle)) {
                 return true;
             }
         }
@@ -517,23 +640,83 @@ public class NetworkUtil {
         }
     }
 
+    static List<String> findScoutingProInboundBlockRuleNames(String netshOutput) {
+        if (netshOutput == null || netshOutput.isBlank()) {
+            return Collections.emptyList();
+        }
+        Set<String> blockedNames = new LinkedHashSet<>();
+        String unwrapped = unwrapNetshLines(netshOutput);
+        String currentName = null;
+        boolean currentEnabled = false;
+        boolean currentInbound = true;
+        boolean currentBlock = false;
+
+        String[] lines = unwrapped.split("\\r?\\n");
+        for (int i = 0; i <= lines.length; i++) {
+            String line = i < lines.length ? lines[i].trim() : "";
+            boolean isNewRuleHeader = line.startsWith("Rule Name:") || line.startsWith("规则名称:");
+            if (line.isEmpty() || isNewRuleHeader) {
+                if (currentName != null
+                        && currentName.toLowerCase(Locale.ROOT).startsWith("scoutingpro27")
+                        && currentEnabled
+                        && currentInbound
+                        && currentBlock) {
+                    blockedNames.add(currentName);
+                }
+                if (isNewRuleHeader) {
+                    int colonIdx = line.indexOf(':');
+                    currentName = line.substring(colonIdx + 1).trim();
+                    currentEnabled = false;
+                    currentInbound = true;
+                    currentBlock = false;
+                } else {
+                    currentName = null;
+                    currentEnabled = false;
+                    currentInbound = true;
+                    currentBlock = false;
+                }
+                continue;
+            }
+            int colonIdx = line.indexOf(':');
+            if (colonIdx <= 0) {
+                continue;
+            }
+            String key = line.substring(0, colonIdx).trim().toLowerCase(Locale.ROOT);
+            String val = line.substring(colonIdx + 1).trim().toLowerCase(Locale.ROOT);
+            if ("enabled".equals(key) || "已启用".equals(key)) {
+                currentEnabled = "yes".equals(val) || "是".equals(val) || "true".equals(val);
+            } else if ("direction".equals(key) || "方向".equals(key)) {
+                currentInbound = "in".equals(val) || "入".equals(val) || "inbound".equals(val);
+            } else if ("action".equals(key) || "操作".equals(key)) {
+                currentBlock = "block".equals(val) || "阻止".equals(val);
+            }
+        }
+        return new ArrayList<>(blockedNames);
+    }
+
+    static boolean hasScoutingProInboundBlockRule(String netshOutput) {
+        return !findScoutingProInboundBlockRuleNames(netshOutput).isEmpty();
+    }
+
+    private static List<String> findScoutingProInboundBlockRuleNamesFromBytes(byte[] rawOut) {
+        if (rawOut == null || rawOut.length == 0) {
+            return Collections.emptyList();
+        }
+        Set<String> names = new LinkedHashSet<>();
+        for (Charset cs : resolveWindowsConsoleCharsets()) {
+            names.addAll(findScoutingProInboundBlockRuleNames(new String(rawOut, cs)));
+        }
+        return new ArrayList<>(names);
+    }
+
     public static boolean hasWindowsFirewallAppBlockRule() {
         String os = System.getProperty("os.name", "").toLowerCase();
         if (!os.contains("win")) {
             return false;
         }
         try {
-            ProcessBuilder pb = new ProcessBuilder(
-                    "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                    "Get-NetFirewallRule -DisplayName 'ScoutingPro27*' -ErrorAction SilentlyContinue | " +
-                    "Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and $_.Enabled -eq 'True' } | " +
-                    "Select-Object -First 1 | ForEach-Object { Write-Output 'BLOCKED' }"
-            );
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            p.waitFor();
-            return out.contains("BLOCKED");
+            byte[] rawOut = runNetshCapture("advfirewall", "firewall", "show", "rule", "name=all", "dir=in");
+            return !findScoutingProInboundBlockRuleNamesFromBytes(rawOut).isEmpty();
         } catch (Exception e) {
             return false;
         }
