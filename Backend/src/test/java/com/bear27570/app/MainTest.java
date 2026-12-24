@@ -200,16 +200,37 @@ class MainTest {
 
         try {
             io.javalin.testtools.JavalinTest.test(app, (server, client) -> {
-                var rootRes = client.get("/");
-                assertThat(rootRes.code()).isEqualTo(200);
-                assertThat(rootRes.headers().get("Content-Type")).anyMatch(ct -> ct.startsWith("text/html"));
-                assertThat(rootRes.body().string()).contains("<!DOCTYPE html>");
-
-                var indexRes = client.get("/index.html?shell=desktop");
-                assertThat(indexRes.code()).isEqualTo(200);
-                assertThat(indexRes.headers().get("Content-Type")).anyMatch(ct -> ct.startsWith("text/html"));
-
                 var httpClient = java.net.http.HttpClient.newHttpClient();
+
+                // Why: Dedicated test-resources fixture guarantees /public/* serving is verified in
+                // standalone backend CI (where Vite's gitignored public/index.html is absent) without
+                // shadowing the real index.html or leaking into ScoutingPro27.jar.
+                var fixtureRes = client.get("/test-static-fixture.html");
+                assertThat(fixtureRes.code()).isEqualTo(200);
+                assertThat(fixtureRes.headers().get("Content-Type")).anyMatch(ct -> ct.startsWith("text/html"));
+                assertThat(fixtureRes.body().string()).contains("SP27 Static Fixture");
+
+                var fixtureHeadReq = java.net.http.HttpRequest.newBuilder()
+                        .uri(java.net.URI.create(client.getOrigin() + "/test-static-fixture.html"))
+                        .method("HEAD", java.net.http.HttpRequest.BodyPublishers.noBody())
+                        .build();
+                var fixtureHeadRes = httpClient.send(fixtureHeadReq, java.net.http.HttpResponse.BodyHandlers.discarding());
+                assertThat(fixtureHeadRes.statusCode()).isEqualTo(200);
+                assertThat(fixtureHeadRes.headers().firstValue("Content-Type"))
+                        .isPresent()
+                        .get().asString().startsWith("text/html");
+
+                if (Main.class.getResource("/public/index.html") != null) {
+                    var rootRes = client.get("/");
+                    assertThat(rootRes.code()).isEqualTo(200);
+                    assertThat(rootRes.headers().get("Content-Type")).anyMatch(ct -> ct.startsWith("text/html"));
+                    assertThat(rootRes.body().string()).contains("<!DOCTYPE html>");
+
+                    var indexRes = client.get("/index.html?shell=desktop");
+                    assertThat(indexRes.code()).isEqualTo(200);
+                    assertThat(indexRes.headers().get("Content-Type")).anyMatch(ct -> ct.startsWith("text/html"));
+                }
+
                 var bearReq = java.net.http.HttpRequest.newBuilder()
                         .uri(java.net.URI.create(client.getOrigin() + "/assets/logo-bear.png"))
                         .GET()
