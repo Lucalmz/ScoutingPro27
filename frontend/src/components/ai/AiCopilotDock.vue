@@ -40,7 +40,10 @@ function cancelDockSurfaceAnim() {
     dockSurfaceAnim = null
   }
   const el = resolveDockEl()
-  if (el) el.style.removeProperty('will-change')
+  if (el) {
+    el.style.removeProperty('will-change')
+    el.style.removeProperty('transform-origin')
+  }
 }
 
 function cancelDockExpandAnim() {
@@ -49,7 +52,10 @@ function cancelDockExpandAnim() {
     dockExpandAnim = null
   }
   const el = resolveDockEl()
-  if (el) el.style.removeProperty('will-change')
+  if (el) {
+    el.style.removeProperty('will-change')
+    el.style.removeProperty('transform-origin')
+  }
 }
 
 function playDockDrawerSurfaceTension() {
@@ -77,6 +83,7 @@ function playDockDrawerSurfaceTension() {
       if (dockSurfaceAnim === anim) {
         dockSurfaceAnim = null
         el.style.removeProperty('will-change')
+        el.style.removeProperty('transform-origin')
       }
     })
 }
@@ -201,6 +208,7 @@ watch(
         if (token === dockExpandToken && dockExpandAnim === anim) {
           dockExpandAnim = null
           elAfter.style.removeProperty('will-change')
+          elAfter.style.removeProperty('transform-origin')
         }
       })
   },
@@ -264,11 +272,12 @@ onUnmounted(() => {
         'is-dragging': isDragging
       }"
       :style="dockStyle"
-      :initial="aiStore.isDockExpanded ? { opacity: 0, x: 48, scale: 0.95 } : DRAWER_RIGHT.initial"
-      :animate="aiStore.isDockExpanded ? { opacity: 1, x: 0, scale: 1 } : DRAWER_RIGHT.animate"
+      :initial="aiStore.isDockExpanded ? { opacity: 0, x: 48, scale: 0.95 } : { opacity: 0.96 }"
+      :animate="aiStore.isDockExpanded ? { opacity: 1, x: 0, scale: 1 } : { opacity: 1 }"
       :exit="aiStore.isDockExpanded ? { opacity: 0, x: 48, scale: 0.95, transition: { duration: 0.26, ease: EASE_LIQUID } } : DRAWER_RIGHT.exit"
-      :transition="aiStore.isDockExpanded ? SPRING_GENTLE : DRAWER_RIGHT.transition"
+      :transition="aiStore.isDockExpanded ? SPRING_GENTLE : { duration: 0.24, ease: EASE_LIQUID }"
     >
+      <!-- Why: Non-expanded dock enter defers transform motion to WAAPI playDockDrawerSurfaceTension() to avoid dual-transform contention with motion-v. -->
       <div
         v-if="isWideDesktop && !aiStore.isDockExpanded"
         class="dock-splitter"

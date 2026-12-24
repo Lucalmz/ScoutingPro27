@@ -269,11 +269,12 @@ function attachObservers(): void {
     mutationObserver = new MutationObserver(() => {
       scheduleLayoutRefresh(false);
     });
+    // Why: Exclude inline `style` from MutationObserver so 60fps WAAPI/motion-v frames don't trigger per-frame layout reads.
     mutationObserver.observe(appRoot, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'style'],
+      attributeFilter: ['class'],
     });
   }
   window.addEventListener('resize', onViewportChange);

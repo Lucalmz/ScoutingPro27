@@ -9,7 +9,7 @@ const aiStore = useAiStore();
 const isZh = computed(() => (locale.value || 'zh').toLowerCase().startsWith('zh'));
 
 function onKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
+  if (aiStore.settingsModalOpen && e.key === 'Escape') {
     aiStore.closeSettingsModal();
   }
 }
@@ -20,7 +20,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
 <template>
   <Teleport to="body">
-    <div class="demo-modal-overlay" @click.self="aiStore.closeSettingsModal()">
+    <!-- Why: EventView latch-mounts this modal after the first click and expects the modal itself to toggle visibility. -->
+    <div
+      v-if="aiStore.settingsModalOpen"
+      class="demo-modal-overlay"
+      @click.self="aiStore.closeSettingsModal()"
+    >
       <div class="demo-modal-card" role="dialog" aria-modal="true">
         <div class="demo-modal-header">
           <div class="demo-modal-title-row">

@@ -30,6 +30,7 @@
   container-name: ai-dock;
   z-index: 40;
   overflow: hidden;
+  contain: layout style;
   transform-origin: right center;
   box-shadow: none;
   transition:
