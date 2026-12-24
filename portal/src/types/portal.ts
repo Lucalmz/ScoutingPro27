@@ -14,6 +14,7 @@ export type DemoTabId =
   | 'rankings'
   | 'playoff'
   | 'history'
+  | 'ai'
   | 'scouts';
 
 export interface LocalizedText {

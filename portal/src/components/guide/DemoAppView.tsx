@@ -21,6 +21,7 @@ const VALID_TABS = new Set<DemoTabId>([
   'rankings',
   'playoff',
   'history',
+  'ai',
   'scouts',
 ]);
 

@@ -22,6 +22,7 @@ const VALID_DEMO_TABS = new Set([
   'rankings',
   'playoff',
   'history',
+  'ai',
   'scouts',
 ]);
 

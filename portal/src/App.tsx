@@ -21,7 +21,7 @@ import {
   type PortalView,
 } from '@/types/portal';
 
-const VALID_DEMO_TABS = new Set<DemoTabId>(DEMO_TAB_SPECS.map((t) => t.id));
+const VALID_DEMO_TABS = new Set<DemoTabId>([...DEMO_TAB_SPECS.map((t) => t.id), 'ai']);
 const VALID_SECTION_IDS = new Set<PortalSectionId>([
   'hero',
   'architecture',

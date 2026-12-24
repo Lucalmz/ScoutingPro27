@@ -119,6 +119,9 @@ function focusModalSurface() {
 async function handleOpenTransition() {
   const seq = ++modalOpSeq
   if (!hasVisibleDetachTrigger(props.triggerEl)) {
+    // Why: Keyboard or programmatic reopens carry no fresh pointerdown origin; without resetDetach(),
+    // an in-flight closeDetach() keeps running and clears renderedOpen ~160ms later while props.open is true.
+    resetDetach()
     if (props.preload && !isReducedMotionPreferred()) {
       try {
         await Promise.race([props.preload(), new Promise<void>((r) => setTimeout(r, 400))])
@@ -145,6 +148,7 @@ async function handleOpenTransition() {
     getTargetEl: () => resolveEl(cardRef.value),
     getBackdropEl: () => resolveEl(overlayRef.value),
     update: () => {
+      if (seq !== modalOpSeq) return
       renderedOpen.value = true
     },
     onFinish: () => {
@@ -196,6 +200,7 @@ async function handleCloseTransition() {
     getTargetEl: () => resolveEl(cardRef.value),
     getBackdropEl: () => resolveEl(overlayRef.value),
     update: () => {
+      if (seq !== modalOpSeq) return
       renderedOpen.value = false
     },
     onFinish: () => {
@@ -213,13 +218,20 @@ async function handleCloseTransition() {
 watch(
   () => props.open,
   (isOpen, wasOpen) => {
+    if (wasOpen === undefined) {
+      if (isOpen) {
+        void handleOpenTransition()
+      }
+      return
+    }
     if (isOpen === wasOpen) return
     if (isOpen) {
       void handleOpenTransition()
     } else {
       void handleCloseTransition()
     }
-  }
+  },
+  { immediate: true }
 )
 
 function onBackdropClick() {
