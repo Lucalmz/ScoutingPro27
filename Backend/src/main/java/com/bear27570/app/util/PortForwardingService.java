@@ -1159,15 +1159,39 @@ public final class PortForwardingService implements AutoCloseable {
     }
 
     private static String runReadOnlyCommand(String... command) {
+        return runReadOnlyCommandWithTimeout(3000L, command);
+    }
+
+    static String runReadOnlyCommandWithTimeout(long timeoutMs, String... command) {
+        Process proc = null;
         try {
-            Process proc = new ProcessBuilder(command).redirectErrorStream(true).start();
-            byte[] bytes;
-            try (InputStream is = proc.getInputStream()) {
-                bytes = is.readAllBytes();
+            proc = new ProcessBuilder(command).redirectErrorStream(true).start();
+            final Process started = proc;
+            java.util.concurrent.atomic.AtomicReference<byte[]> outRef =
+                    new java.util.concurrent.atomic.AtomicReference<>(new byte[0]);
+            // Why: Read stdout concurrently so a hung command that never closes stdout cannot bypass waitFor(timeout).
+            Thread reader = new Thread(() -> {
+                try (InputStream is = started.getInputStream()) {
+                    outRef.set(is.readAllBytes());
+                } catch (Exception ignored) {}
+            }, "route-cmd-reader");
+            reader.setDaemon(true);
+            reader.start();
+
+            boolean finished = proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+            if (!finished) {
+                proc.destroyForcibly();
+                reader.join(200L);
+                logger.debug("[PortForwarding] Command {} timed out after {}ms and was terminated.",
+                        Arrays.toString(command), timeoutMs);
+                return "";
             }
-            proc.waitFor(3, TimeUnit.SECONDS);
-            return decodeWindowsConsoleOutput(bytes);
+            reader.join(500L);
+            return decodeWindowsConsoleOutput(outRef.get());
         } catch (Exception e) {
+            if (proc != null) {
+                proc.destroyForcibly();
+            }
             logger.debug("[PortForwarding] Command {} failed: {}", Arrays.toString(command), e.getMessage());
             return "";
         }

@@ -392,5 +392,103 @@ class NetworkUtilTest {
         )).isTrue();
         assertThat(adminApplyCount.get()).isEqualTo(1);
     }
+
+    @Test
+    void testIsInboundAllowRuleActiveInNetshOutputValidatesStateActionAndProgram() {
+        String javaExe = "C:\\Program Files\\CustomFolder\\ScoutingPro27\\runtime\\bin\\java.exe";
+
+        String validEn = "Rule Name:                            ScoutingPro27 Inbound (8080)\r\n"
+                + "Enabled:                              Yes\r\n"
+                + "Direction:                            In\r\n"
+                + "Action:                               Allow\r\n"
+                + "Program:                              C:\\Program Files\\CustomFolder\\ScoutingPro27\\runtime\\bin\\ja\r\n"
+                + "va.exe\r\n\r\n";
+        assertThat(NetworkUtil.isInboundAllowRuleActiveInNetshOutput(
+                validEn.getBytes(java.nio.charset.StandardCharsets.UTF_8), javaExe)).isTrue();
+
+        String validZh = "规则名称:                             ScoutingPro27 Inbound (8080)\r\n"
+                + "已启用:                               是\r\n"
+                + "方向:                                 入\r\n"
+                + "操作:                                 允许\r\n"
+                + "程序:                                 " + javaExe + "\r\n\r\n";
+        assertThat(NetworkUtil.isInboundAllowRuleActiveInNetshOutput(
+                validZh.getBytes(java.nio.charset.StandardCharsets.UTF_8), javaExe)).isTrue();
+
+        String validAny = "Rule Name:                            ScoutingPro27 Inbound (8080)\r\n"
+                + "Enabled:                              Yes\r\n"
+                + "Direction:                            In\r\n"
+                + "Action:                               Allow\r\n"
+                + "Program:                              Any\r\n\r\n";
+        assertThat(NetworkUtil.isInboundAllowRuleActiveInNetshOutput(
+                validAny.getBytes(java.nio.charset.StandardCharsets.UTF_8), javaExe)).isTrue();
+
+        String disabled = validEn.replace("Yes", "No");
+        assertThat(NetworkUtil.isInboundAllowRuleActiveInNetshOutput(
+                disabled.getBytes(java.nio.charset.StandardCharsets.UTF_8), javaExe)).isFalse();
+
+        String blocked = validEn.replace("Allow", "Block");
+        assertThat(NetworkUtil.isInboundAllowRuleActiveInNetshOutput(
+                blocked.getBytes(java.nio.charset.StandardCharsets.UTF_8), javaExe)).isFalse();
+
+        String staleProgram = "Rule Name:                            ScoutingPro27 Inbound (8080)\r\n"
+                + "Enabled:                              Yes\r\n"
+                + "Direction:                            In\r\n"
+                + "Action:                               Allow\r\n"
+                + "Program:                              C:\\OldInstall\\runtime\\bin\\java.exe\r\n\r\n";
+        assertThat(NetworkUtil.isInboundAllowRuleActiveInNetshOutput(
+                staleProgram.getBytes(java.nio.charset.StandardCharsets.UTF_8), javaExe)).isFalse();
+    }
+
+    @Test
+    void testOpenWindowsFirewallPromptUsesDirectNetshWhenAdmin() {
+        AtomicInteger directCalls = new AtomicInteger(0);
+        AtomicInteger elevatedCalls = new AtomicInteger(0);
+
+        boolean adminResult = NetworkUtil.openWindowsFirewallPrompt(
+                8080,
+                () -> true,
+                () -> {
+                    directCalls.incrementAndGet();
+                    return true;
+                },
+                () -> {
+                    elevatedCalls.incrementAndGet();
+                    return true;
+                }
+        );
+        assertThat(adminResult).isTrue();
+        assertThat(directCalls.get()).isEqualTo(1);
+        assertThat(elevatedCalls.get()).isZero();
+
+        boolean nonAdminResult = NetworkUtil.openWindowsFirewallPrompt(
+                8080,
+                () -> false,
+                () -> {
+                    directCalls.incrementAndGet();
+                    return true;
+                },
+                () -> {
+                    elevatedCalls.incrementAndGet();
+                    return true;
+                }
+        );
+        assertThat(nonAdminResult).isTrue();
+        assertThat(directCalls.get()).isEqualTo(1);
+        assertThat(elevatedCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void testEscapePowerShellDoubleQuotedInFirewallScript() {
+        assertThat(NetworkUtil.escapePowerShellDoubleQuoted("C:\\$Data\\`App\"1\\java.exe"))
+                .isEqualTo("C:\\`$Data\\``App`\"1\\java.exe");
+        String script = NetworkUtil.buildWindowsNetworkAndFirewallSetupScript(
+                8080,
+                "C:\\$Data\\`App\\java.exe",
+                "C:\\$Data\\jcef_helper.exe"
+        );
+        assertThat(script)
+                .contains("program=\"C:\\`$Data\\``App\\java.exe\"")
+                .contains("program=\"C:\\`$Data\\jcef_helper.exe\"");
+    }
 }
 

@@ -962,6 +962,49 @@ describe('PlayoffSimulatorView & Playoff Workbench Components', () => {
       const importBloom = animateCalls.find((c) => c.el === importInner.element)
       expect(importBloom).toBeDefined()
       expect(importBloom!.options.duration).toBe(700)
+
+      // Cancel event on Import dialog must be prevented and close the dialog cleanly
+      const importCancelEvt = new Event('cancel', { cancelable: true })
+      importDialog.element.dispatchEvent(importCancelEvt)
+      await flushPromises()
+      expect(importCancelEvt.defaultPrevented).toBe(true)
+      expect(importDialog.element.hasAttribute('open')).toBe(false)
+
+      // Reopen Inspector dialog to verify cancel interception & paired pointerdown/pointerup backdrop guard
+      await wrapper.find('[data-testid="inspect-match-M1"]').trigger('click')
+      await flushPromises()
+      expect(inspectorDialog.element.hasAttribute('open')).toBe(true)
+
+      const EvtCtor2 = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent
+      // Dragging from inside the dialog and releasing outside (mock dialog rect is 0..120 x 0..40) must NOT close it
+      inspectorInner.element.dispatchEvent(
+        new EvtCtor2('pointerdown', { bubbles: true, cancelable: true, clientX: 60, clientY: 20 })
+      )
+      inspectorDialog.element.dispatchEvent(
+        new EvtCtor2('pointerup', { bubbles: true, cancelable: true, clientX: 900, clientY: 900 })
+      )
+      await flushPromises()
+      expect(inspectorDialog.element.hasAttribute('open')).toBe(true)
+
+      // Both pointerdown and pointerup outside the dialog rect DO close it
+      inspectorDialog.element.dispatchEvent(
+        new EvtCtor2('pointerdown', { bubbles: true, cancelable: true, clientX: 900, clientY: 900 })
+      )
+      inspectorDialog.element.dispatchEvent(
+        new EvtCtor2('pointerup', { bubbles: true, cancelable: true, clientX: 900, clientY: 900 })
+      )
+      await flushPromises()
+      expect(inspectorDialog.element.hasAttribute('open')).toBe(false)
+
+      // Cancel event on Inspector dialog must be prevented and close it
+      await wrapper.find('[data-testid="inspect-match-M1"]').trigger('click')
+      await flushPromises()
+      expect(inspectorDialog.element.hasAttribute('open')).toBe(true)
+      const inspectorCancelEvt = new Event('cancel', { cancelable: true })
+      inspectorDialog.element.dispatchEvent(inspectorCancelEvt)
+      await flushPromises()
+      expect(inspectorCancelEvt.defaultPrevented).toBe(true)
+      expect(inspectorDialog.element.hasAttribute('open')).toBe(false)
     } finally {
       resetLiquidOriginTracker()
       if (origAnimateDesc) {

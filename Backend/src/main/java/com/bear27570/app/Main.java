@@ -306,6 +306,38 @@ public class Main {
         } catch (Exception ignored) {}
     }
 
+    static boolean hasRequiredJcefRuntimeFiles(File targetDir, boolean isWindows, boolean isMac) {
+        if (targetDir == null || !targetDir.isDirectory()) {
+            return false;
+        }
+        if (isWindows) {
+            String[] requiredFiles = {
+                "jcef.dll",
+                "libcef.dll",
+                "jcef_helper.exe",
+                "icudtl.dat",
+                "chrome_elf.dll",
+                "v8_context_snapshot.bin"
+            };
+            for (String name : requiredFiles) {
+                File f = new File(targetDir, name);
+                if (!f.isFile()) {
+                    return false;
+                }
+            }
+            File localesDir = new File(targetDir, "locales");
+            String[] localeEntries = localesDir.isDirectory() ? localesDir.list() : null;
+            return localeEntries != null && localeEntries.length > 0;
+        }
+        if (isMac) {
+            return new File(targetDir, "jcef Helper.app").exists()
+                    || new File(targetDir, "libjcef.dylib").exists();
+        }
+        return new File(targetDir, "libjcef.so").isFile()
+                && new File(targetDir, "libcef.so").isFile()
+                && new File(targetDir, "icudtl.dat").isFile();
+    }
+
     /** 运行时优先使用内嵌的离线原生库，没有就退回 jcefmaven 默认联网下载 */
     private static File ensureJcefBundle() throws IOException {
         return ensureJcefBundle(new File(System.getProperty("user.home"), ".scoutingpro27/jcef-bundle"));
@@ -316,14 +348,16 @@ public class Main {
         boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
         boolean isMac = System.getProperty("os.name", "").toLowerCase().contains("mac");
 
-        // 检查是否已经存在完整可用的 JCEF 原生库（已解压或已被 jcefmaven 成功下载）
-        boolean hasBinaries = markerV3.exists() ||
-                (isWindows && new File(targetDir, "jcef.dll").exists() && new File(targetDir, "libcef.dll").exists()) ||
-                (isMac && (new File(targetDir, "jcef Helper.app").exists() || new File(targetDir, "libjcef.dylib").exists())) ||
-                (!isWindows && !isMac && new File(targetDir, "libjcef.so").exists());
-
+        // Why: CefInstallationChecker only verifies install.lock and build_meta.json, which sit near the front
+        // of jcef-bundle.zip before locales/ and v8_context_snapshot.bin. Require full runtime file presence
+        // (and .extracted_v3_ok when an embedded bundle exists) so an interrupted extraction is cleanly repaired.
+        boolean runtimeComplete = hasRequiredJcefRuntimeFiles(targetDir, isWindows, isMac);
         boolean embeddedPresent = isEmbeddedJcefBundlePresent();
-        if (hasBinaries && (!embeddedPresent || isInstalledJcefBundleCompatible(targetDir))) {
+        boolean canReuse = embeddedPresent
+                ? (markerV3.exists() && runtimeComplete && isInstalledJcefBundleCompatible(targetDir))
+                : runtimeComplete;
+
+        if (canReuse) {
             if (!markerV3.exists()) {
                 try {
                     markerV3.createNewFile();
@@ -343,6 +377,9 @@ public class Main {
         // 1. 优先尝试 tar.gz 资源（macOS/Linux 打包产物，完美保留符号链接与 POSIX 执行权限）
         try (InputStream tarIn = Main.class.getResourceAsStream(JCEF_BUNDLE_TAR_RESOURCE)) {
             if (tarIn != null) {
+                if (markerV3.exists()) {
+                    markerV3.delete();
+                }
                 if (targetDir.exists()) {
                     deleteDir(targetDir);
                 }
@@ -380,6 +417,9 @@ public class Main {
                 // 开发环境未打包离线资源，保留目标目录供 jcefmaven 缓存或下载
                 targetDir.mkdirs();
                 return targetDir;
+            }
+            if (markerV3.exists()) {
+                markerV3.delete();
             }
             if (targetDir.exists()) {
                 deleteDir(targetDir);
@@ -428,6 +468,51 @@ public class Main {
     static String buildLocalAppUrl(int port, boolean hasCustomTitleBar) {
         String base = "http://localhost:" + port + "/index.html";
         return hasCustomTitleBar ? base + "?shell=desktop" : base;
+    }
+
+    static org.cef.handler.CefDownloadHandler createDownloadHandler(
+            java.util.function.Function<String, File> saveFileChooser,
+            java.util.function.Consumer<Runnable> uiExecutor
+    ) {
+        java.util.Set<Integer> cancelledDownloadIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        return new org.cef.handler.CefDownloadHandlerAdapter() {
+            @Override
+            public boolean onBeforeDownload(CefBrowser browser, org.cef.callback.CefDownloadItem downloadItem,
+                                            String suggestedName, org.cef.callback.CefBeforeDownloadCallback callback) {
+                uiExecutor.accept(() -> {
+                    File chosen = saveFileChooser.apply(suggestedName);
+                    if (chosen != null) {
+                        callback.Continue(chosen.getAbsolutePath(), false);
+                    } else {
+                        // Why: In JCEF/CEF, CefBeforeDownloadCallback.Continue("", false) releases the native
+                        // callback immediately (avoiding leak until GC finalize) but allows the download to proceed
+                        // to a default path unless explicitly cancelled via CefDownloadItemCallback in onDownloadUpdated.
+                        if (downloadItem != null) {
+                            cancelledDownloadIds.add(downloadItem.getId());
+                        }
+                        callback.Continue("", false);
+                    }
+                });
+                return true;
+            }
+
+            @Override
+            public void onDownloadUpdated(CefBrowser browser, org.cef.callback.CefDownloadItem downloadItem,
+                                          org.cef.callback.CefDownloadItemCallback itemCallback) {
+                if (downloadItem == null) {
+                    return;
+                }
+                int id = downloadItem.getId();
+                if (cancelledDownloadIds.contains(id)) {
+                    if (itemCallback != null) {
+                        itemCallback.cancel();
+                    }
+                    if (downloadItem.isCanceled() || downloadItem.isComplete()) {
+                        cancelledDownloadIds.remove(id);
+                    }
+                }
+            }
+        };
     }
 
     private static void initAndRun(String[] args, SplashScreen splash) {
@@ -614,23 +699,15 @@ public class Main {
             });
             
             // Handle file downloads (e.g. CSV exports)
-            cefClient.addDownloadHandler(new org.cef.handler.CefDownloadHandlerAdapter() {
-                @Override
-                public boolean onBeforeDownload(CefBrowser browser, org.cef.callback.CefDownloadItem downloadItem,
-                                                String suggestedName, org.cef.callback.CefBeforeDownloadCallback callback) {
-                    SwingUtilities.invokeLater(() -> {
+            cefClient.addDownloadHandler(createDownloadHandler(
+                    suggestedName -> {
                         JFileChooser fileChooser = new JFileChooser();
                         fileChooser.setSelectedFile(new File(suggestedName));
                         int result = fileChooser.showSaveDialog(null);
-                        if (result == JFileChooser.APPROVE_OPTION) {
-                            callback.Continue(fileChooser.getSelectedFile().getAbsolutePath(), false);
-                        } else {
-                            callback.Continue("", false);
-                        }
-                    });
-                    return true;
-                }
-            });
+                        return result == JFileChooser.APPROVE_OPTION ? fileChooser.getSelectedFile() : null;
+                    },
+                    SwingUtilities::invokeLater
+            ));
 
             if (splash != null) splash.updateProgress(88, "Loading interface...");
             final boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");

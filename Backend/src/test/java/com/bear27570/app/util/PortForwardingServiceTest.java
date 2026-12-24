@@ -826,4 +826,18 @@ class PortForwardingServiceTest {
                 50000, 50001, 50002, 50003, 50004, 50005, 50006, 50007, 50008, 50009);
         assertThat(service.getActiveMappings()).isEmpty();
     }
+
+    @Test
+    void runReadOnlyCommandWithTimeoutTerminatesHungSubprocess() {
+        boolean isWindows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
+        String[] slowCmd = isWindows
+                ? new String[]{"ping", "-n", "6", "127.0.0.1"}
+                : new String[]{"sleep", "5"};
+        long t0 = System.nanoTime();
+        String output = PortForwardingService.runReadOnlyCommandWithTimeout(250L, slowCmd);
+        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+
+        assertThat(output).isEmpty();
+        assertThat(elapsedMs).isLessThan(2000L);
+    }
 }

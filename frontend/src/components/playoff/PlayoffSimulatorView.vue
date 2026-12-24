@@ -373,16 +373,35 @@ function handleConfirmImport(): void {
   }
 }
 
-function handleImportBackdropMouseDown(e: MouseEvent): void {
+let importPointerStartedOutside = false
+
+function handleImportDialogCancel(e: Event): void {
+  // Why: Intercept native cancel so Escape / closedby="any" routes through closeImportModal() cleanly.
+  e.preventDefault()
+  closeImportModal()
+}
+
+function isPointOutsideImportDialog(e: PointerEvent): boolean {
   const el = importDialogRef.value
-  if (!el) return
+  if (!el) return false
   const r = el.getBoundingClientRect()
-  if (r.width === 0 && r.height === 0) return
-  const isOutside =
-    e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
-  if (isOutside) {
+  if (r.width === 0 && r.height === 0) return false
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+}
+
+function handleImportBackdropPointerDown(e: PointerEvent): void {
+  importPointerStartedOutside = e.target === importDialogRef.value && isPointOutsideImportDialog(e)
+}
+
+function handleImportBackdropPointerUp(e: PointerEvent): void {
+  if (
+    importPointerStartedOutside &&
+    e.target === importDialogRef.value &&
+    isPointOutsideImportDialog(e)
+  ) {
     closeImportModal()
   }
+  importPointerStartedOutside = false
 }
 
 function handleRestoreOfficialAll(): void {
@@ -851,8 +870,10 @@ function handleOpenWhiteboard(match: WhiteboardInitialMatch): void {
       closedby="any"
       aria-labelledby="po-import-title"
       data-testid="playoff-import-modal"
+      @cancel="handleImportDialogCancel"
       @close="closeImportModal"
-      @mousedown="handleImportBackdropMouseDown"
+      @pointerdown="handleImportBackdropPointerDown"
+      @pointerup="handleImportBackdropPointerUp"
       @transitionend="handleImportDialogTransitionEnd"
     >
       <div

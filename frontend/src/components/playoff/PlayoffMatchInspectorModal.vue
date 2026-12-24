@@ -32,6 +32,7 @@ const closingProjection = ref<MatchProjection | null>(null)
 const isDialogOpened = ref<boolean>(false)
 const inspectorOpenSeq = ref<number>(0)
 let closeClearTimer: ReturnType<typeof setTimeout> | null = null
+let pointerStartedOutside = false
 const { isDetachActive, openedWithVt, rememberedTrigger, open: openDetach, close: closeDetach, reset: resetDetach } =
   useLiquidDetach({ vtName: 'liquid-modal-shell' })
 let inspectorWatchSeq = 0
@@ -139,6 +140,12 @@ onBeforeUnmount(() => {
   }
 })
 
+function handleDialogCancel(e: Event): void {
+  // Why: Prevent Chromium `closedby="any"` from natively closing <dialog> before closeDetach() animates out.
+  e.preventDefault()
+  emit('close')
+}
+
 function handleDialogClose(): void {
   if (dialogRef.value) {
     dialogRef.value.returnValue = ''
@@ -148,16 +155,24 @@ function handleDialogClose(): void {
   }
 }
 
-function handleBackdropPointerDown(e: MouseEvent): void {
+function isPointOutsideDialog(e: PointerEvent): boolean {
   const el = dialogRef.value
-  if (!el) return
+  if (!el) return false
   const r = el.getBoundingClientRect()
-  if (r.width === 0 && r.height === 0) return
-  const isOutside =
-    e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
-  if (isOutside) {
+  if (r.width === 0 && r.height === 0) return false
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+}
+
+function handleBackdropPointerDown(e: PointerEvent): void {
+  // Why: Pair pointerdown+pointerup so drags starting inside the modal and releasing on the backdrop never dismiss it.
+  pointerStartedOutside = e.target === dialogRef.value && isPointOutsideDialog(e)
+}
+
+function handleBackdropPointerUp(e: PointerEvent): void {
+  if (pointerStartedOutside && e.target === dialogRef.value && isPointOutsideDialog(e)) {
     emit('close')
   }
+  pointerStartedOutside = false
 }
 
 const redAlliance = computed<PlayoffAlliance | null>(() => {
@@ -217,8 +232,10 @@ function handleWhiteboard(): void {
     closedby="any"
     aria-labelledby="po-inspector-title"
     data-testid="playoff-match-inspector-modal"
+    @cancel="handleDialogCancel"
     @close="handleDialogClose"
-    @mousedown="handleBackdropPointerDown"
+    @pointerdown="handleBackdropPointerDown"
+    @pointerup="handleBackdropPointerUp"
     @transitionend="handleDialogTransitionEnd"
   >
     <div

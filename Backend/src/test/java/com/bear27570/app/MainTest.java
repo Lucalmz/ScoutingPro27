@@ -49,12 +49,19 @@ class MainTest {
     void ensureJcefBundlePreservesExistingBinariesAndWritesMarker(@TempDir Path tempDir) throws Exception {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (os.contains("win")) {
-            Files.writeString(tempDir.resolve("jcef.dll"), "stub");
-            Files.writeString(tempDir.resolve("libcef.dll"), "stub");
+            for (String f : List.of(
+                    "jcef.dll", "libcef.dll", "jcef_helper.exe",
+                    "icudtl.dat", "chrome_elf.dll", "v8_context_snapshot.bin")) {
+                Files.writeString(tempDir.resolve(f), "stub");
+            }
+            Files.createDirectories(tempDir.resolve("locales"));
+            Files.writeString(tempDir.resolve("locales").resolve("en-US.pak"), "stub");
         } else if (os.contains("mac")) {
             Files.writeString(tempDir.resolve("libjcef.dylib"), "stub");
         } else {
             Files.writeString(tempDir.resolve("libjcef.so"), "stub");
+            Files.writeString(tempDir.resolve("libcef.so"), "stub");
+            Files.writeString(tempDir.resolve("icudtl.dat"), "stub");
         }
         Path sentinel = tempDir.resolve("existing-user-cache.txt");
         Files.writeString(sentinel, "keep-me");
@@ -67,6 +74,83 @@ class MainTest {
         assertThat(Files.exists(sentinel)).isTrue();
         assertThat(Files.readString(sentinel)).isEqualTo("keep-me");
         assertThat(Files.exists(marker)).isTrue();
+    }
+
+    @Test
+    void ensureJcefBundleRejectsPartialWindowsExtraction(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("jcef.dll"), "stub");
+        Files.writeString(tempDir.resolve("libcef.dll"), "stub");
+        assertThat(Main.hasRequiredJcefRuntimeFiles(tempDir.toFile(), true, false)).isFalse();
+
+        Files.writeString(tempDir.resolve("jcef_helper.exe"), "stub");
+        Files.writeString(tempDir.resolve("icudtl.dat"), "stub");
+        Files.writeString(tempDir.resolve("chrome_elf.dll"), "stub");
+        Files.writeString(tempDir.resolve("v8_context_snapshot.bin"), "stub");
+        assertThat(Main.hasRequiredJcefRuntimeFiles(tempDir.toFile(), true, false)).isFalse();
+
+        Files.createDirectories(tempDir.resolve("locales"));
+        assertThat(Main.hasRequiredJcefRuntimeFiles(tempDir.toFile(), true, false)).isFalse();
+
+        Files.writeString(tempDir.resolve("locales").resolve("en-US.pak"), "stub");
+        assertThat(Main.hasRequiredJcefRuntimeFiles(tempDir.toFile(), true, false)).isTrue();
+    }
+
+    @Test
+    void createDownloadHandlerCancelsDownloadOnDialogDismiss() {
+        AtomicReference<String> continuedPath = new AtomicReference<>();
+        AtomicBoolean itemCancelled = new AtomicBoolean(false);
+        AtomicBoolean isCanceledFlag = new AtomicBoolean(false);
+        AtomicReference<File> nextChosen = new AtomicReference<>(null);
+
+        var handler = Main.createDownloadHandler(name -> nextChosen.get(), Runnable::run);
+
+        var item = (org.cef.callback.CefDownloadItem) java.lang.reflect.Proxy.newProxyInstance(
+                MainTest.class.getClassLoader(),
+                new Class<?>[]{ org.cef.callback.CefDownloadItem.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getId" -> 42;
+                    case "isCanceled" -> isCanceledFlag.get();
+                    case "isComplete" -> false;
+                    default -> null;
+                }
+        );
+        var beforeCb = (org.cef.callback.CefBeforeDownloadCallback) java.lang.reflect.Proxy.newProxyInstance(
+                MainTest.class.getClassLoader(),
+                new Class<?>[]{ org.cef.callback.CefBeforeDownloadCallback.class },
+                (proxy, method, args) -> {
+                    if ("Continue".equals(method.getName())) {
+                        continuedPath.set((String) args[0]);
+                    }
+                    return null;
+                }
+        );
+        var itemCb = (org.cef.callback.CefDownloadItemCallback) java.lang.reflect.Proxy.newProxyInstance(
+                MainTest.class.getClassLoader(),
+                new Class<?>[]{ org.cef.callback.CefDownloadItemCallback.class },
+                (proxy, method, args) -> {
+                    if ("cancel".equals(method.getName())) {
+                        itemCancelled.set(true);
+                        isCanceledFlag.set(true);
+                    }
+                    return null;
+                }
+        );
+
+        // 1. User cancels save dialog -> releases native callback with "" AND cancels item in onDownloadUpdated
+        handler.onBeforeDownload(null, item, "export.csv", beforeCb);
+        assertThat(continuedPath.get()).isEqualTo("");
+        handler.onDownloadUpdated(null, item, itemCb);
+        assertThat(itemCancelled.get()).isTrue();
+
+        // 2. Subsequent approved download proceeds to chosen path without cancellation
+        itemCancelled.set(false);
+        isCanceledFlag.set(false);
+        File chosen = new File("C:\\tmp\\report.csv");
+        nextChosen.set(chosen);
+        handler.onBeforeDownload(null, item, "report.csv", beforeCb);
+        assertThat(continuedPath.get()).isEqualTo(chosen.getAbsolutePath());
+        handler.onDownloadUpdated(null, item, itemCb);
+        assertThat(itemCancelled.get()).isFalse();
     }
 
     @Test
