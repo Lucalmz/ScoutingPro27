@@ -78,14 +78,20 @@ function handleStaticHostFallback<T>(method: string, path: string, body?: unknow
   if (path.startsWith('/users/merge') || path.startsWith('/user/merge')) {
     return Promise.reject(new Error('Static cloud host does not support direct HTTP account merge; must merge via WebRTC host'))
   }
-  // 5. Events list
+  // 5. Events list & check
   if ((path === '/events' || path.startsWith('/events?')) && method === 'GET') {
     return Promise.resolve([] as unknown as T)
   }
-  // 6. Join event
+  if (path.startsWith('/events/check') && method === 'GET') {
+    return Promise.resolve({ exists: false } as unknown as T)
+  }
+  // 6. Join event — static cloud hosts have no local H2 database; return 404 unless caller explicitly opts into offline stub.
   if (path.startsWith('/events/join')) {
-    const b = (body || {}) as { inviteCode: string }
+    const b = (body || {}) as { inviteCode: string; allowOfflineStub?: boolean }
     const code = (b.inviteCode || '').trim().toUpperCase()
+    if (!b.allowOfflineStub) {
+      return Promise.reject(new ApiError(404, '/events/join', 'POST', 'Event not found'))
+    }
     const pwaEvt: ScoutingEvent = {
       id: 'evt-' + code,
       name: `Event ${code}`,
@@ -343,8 +349,18 @@ export function createEvent(body: { name: string }): Promise<CreateEventResponse
   return request<CreateEventResponse>('POST', '/events', body)
 }
 
-export function joinEvent(inviteCode: string): Promise<ScoutingEvent> {
-  return request<ScoutingEvent>('POST', '/events/join', { inviteCode })
+export function checkEventExists(inviteCode: string): Promise<{ exists: boolean }> {
+  return request<{ exists: boolean }>('GET', `/events/check?inviteCode=${encodeURIComponent(inviteCode)}`)
+}
+
+export function joinEvent(
+  inviteCode: string,
+  options?: { allowOfflineStub?: boolean }
+): Promise<ScoutingEvent> {
+  return request<ScoutingEvent>('POST', '/events/join', {
+    inviteCode,
+    ...(options?.allowOfflineStub ? { allowOfflineStub: true } : {})
+  })
 }
 
 export function deleteEvent(eventId: string): Promise<void> {

@@ -396,10 +396,16 @@ describe('useEventWebRtcBridge deep lifecycle, CRDT callbacks & sync pipelines',
     capturedCb.onCustomFieldsFullSyncReceived([], 'evt-bridge-1')
     expect(applyCfSpy).toHaveBeenCalledWith('evt-bridge-1', [])
 
-    // SAS verification suppressed in standby mode, queued in normal mode
+    // SAS verification suppresses scout prompts in standby mode, but still surfaces active Host ('host')
+    // verification so a Standby node cannot deadlock in PENDING_VERIFICATION on device user switch.
     capturedCb.onHostStandby({ hostSessionId: 'h2' })
     expect(connStore.isStandbyHost).toBe(true)
     capturedCb.onSasVerificationRequired({ peerId: 'p1', username: 'U', ecdhPublicKey: 'pk' }, '123456')
+    expect(connStore.pendingSas).toBeNull()
+    capturedCb.onSasVerificationRequired({ peerId: 'host', username: 'ActiveHost', ecdhPublicKey: 'pk-host' }, '999999')
+    expect(connStore.pendingSas?.peerId).toBe('host')
+    expect(connStore.pendingSas?.fingerprint).toBe('999999')
+    capturedCb.onSasVerified('host')
     expect(connStore.pendingSas).toBeNull()
 
     capturedCb.onHostPromoted()

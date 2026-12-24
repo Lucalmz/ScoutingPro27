@@ -162,7 +162,8 @@ describe('WebRTC Decoupled Submodules Unit Suite', () => {
       const closeMock = vi.fn()
       let createdPeer: any = null
 
-      global.RTCPeerConnection = vi.fn().mockImplementation(() => {
+      // Why: Vitest 5 enforces JS constructability for mocks invoked with `new`.
+      global.RTCPeerConnection = vi.fn().mockImplementation(function () {
         createdPeer = {
           connectionState: 'new',
           iceConnectionState: 'new',

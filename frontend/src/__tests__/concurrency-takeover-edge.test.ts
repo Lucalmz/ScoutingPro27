@@ -130,7 +130,8 @@ describe('Comprehensive Concurrency, Standby Takeover & Silent Failure Edge Test
     vi.mocked(api.verifyToken).mockResolvedValue({ valid: true, userId: 'host_id', username: 'HostUser' })
     vi.mocked(api.verifyWebRtcTicket).mockResolvedValue({ valid: true, userId: 'valid_scout', username: 'Scout' })
 
-    global.RTCPeerConnection = vi.fn().mockImplementation(() => {
+    // Why: Vitest 5 enforces JS constructability for mocks invoked with `new`.
+    global.RTCPeerConnection = vi.fn().mockImplementation(function () {
       let channelOnmessage: any = null
       const mockDc = {
         readyState: 'open',
@@ -282,17 +283,20 @@ describe('Comprehensive Concurrency, Standby Takeover & Silent Failure Edge Test
       onclose: null as any
     }
 
-    global.RTCPeerConnection = vi.fn().mockImplementation(() => ({
-      createOffer: vi.fn().mockResolvedValue({ type: 'offer', sdp: 'fake-sdp' }),
-      createAnswer: vi.fn().mockResolvedValue({ type: 'answer', sdp: 'fake-sdp' }),
-      setLocalDescription: vi.fn().mockResolvedValue(undefined),
-      setRemoteDescription: vi.fn().mockResolvedValue(undefined),
-      addIceCandidate: vi.fn().mockResolvedValue(undefined),
-      createDataChannel: vi.fn().mockReturnValue(mockDc),
-      close: vi.fn(),
-      connectionState: 'connected',
-      iceConnectionState: 'connected'
-    })) as any
+    // Why: Vitest 5 enforces JS constructability for mocks invoked with `new`.
+    global.RTCPeerConnection = vi.fn().mockImplementation(function () {
+      return {
+        createOffer: vi.fn().mockResolvedValue({ type: 'offer', sdp: 'fake-sdp' }),
+        createAnswer: vi.fn().mockResolvedValue({ type: 'answer', sdp: 'fake-sdp' }),
+        setLocalDescription: vi.fn().mockResolvedValue(undefined),
+        setRemoteDescription: vi.fn().mockResolvedValue(undefined),
+        addIceCandidate: vi.fn().mockResolvedValue(undefined),
+        createDataChannel: vi.fn().mockReturnValue(mockDc),
+        close: vi.fn(),
+        connectionState: 'connected',
+        iceConnectionState: 'connected'
+      }
+    }) as any
 
     const statusChanges: string[] = []
     const onHostDisconnected = vi.fn()

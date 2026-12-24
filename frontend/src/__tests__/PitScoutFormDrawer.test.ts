@@ -124,30 +124,37 @@ describe('PitScoutFormDrawer.vue', () => {
     await nextTick()
     await flushPromises()
 
-    // Request close via DOM close button when clean -> closes immediately without confirm
-    const confirmSpy = vi.spyOn(window, 'confirm')
-    await wrapper.find('.close-btn').trigger('click')
-    expect(confirmSpy).not.toHaveBeenCalled()
-    expect(wrapper.emitted('update:modelValue')).toBeTruthy()
-    expect(wrapper.emitted('update:modelValue')![0]).toEqual([false])
+    // Request close via DOM close button when clean -> closes immediately without confirm.
+    // Why: Happy DOM 21 no longer defines window.confirm, so assign/restore instead of vi.spyOn.
+    const origConfirm = window.confirm
+    const confirmSpy = vi.fn()
+    window.confirm = confirmSpy
+    try {
+      await wrapper.find('.close-btn').trigger('click')
+      expect(confirmSpy).not.toHaveBeenCalled()
+      expect(wrapper.emitted('update:modelValue')).toBeTruthy()
+      expect(wrapper.emitted('update:modelValue')![0]).toEqual([false])
 
-    // Now change a form field (drivetrainType) via DOM click to make it dirty
-    const swerveBtn = wrapper.findAll('.radio-btn').find(b => b.text().includes('pit_scout.drivetrain.swerve'))!
-    await swerveBtn.trigger('click')
-    expect(swerveBtn.classes()).toContain('is-active')
+      // Now change a form field (drivetrainType) via DOM click to make it dirty
+      const swerveBtn = wrapper.findAll('.radio-btn').find(b => b.text().includes('pit_scout.drivetrain.swerve'))!
+      await swerveBtn.trigger('click')
+      expect(swerveBtn.classes()).toContain('is-active')
 
-    // User cancels close -> modal stays open
-    confirmSpy.mockReturnValue(false)
-    await wrapper.find('.close-btn').trigger('click')
-    expect(confirmSpy).toHaveBeenCalled()
-    // Should NOT have emitted a second update:modelValue
-    expect(wrapper.emitted('update:modelValue')).toHaveLength(1)
+      // User cancels close -> modal stays open
+      confirmSpy.mockReturnValue(false)
+      await wrapper.find('.close-btn').trigger('click')
+      expect(confirmSpy).toHaveBeenCalled()
+      // Should NOT have emitted a second update:modelValue
+      expect(wrapper.emitted('update:modelValue')).toHaveLength(1)
 
-    // User confirms close -> modal closes
-    confirmSpy.mockReturnValue(true)
-    await wrapper.find('.close-btn').trigger('click')
-    expect(wrapper.emitted('update:modelValue')).toHaveLength(2)
-    expect(wrapper.emitted('update:modelValue')![1]).toEqual([false])
+      // User confirms close -> modal closes
+      confirmSpy.mockReturnValue(true)
+      await wrapper.find('.close-btn').trigger('click')
+      expect(wrapper.emitted('update:modelValue')).toHaveLength(2)
+      expect(wrapper.emitted('update:modelValue')![1]).toEqual([false])
+    } finally {
+      window.confirm = origConfirm
+    }
   })
 
   it('handles image compression failure gracefully and shows error toast', async () => {

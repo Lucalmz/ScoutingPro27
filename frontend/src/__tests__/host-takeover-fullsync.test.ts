@@ -64,28 +64,31 @@ describe('Host Takeover Full-Sync & Handoff Protocol (主机接管全量对齐�
       if (event === 'message') messageHandler = handler
     })
 
-    global.RTCPeerConnection = vi.fn().mockImplementation(() => ({
-      createOffer: vi.fn().mockResolvedValue({ type: 'offer', sdp: 'fake-sdp' }),
-      createAnswer: vi.fn().mockResolvedValue({ type: 'answer', sdp: 'fake-sdp' }),
-      setLocalDescription: vi.fn().mockResolvedValue(undefined),
-      setRemoteDescription: vi.fn().mockResolvedValue(undefined),
-      addIceCandidate: vi.fn().mockResolvedValue(undefined),
-      createDataChannel: vi.fn().mockReturnValue({
-        send: vi.fn(),
+    // Why: Vitest 5 enforces JS constructability for mocks invoked with `new`.
+    global.RTCPeerConnection = vi.fn().mockImplementation(function () {
+      return {
+        createOffer: vi.fn().mockResolvedValue({ type: 'offer', sdp: 'fake-sdp' }),
+        createAnswer: vi.fn().mockResolvedValue({ type: 'answer', sdp: 'fake-sdp' }),
+        setLocalDescription: vi.fn().mockResolvedValue(undefined),
+        setRemoteDescription: vi.fn().mockResolvedValue(undefined),
+        addIceCandidate: vi.fn().mockResolvedValue(undefined),
+        createDataChannel: vi.fn().mockReturnValue({
+          send: vi.fn(),
+          close: vi.fn(),
+          readyState: 'open',
+          onopen: null,
+          onclose: null,
+          onmessage: null
+        }),
         close: vi.fn(),
-        readyState: 'open',
-        onopen: null,
-        onclose: null,
-        onmessage: null
-      }),
-      close: vi.fn(),
-      connectionState: 'connected',
-      iceConnectionState: 'connected',
-      onicecandidate: null,
-      ondatachannel: null,
-      onconnectionstatechange: null,
-      oniceconnectionstatechange: null
-    })) as any
+        connectionState: 'connected',
+        iceConnectionState: 'connected',
+        onicecandidate: null,
+        ondatachannel: null,
+        onconnectionstatechange: null,
+        oniceconnectionstatechange: null
+      }
+    }) as any
   })
 
   afterEach(() => {

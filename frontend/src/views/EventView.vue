@@ -48,6 +48,7 @@ import { useCustomFieldsStore } from '@/stores/customFields'
 import { evictMobilePhotoMemoryCache } from '@/services/mobilePhotoCache'
 import { evictTrustedPeersMemoryCache } from '@/utils/identityStore'
 import { releaseCalibratedClock } from 'prometheus-sync/clock'
+import { isPlaceholderEventId } from 'prometheus-sync/webrtc/epochStore'
 const EventScoutsPanel = defineAsyncComponent(loadEventScoutsPanel)
 const ScheduleManager = defineAsyncComponent(loadScheduleManager)
 const TacticalWhiteboardView = defineAsyncComponent(loadTacticalWhiteboardView)
@@ -220,6 +221,39 @@ const event = computed(() => {
 const isHost = computed(() => {
   return eventStore.isHost
 })
+
+// Track whether this session ever established a live connection to a real Host so
+// verified rooms never flash the unverified-stub banner during brief disconnects.
+const everConnectedToHost = ref(connStore.status === 'connected')
+watch(
+  () => connStore.status,
+  (s) => {
+    if (s === 'connected') {
+      everConnectedToHost.value = true
+    }
+  }
+)
+const isUnverifiedStub = computed(() =>
+  Boolean(event.value && isPlaceholderEventId(event.value.id) && !everConnectedToHost.value && connStore.status !== 'connected')
+)
+
+function hasLocalDataForStub(targetEventId: string): boolean {
+  if (!targetEventId) return false
+  const hasRecords = recordStore.records.some((r) => r.eventId === targetEventId)
+  const hasTags = recordStore.teamTags.some((tg) => tg.eventId === targetEventId)
+  const hasPit = pitStore.records.some((p) => p.eventId === targetEventId)
+  return hasRecords || hasTags || hasPit
+}
+
+async function maybeCleanupEmptyStub(leavingId: string): Promise<void> {
+  if (!leavingId || !isPlaceholderEventId(leavingId) || everConnectedToHost.value) return
+  if (hasLocalDataForStub(leavingId)) return
+  try {
+    await eventStore.deleteEvent(leavingId)
+  } catch {
+    // Non-blocking cleanup on exit
+  }
+}
 
 const state = reactive({
   loading: true,
@@ -601,7 +635,7 @@ const tabTransitionName = computed(() => {
 })
 
 watch(
-  [() => connStore.isCongested, () => connStore.isStandbyHost],
+  [() => connStore.isCongested, () => connStore.isStandbyHost, isUnverifiedStub],
   () => {
     setTimeout(syncWorkspaceTopOffset, 0)
   }
@@ -611,9 +645,11 @@ onBeforeRouteLeave((to) => {
   if (to.name === 'team-detail' && to.params.eventId === eventId.value) {
     saveLeavePosition(to.params.teamNumber ? Number(to.params.teamNumber) : null)
   } else {
+    const leavingId = eventId.value
     cleanupWebRTC()
     void disposeEventCrdtSession()
     if (to.name !== 'team-detail') {
+      void maybeCleanupEmptyStub(leavingId)
       eventStore.setCurrentEvent(null)
       pitStore.clearLocalCache()
       scheduleStore.clearLocalCache()
@@ -670,17 +706,35 @@ function handleDeleteRecord(record: ScoutingRecord) {
 }
 
 async function goBack() {
+  const leavingId = eventId.value
+  const wasStub = isUnverifiedStub.value
   cleanupWebRTC()
   await disposeEventCrdtSession()
+  if (wasStub) {
+    await maybeCleanupEmptyStub(leavingId)
+  }
   eventStore.setCurrentEvent(null)
   pitStore.clearLocalCache()
   scheduleStore.clearLocalCache()
   playoffStore.resetMemoryState()
   pitBoxStore.resetMemoryState()
-  if (event.value) {
+  if (event.value && !wasStub) {
     transitionState.startSharedTransition(`event-card-${event.value.id}`)
   }
   router.push('/dashboard')
+}
+
+async function handleExitAndChangeCode() {
+  const leavingId = eventId.value
+  cleanupWebRTC()
+  await disposeEventCrdtSession()
+  await maybeCleanupEmptyStub(leavingId)
+  eventStore.setCurrentEvent(null)
+  pitStore.clearLocalCache()
+  scheduleStore.clearLocalCache()
+  playoffStore.resetMemoryState()
+  pitBoxStore.resetMemoryState()
+  router.push({ path: '/dashboard', query: { openJoin: '1' } })
 }
 
 async function onRecordSubmitted(recordOrRecords: ScoutingRecord | ScoutingRecord[]) {
@@ -856,6 +910,34 @@ async function handleTakeoverHost() {
         <button class="btn-takeover-host" :disabled="connStore.isTakingOver" @click="handleTakeoverHost">
           <span class="material-icons" style="font-size: 16px; margin-right: 4px;">offline_bolt</span>
           {{ connStore.isTakingOver ? t('event.taking_over') : t('event.takeover_as_host') }}
+        </button>
+      </motion.div>
+    </MotionPresence>
+
+    <!-- Unverified Offline Stub Banner -->
+    <MotionPresence>
+      <motion.div
+        v-if="isUnverifiedStub"
+        :initial="INLINE_REVEAL.initial"
+        :animate="INLINE_REVEAL.animate"
+        :exit="INLINE_REVEAL.exit"
+        :transition="INLINE_REVEAL.transition"
+        class="unverified-stub-banner"
+        data-testid="unverified-stub-banner"
+      >
+        <div class="unverified-stub-left">
+          <span class="material-icons unverified-stub-icon">help_outline</span>
+          <span class="unverified-stub-text">
+            {{ t('event.unverified_stub_banner_desc', { code: event?.inviteCode || '' }) }}
+          </span>
+        </div>
+        <button
+          type="button"
+          class="btn-change-invite-code"
+          data-testid="change-invite-code-btn"
+          @click="handleExitAndChangeCode"
+        >
+          {{ t('event.change_invite_code_btn') }}
         </button>
       </motion.div>
     </MotionPresence>

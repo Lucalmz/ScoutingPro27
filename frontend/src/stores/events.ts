@@ -1,13 +1,74 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import { listEvents, createEvent, joinEvent, syncExternalEvent, isStaticCloudHost } from '@/services/api'
+import { listEvents, createEvent, checkEventExists, joinEvent, syncExternalEvent, isStaticCloudHost } from '@/services/api'
 import { isDesktopHost } from '@/services/photoStorage'
 import { isMobileDevice } from '@/composables/useIsMobile'
 import { useUserStore } from '@/stores/user'
 import { useConnectionStore } from '@/stores/connection'
 import { setCustomTurnConfig } from 'prometheus-sync/webrtc/connectivity'
-import { getEpochWitnessRecord, isPlaceholderEventId } from 'prometheus-sync/webrtc/epochStore'
+import {
+  getEpochWitnessRecord,
+  isPlaceholderEventId,
+  migrateEpochWitnessCode
+} from 'prometheus-sync/webrtc/epochStore'
+import {
+  isValidInviteCodeV2,
+  normalizeInviteCode,
+  validateInviteCode,
+  type InviteCodeValidationStatus
+} from '@/utils/inviteCode'
 import type { CustomTurnConfig, ScoutingEvent } from '@/types'
+
+const PENDING_HOST_PIN_PREFIX = 'sp27-pending-host-pin-'
+
+export function getPendingHostPin(inviteCode: string): string | undefined {
+  if (typeof sessionStorage === 'undefined') return undefined
+  const clean = normalizeInviteCode(inviteCode)
+  if (!clean) return undefined
+  const val = sessionStorage.getItem(`${PENDING_HOST_PIN_PREFIX}${clean}`)
+  return val && /^[0-9a-f]{16}$/i.test(val.trim()) ? val.trim().toLowerCase() : undefined
+}
+
+export function setPendingHostPin(inviteCode: string, pin?: string | null): void {
+  if (typeof sessionStorage === 'undefined') return
+  const clean = normalizeInviteCode(inviteCode)
+  const cleanPin = (pin || '').trim().toLowerCase()
+  if (!clean || !/^[0-9a-f]{16}$/.test(cleanPin)) return
+  try {
+    sessionStorage.setItem(`${PENDING_HOST_PIN_PREFIX}${clean}`, cleanPin)
+  } catch {}
+}
+
+export function clearPendingHostPin(inviteCode: string): void {
+  if (typeof sessionStorage === 'undefined') return
+  const clean = normalizeInviteCode(inviteCode)
+  if (!clean) return
+  try {
+    sessionStorage.removeItem(`${PENDING_HOST_PIN_PREFIX}${clean}`)
+  } catch {}
+}
+
+export type RoomProbeStatus =
+  | 'local_hit'
+  | 'live_host'
+  | 'beacon_only'
+  | 'pin_mismatch'
+  | 'not_found_online'
+  | 'offline_unverified'
+  | 'invalid_code'
+  | 'legacy_code'
+
+export interface RoomProbeResult {
+  status: RoomProbeStatus
+  normalizedCode: string
+  validationReason?: InviteCodeValidationStatus
+  ambiguousChars?: string[]
+  event?: ScoutingEvent
+  discoveredName?: string
+  hostKeyFingerprint?: string
+  /** True only when code passed full 7-char Luhn mod 32 validation and user can explicitly opt into an offline stub. */
+  canForceOfflineStub: boolean
+}
 
 export const useEventStore = defineStore('events', () => {
   const events = ref<ScoutingEvent[]>([])
@@ -16,6 +77,29 @@ export const useEventStore = defineStore('events', () => {
   const error = ref<string | null>(null)
   
   const userStore = useUserStore()
+
+  /**
+   * Migrate persisted `sp27_epoch_<legacy6>` witness state when an authoritative event
+   * has been upgraded to its deterministic 7-char Luhn mod 32 invite code.
+   * Why: After LegacyInviteCodeUpgrader promotes H2 rows (e.g. ABCDEF -> ABCDEFJ) while
+   * event_crdt_state.host_epoch is already >= 2, leaving the witness under the old 6-char key
+   * resets getHighestSeenEpoch() to 0, causing the Host to elect at epoch 1 and hit 409 stale_epoch.
+   */
+  function syncUpgradedEventEpochWitness(evt: ScoutingEvent): void {
+    if (!evt?.id || isPlaceholderEventId(evt.id)) return
+    const code = normalizeInviteCode(evt.inviteCode)
+    if (!isValidInviteCodeV2(code)) return
+    const legacy6 = code.slice(0, 6)
+    const legacyWitness = getEpochWitnessRecord(legacy6)
+    if (!legacyWitness) return
+    if (
+      !legacyWitness.authoritativeEventId ||
+      isPlaceholderEventId(legacyWitness.authoritativeEventId) ||
+      legacyWitness.authoritativeEventId === evt.id
+    ) {
+      migrateEpochWitnessCode(legacy6, code)
+    }
+  }
 
   function sanitizeEventList(list: any[]): ScoutingEvent[] {
     if (!Array.isArray(list)) return []
@@ -44,6 +128,7 @@ export const useEventStore = defineStore('events', () => {
       }
       const isPlaceholder = id.toLowerCase().startsWith('evt-') || (Boolean(inviteCode) && id.toUpperCase() === `EXT_${inviteCode}`)
       if (!isPlaceholder && inviteCode) {
+        syncUpgradedEventEpochWitness(sanitized)
         codeToAuthoritative.set(inviteCode, sanitized)
       }
     }
@@ -187,6 +272,7 @@ export const useEventStore = defineStore('events', () => {
       if (Array.isArray(remoteEvents)) {
         const map = new Map(events.value.map(e => [e.id, e]))
         for (const re of remoteEvents) {
+          syncUpgradedEventEpochWitness(re)
           map.set(re.id, re)
         }
         events.value = sanitizeEventList(Array.from(map.values()))
@@ -233,104 +319,323 @@ export const useEventStore = defineStore('events', () => {
     }
   }
 
-  async function join(inviteCode: string, eventName?: string): Promise<ScoutingEvent | null> {
+  function upsertAndSelectEvent(evt: ScoutingEvent): ScoutingEvent {
+    syncUpgradedEventEpochWitness(evt)
+    const existingIdx = events.value.findIndex((e) => e.id === evt.id)
+    if (existingIdx >= 0) {
+      events.value[existingIdx] = evt
+    } else {
+      events.value.push(evt)
+    }
+    currentEvent.value = evt
+    return evt
+  }
+
+  /**
+   * Unified room probe for both desktop and mobile/PWA clients.
+   * Why: Prevents silent ghost-room creation on typo'd invite codes, blocks legacy 6-char
+   * auto-completion for unknown rooms, checks QR host key pin (`&hp=`), and surfaces
+   * beacon-only vs live-host vs offline states explicitly before joining.
+   */
+  async function probeRoom(
+    rawInviteCode: string,
+    options?: { expectedHostKeyFingerprint?: string; eventName?: string }
+  ): Promise<RoomProbeResult> {
+    const validation = validateInviteCode(rawInviteCode)
+    const cleanCode = validation.normalizedCode
+    const expectedPin =
+      (options?.expectedHostKeyFingerprint || '').trim().toLowerCase() || getPendingHostPin(cleanCode)
+    const staticHost = typeof isStaticCloudHost === 'function' ? isStaticCloudHost() : false
+
+    if (
+      validation.status !== 'VALID_V2' &&
+      validation.status !== 'LEGACY_6'
+    ) {
+      return {
+        status: 'invalid_code',
+        normalizedCode: cleanCode,
+        validationReason: validation.status,
+        ambiguousChars: validation.ambiguousChars,
+        canForceOfflineStub: false
+      }
+    }
+
+    // 1. Check local authoritative cache first (matches legacy 6-char or exact 7-char already owned locally).
+    // Why: When scanning a LAN `:8080` QR code carrying `&hp=`, non-Host devices (and non-owning
+    // hosts) must run signaling discovery to cryptographically verify the pinned Host key BEFORE
+    // accepting a cached room or calling `POST /api/events/join` (otherwise LAN QR spoofing bypasses `&hp=`).
+    const existingLocal = events.value.find(
+      (e) => e.inviteCode?.trim().toUpperCase() === cleanCode && !isPlaceholderEventId(e.id)
+    )
+    const isLocalOwnedAuthoritative = Boolean(
+      existingLocal &&
+      isDesktopHost() &&
+      !isMobileDevice() &&
+      existingLocal.hostId &&
+      existingLocal.hostId === userStore.userId
+    )
+    if (existingLocal && (!expectedPin || isLocalOwnedAuthoritative)) {
+      return {
+        status: 'local_hit',
+        normalizedCode: existingLocal.inviteCode || cleanCode,
+        validationReason: validation.status,
+        event: existingLocal,
+        canForceOfflineStub: false
+      }
+    }
+
+    // 2. Ask local/same-origin backend cleanly via GET /api/events/check before POST /api/events/join
+    // so discovering a remote room from a clean Standby Host never logs a noisy red 404 in browser devtools.
+    if (!staticHost && (!expectedPin || isLocalOwnedAuthoritative)) {
+      let shouldCallJoin = true
+      try {
+        const checkRes = await checkEventExists(cleanCode)
+        shouldCallJoin = Boolean(checkRes?.exists)
+      } catch (checkErr: any) {
+        shouldCallJoin = false
+        console.warn('[eventStore] Event existence check unavailable, falling through to discovery:', checkErr?.message || checkErr)
+      }
+      if (shouldCallJoin) {
+        try {
+          const backendEvt = await joinEvent(cleanCode)
+          if (backendEvt && backendEvt.id) {
+            return {
+              status: 'local_hit',
+              normalizedCode: backendEvt.inviteCode || cleanCode,
+              validationReason: validation.status,
+              event: backendEvt,
+              canForceOfflineStub: false
+            }
+          }
+        } catch (e: any) {
+          const isNotFound = e?.status === 404
+          if (!isNotFound) {
+            console.warn('[eventStore] Strict backend join check unavailable, falling through to discovery:', e?.message || e)
+          }
+        }
+      }
+    }
+
+    const isLegacy6 = validation.status === 'LEGACY_6'
+
+    // 3. Probe signaling layer (live Host or retained epoch beacon) on ALL platforms (desktop + mobile/PWA).
+    // Why: Do NOT short-circuit LEGACY_6 before signaling discovery — Cloud PWA deploys immediately on
+    // master push while field laptops still running v1.3.2 (.msi/.dmg) display exact 6-char QR codes.
+    // Never auto-append a check digit and never allow offline stub creation for legacy 6-char codes.
+    const isTestEnv =
+      (typeof process !== 'undefined' && (process.env?.NODE_ENV === 'test' || process.env?.VITEST === 'true')) ||
+      Boolean((globalThis as any).__vitest_worker__)
+    const shouldDiscoverOnline = !isTestEnv || Boolean((globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__)
+
+    const witness = getEpochWitnessRecord(cleanCode)
+    let discovery: {
+      found: boolean
+      hasLiveHost: boolean
+      signalingReachable?: boolean
+      beaconOnly?: boolean
+      hostKeyFingerprint?: string
+      hostKeyMatchesPin?: boolean | null
+      authoritativeEventId: string
+      eventName: string
+      hostUserId: string
+      extra?: Record<string, unknown>
+    } | null = null
+
+    if (shouldDiscoverOnline) {
+      try {
+        const { discoverRoomWitness } = await import('prometheus-sync/webrtc')
+        discovery = await discoverRoomWitness({
+          inviteCode: cleanCode,
+          userId: userStore.userId,
+          username: userStore.username,
+          ...(expectedPin ? { expectedHostKeyFingerprint: expectedPin } : {})
+        })
+      } catch (discErr) {
+        console.warn('[eventStore] Witness discovery failed:', discErr)
+      }
+    }
+
+    if (discovery && discovery.hostKeyMatchesPin === false) {
+      return {
+        status: 'pin_mismatch',
+        normalizedCode: cleanCode,
+        validationReason: validation.status,
+        discoveredName: discovery.eventName || undefined,
+        hostKeyFingerprint: discovery.hostKeyFingerprint,
+        canForceOfflineStub: false
+      }
+    }
+
+    // Why: After a pinned LAN QR passes Host-key verification, register membership against the
+    // same-origin backend so `/api/*` reads and writes work with the verified room.
+    if (expectedPin && !isLocalOwnedAuthoritative && !staticHost && discovery?.hostKeyMatchesPin === true) {
+      try {
+        const checkRes = await checkEventExists(cleanCode)
+        if (checkRes?.exists) {
+          const backendEvt = await joinEvent(cleanCode)
+          if (backendEvt && backendEvt.id) {
+            return {
+              status: discovery.hasLiveHost ? 'live_host' : 'local_hit',
+              normalizedCode: backendEvt.inviteCode || cleanCode,
+              validationReason: validation.status,
+              event: backendEvt,
+              discoveredName: backendEvt.name,
+              hostKeyFingerprint: discovery.hostKeyFingerprint,
+              canForceOfflineStub: false
+            }
+          }
+        }
+      } catch (e: any) {
+        if (e?.status !== 404) {
+          console.warn('[eventStore] Post-pin backend join unavailable, falling back to discovered event:', e?.message || e)
+        }
+      }
+    }
+
+    const resolvedAuthId =
+      discovery?.authoritativeEventId && !isPlaceholderEventId(discovery.authoritativeEventId)
+        ? discovery.authoritativeEventId
+        : witness?.authoritativeEventId && !isPlaceholderEventId(witness.authoritativeEventId)
+          ? witness.authoritativeEventId
+          : ''
+
+    if (resolvedAuthId) {
+      const mergedExtra = discovery?.extra ?? witness?.extra
+      const ftcYear = typeof mergedExtra?.ftcYear === 'number' ? mergedExtra.ftcYear : undefined
+      const ftcEventCode = typeof mergedExtra?.ftcEventCode === 'string' ? mergedExtra.ftcEventCode : undefined
+      const discoveredEvent: ScoutingEvent = {
+        id: resolvedAuthId,
+        name: discovery?.eventName || witness?.eventName || options?.eventName || `Event ${cleanCode}`,
+        inviteCode: cleanCode,
+        hostId: discovery?.hostUserId || witness?.hostUserId || 'external_host',
+        ftcYear,
+        ftcEventCode
+      }
+      if (discovery?.hasLiveHost) {
+        return {
+          status: 'live_host',
+          normalizedCode: cleanCode,
+          validationReason: validation.status,
+          event: discoveredEvent,
+          discoveredName: discoveredEvent.name,
+          hostKeyFingerprint: discovery.hostKeyFingerprint,
+          canForceOfflineStub: false
+        }
+      }
+      return {
+        status: 'beacon_only',
+        normalizedCode: cleanCode,
+        validationReason: validation.status,
+        event: discoveredEvent,
+        discoveredName: discoveredEvent.name,
+        hostKeyFingerprint: discovery?.hostKeyFingerprint || witness?.hostKeyFingerprint,
+        canForceOfflineStub: !isLegacy6
+      }
+    }
+
+    // Unknown legacy 6-char code with no local/backend/signaling match stays strictly blocked from offline stubs.
+    if (isLegacy6) {
+      return {
+        status: 'legacy_code',
+        normalizedCode: cleanCode,
+        validationReason: 'LEGACY_6',
+        canForceOfflineStub: false
+      }
+    }
+
+    const offline =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      (discovery !== null && discovery.signalingReachable === false) ||
+      (discovery === null && shouldDiscoverOnline)
+
+    return {
+      status: offline ? 'offline_unverified' : 'not_found_online',
+      normalizedCode: cleanCode,
+      validationReason: validation.status,
+      canForceOfflineStub: true
+    }
+  }
+
+  async function confirmJoinProbedRoom(
+    probe: RoomProbeResult,
+    options?: { forceOfflineStub?: boolean }
+  ): Promise<ScoutingEvent | null> {
     loading.value = true
     error.value = null
-    const cleanCode = inviteCode.trim().toUpperCase()
     try {
-      const existingLocal = events.value.find(
-        (e) => e.inviteCode?.trim().toUpperCase() === cleanCode && !isPlaceholderEventId(e.id)
-      )
+      const staticHost = typeof isStaticCloudHost === 'function' ? isStaticCloudHost() : false
 
-      if (!existingLocal && isDesktopHost() && !isMobileDevice() && !isStaticCloudHost()) {
-        let witness = getEpochWitnessRecord(cleanCode)
-        const isTestEnv =
-          (typeof process !== 'undefined' && (process.env?.NODE_ENV === 'test' || process.env?.VITEST === 'true')) ||
-          Boolean((globalThis as any).__vitest_worker__)
-        const shouldDiscoverOnline = !isTestEnv || Boolean((globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__)
+      if (probe.status === 'local_hit' && probe.event) {
+        return upsertAndSelectEvent(probe.event)
+      }
 
-        if ((!witness || isPlaceholderEventId(witness.authoritativeEventId)) && shouldDiscoverOnline) {
+      if ((probe.status === 'live_host' || probe.status === 'beacon_only') && probe.event && !options?.forceOfflineStub) {
+        if (isDesktopHost() && !isMobileDevice() && !staticHost) {
           try {
-            const { discoverRoomWitness } = await import('prometheus-sync/webrtc')
-            const discovered = await discoverRoomWitness({
-              inviteCode: cleanCode,
-              userId: userStore.userId,
-              username: userStore.username
-            })
-            if (discovered.authoritativeEventId && !isPlaceholderEventId(discovered.authoritativeEventId)) {
-              witness = {
-                inviteCode: cleanCode,
-                authoritativeEventId: discovered.authoritativeEventId,
-                eventName: discovered.eventName,
-                hostUserId: discovered.hostUserId,
-                ...(discovered.extra ? { extra: discovered.extra } : {}),
-                highestSeenEpoch: discovered.highestSeenEpoch,
-                activeHostSessionId: discovered.activeHostSessionId,
-                activeHostDeviceId: discovered.activeHostDeviceId,
-                updatedAt: Date.now()
-              }
-            }
-          } catch (discErr) {
-            console.warn('[eventStore] Witness discovery skipped/failed:', discErr)
-          }
-        }
-
-        if (witness && witness.authoritativeEventId && !isPlaceholderEventId(witness.authoritativeEventId)) {
-          const witnessFtcYear =
-            typeof witness.extra?.ftcYear === 'number' ? witness.extra.ftcYear : undefined
-          const witnessFtcEventCode =
-            typeof witness.extra?.ftcEventCode === 'string' ? witness.extra.ftcEventCode : undefined
-          const authoritativeMeta: ScoutingEvent = {
-            id: witness.authoritativeEventId,
-            name: witness.eventName || eventName || `Event ${cleanCode}`,
-            inviteCode: cleanCode,
-            hostId: witness.hostUserId || 'external_host',
-            ftcYear: witnessFtcYear,
-            ftcEventCode: witnessFtcEventCode
-          }
-          try {
-            const synced = await syncExternalEvent(authoritativeMeta)
+            const synced = await syncExternalEvent(probe.event)
             if (synced && synced.id) {
-              const existingIdx = events.value.findIndex((e) => e.id === synced.id)
-              if (existingIdx >= 0) {
-                events.value[existingIdx] = synced
-              } else {
-                events.value.push(synced)
-              }
-              currentEvent.value = synced
-              return synced
+              return upsertAndSelectEvent(synced)
             }
           } catch (syncErr) {
-            console.warn('[eventStore] Witness external-sync fallback to joinEvent:', syncErr)
+            console.warn('[eventStore] Failed to sync discovered event to local backend:', syncErr)
           }
         }
+        return upsertAndSelectEvent(probe.event)
       }
 
-      const evt = await joinEvent(cleanCode)
-      const existingIdx = events.value.findIndex(e => e.id === evt.id)
-      if (existingIdx >= 0) {
-        events.value[existingIdx] = evt
-      } else {
-        events.value.push(evt)
+      if (options?.forceOfflineStub) {
+        if (!probe.canForceOfflineStub || validateInviteCode(probe.normalizedCode).status !== 'VALID_V2') {
+          error.value = 'Invalid inviteCode checksum for offline stub'
+          return null
+        }
+        if (isDesktopHost() && !isMobileDevice() && !staticHost) {
+          const stubEvt = await joinEvent(probe.normalizedCode, { allowOfflineStub: true })
+          return upsertAndSelectEvent(stubEvt)
+        }
+        const pwaEvt: ScoutingEvent = {
+          id: 'evt-' + probe.normalizedCode,
+          name: `Event ${probe.normalizedCode}`,
+          inviteCode: probe.normalizedCode,
+          hostId: 'remote-host'
+        }
+        return upsertAndSelectEvent(pwaEvt)
       }
-      currentEvent.value = evt
-      return evt
+
+      return null
     } catch (e: any) {
-      // In standalone PWA / client mode without local backend API:
-      const pwaEvt: ScoutingEvent = {
-        id: 'evt-' + cleanCode,
-        name: eventName || `Event ${cleanCode}`,
-        inviteCode: cleanCode,
-        hostId: 'remote-host'
+      error.value = e?.message ?? 'Failed to join event'
+      return null
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function join(
+    inviteCode: string,
+    eventNameOrOptions?: string | { eventName?: string; allowOfflineStub?: boolean; expectedHostKeyFingerprint?: string }
+  ): Promise<ScoutingEvent | null> {
+    loading.value = true
+    error.value = null
+    const opts =
+      typeof eventNameOrOptions === 'string'
+        ? { eventName: eventNameOrOptions }
+        : (eventNameOrOptions ?? {})
+    try {
+      const probe = await probeRoom(inviteCode, {
+        expectedHostKeyFingerprint: opts.expectedHostKeyFingerprint,
+        eventName: opts.eventName
+      })
+      if (probe.status === 'local_hit' || probe.status === 'live_host') {
+        return await confirmJoinProbedRoom(probe)
       }
-      const existingIdx = events.value.findIndex(e => e.inviteCode === pwaEvt.inviteCode || e.id === pwaEvt.id)
-      if (existingIdx >= 0) {
-        events.value[existingIdx] = pwaEvt
-      } else {
-        events.value.push(pwaEvt)
+      if (opts.allowOfflineStub && probe.canForceOfflineStub) {
+        return await confirmJoinProbedRoom(probe, { forceOfflineStub: true })
       }
-      currentEvent.value = pwaEvt
-      return pwaEvt
+      error.value = probe.status
+      return null
+    } catch (e: any) {
+      error.value = e?.message ?? 'Failed to join event'
+      return null
     } finally {
       loading.value = false
     }
@@ -566,6 +871,8 @@ export const useEventStore = defineStore('events', () => {
     isHost,
     fetchEvents,
     create,
+    probeRoom,
+    confirmJoinProbedRoom,
     join,
     syncExternal,
     setCurrentEvent,

@@ -17,20 +17,20 @@
 | §0 | `[10, 58]` | 快速导航目录与多 Agent 并行改码分片地图 | `CONTRACT.md` |
 | §1 | `[90, 156]` | 用户与鉴权模块（注册/登录/校验/改名/账号合并） | `UserRoutes.java`, `UserDao.java`, `stores/user.ts` |
 | §2 | `[160, 220]` | 系统与网络模块（网卡探测/防火墙/日志/测试清理） | `SystemRoutes.java`, `NetworkUtil.java` |
-| §3 | `[224, 376]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `prometheus-sync/{sync,webrtc}/*`, `services/scoutingSync/*` |
-| §4 | `[380, 474]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
-| §5 | `[478, 510]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
-| §6 | `[514, 576]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
-| §7 | `[580, 727]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
-| §8 | `[731, 844]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
-| §9 | `[848, 1006]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
-| §10 | `[1010, 1068]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
-| §11 | `[1072, 1252]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1256, 1682]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1686, 1717]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1721, 1775]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1779, 1941]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[1945, 2083]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
+| §3 | `[224, 378]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `prometheus-sync/{sync,webrtc}/*`, `services/scoutingSync/*` |
+| §4 | `[382, 485]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
+| §5 | `[489, 521]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
+| §6 | `[525, 587]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
+| §7 | `[591, 738]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
+| §8 | `[742, 855]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
+| §9 | `[859, 1017]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
+| §10 | `[1021, 1079]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
+| §11 | `[1083, 1263]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
+| §12 | `[1267, 1693]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1697, 1729]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1733, 1787]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1791, 1953]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[1957, 2097]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -251,8 +251,10 @@
    - **内置公网 MQTT Failover 与 Native LAN WS 退避自愈**：`emqx` (`wss://broker.emqx.io:8084/mqtt`) → `hivemq` (`wss://broker.hivemq.com:8884/mqtt`) → `mosquitto` (`wss://test.mosquitto.org:8081/mqtt`)；支持 `localStorage[storageKeys.customBroker]`（默认 `'sp27-custom-broker'`）或 `'lan'`（原生 WS `/ws/signal/{room}`）。MQTT 模式下自动挂载伴随局域网 WS 桥（`/ws/signal/{room}`）实现双发与 180ms SUBACK 兜底。Native LAN WS 断开后无论当次重连是否曾成功 `open`，均以封顶指数退避（`min(10s, 1s * 2^attempt)`）持续重连；未显式配置 `customBroker` 时，若 LAN WS 首次建连失败、重连在 `open` 前关闭，或卡在 `CONNECTING` 超过 `2500ms`（蜂窝网黑洞私网 IP），自动挂载内置公网 MQTT 兜底并与 LAN WS 同步双发（由 `NonceLruCache` 去重），待 LAN WS 恢复且兜底 MQTT 尚未连通时自动关闭未连通 MQTT 客户端。
    - **安全信封与硬隔离**：每条信令自动注入 `sender` (`clientId`)、`timestamp`、`nonce` 与基于房间派生的 HMAC-SHA256 `signature`；接收端通过 `NonceLruCache(5000, ±15min)` 防重放并拦截 `SyncHostAdapters.webrtc.blockedSignalingTypes`（Scouting 默认注入 25 种业务/开发日志消息禁止走信令）。
    - **信令白名单 (`ALLOWED_SIGNAL_TYPES`)**：`offer`, `answer`, `candidate`, `host_hello`, `client_hello`, `host_probe`, `host_heartbeat`, `host_takeover`, `HOST_LEAVING`, `key_exchange`, `sas_challenge`, `sas_verified`, `sas_rejected`, `sas_retry`, `host_discovery`, `epoch_witness`, `epoch_superseded`（另允许含 `offer`/`answer`/`candidate`/`encrypted` 载荷的帧）。
-   - **保留任期信标 (`EpochBeaconPayload`)**：`{ type: 'epoch_beacon', inviteCode, hostEpoch, hostSessionId, hostDeviceId, hostUserId, authoritativeEventId, eventName, extra?, publishedAt, sender, signature? }`（绕过 15 分钟 Nonce 过期，仅校验 HMAC；业务扩展字段如 `ftcYear`/`ftcEventCode` 经 `extra` 承载并在序列化层保持顶层兼容）。
-2. **主备选举、Ports & Adapters 与 Epoch Fencing（`hostElection.ts` / `epochStore.ts` / `SyncHostAdapters`）**：
+   - **保留任期信标 (`EpochBeaconPayload`)**：`{ type: 'epoch_beacon', inviteCode, hostEpoch, hostSessionId, hostDeviceId, hostUserId, authoritativeEventId, eventName, extra?, publishedAt, sender, signature?, hostSigningPubKey?, hostKeyFingerprint?, hostSignature? }`（绕过 15 分钟 Nonce 过期，校验房间 HMAC；**只要携带 `hostSigningPubKey`、`hostKeyFingerprint` 或 `hostSignature` 任一字段，强制要求同时具备 `hostSigningPubKey` 与 `hostSignature`**，并核对指纹一致性与 ECDSA 签名有效性，失败硬丢弃，杜绝去签绕过 QR `&hp=` 钉扎）。
+2. **主备选举、Ports & Adapters、抗劫持与 Epoch Fencing（`hostElection.ts` / `epochStore.ts` / `roomDiscovery.ts` / `SyncHostAdapters`，`prometheus-sync@^0.3.1`）**：
+   - **控制面抗劫持与指纹钉扎 (`v0.3.1`)**：Host 在 `epoch_beacon`、`host_hello`、周期与发现/探测/决胜即时 `host_heartbeat`、`host_takeover`、`epoch_superseded` 上附加基于 `SyncDeviceIdentity` 的 ECDSA P-256 签名与 `hostKeyFingerprint`（SHA-256 前 16 位小写 hex），且 `epoch_witness` 透传活跃 Host 指纹；`hostElection` 拒绝异源 `hostUserId` / 冲突 `authoritativeEventId` 对活跃权威 Host 的抢占降级，**Host 与 Client 双端**均对未验签同主控制帧施加单步跳变上限 `MAX_UNVERIFIED_EPOCH_JUMP = 1000`（防止偷窥邀请码的攻击者一包 `1e9` 封顶踢人 DoS）。仅权威 Host 设备在生成二维码 URL 时附带自身 `&hp=<16-hex>`（手机端/Standby 仅透传已学到的 Host 见证指纹，否则省略）；`discoverRoomWitness` 接受 `expectedHostKeyFingerprint` 并返回 `signalingReachable`、`beaconOnly`、`hostSignatureVerified`、`hostKeyFingerprint`、`hostKeyMatchesPin`：内部完整透传 `_hostSignatureVerified` 与无 WebCrypto HTTP 局域网下的 `_hostAuthorityFieldsPresent` 标记；在携带 `expectedHostKeyFingerprint` 时，**仅当经认证的 Host 帧匹配指纹后才写入本地 witness 缓存**，若收到房间声明或密钥冲突而零认证匹配则 fail-closed 返回 `hostKeyMatchesPin: false` 且清空 `authoritativeEventId: ''`（彻底阻断未验签 `epoch_witness` 省略指纹伪造或去签绕过）。
+   - `useScoutingSyncBindings.ts` 业务层权威护盾：`onWitnessDiscovered` 与 `onRoomMetadataReceived` 在本机已持有非占位权威赛事 UUID 时拒绝异源 `authoritativeEventId` 或 `hostUserId` 的覆盖/迁移。
    - `prometheus-sync/{sync,webrtc,crdt,clock}` 通过 `prometheus-sync/sync/adapters`（`SyncHostAdapters`）与外部业务解耦：身份票据（`getIdentity` / `getHandshakeTicket` / `verifyTicket` / `verifyToken` / `authenticateCredentials`）、平台能力（`isMobileDevice` / `isStaticCloudHost` / `getNetworkInfo` / `registerBeforeLogoutHook`）、设备信任（`getOrCreateDeviceIdentity` / `evaluatePeerKeyTrust` / `savePeerTrustRecord`）、CRDT 快照传输（`fetchSnapshot` / `pushSnapshot`）、自定义 DataChannel 消息插件（`WebRtcCustomMessageHandler`）、静默日志消息类型白名单（`webrtc.silentLogMessageTypes`，Scouting 默认注入 `['DEV_LOG_BATCH', 'DEV_LOG_ACK']`）以及 Host 入站授权守卫（`webrtc.isInboundMessageAuthorized`，Scouting 默认在 `isHostMode` 下拦截非 Host 对端发送的 `CUSTOM_FIELD_UPDATE`/`ASSIGNMENT_UPDATE`，并在 `useScoutingSyncBindings` 回调入口双检）均由宿主应用在启动期注入（Scouting 业务侧在 `main.ts` 调用 `installScoutingSyncRuntime()`）。
    - 仅桌面端可成为 Host（`platform.isMobileDevice()` 强制禁止）。启动时先进入 `1500ms` `host_probe` + `host_discovery` 探测窗口；无人应答则按 `priorMax` / 跨设备升任递增 `hostEpoch` 并发布 `host_hello` + `epoch_beacon`。
    - **确定性权威比较器 (`compareHostAuthority`)**：先比 `hostEpoch`（大者胜），平局比 `sessionId` 字典序（小者先占胜），再比 `deviceId` 字典序（小者胜）。落败方收到 `epoch_superseded` 或更高权威心跳后立即降级为 Standby/Client。
@@ -407,17 +409,26 @@ interface ScoutingEvent {
 - **Request**：无
 - **Response**：`ScoutingEvent[]`
 
+### `GET /api/events/check`
+- **说明**：校验指定邀请码在当前后端 H2 数据库中是否已存在（需 JWT 鉴权，仅返回 `{ exists: boolean }`，不泄露赛事名称、`hostId` 或 TURN 凭证；旧 6 位码同步检查是否命中已确定性升级的非存根权威 7 位房；非法字符直接返回 `{ exists: false }`）。供 Standby Host / 局域网客户端在调用 `POST /api/events/join` 前探测存在性，消除正常跨主机探测时的浏览器 `404` 红色控制台噪音。
+- **Request**：Query `?inviteCode=<string>`
+- **Response**：`{ exists: boolean }`
+  - 错误码：`400` (`"inviteCode required"`), `401` (`"Missing or invalid token"`)
+
 ### `POST /api/events`
-- **说明**：创建新赛事，自动生成终身不可变的 6 位大写邀请码（字符集 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`，避开 `I/O/0/1`，空间 $32^6 \approx 10.7$ 亿并做库内唯一校验），当前用户自动成为 Host 并加入赛事。
+- **说明**：创建新赛事，自动生成终身不可变的 **7 位**大写校验邀请码（**6 位随机字符 + 1 位 Luhn mod 32 校验位**，字符集 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`，避开 `I/O/0/1`，空间 $32^6 \approx 10.7$ 亿；离线 100% 检出单字符输错、99.8% 检出相邻两位换位），当前用户自动成为 Host 并加入赛事。
+- **启动期旧房升级（`LegacyInviteCodeUpgrader`）**：应用启动紧接 `UserDeterministicIdMigrator.migrate(jdbi)` 之后，事务内将本地 H2 中非存根（`id NOT LIKE 'ext_%' AND host_id != 'external_host'`）的合法 6 位无校验位历史赛事单向确定性升级为 `legacy6 + computeCheckChar(legacy6)`；若目标 7 位码已被他房占用则记录 WARN 并跳过（绝不覆盖）。
 - **Request**：`{ name: string }`（`trim()` 后必填非空且 `<= 100` 字符）
 - **Response**：`{ id: string; inviteCode: string }`
   - 错误码：`400` (`"Invalid JSON body"` / `"Event name is required"` / `"Event name cannot exceed 100 characters"`)
 
 ### `POST /api/events/join`
-- **说明**：凭邀请码（`trim().toUpperCase()`，须匹配 `/^[A-Za-z0-9_\-]{1,32}$/`）加入赛事；若本地数据库不存在该邀请码，自动创建占位符用户 `external_host`（`"External Host"`）及临时外部赛事存根 `ext_<INVITECODE>`（`name = "Remote Event (<CODE>)"`）并加入。
-- **Request**：`{ inviteCode: string }`
+- **说明**：凭邀请码（`trim().toUpperCase()`，须匹配 `/^[A-Za-z0-9_\-]{1,32}$/`）加入赛事。**安全默认**：严格查库，未命中时默认返回 `404`（杜绝局域网手机输错码污染 Host 数据库或创建幽灵房间）。
+  - **旧 6 位过渡查询**：若输入为合法 6 位旧码且精确未命中，仅允许再查本机 H2 中**已存在**且已确定性升级为 `legacy6 + check(legacy6)` 的非存根权威赛事；命中则返回最新 7 位赛事。绝不对陌生输入自动补第 7 位。
+  - **显式离线存根（仅回环）**：仅当请求体显式携带 `allowOfflineStub: true`、且底层 socket 地址为本机回环（`127.0.0.1`/`::1`）、且 `inviteCode` 通过严格 7 位 Luhn mod 32 校验时，才创建占位符用户 `external_host` 及 `ext_<INVITECODE>` 临时存根并返回 `200`。
+- **Request**：`{ inviteCode: string; allowOfflineStub?: boolean }`
 - **Response**：`ScoutingEvent`
-  - 错误码：`400` (`"Invalid JSON body"` / `"Missing inviteCode"` / `"Invalid inviteCode"`)
+  - 错误码：`400` (`"Invalid JSON body"` / `"Missing inviteCode"` / `"Invalid inviteCode"` / `"Invalid inviteCode checksum for offline stub"`), `403` (`"Offline stub creation is restricted to local host loopback"`), `404` (`"Event not found"`)
 
 ### `DELETE /api/events/{id}`
 - **说明**：若调用者为赛事 Host 则彻底删除赛事；若为普通成员则仅移除 `event_users` 关联；赛事不存在时幂等返回 `204`。
@@ -426,12 +437,12 @@ interface ScoutingEvent {
   - 错误码：`400` (`"Event ID required"`), `401` (`"Unauthorized"`)
 
 ### `POST /api/events/external-sync`
-- **说明**：将从远端 Host 同步来的权威赛事元数据写入本地数据库（校验 `id` 匹配 `/^[a-zA-Z0-9_\-]{1,128}$/`、`inviteCode` 匹配 `/^[A-Za-z0-9_\-]{1,32}$/`；不存在 `hostId` 时自动创建 `"Host <prefix>"` 占位符用户，`name` 为空时回退 `"Event <CODE>"` 并截断至 `<= 100` 字符，同时加密或清空 `customTurnConfig`），在通过归属与邀请码不可变校验后，仅允许解绑未设密占位符或同一调用者持有的本地临时存根（`ext_*` 且非他方已设密本地用户托管，或 `hostId === "external_host"`）的 `invite_code` 并原子过户（`reparentEventData`）12 张关联表及带路径防穿越校验的物理目录 `pit_photos/<eventId>` 到权威 `eventId`（`pit_scouting_records` 冲突按较高 `version` 保留；`event_crdt_state` 调用 `CrdtProjectionService.reparentCrdtState` 重写快照内部 `eventId` 单元格并与既有权威快照执行 HLC 合并，保留离线 `pit_batteries`/`pit_ops_state`，同时兼容非数组历史占位 JSON）；绝不允许将 `evt-*` 权威赛事作为临时存根解绑夺权。
-  - **`inviteCode` 全局不可变与防夺权约束**：赛事 `inviteCode` 一经生成，**任何人（含赛事 Host 本人）均不可修改**——若目标 `id` 已存在且传入不同的 `inviteCode`，直接拒绝（`400 "Event inviteCode is immutable and cannot be changed"`）；若同 `inviteCode` 已被其他非存根权威赛事占用，无论调用者是否为 Host 均拒绝解绑覆盖（`403 "Event inviteCode is immutable; cannot overwrite invite code of an existing event"`）；若目标 `id` 已存在且非占位符存根，禁止修改 `hostId`（`403 "Cannot hijack host ownership of an existing event"`），且原 `hostId` 为本机已设密注册账号时非 Host 禁止修改（`403 "Only the event host can modify an authoritative local event"`）。
+- **说明**：将从远端 Host 同步来的权威赛事元数据写入本地数据库（校验 `id` 匹配 `/^[a-zA-Z0-9_\-]{1,128}$/`、`inviteCode` 匹配 `/^[A-Za-z0-9_\-]{1,32}$/`，**显式拒绝传入的占位符存根（`id` 以 `ext_` 开头或 `hostId === "external_host"`）返回 `400`**，防止远端 LAN 客户端绕过 `POST /api/events/join` 的回环 + 7 位 Luhn mod 32 离线存根门禁、或插入 6 位存根遮蔽已升级的 7 位赛事；不存在 `hostId` 时自动创建 `"Host <prefix>"` 占位符用户，`name` 为空时回退 `"Event <CODE>"` 并截断至 `<= 100` 字符，同时加密或清空 `customTurnConfig`），在通过归属与邀请码不可变校验后，仅允许解绑未设密占位符或同一调用者持有的本地临时存根（`ext_*` 且非他方已设密本地用户托管，或 `hostId === "external_host"`）的 `invite_code` 并原子过户（`reparentEventData`）12 张关联表及带路径防穿越校验的物理目录 `pit_photos/<eventId>` 到权威 `eventId`（`pit_scouting_records` 冲突按较高 `version` 保留；`event_crdt_state` 调用 `CrdtProjectionService.reparentCrdtState` 重写快照内部 `eventId` 单元格并与既有权威快照执行 HLC 合并，保留离线 `pit_batteries`/`pit_ops_state`，同时兼容非数组历史占位 JSON）；绝不允许将 `evt-*` 权威赛事作为临时存根解绑夺权。
+  - **`inviteCode` 全局不可变与防夺权约束（含单向旧房升级例外）**：赛事 `inviteCode` 一经生成，**任何人（含赛事 Host 本人）均不可修改或降级**——唯一合法过渡为本地非存根 6 位旧码的单向确定性升级（`legacy6 -> legacy6 + check(legacy6)`，且目标 7 位码未被他房占用，否则 `409 Conflict`）；导入全新 `.event` 备份且库内无原始 6 位码占用（**必须先查 `existingRawByCode` 防绕过反劫持/存根迁移守卫**）时自动升级为 7 位码；其余不同码修改（含 `7 -> 6` 降级）直接拒绝（`400 "Event inviteCode is immutable and cannot be changed"`）；若同 `inviteCode` 已被其他非存根权威赛事占用，无论调用者是否为 Host 均拒绝解绑覆盖（`403 "Event inviteCode is immutable; cannot overwrite invite code of an existing event"`）；若目标 `id` 已存在且非占位符存根，禁止修改 `hostId`（`403 "Cannot hijack host ownership of an existing event"`），且原 `hostId` 为本机已设密注册账号时非 Host 禁止修改（`403 "Only the event host can modify an authoritative local event"`）。
   - **前端调用边界**：仅运行独立本地 H2 后端的桌面端节点（`isDesktopHost() && !isStaticCloudHost()`，如备用 Host）在收到 `EVENT_METADATA` 或 Witness 元数据时调用 `POST /api/events/external-sync` 持久化权威赛事与清理 `ext_` 存根；手机端或同源局域网客户端直接加载 Host 的页面，收到 `EVENT_METADATA` 后仅在前端内存与 IndexedDB/CRDT 中采纳权威赛事，不再回打 Host 后端触发 `403` 防夺权告警或蜂窝切网超时。
-- **Request**：`Body: ScoutingEvent`（必填非空 `id`、`inviteCode`）
+- **Request**：`Body: ScoutingEvent`（必填非空 `id`、`inviteCode`；禁止 `ext_*` / `external_host`）
 - **Response**：`ScoutingEvent`
-  - 错误码：`400` (`"Invalid event payload"` / `"Event inviteCode is immutable and cannot be changed"`), `401` (`"Unauthorized"`), `403` (`"Cannot hijack host ownership of an existing event"` / `"Only the event host can modify an authoritative local event"` / `"Event inviteCode is immutable; cannot overwrite invite code of an existing event"`)
+  - 错误码：`400` (`"Invalid event payload"` / `"Invalid event payload: placeholder stubs cannot be synced via external-sync"` / `"Event inviteCode is immutable and cannot be changed"`), `401` (`"Unauthorized"`), `403` (`"Cannot hijack host ownership of an existing event"` / `"Only the event host can modify an authoritative local event"` / `"Event inviteCode is immutable; cannot overwrite invite code of an existing event"`), `409` (`"Upgraded inviteCode is already occupied by another event"`)
 
 ### `PUT /api/events/{id}/ftc-config`
 - **说明**：Host 配置或清空赛事绑定的 FTC 官方赛季与赛事代码（非空代码会在线调用 `FtcApiClient.eventExists` 校验）。
@@ -1703,18 +1714,19 @@ interface AiContextConfig {
 - **说明**：JCEF 拦截前端所有 `console.log / warn / error` 输出，自动格式化为 `[<ISO_LOCAL_DATE_TIME>] [Frontend-Console] (<source>:<line>) <message>` 并追加落盘至桌面端 `<logDir>/scoutingpro_*.log`（`<logDir>` 解析规则见 `§14`）。
 
 ### `JCEF Bridge: CefDownloadHandler.onBeforeDownload`
-- **说明**：前端触发文件下载（如 `.csv` 导出、`.info` 离线同步包、`.event` 赛事配置包、`.md` AI 战报导出）时，JCEF 自动在 Swing EDT 线程弹出原生 `JFileChooser` 保存对话框，填入 `suggestedName` 并写入用户选定的本地路径（取消时回调空字符串 `""`）。
+- **说明**：前端触发文件下载（如 `.csv` 导出、`.info` 离线同步包、`.event` 赛事配置包、`.md` AI 战报导出）时，JCEF 自动在 Swing EDT 线程弹出原生 `JFileChooser` 保存对话框，填入 `suggestedName` 并写入用户选定的本地路径；若用户取消选择，先记录 `downloadItem.getId()` 并调用 `Continue("", false)` 立即释放原生回调，随后在 `onDownloadUpdated` 中调用 `itemCallback.cancel()` 真正中止下载，防止按默认路径落盘。
 
-### `Javalin Static Hosting & CORS`（`Main.createJavalinApp`）
-- **静态资源托管**：注册两处 `Location.CLASSPATH` 静态目录——`/` → `/public`、`/assets` → `/assets`。
+### `Javalin Static Hosting & CORS`（`Main.createJavalinApp` / `Main.registerClasspathStaticRoutes`）
+- **静态资源托管**：使用 Unicode 路径安全的类路径路由（`Main.registerClasspathStaticRoutes`，基于 `Class.getResource()` + `JarURLConnection`），**不再使用** Jetty 12 `Location.CLASSPATH`（规避安装包位于中文/非 ASCII 路径时百分比编码 `jar:file:///` 返回 `404 Endpoint GET /index.html not found` 的白屏缺陷）。映射规则：`/` → `/public/index.html`，`/<path>` 先查 `/public/<path>`、若以 `assets/` 开头且未命中则回退 `/<path>`；显式拒绝 `..`、`%2e`/`%2f`/`%5c`/`%00`、`\` 与控制字符；`api`/`api/*` 与 `ws`/`ws/*` 命名空间直接抛出 `404`（不干扰 `/api/*` `401` 鉴权过滤器与 WS 升级）。
 - **CORS 策略**：启用 `config.bundledPlugins.enableCors(cors -> cors.addRule(rule -> rule.anyHost()))` 允许任意来源跨域访问。
 - **无 SPA History Fallback**：未配置 Javalin `spaRoot`；前端强制使用 `vue-router` 的 `createWebHashHistory()`（`#/...`），未知 HTTP 路径直接返回 `404`。
 
 ### `JCEF & Javalin Network / Profile / Bundle Storage`（端口、请求上限、目录隔离与原生库缓存）
-- **HTTP/WS 上限与端口开孔**：Javalin `config.http.maxRequestSize = 15_000_000L`（15 MB）；Jetty WebSocket 配置 `maxTextMessageSize = 2 * 1024 * 1024`（2 MB）、`maxBinaryMessageSize = 2 * 1024 * 1024`（2 MB）、`idleTimeout = 15 min`；JCEF 启动参数固定包含 `--use-fake-ui-for-media-stream`、`--disable-features=WebRtcHideLocalIpsWithMdns,WebUsb,MediaRouter`（保留原生窗口遮挡节流 `CalculateNativeWinOcclusion`）、`--force-fieldtrials=WebRTC-IPv6Default/Enabled/WebRTC-BindUsingInterfaceIndex/Enabled/WebRTC-IceFieldTrials/send_ping_on_switch_ice_controlling:true,send_ping_on_selected_ice_controlling:true,send_ping_on_nomination_ice_controlled:true/WebRTC-Bwe-Bbr/Enabled/`、`--disable-device-discovery-notifications`、`--disable-usb-keyboard-detect`、`--disable-extensions`、`--disable-component-update`、`--disk-cache-size=33554432`、`--media-cache-size=16777216`、`--js-flags=--max-old-space-size=512`（macOS 追加 `--no-sandbox`）；`onContextInitialized` 锁定 `webrtc.udp_port_range=50000-50099`；后台 `PortForwardingService` 在物理网卡上以 `12_000 ms` 预算异步探测 UPnP IGDv1/v2（含 `WANIPv6FirewallControl:1`）、NAT-PMP、PCP，为 `50000-50009/UDP` 申请短租约（默认 `300s`，上限 `600s`，退出时自动清理）。
+- **HTTP/WS 上限与端口开孔**：Javalin `config.http.maxRequestSize = 15_000_000L`（15 MB）；Jetty WebSocket 配置 `maxTextMessageSize = 2 * 1024 * 1024`（2 MB）、`maxBinaryMessageSize = 2 * 1024 * 1024`（2 MB）、`idleTimeout = 15 min`；JCEF 设置 `background_color = #0B0E10` 防首帧闪白、注册 `CefLoadHandler` 对 `http://localhost:<port>/` 主框架加载错误自动退避重试最多 3 次（`400ms`/`800ms`/`1500ms`），启动参数固定包含 `--use-fake-ui-for-media-stream`、`--proxy-bypass-list=localhost;127.0.0.1;[::1];<local>`、`--disable-features=WebRtcHideLocalIpsWithMdns,WebUsb,MediaRouter`（保留原生窗口遮挡节流 `CalculateNativeWinOcclusion`）、`--force-fieldtrials=WebRTC-IPv6Default/Enabled/WebRTC-BindUsingInterfaceIndex/Enabled/WebRTC-IceFieldTrials/send_ping_on_switch_ice_controlling:true,send_ping_on_selected_ice_controlling:true,send_ping_on_nomination_ice_controlled:true/WebRTC-Bwe-Bbr/Enabled/`、`--disable-device-discovery-notifications`、`--disable-usb-keyboard-detect`、`--disable-extensions`、`--disable-component-update`、`--disk-cache-size=33554432`、`--media-cache-size=16777216`、`--js-flags=--max-old-space-size=512`（macOS 追加 `--no-sandbox`）；`onContextInitialized` 锁定 `webrtc.udp_port_range=50000-50099`；后台 `PortForwardingService` 在物理网卡上以 `12_000 ms` 预算异步探测 UPnP IGDv1/v2（含 `WANIPv6FirewallControl:1`）、NAT-PMP、PCP，为 `50000-50009/UDP` 申请短租约（默认 `300s`，上限 `600s`，退出时自动清理）。
 - **Profile 隔离（`<dataDir>/jcef_profile*`）**：`Main.resolveJcefProfileDir()` 优先锁定持久化主目录 `<dataDir>/jcef_profile`（检查 Chromium `lockfile` 并持有应用级 `.instance.lock`）；被占用时依次探测 `jcef_profile_2` .. `jcef_profile_10`；全满时回退至 `java.io.tmpdir/scoutingpro-jcef-<timestamp>`。`gracefulShutdown`（含 `windowClosing`、`/api/test/shutdown` 与 JVM ShutdownHook）统一执行 `cefApp.dispose()`、释放实例锁并清理 `scoutingpro-jcef-*` 临时目录（绝不删除持久化主目录 `jcef_profile`）。
-- **原生二进制缓存**：`Main.ensureJcefBundle()` 固定使用 `~/.scoutingpro27/jcef-bundle`（以 `.extracted_v3_ok` 标记校验；当打包内嵌离线归档 `/jcef-bundle.tar.gz` 或 `/jcef-bundle.zip` 存在时，额外通过 `CefInstallationChecker.checkInstallation()` 校验 `install.lock` 与 `build_meta.json` 版本匹配，防止跨版本升级后残留旧版 JCEF 触发离线联网下载；macOS 解压或复用时自动执行 `xattr -r -d com.apple.quarantine`；且 GUI 模式下在 `ensureJcefBundle()` 完成后再异步触发 `firewall-check`，确保 Windows 防火墙规则 `ScoutingPro27 App JCEF` 命中刚解压的 `jcef_helper.exe`）。
+- **原生二进制缓存与静默防火墙策略**：`Main.ensureJcefBundle()` 固定使用 `~/.scoutingpro27/jcef-bundle`（以 `.extracted_v3_ok` 标记与分平台必需运行时文件完整性共同校验，如 Windows 校验 `jcef.dll`/`libcef.dll`/`jcef_helper.exe`/`icudtl.dat`/`chrome_elf.dll`/`v8_context_snapshot.bin` 与非空 `locales/`，避免首次解压中断后误复用残缺目录；当打包内嵌离线归档 `/jcef-bundle.tar.gz` 或 `/jcef-bundle.zip` 存在时，额外通过 `CefInstallationChecker.checkInstallation()` 校验 `install.lock` 与 `build_meta.json` 版本匹配，防止跨版本升级后残留旧版 JCEF 触发离线联网下载；macOS 解压或复用时自动执行 `xattr -r -d com.apple.quarantine`；GUI 模式下在 `ensureJcefBundle()` 完成后再异步触发 `firewall-check`，且启动期检测与管理员静默配置均改用带超时并发读流保护的纯 `netsh`，支持中英文 `netsh` 规则块与折行路径展开，零 `powershell.exe`；`isWindowsFirewallPortAllowed(port)` 核验 `Enabled` + `Inbound` + `Allow` + 当前 `Program` 路径并缓存 5s；`openWindowsFirewallPrompt(port)` 若当前进程已具备管理员权限则直接走 `netsh` 静默配置而不二次弹 UAC/PowerShell，脚本内对路径 `$`、反引号与双引号做转义；非管理员启动不再自动弹 UAC/PowerShell 窗口，按需放行仍通过本机回环 `POST /api/system/open-firewall-cmd` 触发）。
 - **原生安装包构建规范（`.github/workflows/build-installer.yml`）**：Windows `.msi` 固定 `--win-upgrade-uuid 1640af3f-2837-35d3-b98a-d8d8fe87e5e7` 与 `--vendor "FTC Team 27570 B.E.A.R."`；Windows 与 macOS `jpackage` 均固定注入 JVM 内存上限与空闲归还参数（`-Xms64m -Xmx512m -XX:MaxMetaspaceSize=192m -XX:+UseG1GC -XX:MinHeapFreeRatio=15 -XX:MaxHeapFreeRatio=35 -XX:G1PeriodicGCInterval=60000`）；macOS Apple Silicon 先产出 `.app` (`--type app-image` + `java.awt.peer`/`sun.awt`/`sun.lwawt`/`sun.lwawt.macosx` `--add-opens`)，向 `Info.plist` 注入 `NSMicrophoneUsageDescription`、`NSCameraUsageDescription` 与 `LSMinimumSystemVersion=11.0`，由内向外执行 Apple Silicon ad-hoc `codesign --force --sign -` 验签后通过 `ditto` + `ln -s /Applications` + `hdiutil create -format UDZO` 封装 `.dmg`，并在 CI 挂载 `.dmg` 复验签名与 `Info.plist`。
+- **Fat JAR `META-INF/services` 合并规范（`Backend/pom.xml`）**：`maven-shade-plugin` 必须在 `ManifestResourceTransformer` 之前启用 `ServicesResourceTransformer`，将 Jetty 12.1.15 多个子模块（`jetty-ee10-websocket-jetty-server`、`jetty-ee10-annotations`、`jetty-ee10-plus`、`jetty-ee10-webapp`）同名的 `META-INF/services/org.eclipse.jetty.ee10.webapp.Configuration` 追加合并而非覆盖，防止 Fat JAR 运行时丢失 WebSocket/注解发现能力。
 
 ---
 
@@ -1768,7 +1780,7 @@ interface AiContextConfig {
 | `SCOUTING_NO_AUTO_SERVER` / `-Dscouting.noAutoServer` | 环境变量 / JVM 属性 | 设为 `"true"`（忽略大小写）时禁用 H2 `AUTO_SERVER`（**JVM 属性高于环境变量**）。 |
 | `SCOUTING_ENV` / `APP_ENV` / `-Dscouting.env` / `-Dapp.env` | 环境变量 / JVM 属性 | 覆盖运行环境（`DEV` / `PROD` / `TEST`，**JVM 属性高于环境变量**）。 |
 | `ENABLE_TEST_CLEANUP` / `-DENABLE_TEST_CLEANUP` | 环境变量 / JVM 属性 | `trim()` 后忽略大小写设为 `"true"` 时注册 `/api/test/cleanup` 与 `/api/test/shutdown` 并跳过防火墙检测（`ApiRoutes.isTestCleanupEnabled()` 与 `NetworkUtil.isTrueFlag()` 行为完全一致）。 |
-| `SKIP_FIREWALL_CHECK` / `-DSKIP_FIREWALL_CHECK` | 环境变量 / JVM 属性 | 设为 `"true"`（忽略大小写+`trim()`）时跳过 Windows 启动防火墙检测与 UAC 提权弹窗（不注册测试接口）。 |
+| `SKIP_FIREWALL_CHECK` / `-DSKIP_FIREWALL_CHECK` | 环境变量 / JVM 属性 | 设为 `"true"`（忽略大小写+`trim()`）时跳过 Windows 启动防火墙检测与管理员静默配置（不注册测试接口）。 |
 | `FTC_API_BASE_URL` / `-Dftc.api.base.url` | 环境变量 / JVM 属性 | 覆盖 FTC 官方 API v2.0 基准地址（默认 `https://ftc-api.firstinspires.org`；**环境变量优先级高于 JVM 属性**）。 |
 | `FTC_API_USER` / `-Dftc.api.user` | 环境变量 / JVM 属性 | 覆盖 FTC 官方 API Basic Auth 用户名（**环境变量优先级高于 JVM 属性**）。 |
 | `FTC_API_TOKEN` / `-Dftc.api.token` | 环境变量 / JVM 属性 | 覆盖 FTC 官方 API Basic Auth Token（**环境变量优先级高于 JVM 属性**）。 |
@@ -1949,6 +1961,7 @@ interface AiContextConfig {
   - 监听 `window` 事件 `'auth-unauthorized'` 自动登出；`logout()` 先并发执行 `beforeLogoutHooks`（上限 `2000ms`），同步调用 `useAiStore().resetUserSession()` 清理 AI 用户态，再断连 WebRTC、清除用户态与单赛事内存态缓存（`scoutingpro-user`、`recordStore.clearMemoryOnly()`、`pitStore.clearLocalCache()`、`scheduleStore.clearLocalCache()` 等），**刻意保留**跨账号共享缓存（`sp27_epoch_*`, `sp27_clock_anchor_*`, IndexedDB 密钥与离线照片）。
 - **`events.ts` (`useEventsStore`)**：
   - `isHost` 强制要求 `!isMobileDevice() && isDesktopHost()`；`sanitizeEventList` 自动剔除与权威 UUID 同 `inviteCode` 的 `evt-*` / `ext_*` 占位符；删除赛事时同步清理 `scoutingpro27_schedule_<id>`、`scoutingpro27_assignments_<id>`、`sp27_playoff_v1_<id>` 及其余 `sp27_*_<id>` 缓存键；切换 `currentEvent` 时同步更新 `connectivity.ts` 的自定义 TURN 配置。
+  - **全端前置房间探测（`probeRoom` / `confirmJoinProbedRoom`）与纪元迁移**：`DashboardView` 与 `LoginView`（含扫码）均不再静默进入幽灵房，而是先经 `validateInviteCode`（7 位 Luhn mod 32，精准区分易混字符 `0/1/I/O`、校验位错误与 6 位旧码；`DashboardView` 对未失焦的 `<7` 位输入延后报错并同步 `aria-invalid`/`aria-describedby`）→ 当未携带 `&hp=` 钉扎（或本机即为该赛事权威桌面 Host）时先查本地缓存 / 同源严格 `checkEventExists` + `joinEvent`，**否则（如扫局域网 `:8080` 带 `&hp=` 的二维码）必须先经 `discoverRoomWitness` 校验通过后再调用 `joinEvent`** → 全端 `discoverRoomWitness`（带 `sessionStorage['sp27-pending-host-pin-<CODE>']`），按 `local_hit` / `live_host` / `beacon_only` / `pin_mismatch` / `not_found_online` / `offline_unverified` / `invalid_code` / `legacy_code` 明确分流；打开/扫描不含 `&hp=` 的二维码或在 Dashboard 入房输入框手动输入时自动清理旧 `sp27-pending-host-pin-<CODE>`，防止会话被过期钉扎永久锁死。**`LEGACY_6` 仍执行在线信令探测以兼容仍在赛场运行的 v1.3.2 6 位主机**（不自动补第 7 位、禁止离线建存根）。`syncUpgradedEventEpochWitness` 在 `sanitizeEventList`/`fetchEvents`/`upsertAndSelectEvent` 时将匹配的 `sp27_epoch_<legacy6>` 迁移至 `sp27_epoch_<7位码>`，防止 H2 升级后以 `hostEpoch = 1` 触发 `409 stale_epoch`。`EventView` 对尚未连上主机的 `evt-*`/`ext_*` 存根渲染顶部警示横幅并提供「更换邀请码 / 退出」按钮，离场且零数据时自动清理空存根。
 - **`records.ts` (`useRecordStore`)**：
   - 维护跨赛事严格隔离：`currentRecords` 与 `currentTeamTags` 按 `currentEventId` 过滤，提供 `getTagsForEvent(eventId)` 与 `getTagsForTeam(teamNumber, eventId)`；`officialMatches` 与 `officialAdvancement` 采用 `shallowRef` 避免大数组深度响应式代理；`fetchRecords` 切换赛事前先冲刷上一赛事防抖持久化，并通过单调序号 `fetchSeq` 拦截过期异步返回对 `officialMatches`/`officialAdvancement`/`bannedTeams` 的回写，同时仅在内存中保留当前赛事记录及跨赛事待同步 `PENDING` 记录（通过 `releaseEventMemory()` 在离场时释放大赛事内存并保留 `localStorage` 中其他赛事缓存）；跨 Tab `storage` 监听仅按 `sp27_*_<currentEventId>` 同步当前赛事；`applyTagsFullSync` 严格剔除非目标赛事标签后再落盘与投影至 CRDT。
 - **`pitScout.ts` (`usePitScoutStore`) & `schedule.ts` (`useScheduleStore`)**：
@@ -2047,6 +2060,7 @@ interface AiContextConfig {
 | `localStorage` | `sp27_dev_log_lease` | `services/devLogClient.ts` | 仅开发期由开发机 Host 授权的移动 PWA 临时日志采集租约 `{ inviteCode, hostSessionId?, expiresAt, bootCount? }`（默认 15 分钟 TTL、按 `bootCount * 1_000_000` 递增 `seq` 防止跨刷新主键/去重冲突、重连非开发主机 8 秒自动失效清除，正式环境永不签发） |
 | `sessionStorage` | `sp27_nav_pos_<eventId>` | `stores/navigation.ts` | 页面跳转滚动位置与 Tab 上下文 |
 | `sessionStorage` | `sp27-active-broker` | `LoginView.vue`, `QrScannerModal.vue`, `webrtc/index.ts` | 当前会话激活的信令 Broker 地址 |
+| `sessionStorage` | `sp27-pending-host-pin-<CODE>` | `QrScannerModal.vue`, `LoginView.vue`, `stores/events.ts`, `useScoutingSyncBindings.ts` | 二维码/URL 携带的 16 位 Host ECDSA 公钥指纹钉扎 (`&hp=`)，连接权威赛事后清理 |
 | `sessionStorage` | `sp27_sw_reloaded_at` | `utils/pwaUpdater.ts` | PWA Service Worker 自动更新防循环重载冷却时间戳 |
 | `IndexedDB` | `scoutingpro_security_v1` (`device_identity`, `trusted_peers`) | `utils/identityStore.ts` | ECDH/ECDSA P-256 设备密钥对与 TOFU 信任库（复用单例 IDB 连接，内存 `memTrustedPeers` 限 `200` 条 LRU） |
 | `IndexedDB` | `sp27_crdt_<eventId>` | `services/crdt/crdtPersistence.ts` | TinyBase MergeableStore 本地持久化 |

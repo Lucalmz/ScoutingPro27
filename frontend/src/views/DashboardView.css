@@ -690,3 +690,76 @@ h2 {
   margin: 20px 0;
   font-size: 14px;
 }
+
+.join-inline-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.join-inline-hint.is-error {
+  color: var(--status-error);
+}
+
+.join-inline-hint.is-warn {
+  color: var(--status-warning);
+}
+
+.join-probe-card {
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-recessed);
+}
+
+.join-probe-card.is-warn {
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+}
+
+.join-probe-card.is-error {
+  border-color: color-mix(in srgb, var(--status-error) 45%, var(--border));
+  background: color-mix(in srgb, var(--status-error) 10%, var(--surface-recessed));
+}
+
+.join-probe-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+  margin-bottom: 4px;
+}
+
+.join-probe-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.join-probe-actions {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.btn-offline-stub-link {
+  margin-top: 10px;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+  transition: color 200ms var(--motion-ease-out);
+}
+
+.btn-offline-stub-link:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.btn-offline-stub-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

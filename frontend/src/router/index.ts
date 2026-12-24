@@ -75,13 +75,16 @@ router.beforeEach((to, from) => {
   }
 })
 
-router.beforeResolve((to, from, next) => {
+// Why: Vue Router 5 deprecates the `next` callback; returning a Promise resolved inside
+// `startViewTransition`'s update callback keeps the exact old-frame snapshot timing
+// while guaranteeing one-shot settlement so navigation cannot hang if VT aborts.
+router.beforeResolve((to, from) => {
   if (to.path === from.path || !canUseViewTransition()) {
     transitionState.markSharedDashboardEnter(false)
     if (transitionState.activeToken) {
       transitionState.clear(transitionState.activeToken)
     }
-    return next()
+    return
   }
 
   const isSameEventDetailTransition =
@@ -95,7 +98,7 @@ router.beforeResolve((to, from, next) => {
     if (transitionState.activeToken) {
       transitionState.clear(transitionState.activeToken)
     }
-    return next()
+    return
   }
 
   // Interruption handling: cancel any active local or root VT before starting a root VT
@@ -128,49 +131,74 @@ router.beforeResolve((to, from, next) => {
   // Set synchronously before startViewTransition so EventView setup always reads the right gating flag.
   transitionState.markSharedDashboardEnter(sharedDashboardEnter)
 
-  const thisTransition = (document as any).startViewTransition(() => {
-    return new Promise<void>(resolve => {
-      let settled = false
-      const finishUpdate = () => {
-        if (settled) return
-        settled = true
-        clearTimeout(failsafeTimer)
-        unregisterAfter()
-        unregisterError()
-        resolve()
-      }
-      const failsafeTimer = setTimeout(finishUpdate, 1200)
-      const unregisterAfter = router.afterEach(() => {
-        nextTick().then(finishUpdate).catch(finishUpdate)
-      })
-      const unregisterError = router.onError(() => {
-        finishUpdate()
-      })
-      next()
-    })
-  })
-  currentTransition = thisTransition
-  const routeEpoch = transitionState.beginRouteTransition(thisTransition.finished, {
-    sharedDashboardEnter
-  })
+  return new Promise<void>(resolveGuard => {
+    let guardSettled = false
+    const proceedGuard = () => {
+      if (guardSettled) return
+      guardSettled = true
+      resolveGuard()
+    }
 
-  // Prevent unhandled promise rejections on aborted or skipped transitions
-  thisTransition.ready?.catch(() => {})
-  thisTransition.updateCallbackDone?.catch(() => {})
-
-  // Cleanup reliably only if this transition is still the active global VT
-  thisTransition.finished.catch(() => {}).finally(() => {
-    if (currentTransition === thisTransition && getGlobalVtEpoch() === vtEpoch) {
-      currentTransition = null
-      transitionState.endRouteTransition(routeEpoch)
+    let thisTransition: any
+    try {
+      thisTransition = (document as any).startViewTransition(() => {
+        return new Promise<void>(resolve => {
+          let settled = false
+          const finishUpdate = () => {
+            if (settled) return
+            settled = true
+            clearTimeout(failsafeTimer)
+            unregisterAfter()
+            unregisterError()
+            resolve()
+          }
+          const failsafeTimer = setTimeout(finishUpdate, 1200)
+          const unregisterAfter = router.afterEach(() => {
+            nextTick().then(finishUpdate).catch(finishUpdate)
+          })
+          const unregisterError = router.onError(() => {
+            finishUpdate()
+          })
+          proceedGuard()
+        })
+      })
+    } catch {
       if (token !== null) {
         transitionState.clear(token)
       }
+      transitionState.markSharedDashboardEnter(false)
       document.documentElement.removeAttribute('data-direction')
       document.documentElement.removeAttribute('data-transition-type')
       document.documentElement.removeAttribute('data-to-type')
       document.documentElement.removeAttribute('data-from-type')
+      proceedGuard()
+      return
     }
+
+    currentTransition = thisTransition
+    const routeEpoch = transitionState.beginRouteTransition(thisTransition.finished, {
+      sharedDashboardEnter
+    })
+
+    // Prevent unhandled promise rejections and guarantee guard resolution on aborted or skipped transitions
+    thisTransition.ready?.catch(() => {})
+    thisTransition.updateCallbackDone?.catch(proceedGuard)
+
+    // Cleanup reliably only if this transition is still the active global VT
+    thisTransition.finished.catch(() => {}).finally(() => {
+      proceedGuard()
+      if (currentTransition === thisTransition && getGlobalVtEpoch() === vtEpoch) {
+        currentTransition = null
+        transitionState.endRouteTransition(routeEpoch)
+        if (token !== null) {
+          transitionState.clear(token)
+        }
+        document.documentElement.removeAttribute('data-direction')
+        document.documentElement.removeAttribute('data-transition-type')
+        document.documentElement.removeAttribute('data-to-type')
+        document.documentElement.removeAttribute('data-from-type')
+      }
+    })
   })
 })
 

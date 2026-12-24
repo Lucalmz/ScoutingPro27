@@ -95,7 +95,7 @@ If you're a bleacher scout or simply don't want to install the desktop app, just
 
 ### What Success Looks Like
 - You land on the **Dashboard (Event Lobby)**:
-  - **If you are a Scout / Volunteer**: Tap **`Join Event`** (or **`Scan to Join`** on mobile) and enter the 6-character code or scan the QR code from Chapter 2 (no need to create a separate event).
+  - **If you are a Scout / Volunteer**: Tap **`Join Event`** (or **`Scan to Join`** on mobile) and enter the 7-character checksummed code or scan the QR code from Chapter 2 (no need to create a separate event; live v1.3.2 6-character rooms are also supported online).
   - **If you are the Event Host / Lead**: Click **`Create Event`** to name today's tournament (e.g., `2026 BIOBUZZ Regional`), or click **`Import Event (.event)`** to load an exported offline event package.
 
 ### Offline Login, Profile Management & Clearing Cache
@@ -116,10 +116,10 @@ Once the Host creates an event, clicking **`Mobile QR`** in the top bar opens th
    - When scouts have regular cellular/Wi-Fi internet, keep **`Public Cloud`**.
    - **Dead gym / no outside internet?** Turn on a phone hotspot or local router for the Host laptop and click **`Arena LAN / Hotspot (Offline)`**! The QR link automatically switches to the local network address so everyone still syncs peer-to-peer with zero internet.
 2. **Scan `(3)` the big QR code**: Scouts point any phone camera (or QR app) directly at the screen to jump straight into the exact event.
-3. **Can't scan from far away?** Tap `(2)` **`Copy Code`** (e.g., `56QA3C`) to type the 6-character code manually, or tap `(4)` **`Copy Web Link`** to drop the one-tap URL into Discord / team chat.
+3. **Can't scan from far away?** Tap `(2)` **`Copy Code`** (e.g., `56QA3CW`) to type the 7-character Luhn mod 32 code manually, or tap `(4)` **`Copy Web Link`** to drop the one-tap URL into Discord / team chat.
 
 ### What Success Looks Like
-- Every scout sees the exact same Event Title and 6-character code in their top header with a green online indicator—any match or pit card submitted anywhere appears automatically on the Host rankings and schedule.
+- Every scout sees the exact same Event Title and 7-character code in their top header with a green online indicator—any match or pit card submitted anywhere appears automatically on the Host rankings and schedule.
 - **Understanding the 5-Tier Transport HUD Labels (Tap the status pill for details)**:
   - **`IPv6 Direct` / `LAN Direct` / `IPv4 Hole-punch`**: True peer-to-peer sub-50ms direct links! On startup, the desktop Host automatically probes physical-NIC UPnP/NAT-PMP/PCP (`50000–50009/UDP`) to boost cross-network P2P punch-through.
   - **`ECDH Tunnel (TLS)`**: If venue Wi-Fi blocks UDP or a scout's phone runs a VPN, the app automatically switches within 3.8 seconds to a **zero-TURN-quota** end-to-end encrypted WSS tunnel while silently probing in the background to upgrade back to Direct P2P.

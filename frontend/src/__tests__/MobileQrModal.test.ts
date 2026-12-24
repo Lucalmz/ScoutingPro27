@@ -179,6 +179,17 @@ describe('MobileQrModal.vue', () => {
   })
 
   it('renders channel pill bar and switches to LAN hotspot mode when networkInfo is available', async () => {
+    const { useUserStore } = await import('@/stores/user')
+    const { useEventStore } = await import('@/stores/events')
+    const photoStorage = await import('@/services/photoStorage')
+    const isMobileMod = await import('@/composables/useIsMobile')
+    vi.spyOn(photoStorage, 'isDesktopHost').mockReturnValue(true)
+    vi.spyOn(isMobileMod, 'isMobileDevice').mockReturnValue(false)
+    const userStore = useUserStore()
+    userStore.user = { id: 'host-u1', username: 'HostAlice', token: 'tok' }
+    const eventStore = useEventStore()
+    eventStore.events = [{ id: 'uuid-lan-999', name: 'LAN Event', inviteCode: 'LAN999', hostId: 'host-u1' }]
+
     const { getNetworkInfo } = await import('@/services/api')
     vi.mocked(getNetworkInfo).mockResolvedValueOnce({
       primaryIp: '192.168.137.1',
@@ -207,7 +218,61 @@ describe('MobileQrModal.vue', () => {
     await flushPromises()
 
     const urlInput = document.body.querySelector('.url-input') as HTMLInputElement
-    expect(urlInput.value).toBe('http://192.168.137.1:8080/#/?join=LAN999&b=lan')
+    expect(urlInput.value).toMatch(/^http:\/\/192\.168\.137\.1:8080\/#\/\?join=LAN999&b=lan&hp=[0-9a-f]{16}$/)
+  })
+
+  it('never embeds a mobile Scout device key in QR &hp=; forwards learned Host witness fingerprint or omits &hp=', async () => {
+    const identityMod = await import('@/utils/identityStore')
+    const photoStorage = await import('@/services/photoStorage')
+    const isMobileMod = await import('@/composables/useIsMobile')
+    const { computeHostKeyFingerprint } = await import('prometheus-sync/utils/crypto')
+    vi.spyOn(photoStorage, 'isDesktopHost').mockReturnValue(false)
+    vi.spyOn(isMobileMod, 'isMobileDevice').mockReturnValue(true)
+
+    const scoutFakePubKey = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEscoutFakeKeyValue0000000000000000000000000000000000=='
+    const scoutFp = computeHostKeyFingerprint(scoutFakePubKey)
+    vi.spyOn(identityMod, 'getOrCreateDeviceIdentity').mockResolvedValue({
+      deviceId: 'dev-scout-phone',
+      keyPair: null,
+      publicKeyHex: '',
+      signingKeyPair: null,
+      signingPubKey: scoutFakePubKey,
+      createdAt: Date.now()
+    })
+
+    // 1. Without witness record -> &hp= MUST be omitted (never scout's own fingerprint)
+    const w1 = track(mount(MobileQrModal, {
+      props: { modelValue: true, inviteCode: 'SCTNOHP' },
+      attachTo: document.body
+    }))
+    await flushPromises()
+    const urlNoWitness = (document.body.querySelector('.url-input') as HTMLInputElement).value
+    expect(urlNoWitness).toBe('https://lucalmz.github.io/ScoutingPro27/#/?join=SCTNOHP&b=emqx')
+    expect(urlNoWitness).not.toContain(scoutFp)
+    w1.unmount()
+
+    // 2. With learned active Host witness fingerprint -> forwards the Host fingerprint, NOT the Scout's
+    const hostFp = 'fedcba9876543210'
+    localStorage.setItem(
+      'sp27_epoch_SCTWITH',
+      JSON.stringify({
+        inviteCode: 'SCTWITH',
+        authoritativeEventId: 'uuid-real-host',
+        eventName: 'Arena',
+        hostUserId: 'host-u1',
+        hostKeyFingerprint: hostFp,
+        highestSeenEpoch: 2,
+        updatedAt: Date.now()
+      })
+    )
+    track(mount(MobileQrModal, {
+      props: { modelValue: true, inviteCode: 'SCTWITH' },
+      attachTo: document.body
+    }))
+    await flushPromises()
+    const urlWithWitness = (document.body.querySelector('.url-input') as HTMLInputElement).value
+    expect(urlWithWitness).toBe(`https://lucalmz.github.io/ScoutingPro27/#/?join=SCTWITH&b=emqx&hp=${hostFp}`)
+    expect(urlWithWitness).not.toContain(scoutFp)
   })
 
   it('uses large liquid bloom and reveals qr-matte-frame via 340ms circle aperture after 140ms delay', async () => {

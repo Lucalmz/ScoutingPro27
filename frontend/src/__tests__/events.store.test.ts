@@ -7,9 +7,11 @@ import * as api from '../services/api'
 vi.mock('../services/api', () => ({
   listEvents: vi.fn(),
   createEvent: vi.fn(),
+  checkEventExists: vi.fn().mockResolvedValue({ exists: true }),
   joinEvent: vi.fn(),
   syncExternalEvent: vi.fn(),
-  deleteEvent: vi.fn()
+  deleteEvent: vi.fn(),
+  isStaticCloudHost: vi.fn(() => false)
 }))
 
 describe('Events Store', () => {
@@ -75,7 +77,14 @@ describe('Events Store', () => {
     expect(store.events).toHaveLength(1)
     expect(store.events[0].name).toBe('Initial Event Renamed')
 
+    // Local authoritative hit deduplicates without pushing a duplicate entry
     await store.join('ABCDEF', 'Updated Event')
+    expect(store.events).toHaveLength(1)
+    expect(store.events[0].id).toBe('evt-1')
+
+    // Backend returning an existing event id under a different inviteCode updates in place
+    vi.mocked(api.joinEvent).mockResolvedValueOnce({ id: 'evt-1', name: 'Updated Event', inviteCode: '234567P', hostId: 'u1' })
+    await store.join('234567P', 'Updated Event')
     expect(store.events).toHaveLength(1)
     expect(store.events[0].name).toBe('Updated Event')
   })
@@ -307,6 +316,327 @@ describe('Events Store', () => {
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('Mobile devices cannot act as host or takeover host')
       )
+    })
+  })
+
+  describe('probeRoom & strict join security invariants', () => {
+    it('rejects ambiguous chars and bad checksums without calling backend or creating ghost stubs', async () => {
+      const store = useEventStore()
+      const ambig = await store.probeRoom('AB01IOX')
+      expect(ambig.status).toBe('invalid_code')
+      expect(ambig.validationReason).toBe('AMBIGUOUS_CHAR')
+      expect(ambig.canForceOfflineStub).toBe(false)
+
+      const badSum = await store.probeRoom('ABCDEFK')
+      expect(badSum.status).toBe('invalid_code')
+      expect(badSum.validationReason).toBe('CHECKSUM_MISMATCH')
+      expect(badSum.canForceOfflineStub).toBe(false)
+
+      const joined = await store.join('ABCDEFK')
+      expect(joined).toBeNull()
+      expect(store.events).toHaveLength(0)
+      expect(api.joinEvent).not.toHaveBeenCalled()
+    })
+
+    it('never auto-appends a check digit or creates a stub for an unknown legacy 6-char code', async () => {
+      const store = useEventStore()
+      vi.mocked(api.checkEventExists).mockResolvedValueOnce({ exists: false })
+
+      const res = await store.probeRoom('ZZZZZZ')
+      expect(res.status).toBe('legacy_code')
+      expect(res.canForceOfflineStub).toBe(false)
+      expect(api.checkEventExists).toHaveBeenCalledWith('ZZZZZZ')
+      expect(api.joinEvent).not.toHaveBeenCalled()
+      expect(await store.confirmJoinProbedRoom(res, { forceOfflineStub: true })).toBeNull()
+      expect(store.events).toHaveLength(0)
+    })
+
+    it('classifies live_host, beacon_only, pin_mismatch, not_found_online, and offline_unverified accurately', async () => {
+      const webrtcMod = await import('prometheus-sync/webrtc')
+      const photoStorage = await import('../services/photoStorage')
+      vi.spyOn(photoStorage, 'isDesktopHost').mockReturnValue(true)
+      vi.mocked(api.checkEventExists).mockResolvedValue({ exists: false })
+      ;(globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__ = true
+
+      try {
+        const store = useEventStore()
+        const discSpy = vi.spyOn(webrtcMod, 'discoverRoomWitness')
+
+        // 1. Live host
+        discSpy.mockResolvedValueOnce({
+          found: true,
+          hasLiveHost: true,
+          signalingReachable: true,
+          beaconOnly: false,
+          hostSignatureVerified: true,
+          hostKeyFingerprint: 'aaaaaaaaaaaaaaaa',
+          hostKeyMatchesPin: true,
+          authoritativeEventId: 'uuid-live-1',
+          eventName: 'Live Regional',
+          hostUserId: 'host-1',
+          highestSeenEpoch: 2,
+          witnessMaxHlcPts: []
+        })
+        const liveRes = await store.probeRoom('ABCDEFJ', { expectedHostKeyFingerprint: 'aaaaaaaaaaaaaaaa' })
+        expect(liveRes.status).toBe('live_host')
+        expect(liveRes.event?.name).toBe('Live Regional')
+
+        // 2. Pin mismatch
+        discSpy.mockResolvedValueOnce({
+          found: true,
+          hasLiveHost: false,
+          signalingReachable: true,
+          beaconOnly: true,
+          hostSignatureVerified: false,
+          hostKeyFingerprint: 'bbbbbbbbbbbbbbbb',
+          hostKeyMatchesPin: false,
+          authoritativeEventId: 'uuid-evil',
+          eventName: 'Fake Room',
+          hostUserId: 'mallory',
+          highestSeenEpoch: 3,
+          witnessMaxHlcPts: []
+        })
+        const pinRes = await store.probeRoom('ABCDEFJ', { expectedHostKeyFingerprint: 'aaaaaaaaaaaaaaaa' })
+        expect(pinRes.status).toBe('pin_mismatch')
+        expect(pinRes.canForceOfflineStub).toBe(false)
+
+        // 3. Not found online -> blocks default join, allows explicit offline stub opt-in
+        discSpy.mockResolvedValueOnce({
+          found: false,
+          hasLiveHost: false,
+          signalingReachable: true,
+          beaconOnly: false,
+          hostSignatureVerified: false,
+          hostKeyMatchesPin: null,
+          authoritativeEventId: '',
+          eventName: '',
+          hostUserId: '',
+          highestSeenEpoch: 0,
+          witnessMaxHlcPts: []
+        })
+        const nfRes = await store.probeRoom('ABCDEFJ')
+        expect(nfRes.status).toBe('not_found_online')
+        expect(nfRes.canForceOfflineStub).toBe(true)
+
+        vi.mocked(api.joinEvent).mockResolvedValueOnce({
+          id: 'ext_ABCDEFJ',
+          name: 'Remote Event (ABCDEFJ)',
+          inviteCode: 'ABCDEFJ',
+          hostId: 'external_host'
+        })
+        const stubEvt = await store.confirmJoinProbedRoom(nfRes, { forceOfflineStub: true })
+        expect(stubEvt?.id).toBe('ext_ABCDEFJ')
+        expect(api.joinEvent).toHaveBeenLastCalledWith('ABCDEFJ', { allowOfflineStub: true })
+
+        // 4. Offline unverified
+        discSpy.mockResolvedValueOnce({
+          found: false,
+          hasLiveHost: false,
+          signalingReachable: false,
+          beaconOnly: false,
+          hostSignatureVerified: false,
+          hostKeyMatchesPin: null,
+          authoritativeEventId: '',
+          eventName: '',
+          hostUserId: '',
+          highestSeenEpoch: 0,
+          witnessMaxHlcPts: []
+        })
+        const offRes = await store.probeRoom('234567P')
+        expect(offRes.status).toBe('offline_unverified')
+        expect(offRes.canForceOfflineStub).toBe(true)
+      } finally {
+        delete (globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__
+      }
+    })
+
+    it('migrates sp27_epoch_<legacy6> when authoritative room upgrades to 7-char code without clobbering unrelated rooms', async () => {
+      localStorage.setItem(
+        'sp27_epoch_ABCDEF',
+        JSON.stringify({
+          inviteCode: 'ABCDEF',
+          authoritativeEventId: 'uuid-up-1',
+          eventName: 'Upgraded Room',
+          hostUserId: 'u1',
+          highestSeenEpoch: 4,
+          updatedAt: Date.now()
+        })
+      )
+      localStorage.setItem(
+        'sp27_epoch_234567',
+        JSON.stringify({
+          inviteCode: '234567',
+          authoritativeEventId: 'uuid-other-room',
+          eventName: 'Other Room',
+          hostUserId: 'u2',
+          highestSeenEpoch: 7,
+          updatedAt: Date.now()
+        })
+      )
+
+      vi.mocked(api.listEvents).mockResolvedValueOnce([
+        { id: 'uuid-up-1', name: 'Upgraded Room', inviteCode: 'ABCDEFJ', hostId: 'u1' },
+        { id: 'uuid-diff-evt', name: 'Different Event', inviteCode: '234567P', hostId: 'u1' }
+      ])
+
+      const store = useEventStore()
+      await store.fetchEvents('u1')
+
+      // Matching authoritativeEventId migrates cleanly and removes stale 6-char witness key
+      expect(localStorage.getItem('sp27_epoch_ABCDEF')).toBeNull()
+      const migrated = JSON.parse(localStorage.getItem('sp27_epoch_ABCDEFJ') || '{}')
+      expect(migrated.inviteCode).toBe('ABCDEFJ')
+      expect(migrated.highestSeenEpoch).toBe(4)
+      expect(migrated.authoritativeEventId).toBe('uuid-up-1')
+
+      // Unrelated event sharing the 6-char prefix MUST NOT steal another room's witness record
+      expect(localStorage.getItem('sp27_epoch_234567')).not.toBeNull()
+      expect(localStorage.getItem('sp27_epoch_234567P')).toBeNull()
+    })
+
+    it('allows Cloud PWA to join live online v1.3.2 legacy 6-char Host while blocking unfound legacy offline stubs', async () => {
+      const webrtcMod = await import('prometheus-sync/webrtc')
+      vi.mocked(api.isStaticCloudHost).mockReturnValue(true)
+      ;(globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__ = true
+
+      try {
+        const store = useEventStore()
+        const discSpy = vi.spyOn(webrtcMod, 'discoverRoomWitness')
+
+        // 1. Live v1.3.2 6-char host online -> allowed to join directly
+        discSpy.mockResolvedValueOnce({
+          found: true,
+          hasLiveHost: true,
+          signalingReachable: true,
+          beaconOnly: false,
+          hostSignatureVerified: false,
+          hostKeyMatchesPin: null,
+          authoritativeEventId: 'uuid-v132-live',
+          eventName: 'v1.3.2 Arena',
+          hostUserId: 'host-v132',
+          highestSeenEpoch: 1,
+          witnessMaxHlcPts: []
+        })
+        const liveLegacy = await store.probeRoom('ABCDEF')
+        expect(liveLegacy.status).toBe('live_host')
+        expect(liveLegacy.event?.id).toBe('uuid-v132-live')
+        expect(liveLegacy.canForceOfflineStub).toBe(false)
+
+        // 2. Beacon-only legacy 6-char room -> allows confirm, forbids offline stub
+        discSpy.mockResolvedValueOnce({
+          found: true,
+          hasLiveHost: false,
+          signalingReachable: true,
+          beaconOnly: true,
+          hostSignatureVerified: false,
+          hostKeyMatchesPin: null,
+          authoritativeEventId: 'uuid-v132-beacon',
+          eventName: 'v1.3.2 Offline Host',
+          hostUserId: 'host-v132',
+          highestSeenEpoch: 2,
+          witnessMaxHlcPts: []
+        })
+        const beaconLegacy = await store.probeRoom('ABCDEF')
+        expect(beaconLegacy.status).toBe('beacon_only')
+        expect(beaconLegacy.canForceOfflineStub).toBe(false)
+
+        // 3. Unknown legacy 6-char code online -> stays strictly legacy_code without stub opt-in
+        discSpy.mockResolvedValueOnce({
+          found: false,
+          hasLiveHost: false,
+          signalingReachable: true,
+          beaconOnly: false,
+          hostSignatureVerified: false,
+          hostKeyMatchesPin: null,
+          authoritativeEventId: '',
+          eventName: '',
+          hostUserId: '',
+          highestSeenEpoch: 0,
+          witnessMaxHlcPts: []
+        })
+        const missingLegacy = await store.probeRoom('ZZZZZZ')
+        expect(missingLegacy.status).toBe('legacy_code')
+        expect(missingLegacy.canForceOfflineStub).toBe(false)
+      } finally {
+        vi.mocked(api.isStaticCloudHost).mockReturnValue(false)
+        delete (globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__
+      }
+    })
+
+    it('runs discoverRoomWitness BEFORE backend join on non-static LAN QR with &hp= pin', async () => {
+      const webrtcMod = await import('prometheus-sync/webrtc')
+      vi.mocked(api.isStaticCloudHost).mockReturnValue(false)
+      ;(globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__ = true
+      const callOrder: string[] = []
+
+      try {
+        const store = useEventStore()
+        const discSpy = vi.spyOn(webrtcMod, 'discoverRoomWitness')
+        const checkSpy = vi.mocked(api.checkEventExists).mockImplementation(async () => {
+          callOrder.push('check')
+          return { exists: true }
+        })
+        const joinSpy = vi.mocked(api.joinEvent).mockImplementation(async () => {
+          callOrder.push('join')
+          return { id: 'uuid-lan-1', name: 'LAN Arena', inviteCode: 'ABCDEFJ', hostId: 'real-host' }
+        })
+
+        // 1. Mismatched pin on LAN :8080 MUST block joinEvent and return pin_mismatch
+        discSpy.mockImplementationOnce(async () => {
+          callOrder.push('discover-mismatch')
+          return {
+            found: false,
+            hasLiveHost: false,
+            signalingReachable: true,
+            beaconOnly: false,
+            hostSignatureVerified: true,
+            hostKeyFingerprint: 'aaaaaaaaaaaaaaaa',
+            hostKeyMatchesPin: false,
+            authoritativeEventId: '',
+            eventName: 'LAN Arena',
+            hostUserId: '',
+            highestSeenEpoch: 0,
+            witnessMaxHlcPts: []
+          }
+        })
+        const mismatch = await store.probeRoom('ABCDEFJ', {
+          expectedHostKeyFingerprint: '000000000000dead'
+        })
+        expect(mismatch.status).toBe('pin_mismatch')
+        expect(callOrder).toEqual(['discover-mismatch'])
+        expect(joinSpy).not.toHaveBeenCalled()
+
+        // 2. Verified matching pin MUST run discover first, then register via check+join
+        callOrder.length = 0
+        discSpy.mockImplementationOnce(async () => {
+          callOrder.push('discover-ok')
+          return {
+            found: true,
+            hasLiveHost: true,
+            signalingReachable: true,
+            beaconOnly: false,
+            hostSignatureVerified: true,
+            hostKeyFingerprint: '1234567890abcdef',
+            hostKeyMatchesPin: true,
+            authoritativeEventId: 'uuid-lan-1',
+            eventName: 'LAN Arena',
+            hostUserId: 'real-host',
+            highestSeenEpoch: 1,
+            witnessMaxHlcPts: []
+          }
+        })
+        const verified = await store.probeRoom('ABCDEFJ', {
+          expectedHostKeyFingerprint: '1234567890abcdef'
+        })
+        expect(verified.status).toBe('live_host')
+        expect(verified.event?.id).toBe('uuid-lan-1')
+        expect(callOrder).toEqual(['discover-ok', 'check', 'join'])
+        expect(checkSpy).toHaveBeenCalledWith('ABCDEFJ')
+        expect(joinSpy).toHaveBeenCalledWith('ABCDEFJ')
+      } finally {
+        vi.mocked(api.isStaticCloudHost).mockReturnValue(false)
+        delete (globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__
+      }
     })
   })
 })

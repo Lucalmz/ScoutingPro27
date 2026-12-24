@@ -4,6 +4,7 @@ import jsQR from 'jsqr'
 import { useToastStore } from '@/stores/toast'
 import { useI18n } from 'vue-i18n'
 import { hapticSuccess, hapticWarning, hapticLight } from '@/utils/haptics'
+import { setPendingHostPin, clearPendingHostPin } from '@/stores/events'
 import { motion } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
 import LiquidModal from '@/components/common/LiquidModal.vue'
@@ -39,17 +40,25 @@ function extractInviteCode(raw: string): string {
   if (!raw) return ''
   const trimmed = raw.trim()
   
-  // 1. Try URL search params (?join=CODE or ?code=CODE)
+  // 1. Try URL search params (?join=CODE or ?code=CODE) and optional host key pin (&hp=16hex)
   try {
     const url = new URL(trimmed, window.location.href)
     const joinParam = url.searchParams.get('join') || url.searchParams.get('code')
+    const hpParam = url.searchParams.get('hp')
     const brokerParam = url.searchParams.get('b') || url.searchParams.get('broker')
     if (brokerParam && typeof sessionStorage !== 'undefined') {
       sessionStorage.setItem('sp27-active-broker', brokerParam)
     }
-    if (joinParam) return joinParam.trim().toUpperCase()
+    if (joinParam) {
+      const code = joinParam.trim().toUpperCase()
+      // Why: Explicitly overwrite or clear prior session pin when scanning a fresh QR code so
+      // an old wrong `&hp=` never poisons a subsequent unpinned QR scan for the same room.
+      if (hpParam && hpParam.trim()) setPendingHostPin(code, hpParam)
+      else clearPendingHostPin(code)
+      return code
+    }
 
-    // Also check hash param e.g. #/?join=CODE
+    // Also check hash param e.g. #/?join=CODE&hp=...
     if (url.hash.includes('join=')) {
       const hashQuery = url.hash.split('?')[1]
       if (hashQuery) {
@@ -58,25 +67,37 @@ function extractInviteCode(raw: string): string {
         if (hashBroker && typeof sessionStorage !== 'undefined') {
           sessionStorage.setItem('sp27-active-broker', hashBroker)
         }
+        const hashHp = hashParams.get('hp')
         const code = hashParams.get('join') || hashParams.get('code')
-        if (code) return code.trim().toUpperCase()
+        if (code) {
+          const cleanCode = code.trim().toUpperCase()
+          if (hashHp && hashHp.trim()) setPendingHostPin(cleanCode, hashHp)
+          else clearPendingHostPin(cleanCode)
+          return cleanCode
+        }
       }
     }
   } catch {}
 
-  // 2. Direct query regex match: join=XXXXXX or code=XXXXXX
+  // 2. Direct query regex match: join=XXXXXXX or code=XXXXXXX
   const brokerMatch = trimmed.match(/[?&#](?:b|broker)=([a-zA-Z0-9_.:/-]+)/i)
   if (brokerMatch && brokerMatch[1] && typeof sessionStorage !== 'undefined') {
     sessionStorage.setItem('sp27-active-broker', brokerMatch[1])
   }
+  const hpMatch = trimmed.match(/[?&#]hp=([0-9a-f]{16})/i)
   const match = trimmed.match(/[?&#](?:join|code)=([a-zA-Z0-9_-]{4,10})/i)
   if (match && match[1]) {
-    return match[1].toUpperCase()
+    const cleanCode = match[1].toUpperCase()
+    if (hpMatch && hpMatch[1]) setPendingHostPin(cleanCode, hpMatch[1])
+    else clearPendingHostPin(cleanCode)
+    return cleanCode
   }
 
   // 3. Raw short invite code (e.g. 6 alphanumeric chars like 2A9B8F)
   if (/^[a-zA-Z0-9]{4,10}$/.test(trimmed)) {
-    return trimmed.toUpperCase()
+    const cleanCode = trimmed.toUpperCase()
+    clearPendingHostPin(cleanCode)
+    return cleanCode
   }
 
   return trimmed

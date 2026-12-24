@@ -439,6 +439,10 @@ export class E2EClusterManager {
       '--no-sandbox',
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
+      // Why: Headless Chromium on Windows intermittently stalls resolving ephemeral `.local` mDNS
+      // ICE candidates across concurrent local browser instances, causing spurious 3.8s
+      // VirtualDataChannel fallbacks during local E2E runs.
+      '--disable-features=WebRtcHideLocalIpsWithMdns',
       `--window-size=${width},${height}`,
       ...(showUi ? [`--window-position=${x},${y}`] : []),
       ...(extraSecureOrigin ? [`--unsafely-treat-insecure-origin-as-secure=${extraSecureOrigin}`] : [])

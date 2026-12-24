@@ -625,6 +625,55 @@
   box-shadow: var(--shadow-1);
 }
 
+.unverified-stub-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--status-warning-bg);
+  border-bottom: 1px solid var(--status-warning-border);
+  font-size: 13px;
+  color: var(--foreground);
+}
+
+.unverified-stub-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.unverified-stub-icon {
+  font-size: 18px;
+  color: var(--status-warning);
+  flex-shrink: 0;
+}
+
+.unverified-stub-text {
+  line-height: 1.4;
+}
+
+.btn-change-invite-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--status-warning-border);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 200ms var(--motion-ease-out),
+              border-color 200ms var(--motion-ease-out);
+}
+
+.btn-change-invite-code:hover {
+  background: color-mix(in srgb, var(--status-warning) 18%, var(--surface-recessed));
+}
+
 @media (max-width: 768px) {
   .topbar {
     display: none !important;

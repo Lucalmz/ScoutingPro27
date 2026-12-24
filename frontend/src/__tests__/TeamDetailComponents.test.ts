@@ -42,6 +42,7 @@ vi.mock('@/services/api', async (importOriginal) => {
     fetchFtcMatches: vi.fn().mockResolvedValue([]),
     fetchFtcRankings: vi.fn().mockResolvedValue([]),
     fetchFtcAdvancement: vi.fn().mockResolvedValue([]),
+    fetchBannedTeams: vi.fn().mockResolvedValue([]),
     apiFetchBannedTeams: vi.fn().mockResolvedValue([])
   }
 })

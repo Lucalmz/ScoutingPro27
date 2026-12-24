@@ -166,34 +166,39 @@ export const useInboxStore = defineStore('inbox', () => {
     }
 
     outbox.value.unshift(item)
+    // Why: Vue wraps `item` inside a reactive Proxy when inserted into `outbox.value`.
+    // Mutating the raw `item` reference across an `await` misses Vue's deep watcher after an
+    // earlier flush (e.g. `isSending = true`), leaving localStorage stuck at `'DELIVERING'`.
+    const reactiveItem = outbox.value[0] ?? item
 
     if (rtcSender) {
-      item.status = 'DELIVERING'
+      reactiveItem.status = 'DELIVERING'
       try {
         const success = await rtcSender.sendDirectMessage({
-          messageId: item.id,
-          targetId: item.targetId,
-          targetName: item.targetName,
-          senderId: item.senderId,
-          senderName: item.senderName,
-          title: item.title,
-          body: item.body
+          messageId: reactiveItem.id,
+          targetId: reactiveItem.targetId,
+          targetName: reactiveItem.targetName,
+          senderId: reactiveItem.senderId,
+          senderName: reactiveItem.senderName,
+          title: reactiveItem.title,
+          body: reactiveItem.body
         })
         if (success) {
-          item.status = 'DELIVERED'
-          item.deliveredAt = new Date().toISOString()
+          reactiveItem.status = 'DELIVERED'
+          reactiveItem.deliveredAt = new Date().toISOString()
         } else {
-          item.status = 'PENDING_DELIVERY'
+          reactiveItem.status = 'PENDING_DELIVERY'
         }
       } catch (err) {
         console.warn('[Outbox] Failed to send direct message, queued for retry:', err)
-        item.status = 'PENDING_DELIVERY'
-        item.retryCount++
+        reactiveItem.status = 'PENDING_DELIVERY'
+        reactiveItem.retryCount++
       }
     }
     trimOutbox()
+    saveMessages()
 
-    return item
+    return reactiveItem
   }
 
   function updateDeliveryStatus(id: string, status: MessageDeliveryStatus, deliveredAt?: string) {
@@ -206,6 +211,7 @@ export const useInboxStore = defineStore('inbox', () => {
         item.deliveredAt = new Date().toISOString()
       }
       trimOutbox()
+      saveMessages()
     }
   }
 
@@ -242,6 +248,7 @@ export const useInboxStore = defineStore('inbox', () => {
       }
     }
     trimOutbox()
+    saveMessages()
   }
 
   return {

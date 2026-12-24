@@ -4,7 +4,6 @@ import com.bear27570.app.db.JdbiConfig;
 import com.bear27570.app.routes.ApiRoutes;
 import com.bear27570.app.util.NetworkUtil;
 import io.javalin.Javalin;
-import io.javalin.http.staticfiles.Location;
 import me.friwi.jcefmaven.CefAppBuilder;
 import org.cef.CefApp;
 import org.cef.CefClient;
@@ -307,6 +306,38 @@ public class Main {
         } catch (Exception ignored) {}
     }
 
+    static boolean hasRequiredJcefRuntimeFiles(File targetDir, boolean isWindows, boolean isMac) {
+        if (targetDir == null || !targetDir.isDirectory()) {
+            return false;
+        }
+        if (isWindows) {
+            String[] requiredFiles = {
+                "jcef.dll",
+                "libcef.dll",
+                "jcef_helper.exe",
+                "icudtl.dat",
+                "chrome_elf.dll",
+                "v8_context_snapshot.bin"
+            };
+            for (String name : requiredFiles) {
+                File f = new File(targetDir, name);
+                if (!f.isFile()) {
+                    return false;
+                }
+            }
+            File localesDir = new File(targetDir, "locales");
+            String[] localeEntries = localesDir.isDirectory() ? localesDir.list() : null;
+            return localeEntries != null && localeEntries.length > 0;
+        }
+        if (isMac) {
+            return new File(targetDir, "jcef Helper.app").exists()
+                    || new File(targetDir, "libjcef.dylib").exists();
+        }
+        return new File(targetDir, "libjcef.so").isFile()
+                && new File(targetDir, "libcef.so").isFile()
+                && new File(targetDir, "icudtl.dat").isFile();
+    }
+
     /** 运行时优先使用内嵌的离线原生库，没有就退回 jcefmaven 默认联网下载 */
     private static File ensureJcefBundle() throws IOException {
         return ensureJcefBundle(new File(System.getProperty("user.home"), ".scoutingpro27/jcef-bundle"));
@@ -317,14 +348,16 @@ public class Main {
         boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
         boolean isMac = System.getProperty("os.name", "").toLowerCase().contains("mac");
 
-        // 检查是否已经存在完整可用的 JCEF 原生库（已解压或已被 jcefmaven 成功下载）
-        boolean hasBinaries = markerV3.exists() ||
-                (isWindows && new File(targetDir, "jcef.dll").exists() && new File(targetDir, "libcef.dll").exists()) ||
-                (isMac && (new File(targetDir, "jcef Helper.app").exists() || new File(targetDir, "libjcef.dylib").exists())) ||
-                (!isWindows && !isMac && new File(targetDir, "libjcef.so").exists());
-
+        // Why: CefInstallationChecker only verifies install.lock and build_meta.json, which sit near the front
+        // of jcef-bundle.zip before locales/ and v8_context_snapshot.bin. Require full runtime file presence
+        // (and .extracted_v3_ok when an embedded bundle exists) so an interrupted extraction is cleanly repaired.
+        boolean runtimeComplete = hasRequiredJcefRuntimeFiles(targetDir, isWindows, isMac);
         boolean embeddedPresent = isEmbeddedJcefBundlePresent();
-        if (hasBinaries && (!embeddedPresent || isInstalledJcefBundleCompatible(targetDir))) {
+        boolean canReuse = embeddedPresent
+                ? (markerV3.exists() && runtimeComplete && isInstalledJcefBundleCompatible(targetDir))
+                : runtimeComplete;
+
+        if (canReuse) {
             if (!markerV3.exists()) {
                 try {
                     markerV3.createNewFile();
@@ -344,6 +377,9 @@ public class Main {
         // 1. 优先尝试 tar.gz 资源（macOS/Linux 打包产物，完美保留符号链接与 POSIX 执行权限）
         try (InputStream tarIn = Main.class.getResourceAsStream(JCEF_BUNDLE_TAR_RESOURCE)) {
             if (tarIn != null) {
+                if (markerV3.exists()) {
+                    markerV3.delete();
+                }
                 if (targetDir.exists()) {
                     deleteDir(targetDir);
                 }
@@ -381,6 +417,9 @@ public class Main {
                 // 开发环境未打包离线资源，保留目标目录供 jcefmaven 缓存或下载
                 targetDir.mkdirs();
                 return targetDir;
+            }
+            if (markerV3.exists()) {
+                markerV3.delete();
             }
             if (targetDir.exists()) {
                 deleteDir(targetDir);
@@ -431,6 +470,51 @@ public class Main {
         return hasCustomTitleBar ? base + "?shell=desktop" : base;
     }
 
+    static org.cef.handler.CefDownloadHandler createDownloadHandler(
+            java.util.function.Function<String, File> saveFileChooser,
+            java.util.function.Consumer<Runnable> uiExecutor
+    ) {
+        java.util.Set<Integer> cancelledDownloadIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        return new org.cef.handler.CefDownloadHandlerAdapter() {
+            @Override
+            public boolean onBeforeDownload(CefBrowser browser, org.cef.callback.CefDownloadItem downloadItem,
+                                            String suggestedName, org.cef.callback.CefBeforeDownloadCallback callback) {
+                uiExecutor.accept(() -> {
+                    File chosen = saveFileChooser.apply(suggestedName);
+                    if (chosen != null) {
+                        callback.Continue(chosen.getAbsolutePath(), false);
+                    } else {
+                        // Why: In JCEF/CEF, CefBeforeDownloadCallback.Continue("", false) releases the native
+                        // callback immediately (avoiding leak until GC finalize) but allows the download to proceed
+                        // to a default path unless explicitly cancelled via CefDownloadItemCallback in onDownloadUpdated.
+                        if (downloadItem != null) {
+                            cancelledDownloadIds.add(downloadItem.getId());
+                        }
+                        callback.Continue("", false);
+                    }
+                });
+                return true;
+            }
+
+            @Override
+            public void onDownloadUpdated(CefBrowser browser, org.cef.callback.CefDownloadItem downloadItem,
+                                          org.cef.callback.CefDownloadItemCallback itemCallback) {
+                if (downloadItem == null) {
+                    return;
+                }
+                int id = downloadItem.getId();
+                if (cancelledDownloadIds.contains(id)) {
+                    if (itemCallback != null) {
+                        itemCallback.cancel();
+                    }
+                    if (downloadItem.isCanceled() || downloadItem.isComplete()) {
+                        cancelledDownloadIds.remove(id);
+                    }
+                }
+            }
+        };
+    }
+
     private static void initAndRun(String[] args, SplashScreen splash) {
         try {
             if (System.getProperty("h2.bindAddress") == null) {
@@ -460,6 +544,7 @@ public class Main {
             com.bear27570.app.service.CrdtProjectionService.ensureCrdtSchema(jdbi);
             com.bear27570.app.routes.AiRoutes.ensureAiCopilotSchema(jdbi);
             com.bear27570.app.db.UserDeterministicIdMigrator.migrate(jdbi);
+            com.bear27570.app.db.LegacyInviteCodeUpgrader.migrate(jdbi);
 
             // ==========================================
             // 端口配置：默认 8080（标准防火墙规则端口），可通过 --port=N 或 DEV_PORT 自定义
@@ -556,7 +641,11 @@ public class Main {
             CefAppBuilder builder = new CefAppBuilder();
             builder.setInstallDir(jcefBundleDir);
             builder.getCefSettings().windowless_rendering_enabled = false;
+            // Why: Paint Pit Wall dark background before first frame to avoid a white flash on cold launch.
+            builder.getCefSettings().background_color =
+                    builder.getCefSettings().new ColorType(255, 0x0B, 0x0E, 0x10);
             builder.addJcefArgs("--use-fake-ui-for-media-stream");
+            builder.addJcefArgs("--proxy-bypass-list=localhost;127.0.0.1;[::1];<local>");
             builder.addJcefArgs("--disable-features=WebRtcHideLocalIpsWithMdns,WebUsb,MediaRouter");
             // 开启 Chromium libwebrtc IPv6 默认探测、按物理网卡索引绑定 Socket（per-socket 设置，不修改系统路由）、快速 ICE 提名探测与 BBR 拥塞控制
             builder.addJcefArgs("--force-fieldtrials=WebRTC-IPv6Default/Enabled/WebRTC-BindUsingInterfaceIndex/Enabled/WebRTC-IceFieldTrials/send_ping_on_switch_ice_controlling:true,send_ping_on_selected_ice_controlling:true,send_ping_on_nomination_ice_controlled:true/WebRTC-Bwe-Bbr/Enabled/");
@@ -611,27 +700,60 @@ public class Main {
             });
             
             // Handle file downloads (e.g. CSV exports)
-            cefClient.addDownloadHandler(new org.cef.handler.CefDownloadHandlerAdapter() {
-                @Override
-                public boolean onBeforeDownload(CefBrowser browser, org.cef.callback.CefDownloadItem downloadItem,
-                                                String suggestedName, org.cef.callback.CefBeforeDownloadCallback callback) {
-                    SwingUtilities.invokeLater(() -> {
+            cefClient.addDownloadHandler(createDownloadHandler(
+                    suggestedName -> {
                         JFileChooser fileChooser = new JFileChooser();
                         fileChooser.setSelectedFile(new File(suggestedName));
                         int result = fileChooser.showSaveDialog(null);
-                        if (result == JFileChooser.APPROVE_OPTION) {
-                            callback.Continue(fileChooser.getSelectedFile().getAbsolutePath(), false);
-                        } else {
-                            callback.Continue("", false);
-                        }
-                    });
-                    return true;
-                }
-            });
+                        return result == JFileChooser.APPROVE_OPTION ? fileChooser.getSelectedFile() : null;
+                    },
+                    SwingUtilities::invokeLater
+            ));
 
             if (splash != null) splash.updateProgress(88, "Loading interface...");
             final boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
             String browserUrl = buildLocalAppUrl(app.port(), isWindows);
+            final String expectedOriginPrefix = "http://localhost:" + app.port() + "/";
+            final java.util.concurrent.atomic.AtomicInteger mainLoadRetries = new java.util.concurrent.atomic.AtomicInteger(0);
+            final long[] retryDelaysMs = { 400L, 800L, 1500L };
+            cefClient.addLoadHandler(new org.cef.handler.CefLoadHandlerAdapter() {
+                @Override
+                public void onLoadEnd(CefBrowser browser, org.cef.browser.CefFrame frame, int httpStatusCode) {
+                    if (frame != null && frame.isMain() && httpStatusCode >= 200 && httpStatusCode < 400) {
+                        mainLoadRetries.set(0);
+                    }
+                }
+
+                @Override
+                public void onLoadError(CefBrowser browser, org.cef.browser.CefFrame frame,
+                                        org.cef.handler.CefLoadHandler.ErrorCode errorCode,
+                                        String errorText, String failedUrl) {
+                    if (frame == null || !frame.isMain()
+                            || errorCode == org.cef.handler.CefLoadHandler.ErrorCode.ERR_ABORTED) {
+                        return;
+                    }
+                    logger.warn("[JCEF] Main frame load failed: url={}, errorCode={}, errorText={}",
+                            failedUrl, errorCode, errorText);
+                    if (failedUrl != null && failedUrl.startsWith(expectedOriginPrefix)) {
+                        int attempt = mainLoadRetries.getAndIncrement();
+                        if (attempt < retryDelaysMs.length) {
+                            long delayMs = retryDelaysMs[attempt];
+                            Thread retryThread = new Thread(() -> {
+                                try {
+                                    Thread.sleep(delayMs);
+                                    if (!shuttingDown.get()) {
+                                        browser.loadURL(browserUrl);
+                                    }
+                                } catch (InterruptedException ignored) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }, "jcef-load-retry-" + (attempt + 1));
+                            retryThread.setDaemon(true);
+                            retryThread.start();
+                        }
+                    }
+                }
+            });
             CefBrowser browser = cefClient.createBrowser(browserUrl, false, false);
             Component browserUI = browser.getUIComponent();
 
@@ -794,7 +916,7 @@ public class Main {
         }
     }
 
-    private static Javalin createJavalinApp(ApiRoutes apiRoutes) {
+    static Javalin createJavalinApp(ApiRoutes apiRoutes) {
         return Javalin.create(config -> {
             config.http.maxRequestSize = 15_000_000L; // 允许最大 15MB 请求体（支持移动端多张高清特写照片 Base64 批量回传）
             config.jetty.modifyWebSocketServletFactory(factory -> {
@@ -802,22 +924,169 @@ public class Main {
                 factory.setMaxBinaryMessageSize(2 * 1024 * 1024);
                 factory.setIdleTimeout(java.time.Duration.ofMinutes(15));
             });
-            config.staticFiles.add(staticFiles -> {
-                staticFiles.hostedPath = "/";
-                staticFiles.directory = "/public";
-                staticFiles.location = Location.CLASSPATH;
-            });
-            config.staticFiles.add(staticFiles -> {
-                staticFiles.hostedPath = "/assets";
-                staticFiles.directory = "/assets";
-                staticFiles.location = Location.CLASSPATH;
-            });
             config.bundledPlugins.enableCors(cors -> {
                 cors.addRule(rule -> rule.anyHost());
             });
             apiRoutes.register(config.routes);
+            registerClasspathStaticRoutes(config.routes);
             config.events.serverStopped(apiRoutes::shutdown);
         });
+    }
+
+    // Why: Javalin 7.2.3 + Jetty 12.1.12 Location.CLASSPATH returns 404 for jar:file:/// URLs whose
+    // parent directory contains percent-encoded non-ASCII/CJK characters (e.g. D:\测试\ScoutingPro27).
+    // Serving via Class.getResource() + JarURLConnection handles Unicode install paths reliably.
+    static void registerClasspathStaticRoutes(io.javalin.config.RoutesConfig routes) {
+        routes.get("/", ctx -> serveClasspathStaticResource(ctx, "/", false));
+        routes.head("/", ctx -> serveClasspathStaticResource(ctx, "/", true));
+        routes.get("/<path>", ctx -> serveClasspathStaticResource(ctx, ctx.req().getRequestURI(), false));
+        routes.head("/<path>", ctx -> serveClasspathStaticResource(ctx, ctx.req().getRequestURI(), true));
+    }
+
+    private static void serveClasspathStaticResource(io.javalin.http.Context ctx, String rawUriPath, boolean headOnly) {
+        String normalizedPath = resolveStaticResourcePath(rawUriPath);
+        if (normalizedPath == null) {
+            throw new io.javalin.http.NotFoundResponse(
+                    "Endpoint " + ctx.method() + " " + (rawUriPath != null ? rawUriPath : "/") + " not found");
+        }
+        if (normalizedPath.equals("api") || normalizedPath.startsWith("api/")
+                || normalizedPath.equals("ws") || normalizedPath.startsWith("ws/")) {
+            throw new io.javalin.http.NotFoundResponse(
+                    "Endpoint " + ctx.method() + " /" + normalizedPath + " not found");
+        }
+
+        StaticResourcePayload payload = openClasspathStaticResource("/public/" + normalizedPath, headOnly);
+        if (payload == null && normalizedPath.startsWith("assets/")) {
+            payload = openClasspathStaticResource("/" + normalizedPath, headOnly);
+        }
+        if (payload == null) {
+            throw new io.javalin.http.NotFoundResponse(
+                    "Endpoint " + ctx.method() + " /" + normalizedPath + " not found");
+        }
+
+        ctx.status(200);
+        ctx.contentType(guessContentType(normalizedPath));
+        ctx.header("Cache-Control", "max-age=0");
+        if (headOnly) {
+            if (payload.contentLength >= 0L) {
+                ctx.header("Content-Length", String.valueOf(payload.contentLength));
+            }
+        } else {
+            ctx.result(payload.bytes);
+        }
+    }
+
+    private record StaticResourcePayload(byte[] bytes, long contentLength) {}
+
+    static String resolveStaticResourcePath(String rawUriPath) {
+        if (rawUriPath == null || rawUriPath.isEmpty() || "/".equals(rawUriPath)) {
+            return "index.html";
+        }
+        int queryIdx = rawUriPath.indexOf('?');
+        String cleanRaw = queryIdx >= 0 ? rawUriPath.substring(0, queryIdx) : rawUriPath;
+        if (cleanRaw.isEmpty() || "/".equals(cleanRaw)) {
+            return "index.html";
+        }
+        String lowerRaw = cleanRaw.toLowerCase(java.util.Locale.ROOT);
+        if (lowerRaw.contains("%2e") || lowerRaw.contains("%2f") || lowerRaw.contains("%5c")
+                || lowerRaw.contains("%00") || cleanRaw.contains("\\")) {
+            return null;
+        }
+        String decoded;
+        try {
+            decoded = java.net.URLDecoder.decode(cleanRaw.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (decoded.contains("\\")) {
+            return null;
+        }
+        for (int i = 0; i < decoded.length(); i++) {
+            char c = decoded.charAt(i);
+            if (c < 0x20 || c == 0x7F) {
+                return null;
+            }
+        }
+        String rel = decoded.startsWith("/") ? decoded.substring(1) : decoded;
+        if (rel.isEmpty()) {
+            return "index.html";
+        }
+        String[] segments = rel.split("/", -1);
+        for (String seg : segments) {
+            if (seg.isEmpty() || ".".equals(seg) || "..".equals(seg)) {
+                return null;
+            }
+        }
+        return rel;
+    }
+
+    private static StaticResourcePayload openClasspathStaticResource(String classpathLocation, boolean headOnly) {
+        java.net.URL url = Main.class.getResource(classpathLocation);
+        if (url == null) {
+            return null;
+        }
+        try {
+            String protocol = url.getProtocol();
+            if ("file".equalsIgnoreCase(protocol)) {
+                File file = new File(url.toURI());
+                if (!file.isFile()) {
+                    return null;
+                }
+                if (headOnly) {
+                    return new StaticResourcePayload(null, file.length());
+                }
+                byte[] bytes = Files.readAllBytes(file.toPath());
+                return new StaticResourcePayload(bytes, bytes.length);
+            }
+            java.net.URLConnection conn = url.openConnection();
+            if (conn instanceof java.net.JarURLConnection juc) {
+                java.util.jar.JarEntry entry = juc.getJarEntry();
+                if (entry == null || entry.isDirectory()) {
+                    return null;
+                }
+                if (headOnly) {
+                    return new StaticResourcePayload(null, entry.getSize());
+                }
+                try (InputStream in = juc.getInputStream()) {
+                    byte[] bytes = in.readAllBytes();
+                    return new StaticResourcePayload(bytes, bytes.length);
+                }
+            }
+            if (headOnly) {
+                return new StaticResourcePayload(null, conn.getContentLengthLong());
+            }
+            try (InputStream in = conn.getInputStream()) {
+                byte[] bytes = in.readAllBytes();
+                return new StaticResourcePayload(bytes, bytes.length);
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static String guessContentType(String path) {
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html; charset=utf-8";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "text/javascript; charset=utf-8";
+        if (lower.endsWith(".css")) return "text/css; charset=utf-8";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".json")) return "application/json; charset=utf-8";
+        if (lower.endsWith(".webmanifest")) return "application/manifest+json; charset=utf-8";
+        if (lower.endsWith(".wasm")) return "application/wasm";
+        if (lower.endsWith(".ttf")) return "font/ttf";
+        if (lower.endsWith(".otf")) return "font/otf";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".glb")) return "model/gltf-binary";
+        if (lower.endsWith(".stl")) return "model/stl";
+        if (lower.endsWith(".3mf")) return "model/3mf";
+        if (lower.endsWith(".txt")) return "text/plain; charset=utf-8";
+        if (lower.endsWith(".xml")) return "application/xml; charset=utf-8";
+        return "application/octet-stream";
     }
 
     public static final int WINDOW_CORNER_RADIUS = 24;

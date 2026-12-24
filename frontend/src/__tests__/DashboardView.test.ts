@@ -11,6 +11,7 @@ import { useUserStore } from '../stores/user'
 import { useEventStore } from '../stores/events'
 import { useToastStore } from '../stores/toast'
 import { isDesktopHost } from '@/services/photoStorage'
+import * as api from '@/services/api'
 import * as isMobileComposable from '@/composables/useIsMobile'
 import { hasDesktopTitleBar } from '@/utils/desktopShell'
 
@@ -68,6 +69,9 @@ describe('DashboardView.vue & desktopShell', () => {
     mockReplace.mockClear()
     vi.clearAllMocks()
     vi.mocked(isDesktopHost).mockReturnValue(true)
+    // Why: Happy DOM 21 executes real TCP fetches for unmocked relative /api calls, causing
+    // ECONNREFUSED localhost:3000 noise whenever MobileQrModal mounts inside DashboardView.
+    vi.spyOn(api, 'getNetworkInfo').mockResolvedValue(null)
   })
 
   afterEach(() => {
@@ -171,17 +175,29 @@ describe('DashboardView.vue & desktopShell', () => {
     expect(mockPush).toHaveBeenCalledWith('/event/new-evt-123')
   })
 
-  it('joins an event with uppercase normalized invite code and navigates', async () => {
+  it('joins an event via probeRoom with uppercase normalized 7-char invite code and navigates', async () => {
     const userStore = useUserStore()
     userStore.user = { id: 'u2', username: 'ScoutUser', token: 'token' }
 
     const eventStore = useEventStore()
     eventStore.events = []
     vi.spyOn(eventStore, 'fetchEvents').mockResolvedValue(undefined)
-    vi.spyOn(eventStore, 'join').mockResolvedValue({
+    const probeSpy = vi.spyOn(eventStore, 'probeRoom').mockResolvedValue({
+      status: 'live_host',
+      normalizedCode: 'ABCDEFJ',
+      validationReason: 'VALID_V2',
+      event: {
+        id: 'joined-evt-456',
+        name: 'Joined Event',
+        inviteCode: 'ABCDEFJ',
+        hostId: 'host-1'
+      },
+      canForceOfflineStub: false
+    })
+    const confirmSpy = vi.spyOn(eventStore, 'confirmJoinProbedRoom').mockResolvedValue({
       id: 'joined-evt-456',
       name: 'Joined Event',
-      inviteCode: 'JOIN99',
+      inviteCode: 'ABCDEFJ',
       hostId: 'host-1'
     })
 
@@ -194,13 +210,128 @@ describe('DashboardView.vue & desktopShell', () => {
 
     const input = wrapper.find('.modal-card input')
     expect(input.exists()).toBe(true)
-    await input.setValue('join99')
+    await input.setValue('abcdefj')
 
     await wrapper.find('.btn-confirm').trigger('click')
     await flushPromises()
 
-    expect(eventStore.join).toHaveBeenCalledWith('JOIN99', 'Joined Event')
+    expect(probeSpy).toHaveBeenCalledWith('ABCDEFJ', { eventName: 'Joined Event' })
+    expect(confirmSpy).toHaveBeenCalled()
     expect(mockPush).toHaveBeenCalledWith('/event/joined-evt-456')
+  })
+
+  it('blocks ambiguous/mistyped invite codes inline and renders pin mismatch alert without offline bypass', async () => {
+    const userStore = useUserStore()
+    userStore.user = { id: 'u2', username: 'ScoutUser', token: 'token' }
+
+    const eventStore = useEventStore()
+    eventStore.events = []
+    vi.spyOn(eventStore, 'fetchEvents').mockResolvedValue(undefined)
+    const probeSpy = vi.spyOn(eventStore, 'probeRoom').mockResolvedValue({
+      status: 'pin_mismatch',
+      normalizedCode: 'ABCDEFJ',
+      validationReason: 'VALID_V2',
+      discoveredName: 'Spoofed Room',
+      canForceOfflineStub: false
+    })
+
+    const wrapper = track(mount(DashboardView))
+    await flushPromises()
+
+    const joinBtn = wrapper.findAll('.action-btn').find((b) => b.text().includes('dashboard.join_event'))
+    await joinBtn!.trigger('click')
+
+    const input = wrapper.find('.modal-card input')
+    // Why (Modern Web Guidance validate-input-after-interaction): short partial input <7 chars
+    // must NOT flash a premature length error before blur, and aria-invalid must remain 'false'.
+    await input.setValue('ABC')
+    await flushPromises()
+    expect(wrapper.find('#join-invite-hint').exists()).toBe(false)
+    expect(input.attributes('aria-invalid')).toBe('false')
+    expect(input.attributes('aria-describedby')).toBeUndefined()
+
+    // Triggering blur surfaces the length error and links aria-describedby to #join-invite-hint
+    await input.trigger('blur')
+    await flushPromises()
+    expect(wrapper.find('#join-invite-hint').text()).toContain('dashboard.invite_err_length')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(input.attributes('aria-describedby')).toBe('join-invite-hint')
+
+    await input.setValue('AB01IOX')
+    await flushPromises()
+    expect(wrapper.text()).toContain('dashboard.invite_err_ambiguous')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect((wrapper.find('.btn-confirm').element as HTMLButtonElement).disabled).toBe(true)
+
+    await input.setValue('ABCDEFK')
+    await flushPromises()
+    expect(wrapper.text()).toContain('dashboard.invite_err_checksum')
+    expect((wrapper.find('.btn-confirm').element as HTMLButtonElement).disabled).toBe(true)
+
+    await input.setValue('ABCDEF')
+    await flushPromises()
+    expect(wrapper.text()).toContain('dashboard.invite_warn_legacy6')
+    expect(input.attributes('aria-invalid')).toBe('false')
+    expect((wrapper.find('.btn-confirm').element as HTMLButtonElement).disabled).toBe(false)
+
+    await input.setValue('ABCDEFJ')
+    await flushPromises()
+    expect((wrapper.find('.btn-confirm').element as HTMLButtonElement).disabled).toBe(false)
+    await wrapper.find('.btn-confirm').trigger('click')
+    await flushPromises()
+
+    expect(probeSpy).toHaveBeenCalledWith('ABCDEFJ', { eventName: 'Joined Event' })
+    expect(wrapper.text()).toContain('dashboard.probe_pin_mismatch_title')
+    expect(wrapper.find('.btn-offline-stub-link').exists()).toBe(false)
+  })
+
+  it('clears a stale sessionStorage host pin when user manually types in the Join input', async () => {
+    const { setPendingHostPin, getPendingHostPin } = await import('@/stores/events')
+    const userStore = useUserStore()
+    userStore.user = { id: 'u1', username: 'HostUser', token: 'token' }
+    const eventStore = useEventStore()
+    eventStore.events = []
+    vi.spyOn(eventStore, 'fetchEvents').mockResolvedValue(undefined)
+    setPendingHostPin('ABCDEFJ', '000000000000dead')
+    expect(getPendingHostPin('ABCDEFJ')).toBe('000000000000dead')
+
+    const probeSpy = vi.spyOn(eventStore, 'probeRoom').mockImplementation(async (code) => {
+      if (getPendingHostPin(code)) {
+        return {
+          status: 'pin_mismatch',
+          normalizedCode: code,
+          canForceOfflineStub: false
+        }
+      }
+      return {
+        status: 'local_hit',
+        normalizedCode: code,
+        event: { id: 'evt-manual-ok', name: 'Recovered Arena', inviteCode: code, hostId: 'real-host' },
+        canForceOfflineStub: false
+      }
+    })
+    vi.spyOn(eventStore, 'confirmJoinProbedRoom').mockResolvedValue({
+      id: 'evt-manual-ok',
+      name: 'Recovered Arena',
+      inviteCode: 'ABCDEFJ',
+      hostId: 'real-host'
+    })
+
+    const wrapper = track(mount(DashboardView))
+    await flushPromises()
+    const joinBtn = wrapper.findAll('.action-btn').find((b) => b.text().includes('dashboard.join_event'))
+    await joinBtn!.trigger('click')
+    await flushPromises()
+
+    const input = wrapper.find('.dashboard-modal-body input')
+    await input.setValue('ABCDEFJ')
+    await flushPromises()
+    // Manual typing fired `input`, clearing the stale pin so join succeeds
+    expect(getPendingHostPin('ABCDEFJ')).toBeUndefined()
+    await wrapper.find('.btn-confirm').trigger('click')
+    await flushPromises()
+    expect(probeSpy).toHaveBeenCalledWith('ABCDEFJ', { eventName: 'Joined Event' })
+    expect(mockPush).toHaveBeenCalledWith('/event/evt-manual-ok')
   })
 
   it('imports offline event package and navigates into imported event', async () => {
@@ -252,6 +383,59 @@ describe('DashboardView.vue & desktopShell', () => {
     expect(mockPush).toHaveBeenCalledWith('/event/pkg-evt-789')
   })
 
+  it('upgrades legacy 6-char .event package to 7-char checksummed code and migrates epoch witness', async () => {
+    const userStore = useUserStore()
+    userStore.user = { id: 'u1', username: 'HostUser', token: 'token' }
+    localStorage.setItem(
+      'sp27_epoch_ABCDEF',
+      JSON.stringify({
+        inviteCode: 'ABCDEF',
+        authoritativeEventId: 'pkg-legacy-1',
+        eventName: 'Legacy Pkg',
+        hostUserId: 'u1',
+        highestSeenEpoch: 5,
+        updatedAt: Date.now()
+      })
+    )
+
+    const eventStore = useEventStore()
+    eventStore.events = []
+    vi.spyOn(eventStore, 'fetchEvents').mockResolvedValue(undefined)
+    const syncExternalSpy = vi.spyOn(eventStore, 'syncExternal').mockImplementation(async (evt) => {
+      eventStore.events.push(evt)
+      return evt
+    })
+
+    const wrapper = track(mount(DashboardView))
+    await flushPromises()
+
+    const legacyPackage = JSON.stringify({
+      format: 'SCOUTING_PRO_27_EVENT',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      exportedBy: { userId: 'u1', username: 'HostUser', role: 'HOST' },
+      event: {
+        id: 'pkg-legacy-1',
+        name: 'Legacy Pkg',
+        inviteCode: 'ABCDEF',
+        hostId: 'u1'
+      }
+    })
+    const file = new File([legacyPackage], 'legacy.event', { type: 'application/json' })
+    file.text = vi.fn().mockResolvedValue(legacyPackage)
+    const fileInput = wrapper.find('input[type="file"]')
+    Object.defineProperty(fileInput.element, 'files', { value: [file], writable: true })
+    await fileInput.trigger('change')
+    await flushPromises()
+
+    expect(syncExternalSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'pkg-legacy-1', inviteCode: 'ABCDEFJ' })
+    )
+    expect(localStorage.getItem('sp27_epoch_ABCDEF')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('sp27_epoch_ABCDEFJ') || '{}').highestSeenEpoch).toBe(5)
+    localStorage.removeItem('sp27_epoch_ABCDEFJ')
+  })
+
   it('does NOT render persistent account-merge-btn in topbar', async () => {
     const userStore = useUserStore()
     userStore.user = { id: 'u1', username: 'Tester', token: 'token' }
@@ -276,19 +460,25 @@ describe('DashboardView.vue & desktopShell', () => {
     ]
     vi.spyOn(eventStore, 'fetchEvents').mockResolvedValue(undefined)
     const deleteSpy = vi.spyOn(eventStore, 'deleteEvent').mockResolvedValue(undefined)
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    // Why: Happy DOM 21 no longer defines window.confirm, so assign/restore instead of vi.spyOn.
+    const origConfirm = window.confirm
+    const confirmSpy = vi.fn().mockReturnValue(true)
+    window.confirm = confirmSpy
+    try {
+      const wrapper = track(mount(DashboardView))
+      await flushPromises()
 
-    const wrapper = track(mount(DashboardView))
-    await flushPromises()
+      const deleteBtn = wrapper.find('.btn-card-delete')
+      expect(deleteBtn.exists()).toBe(true)
 
-    const deleteBtn = wrapper.find('.btn-card-delete')
-    expect(deleteBtn.exists()).toBe(true)
+      await deleteBtn.trigger('click')
+      await flushPromises()
 
-    await deleteBtn.trigger('click')
-    await flushPromises()
-
-    expect(confirmSpy).toHaveBeenCalled()
-    expect(deleteSpy).toHaveBeenCalledWith('evt-ghost-1')
+      expect(confirmSpy).toHaveBeenCalled()
+      expect(deleteSpy).toHaveBeenCalledWith('evt-ghost-1')
+    } finally {
+      window.confirm = origConfirm
+    }
   })
 
   it('does NOT render clear cache button on desktop host', async () => {
@@ -317,19 +507,25 @@ describe('DashboardView.vue & desktopShell', () => {
     eventStore.events = []
     vi.spyOn(eventStore, 'fetchEvents').mockResolvedValue(undefined)
     const clearSpy = vi.spyOn(eventStore, 'clearAllLocalCache')
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    // Why: Happy DOM 21 no longer defines window.confirm, so assign/restore instead of vi.spyOn.
+    const origConfirm = window.confirm
+    const confirmSpy = vi.fn().mockReturnValue(true)
+    window.confirm = confirmSpy
+    try {
+      const wrapper = track(mount(DashboardView))
+      await flushPromises()
 
-    const wrapper = track(mount(DashboardView))
-    await flushPromises()
+      const clearBtn = wrapper.find('.clear-cache-btn')
+      expect(clearBtn.exists()).toBe(true)
 
-    const clearBtn = wrapper.find('.clear-cache-btn')
-    expect(clearBtn.exists()).toBe(true)
+      await clearBtn.trigger('click')
+      await flushPromises()
 
-    await clearBtn.trigger('click')
-    await flushPromises()
-
-    expect(confirmSpy).toHaveBeenCalled()
-    expect(clearSpy).toHaveBeenCalled()
+      expect(confirmSpy).toHaveBeenCalled()
+      expect(clearSpy).toHaveBeenCalled()
+    } finally {
+      window.confirm = origConfirm
+    }
   })
 
   it('does NOT render scan-to-join button or modal scan icon on desktop host even on narrow viewport', async () => {

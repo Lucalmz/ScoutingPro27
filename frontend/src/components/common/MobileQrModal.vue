@@ -2,9 +2,17 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import QRCode from 'qrcode'
 import { useToastStore } from '@/stores/toast'
+import { useUserStore } from '@/stores/user'
+import { useEventStore } from '@/stores/events'
+import { useConnectionStore } from '@/stores/connection'
+import { isDesktopHost } from '@/services/photoStorage'
+import { isMobileDevice } from '@/composables/useIsMobile'
 import { useI18n } from 'vue-i18n'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import { getNetworkInfo } from '@/services/api'
+import { getOrCreateDeviceIdentity } from '@/utils/identityStore'
+import { computeHostKeyFingerprint } from 'prometheus-sync/utils/crypto'
+import { getEpochWitnessRecord } from 'prometheus-sync/webrtc/epochStore'
 import { motion, LayoutGroup } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
 import LiquidModal from '@/components/common/LiquidModal.vue'
@@ -25,6 +33,9 @@ const emit = defineEmits<{
 }>()
 
 const toastStore = useToastStore()
+const userStore = useUserStore()
+const eventStore = useEventStore()
+const connStore = useConnectionStore()
 const { t } = useI18n()
 
 const cloudBaseUrl = ref(
@@ -36,9 +47,55 @@ const isEditingCloudUrl = ref(false)
 const cloudUrlInput = ref(cloudBaseUrl.value)
 const qrChannelMode = ref<'cloud' | 'lan'>('cloud')
 const networkInfo = ref<{ primaryIp: string; joinBaseUrl: string } | null>(null)
+const hostKeyFingerprint = ref('')
+
+/**
+ * Resolve the `&hp=` Host ECDSA key fingerprint embedded in QR codes.
+ * Why: Mobile Scouts or Standby Hosts can also open MobileQrModal to let teammates join.
+ * Embedding a non-Host device's own signingPubKey would mismatch the real Active Host's
+ * ECDSA signature and hard-block scanning teammates with `pin_mismatch`.
+ */
+async function refreshHostKeyFingerprint() {
+  const cleanCode = (props.inviteCode || '').trim().toUpperCase()
+  if (!cleanCode) {
+    hostKeyFingerprint.value = ''
+    return
+  }
+  const witness = getEpochWitnessRecord(cleanCode)
+  const isLocalHostCapable = !isMobileDevice() && isDesktopHost()
+
+  try {
+    const devId = await getOrCreateDeviceIdentity()
+    const currentCode = (eventStore.currentEvent?.inviteCode || '').trim().toUpperCase()
+    const matchedEvt = eventStore.events.find(
+      (e) => (e.inviteCode || '').trim().toUpperCase() === cleanCode
+    )
+    const isAuthoritativeHostDevice =
+      isLocalHostCapable &&
+      (connStore.rtcService && currentCode === cleanCode
+        ? connStore.rtcService.isHostMode()
+        : !connStore.isStandbyHost &&
+          Boolean(matchedEvt?.hostId && userStore.userId && matchedEvt.hostId === userStore.userId) &&
+          (!witness?.activeHostDeviceId || !devId?.deviceId || witness.activeHostDeviceId === devId.deviceId))
+
+    if (isAuthoritativeHostDevice && devId?.signingPubKey) {
+      hostKeyFingerprint.value = computeHostKeyFingerprint(devId.signingPubKey)
+      return
+    }
+  } catch {
+    // Non-secure contexts without WebCrypto fall back to learned witness fingerprint or omit `&hp=`.
+  }
+
+  hostKeyFingerprint.value = witness?.hostKeyFingerprint || ''
+}
 
 onMounted(async () => {
-  networkInfo.value = await getNetworkInfo()
+  try {
+    networkInfo.value = await getNetworkInfo()
+  } catch {
+    networkInfo.value = null
+  }
+  await refreshHostKeyFingerprint()
 })
 
 function saveCloudUrl() {
@@ -94,11 +151,12 @@ onUnmounted(() => {
 })
 
 const joinUrl = computed(() => {
+  const hpSuffix = hostKeyFingerprint.value ? `&hp=${hostKeyFingerprint.value}` : ''
   if (qrChannelMode.value === 'lan' && networkInfo.value?.joinBaseUrl) {
-    return `${networkInfo.value.joinBaseUrl}/#/?join=${props.inviteCode}&b=lan`
+    return `${networkInfo.value.joinBaseUrl}/#/?join=${props.inviteCode}&b=lan${hpSuffix}`
   }
   const base = cloudBaseUrl.value.replace(/\/+$/, '').replace(/\/#.*$/, '')
-  return `${base}/#/?join=${props.inviteCode}&b=emqx`
+  return `${base}/#/?join=${props.inviteCode}&b=emqx${hpSuffix}`
 })
 
 async function renderQrCode() {
@@ -121,6 +179,7 @@ watch(
   () => props.modelValue,
   async (open) => {
     if (open) {
+      await refreshHostKeyFingerprint()
       await nextTick()
       renderQrCode()
       runQrApertureReveal()
@@ -131,7 +190,11 @@ watch(
   { immediate: true }
 )
 
-watch([cloudBaseUrl, qrChannelMode, () => props.inviteCode], async () => {
+watch(() => props.inviteCode, () => {
+  void refreshHostKeyFingerprint()
+})
+
+watch([cloudBaseUrl, qrChannelMode, () => props.inviteCode, hostKeyFingerprint], async () => {
   await nextTick()
   renderQrCode()
 })

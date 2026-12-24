@@ -150,4 +150,57 @@ describe('useInboxStore Outbox and Message delivery', () => {
     inbox.clearAllMessages()
     expect(inbox.messages.length).toBe(0)
   })
+
+  it('persists PENDING_DELIVERY and DELIVERED to localStorage across async sendDirectMessage boundaries', async () => {
+    const { nextTick } = await import('vue')
+    const userStore = useUserStore()
+    userStore.user = { id: 'u-async', username: 'HostA' }
+    await nextTick()
+
+    const inbox = useInboxStore()
+    const storageKey = 'inbox-outbox-u-async'
+
+    // 1. Offline send resolves false after a microtask flush while status was DELIVERING
+    let resolveOffline!: (v: boolean) => void
+    const offlinePromise = inbox.sendDirectMessage(
+      { targetId: 'c1', targetName: 'Client1', title: 'Message from Host', body: 'Prepare for Auto Zone B' },
+      {
+        sendDirectMessage: () =>
+          new Promise<boolean>((resolve) => {
+            resolveOffline = resolve
+          })
+      }
+    )
+    // Flush Vue watcher while in-flight so localStorage captures DELIVERING (matching SendMessageModal)
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(storageKey) || '[]')[0]?.status).toBe('DELIVERING')
+
+    resolveOffline(false)
+    const offlineItem = await offlinePromise
+    await nextTick()
+
+    expect(offlineItem.status).toBe('PENDING_DELIVERY')
+    expect(inbox.outbox[0].status).toBe('PENDING_DELIVERY')
+    expect(JSON.parse(localStorage.getItem(storageKey) || '[]')[0]?.status).toBe('PENDING_DELIVERY')
+
+    // 2. Online send resolves true after a microtask flush -> localStorage MUST update to DELIVERED
+    let resolveOnline!: (v: boolean) => void
+    const onlinePromise = inbox.sendDirectMessage(
+      { targetId: 'c1', targetName: 'Client1', title: 'Message from Host', body: 'Cover Auto zone right' },
+      {
+        sendDirectMessage: () =>
+          new Promise<boolean>((resolve) => {
+            resolveOnline = resolve
+          })
+      }
+    )
+    await nextTick()
+    resolveOnline(true)
+    const onlineItem = await onlinePromise
+    await nextTick()
+
+    expect(onlineItem.status).toBe('DELIVERED')
+    expect(inbox.outbox[0].status).toBe('DELIVERED')
+    expect(JSON.parse(localStorage.getItem(storageKey) || '[]')[0]?.status).toBe('DELIVERED')
+  })
 })

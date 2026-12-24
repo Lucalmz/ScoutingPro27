@@ -142,7 +142,7 @@ async function runQrMobileE2ETest() {
     recordCheck('Desktop Host logged in to Dashboard', hostLoggedIn, hostUsername);
 
     const { eventCode, eventId } = await createEventViaUi(hostPage, `QR_CHAMP_${runId}`);
-    recordCheck('Host created event & extracted inviteCode', Boolean(eventId && eventCode.length === 6), `${eventId}/${eventCode}`);
+    recordCheck('Host created event & extracted inviteCode', Boolean(eventId && eventCode.length === 7), `${eventId}/${eventCode}`);
     const hostSession = await hostPage.evaluate(() => JSON.parse(localStorage.getItem('scoutingpro-user') || '{}'));
 
     // ------------------------------------------------------------------
@@ -157,6 +157,10 @@ async function runQrMobileE2ETest() {
     });
     await hostPage.waitForSelector('.qr-modal-dialog', { visible: true, timeout: 8000 });
 
+    await hostPage.waitForFunction(
+      () => /&hp=[0-9a-f]{16}/.test(document.querySelector('.url-copy-box .url-input')?.value || ''),
+      { timeout: 5000 }
+    );
     const modalDetails = await hostPage.evaluate(() => {
       const codeVal = document.querySelector('.code-badge-bar .code-value')?.textContent?.trim() || '';
       const urlInput = document.querySelector('.url-copy-box .url-input');
@@ -168,9 +172,19 @@ async function runQrMobileE2ETest() {
       };
     });
     recordCheck('QR Modal code badge matches event inviteCode', modalDetails.codeVal === eventCode, modalDetails.codeVal);
-    recordCheck('Generated Join URL includes ?join=CODE&b=emqx', modalDetails.joinUrl.includes(`join=${eventCode}&b=emqx`), modalDetails.joinUrl);
+    recordCheck('Generated Join URL includes ?join=CODE&b=emqx&hp=...', modalDetails.joinUrl.includes(`join=${eventCode}&b=emqx&hp=`), modalDetails.joinUrl);
 
-    const decodedCloudQr = await decodeQrCanvasOnPage(hostPage);
+    const decodedCloudQr = await waitForCondition(
+      async () => {
+        try {
+          const val = await decodeQrCanvasOnPage(hostPage);
+          return val === modalDetails.joinUrl ? val : false;
+        } catch {
+          return false;
+        }
+      },
+      { timeoutMs: 5000, intervalMs: 50, label: 'QR canvas update for Cloud channel (&hp=)' }
+    );
     recordCheck(
       'jsQR pixel decode strictly matches generated Cloud Join URL',
       decodedCloudQr === modalDetails.joinUrl,
@@ -394,10 +408,137 @@ async function runQrMobileE2ETest() {
     );
     recordCheck('Merged mobile2 session connected cleanly post-merge', mergedConnectedDot);
 
+    // ------------------------------------------------------------------
+    // PHASE 6: Connected Non-Host Witness `&hp=` Forwarding + LAN QR Pin-Mismatch Rejection & Manual Recovery
+    // ------------------------------------------------------------------
+    console.log('\n--- Phase 6: Non-Host Witness `&hp=` Forwarding & LAN QR Pin-Mismatch Recovery ---');
+    const hostHpMatch = modalDetails.joinUrl.match(/&hp=([0-9a-f]{16})/i);
+    assert.ok(hostHpMatch && hostHpMatch[1], 'Expected Host QR joinUrl to carry &hp=<16-hex>');
+    const realHostFp = hostHpMatch[1].toLowerCase();
+
+    // Verify connected mobilePage learned Host's fingerprint in local witness store
+    await waitForCondition(
+      () =>
+        mobilePage.evaluate((code) => {
+          const raw = localStorage.getItem(`sp27_epoch_${code}`);
+          return raw ? JSON.parse(raw)?.hostKeyFingerprint : null;
+        }, eventCode),
+      { timeoutMs: 10000, intervalMs: 200, label: 'mobilePage witness record with hostKeyFingerprint' }
+    );
+    const mobileWitnessFp = await mobilePage.evaluate((code) => {
+      const raw = localStorage.getItem(`sp27_epoch_${code}`);
+      return raw ? JSON.parse(raw)?.hostKeyFingerprint || '' : '';
+    }, eventCode);
+    recordCheck(
+      'Connected mobile Scout witness learned authoritative Host key fingerprint',
+      mobileWitnessFp.toLowerCase() === realHostFp,
+      `witness=${mobileWitnessFp}, host=${realHostFp}`
+    );
+
+    // Launch a clean mobile non-Host browser context so it gets the local MQTT init hook automatically
+    // and tests authentic mobile LAN :8080 QR scanning without desktop external-sync 403s.
+    const scout3Launch = await manager.launchBrowser({
+      name: 'scout3',
+      index: 3,
+      userDataDir: manager.createTempDir('qr-chrome-scout3'),
+      showUi: SHOW_UI
+    });
+    const scout3Page = scout3Launch.page;
+    await scout3Page.setViewport({
+      width: 390,
+      height: 844,
+      isMobile: true,
+      hasTouch: true,
+      deviceScaleFactor: 3
+    });
+    await scout3Page.setUserAgent(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+    );
+
+    // 6A: LAN :8080 QR with bogus &hp= pin MUST be rejected BEFORE calling POST /api/events/join
+    const badLanUrl = `http://localhost:${PORT_HOST}/index.html#/?join=${eventCode}&b=lan&hp=000000000000dead`;
+    await scout3Page.goto(badLanUrl, { waitUntil: 'domcontentloaded' });
+    // Keep local MQTT broker active while clearing any broker alias override set by `&b=lan`
+    await scout3Page.evaluate(() => sessionStorage.removeItem('sp27-active-broker'));
+    await robustLogin(scout3Page, `BadPinScout_${runId}`, hostPassword);
+    await scout3Page.waitForSelector('.join-probe-card.is-error', { visible: true, timeout: 15000 });
+    const rejectedUrlStayedDashboard = scout3Page.url().includes('/dashboard');
+    recordCheck(
+      'LAN :8080 QR with bogus &hp= pin blocked auto-join and rendered pin_mismatch error card',
+      rejectedUrlStayedDashboard,
+      scout3Page.url()
+    );
+
+    // 6B: Manually re-typing inviteCode clears the stale sessionStorage pin and enters the real room
+    const joinInputSel = '.dashboard-modal-body input';
+    await scout3Page.waitForSelector(joinInputSel, { visible: true, timeout: 5000 });
+    await scout3Page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (el) {
+        el.value = '';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }, joinInputSel);
+    await scout3Page.type(joinInputSel, eventCode);
+    await scout3Page.waitForFunction(() => {
+      const btn = document.querySelector('.dashboard-modal-body .btn-confirm');
+      return Boolean(btn && !btn.disabled);
+    }, { timeout: 5000 });
+    await scout3Page.click('.dashboard-modal-body .btn-confirm');
+    await scout3Page.waitForSelector('.event-view', { visible: true, timeout: 20000 });
+    const manualPinCleared = await scout3Page.evaluate((code) => sessionStorage.getItem(`sp27-pending-host-pin-${code}`), eventCode);
+    recordCheck(
+      'Manual inviteCode re-entry cleared stale &hp= pin and joined real room cleanly',
+      manualPinCleared === null && scout3Page.url().includes(`/event/${eventId}`),
+      scout3Page.url()
+    );
+
+    // Wait for scout3 to learn Host witness fingerprint, then return to Dashboard where mobile clients
+    // expose `.btn-card-qr` (mobile Zero-Topbar layout hides `.topbar` / `.btn-inline-qr`).
+    await waitForConnectedWithSas(scout3Page, [hostPage, mobilePage, mobile2Page, scout3Page], 35000);
+    await waitForCondition(
+      () =>
+        scout3Page.evaluate((code) => {
+          const raw = localStorage.getItem(`sp27_epoch_${code}`);
+          return raw ? JSON.parse(raw)?.hostKeyFingerprint : null;
+        }, eventCode),
+      { timeoutMs: 10000, intervalMs: 200, label: 'scout3 witness record with hostKeyFingerprint' }
+    );
+    await scout3Page.goto(`http://localhost:${PORT_HOST}/index.html#/dashboard`, { waitUntil: 'domcontentloaded' });
+    await scout3Page.waitForSelector('.btn-card-qr', { visible: true, timeout: 10000 });
+    await waitForTransition(scout3Page, { strict: false });
+    await scout3Page.evaluate(() => {
+      const btn = document.querySelector('.btn-card-qr');
+      if (!btn) throw new Error('Expected .btn-card-qr on mobile Dashboard');
+      btn.click();
+    });
+    await scout3Page.waitForSelector('.qr-modal-dialog .qr-canvas-container canvas', { visible: true, timeout: 10000 });
+    await scout3Page.waitForFunction(
+      (expectedFp) => (document.querySelector('.url-copy-box .url-input')?.value || '').includes(`&hp=${expectedFp}`),
+      { timeout: 5000 },
+      realHostFp
+    );
+    const scout3DecodedQr = await waitForCondition(
+      async () => {
+        try {
+          const val = await decodeQrCanvasOnPage(scout3Page);
+          return val.includes(`join=${eventCode}`) ? val : false;
+        } catch {
+          return false;
+        }
+      },
+      { timeoutMs: 5000, intervalMs: 50, label: 'scout3 QR canvas decode' }
+    );
+    recordCheck(
+      'Connected non-Host QR forwards authoritative Host &hp= fingerprint (never own key)',
+      scout3DecodedQr.includes(`&hp=${realHostFp}`),
+      scout3DecodedQr
+    );
+
     manager.assertNoUnexpectedErrors([hostPage], {
       allowConsolePatterns: [/status of 401|Failed to load resource.*401/i]
     });
-    manager.assertNoUnexpectedErrors([mobilePage, mobile2Page], {
+    manager.assertNoUnexpectedErrors([mobilePage, mobile2Page, scout3Page], {
       allowConsolePatterns: [/status of 401|Failed to load resource.*401|WakeLock|WebSocket connection to 'ws:\/\/127\.0\.0\.2/i]
     });
   } catch (err) {

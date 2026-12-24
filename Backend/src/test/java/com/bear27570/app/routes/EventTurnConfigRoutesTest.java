@@ -260,7 +260,7 @@ class EventTurnConfigRoutesTest {
             Map<?, ?> user = registerUser(client, "sync_scout");
             String token = (String) user.get("token");
 
-            String syncEventId = "ext_sync_turn_evt_1";
+            String syncEventId = "sync_turn_evt_1";
             String turnPass = "synced_secret_77";
             Map<String, Object> payload = Map.of(
                     "id", syncEventId,

@@ -2,7 +2,10 @@ package com.bear27570.app.routes;
 
 import com.bear27570.app.routes.RouteTestSupport.RoomFixture;
 import com.bear27570.app.util.FtcApiClient;
+import com.bear27570.app.util.InviteCodeUtil;
+import com.google.gson.Gson;
 import com.sun.net.httpserver.HttpServer;
+import io.javalin.Javalin;
 import io.javalin.testtools.JavalinTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,7 +65,11 @@ class EventRoutesTest {
                 builder.header("Authorization", "Bearer " + token);
             });
             assertThat(response.code()).isEqualTo(200);
-            assertThat(response.body().string()).contains("inviteCode");
+            String evtBody = response.body().string();
+            assertThat(evtBody).contains("inviteCode");
+            String inviteCode = evtBody.split("\"inviteCode\":\"")[1].split("\"")[0];
+            assertThat(inviteCode).hasSize(7);
+            assertThat(InviteCodeUtil.isValidV2(inviteCode)).isTrue();
         });
     }
 
@@ -93,17 +100,43 @@ class EventRoutesTest {
         JavalinTest.test(support.app, (server, client) -> {
             RoomFixture fix = RouteTestSupport.setupRoomFixture(client);
 
-            String unknownCode = "EXTNET1";
-            var joinRes = client.post("/api/events/join", "{\"inviteCode\":\"" + unknownCode + "\"}", b -> b.header("Authorization", "Bearer " + fix.scoutAToken));
+            String unknownCode = InviteCodeUtil.upgradeLegacyCode("EXTNET");
+
+            // 1. Default join without allowOfflineStub MUST return 404 and create NO stub in DB
+            var defaultJoinRes = client.post("/api/events/join", "{\"inviteCode\":\"" + unknownCode + "\"}",
+                    b -> b.header("Authorization", "Bearer " + fix.scoutAToken));
+            assertThat(defaultJoinRes.code()).isEqualTo(404);
+            support.jdbi.useHandle(h -> {
+                Long count = h.createQuery("SELECT COUNT(*) FROM events WHERE id = :id")
+                        .bind("id", "ext_" + unknownCode).mapTo(Long.class).one();
+                assertThat(count).isZero();
+            });
+
+            // 2. Loopback allowOfflineStub with invalid checksum / legacy 6-char MUST return 400
+            var badChecksumRes = client.post("/api/events/join",
+                    "{\"inviteCode\":\"EXTNETA\",\"allowOfflineStub\":true}",
+                    b -> b.header("Authorization", "Bearer " + fix.scoutAToken));
+            assertThat(badChecksumRes.code()).isEqualTo(400);
+            assertThat(badChecksumRes.body().string()).contains("checksum");
+
+            var legacyStubRes = client.post("/api/events/join",
+                    "{\"inviteCode\":\"EXTNET\",\"allowOfflineStub\":true}",
+                    b -> b.header("Authorization", "Bearer " + fix.scoutAToken));
+            assertThat(legacyStubRes.code()).isEqualTo(400);
+
+            // 3. Loopback allowOfflineStub with valid 7-char checksum creates ext_<CODE> stub
+            var joinRes = client.post("/api/events/join",
+                    "{\"inviteCode\":\"" + unknownCode + "\",\"allowOfflineStub\":true}",
+                    b -> b.header("Authorization", "Bearer " + fix.scoutAToken));
             assertThat(joinRes.code()).isEqualTo(200);
             String body = joinRes.body().string();
-            assertThat(body).contains("ext_EXTNET1");
-            assertThat(body).contains("Remote Event (EXTNET1)");
+            assertThat(body).contains("ext_" + unknownCode);
+            assertThat(body).contains("Remote Event (" + unknownCode + ")");
 
             String officialSyncPayload = "{"
                     + "\"id\":\"evt_official_999\","
                     + "\"name\":\"Official FTC Championship\","
-                    + "\"inviteCode\":\"EXTNET1\","
+                    + "\"inviteCode\":\"" + unknownCode + "\","
                     + "\"hostId\":\"host_external_uuid\","
                     + "\"ftcYear\":2026,"
                     + "\"ftcEventCode\":\"CNCMP\""
@@ -115,7 +148,8 @@ class EventRoutesTest {
             assertThat(syncBody).contains("Official FTC Championship");
 
             support.jdbi.useHandle(handle -> {
-                var stub = handle.createQuery("SELECT * FROM events WHERE id = 'ext_EXTNET1'").mapToMap().findOne();
+                var stub = handle.createQuery("SELECT * FROM events WHERE id = :id")
+                        .bind("id", "ext_" + unknownCode).mapToMap().findOne();
                 assertThat(stub).isEmpty();
 
                 var official = handle.createQuery("SELECT * FROM events WHERE id = 'evt_official_999'").mapToMap().one();
@@ -124,6 +158,170 @@ class EventRoutesTest {
                 Long count = handle.createQuery("SELECT COUNT(*) FROM event_users WHERE event_id = 'evt_official_999' AND user_id = :u")
                         .bind("u", fix.scoutAId).mapTo(Long.class).one();
                 assertThat(count).isEqualTo(1L);
+            });
+        });
+    }
+
+    @Test
+    void testNonLoopbackAllowOfflineStubRejectedWith403() {
+        Javalin lanApp = Javalin.create(config -> {
+            config.routes.before("/api/*", ctx -> {
+                ctx.attribute("userId", "u-lan");
+                ctx.attribute("username", "LanUser");
+            });
+            new EventRoutes(support.jdbi, new Gson(), new FtcApiClient(), ctx -> "192.168.1.42").register(config.routes);
+        });
+        support.jdbi.useHandle(h ->
+                h.execute("INSERT INTO users (id, username, password) VALUES ('u-lan', 'LanUser', 'pw')"));
+
+        JavalinTest.test(lanApp, (server, client) -> {
+            String validCode = InviteCodeUtil.generate();
+            var res = client.post("/api/events/join",
+                    "{\"inviteCode\":\"" + validCode + "\",\"allowOfflineStub\":true}");
+            assertThat(res.code()).isEqualTo(403);
+            assertThat(res.body().string()).contains("loopback");
+        });
+    }
+
+    @Test
+    void testLegacy6RoomTransitionJoinAndOneWayUpgrade() {
+        JavalinTest.test(support.app, (server, client) -> {
+            RoomFixture f = RouteTestSupport.setupRoomFixture(client);
+            String legacy6 = "ABCDEF";
+            String upgraded7 = InviteCodeUtil.upgradeLegacyCode(legacy6);
+
+            // Insert a legacy 6-char authoritative room directly
+            support.jdbi.useHandle(h ->
+                    h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES ('evt-leg-6', 'Legacy Event', ?, ?)",
+                            legacy6, f.hostId));
+
+            // 1. One-way deterministic upgrade legacy6 -> legacy6 + check succeeds for Host
+            String upgradePayload = "{\"id\":\"evt-leg-6\",\"name\":\"Legacy Event\",\"inviteCode\":\"" + upgraded7 + "\",\"hostId\":\"" + f.hostId + "\"}";
+            var upRes = client.post("/api/events/external-sync", upgradePayload,
+                    b -> b.header("Authorization", "Bearer " + f.hostToken));
+            assertThat(upRes.code()).isEqualTo(200);
+            assertThat(upRes.body().string()).contains(upgraded7);
+
+            // 2. Downgrading 7 -> 6 MUST be rejected with 400
+            String downgradePayload = "{\"id\":\"evt-leg-6\",\"name\":\"Legacy Event\",\"inviteCode\":\"" + legacy6 + "\",\"hostId\":\"" + f.hostId + "\"}";
+            var downRes = client.post("/api/events/external-sync", downgradePayload,
+                    b -> b.header("Authorization", "Bearer " + f.hostToken));
+            assertThat(downRes.code()).isEqualTo(400);
+            assertThat(downRes.body().string()).contains("inviteCode is immutable");
+
+            // 3. Joining with legacy 6-char code hits the upgraded authoritative 7-char room on host DB
+            var joinOldRes = client.post("/api/events/join", "{\"inviteCode\":\"" + legacy6 + "\"}",
+                    b -> b.header("Authorization", "Bearer " + f.scoutAToken));
+            assertThat(joinOldRes.code()).isEqualTo(200);
+            assertThat(joinOldRes.body().string()).contains(upgraded7);
+
+            // 4. Unknown legacy 6-char code MUST still return 404 (no auto-appending for unknown rooms)
+            var unknownLegacyRes = client.post("/api/events/join", "{\"inviteCode\":\"ZZZZZZ\"}",
+                    b -> b.header("Authorization", "Bearer " + f.scoutAToken));
+            assertThat(unknownLegacyRes.code()).isEqualTo(404);
+        });
+    }
+
+    @Test
+    void testCheckEventExistsAuthValidationAndLegacyTransition() {
+        JavalinTest.test(support.app, (server, client) -> {
+            RoomFixture f = RouteTestSupport.setupRoomFixture(client);
+
+            // Unauthenticated request MUST return 401
+            assertThat(client.get("/api/events/check?inviteCode=" + f.inviteCode).code()).isEqualTo(401);
+
+            // Missing query param returns 400
+            assertThat(client.get("/api/events/check", b -> b.header("Authorization", "Bearer " + f.outsiderToken)).code())
+                    .isEqualTo(400);
+
+            // Existing authoritative room returns 200 {"exists":true} without leaking metadata
+            var foundRes = client.get("/api/events/check?inviteCode=" + f.inviteCode,
+                    b -> b.header("Authorization", "Bearer " + f.outsiderToken));
+            assertThat(foundRes.code()).isEqualTo(200);
+            String foundBody = foundRes.body().string();
+            assertThat(foundBody).isEqualTo("{\"exists\":true}");
+
+            // Missing room returns 200 {"exists":false} (no 404 console error)
+            String missingCode = InviteCodeUtil.generate();
+            var missingRes = client.get("/api/events/check?inviteCode=" + missingCode,
+                    b -> b.header("Authorization", "Bearer " + f.outsiderToken));
+            assertThat(missingRes.code()).isEqualTo(200);
+            assertThat(missingRes.body().string()).isEqualTo("{\"exists\":false}");
+
+            // Legacy 6-char code matching an upgraded authoritative 7-char room returns true
+            String legacy6 = "H7K3M9";
+            String upgraded7 = InviteCodeUtil.upgradeLegacyCode(legacy6);
+            support.jdbi.useHandle(h ->
+                    h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES ('evt-chk-leg', 'Leg', ?, ?)",
+                            upgraded7, f.hostId));
+            var legacyRes = client.get("/api/events/check?inviteCode=" + legacy6,
+                    b -> b.header("Authorization", "Bearer " + f.outsiderToken));
+            assertThat(legacyRes.code()).isEqualTo(200);
+            assertThat(legacyRes.body().string()).isEqualTo("{\"exists\":true}");
+
+            // Invalid chars return {"exists":false}
+            var invalidRes = client.get("/api/events/check?inviteCode=bad!code",
+                    b -> b.header("Authorization", "Bearer " + f.outsiderToken));
+            assertThat(invalidRes.code()).isEqualTo(200);
+            assertThat(invalidRes.body().string()).isEqualTo("{\"exists\":false}");
+        });
+    }
+
+    @Test
+    void testExternalSyncBlocksRawLegacyCodeHijackAndReturns409OnUpgradedCollision() {
+        JavalinTest.test(support.app, (server, client) -> {
+            RoomFixture f = RouteTestSupport.setupRoomFixture(client);
+            String legacy6 = "JKLMNP";
+            String upgraded7 = InviteCodeUtil.upgradeLegacyCode(legacy6);
+
+            // Seed existing authoritative 6-char room owned by Host
+            support.jdbi.useHandle(h ->
+                    h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES ('evt-raw-owner', 'Owner Event', ?, ?)",
+                            legacy6, f.hostId));
+
+            // 1. Rogue user submitting the existing 6-char code under a brand-new event ID MUST be rejected (403)
+            //    by the existingRawByCode check before any legacy upgrade attempt.
+            String hijackPayload = "{\"id\":\"evt-rogue-new\",\"name\":\"Hijack Attempt\",\"inviteCode\":\"" + legacy6 + "\",\"hostId\":\"" + f.outsiderId + "\"}";
+            var hijackRes = client.post("/api/events/external-sync", hijackPayload,
+                    b -> b.header("Authorization", "Bearer " + f.outsiderToken));
+            assertThat(hijackRes.code()).isEqualTo(403);
+            assertThat(hijackRes.body().string()).contains("immutable");
+            support.jdbi.useHandle(h -> {
+                Long rogueCount = h.createQuery("SELECT COUNT(*) FROM events WHERE id = 'evt-rogue-new'").mapTo(Long.class).one();
+                assertThat(rogueCount).isZero();
+            });
+
+            // 2. When the target upgraded 7-char code is already occupied by another authoritative event,
+            //    upgrading the legacy 6-char room via external-sync MUST return 409 Conflict.
+            support.jdbi.useHandle(h ->
+                    h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES ('evt-target-taken', 'Taken Room', ?, ?)",
+                            upgraded7, f.hostId));
+            String collidePayload = "{\"id\":\"evt-raw-owner\",\"name\":\"Owner Event\",\"inviteCode\":\"" + upgraded7 + "\",\"hostId\":\"" + f.hostId + "\"}";
+            var collideRes = client.post("/api/events/external-sync", collidePayload,
+                    b -> b.header("Authorization", "Bearer " + f.hostToken));
+            assertThat(collideRes.code()).isEqualTo(409);
+            assertThat(collideRes.body().string()).contains("already occupied");
+
+            // 3. Reject incoming placeholder stubs (ext_* id or external_host hostId) with 400 and zero DB writes
+            //    so remote LAN clients cannot bypass POST /api/events/join loopback + Luhn32 stub gates.
+            String stubIdPayload = "{\"id\":\"ext_" + legacy6 + "\",\"name\":\"Stub\",\"inviteCode\":\"" + legacy6 + "\",\"hostId\":\"external_host\"}";
+            var stubIdRes = client.post("/api/events/external-sync", stubIdPayload,
+                    b -> b.header("Authorization", "Bearer " + f.outsiderToken));
+            assertThat(stubIdRes.code()).isEqualTo(400);
+            assertThat(stubIdRes.body().string()).contains("placeholder stubs cannot be synced via external-sync");
+
+            String stubHostPayload = "{\"id\":\"evt-stub-host-only\",\"name\":\"Stub Host\",\"inviteCode\":\"" + legacy6 + "\",\"hostId\":\"external_host\"}";
+            var stubHostRes = client.post("/api/events/external-sync", stubHostPayload,
+                    b -> b.header("Authorization", "Bearer " + f.outsiderToken));
+            assertThat(stubHostRes.code()).isEqualTo(400);
+            assertThat(stubHostRes.body().string()).contains("placeholder stubs cannot be synced via external-sync");
+
+            support.jdbi.useHandle(h -> {
+                Long stubCount = h.createQuery("SELECT COUNT(*) FROM events WHERE id IN (?, 'evt-stub-host-only')")
+                        .bind(0, "ext_" + legacy6)
+                        .mapTo(Long.class)
+                        .one();
+                assertThat(stubCount).isZero();
             });
         });
     }

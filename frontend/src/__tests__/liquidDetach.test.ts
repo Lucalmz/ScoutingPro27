@@ -378,4 +378,112 @@ describe('liquidDetach & LiquidModal', () => {
       else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
     }
   })
+
+  it('aborts in-flight closeDetach when reopened without a fresh pointerdown trigger so modal never locks out', async () => {
+    const animateCalls: Array<{
+      el: HTMLElement
+      keyframes: Keyframe[]
+      options?: KeyframeAnimationOptions
+      cancel: ReturnType<typeof vi.fn>
+      resolveFinished: () => void
+    }> = []
+
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement, keyframes: Keyframe[], options?: KeyframeAnimationOptions) {
+        let resolveFinished!: () => void
+        const finished = new Promise<void>((r) => {
+          resolveFinished = r
+        })
+        const cancel = vi.fn(() => resolveFinished())
+        animateCalls.push({ el: this, keyframes, options, cancel, resolveFinished })
+        return { cancel, finished } as unknown as Animation
+      }
+    })
+
+    const Host = defineComponent({
+      components: { LiquidModal },
+      setup() {
+        const open = ref(false)
+        const closeCount = ref(0)
+        return { open, closeCount }
+      },
+      template: `
+        <div>
+          <button type="button" class="open-trigger" @click="open = true">Open</button>
+          <LiquidModal :open="open" size="large" @close="closeCount++; open = false">
+            <h3 class="reopen-heading">Reopen Body</h3>
+          </LiquidModal>
+        </div>
+      `
+    })
+
+    const origGetRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect')
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLElement): DOMRect {
+        if (this.classList?.contains('open-trigger')) return makeRect(980, 24, 110, 36)
+        if (this.classList?.contains('liquid-modal-card')) return makeRect(460, 180, 520, 360)
+        return makeRect(0, 0, 0, 0)
+      }
+    })
+
+    try {
+      const wrapper = track(mount(Host, { attachTo: document.body }))
+      const triggerBtn = wrapper.find('button.open-trigger').element as HTMLButtonElement
+
+      // 1. Open via pointer click so closeDetach will animate back to triggerBtn
+      dispatchPointerDownOn(triggerBtn, 1020, 40)
+      await wrapper.find('button.open-trigger').trigger('click')
+      await flushPromises()
+      animateCalls.forEach((c) => c.resolveFinished())
+      await flushPromises()
+      expect(document.body.querySelector('.liquid-modal-overlay')).not.toBeNull()
+
+      // 2. Start close animation (do NOT resolve yet)
+      animateCalls.length = 0
+      wrapper.vm.open = false
+      await flushPromises()
+      const closeAnim = animateCalls.find((c) => c.options?.duration === 240)
+      expect(closeAnim).toBeDefined()
+
+      // 3. Reopen programmatically (no pointerdown origin) mid-close
+      resetLiquidOriginTracker()
+      wrapper.vm.open = true
+      await flushPromises()
+
+      // Close animation must be cancelled and settling it must NOT wipe out renderedOpen
+      expect(closeAnim!.cancel).toHaveBeenCalled()
+      closeAnim!.resolveFinished()
+      await flushPromises()
+      expect(document.body.querySelector('.liquid-modal-overlay')).not.toBeNull()
+      expect(document.body.querySelector('.reopen-heading')).not.toBeNull()
+
+      // 4. Escape still closes cleanly
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flushPromises()
+      expect(wrapper.vm.closeCount).toBe(1)
+      expect(document.body.querySelector('.liquid-modal-overlay')).toBeNull()
+    } finally {
+      if (origGetRect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', origGetRect)
+      else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
+    }
+  })
+
+  it('runs handleOpenTransition on initial mount when open is true (latch-mount pattern)', async () => {
+    const wrapper = track(
+      mount(LiquidModal, {
+        props: { open: true, size: 'small' },
+        slots: { default: '<button type="button" class="auto-btn" autofocus>Inside</button>' },
+        attachTo: document.body
+      })
+    )
+    await flushPromises()
+    const autoBtn = document.body.querySelector('.auto-btn') as HTMLButtonElement | null
+    expect(autoBtn).not.toBeNull()
+    expect(document.activeElement).toBe(autoBtn)
+    wrapper.unmount()
+  })
 })

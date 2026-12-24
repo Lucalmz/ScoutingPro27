@@ -59,23 +59,32 @@ export default defineConfig({
     outDir: '../Backend/src/main/resources/public',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1000,
-    rollupOptions: {
+    // Why: Vite 8.4 / Rolldown deprecates build.rollupOptions and output.manualChunks
+    // in favor of build.rolldownOptions.output.codeSplitting.groups.
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('/three/') || id.includes('\\three\\')) {
-              return 'vendor-three'
+        codeSplitting: {
+          groups: [
+            {
+              name(id) {
+                if (id.includes('node_modules')) {
+                  if (id.includes('/three/') || id.includes('\\three\\')) {
+                    return 'vendor-three'
+                  }
+                  if (id.includes('highlight.js') || id.includes('markdown-it') || id.includes('dompurify')) {
+                    return 'vendor-markdown'
+                  }
+                  if (id.includes('mqtt')) {
+                    return 'vendor-network'
+                  }
+                  if (id.includes('vue') || id.includes('pinia')) {
+                    return 'vendor-vue'
+                  }
+                }
+                return null
+              }
             }
-            if (id.includes('highlight.js') || id.includes('markdown-it') || id.includes('dompurify')) {
-              return 'vendor-markdown'
-            }
-            if (id.includes('mqtt')) {
-              return 'vendor-network'
-            }
-            if (id.includes('vue') || id.includes('pinia')) {
-              return 'vendor-vue'
-            }
-          }
+          ]
         }
       }
     }

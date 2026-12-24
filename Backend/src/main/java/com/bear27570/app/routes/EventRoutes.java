@@ -8,9 +8,11 @@ import com.bear27570.app.model.ScoutingEvent;
 import com.bear27570.app.model.TurnServerConfig;
 import com.bear27570.app.model.User;
 import com.bear27570.app.util.AESUtil;
+import com.bear27570.app.util.InviteCodeUtil;
 import com.bear27570.app.util.KeyDecryptionException;
 import com.google.gson.Gson;
 import io.javalin.config.RoutesConfig;
+import io.javalin.http.Context;
 import org.jdbi.v3.core.Jdbi;
 
 import com.bear27570.app.db.AppConfig;
@@ -30,7 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import static com.bear27570.app.routes.ApiRoutes.asString;
@@ -43,15 +45,21 @@ public class EventRoutes {
     private final Jdbi jdbi;
     private final Gson gson;
     private final FtcApiClient ftcApiClient;
+    private final Function<Context, String> remoteAddrResolver;
 
     public EventRoutes(Jdbi jdbi, Gson gson) {
-        this(jdbi, gson, new FtcApiClient());
+        this(jdbi, gson, new FtcApiClient(), ctx -> ctx.req().getRemoteAddr());
     }
 
     public EventRoutes(Jdbi jdbi, Gson gson, FtcApiClient ftcApiClient) {
+        this(jdbi, gson, ftcApiClient, ctx -> ctx.req().getRemoteAddr());
+    }
+
+    EventRoutes(Jdbi jdbi, Gson gson, FtcApiClient ftcApiClient, Function<Context, String> remoteAddrResolver) {
         this.jdbi = jdbi;
         this.gson = gson;
         this.ftcApiClient = ftcApiClient != null ? ftcApiClient : new FtcApiClient();
+        this.remoteAddrResolver = remoteAddrResolver != null ? remoteAddrResolver : (ctx -> ctx.req().getRemoteAddr());
     }
 
     public void register(RoutesConfig routes) {
@@ -60,6 +68,37 @@ public class EventRoutes {
             List<ScoutingEvent> events = jdbi.withExtension(EventDao.class, dao -> dao.findForUser(userId));
             events.forEach(this::hydrateTurnConfig);
             ctx.result(gson.toJson(events)).contentType("application/json");
+        });
+
+        // Why expose GET /api/events/check returning 200 {exists} (parallels GET /api/user/check):
+        // Lets Standby Hosts and LAN clients check room presence cleanly before calling POST /api/events/join,
+        // keeping POST /api/events/join strictly 404 while eliminating red 404 console errors during normal discovery.
+        // Returns ONLY a boolean to prevent leaking event names, hostIds, or TURN credentials to non-members.
+        routes.get("/api/events/check", ctx -> {
+            String rawCode = ctx.queryParam("inviteCode");
+            if (rawCode == null || rawCode.isBlank()) {
+                ctx.status(400).result("inviteCode required");
+                return;
+            }
+            String normalizedCode = rawCode.trim().toUpperCase(Locale.ROOT);
+            if (!SAFE_INVITE_CODE_PATTERN.matcher(normalizedCode).matches()) {
+                ctx.result(gson.toJson(Map.of("exists", false))).contentType("application/json");
+                return;
+            }
+            boolean exists = jdbi.withExtension(EventDao.class, dao -> {
+                if (dao.findByInviteCode(normalizedCode) != null) {
+                    return true;
+                }
+                if (InviteCodeUtil.isLegacy6(normalizedCode)) {
+                    String upgradedCode = InviteCodeUtil.upgradeLegacyCode(normalizedCode);
+                    ScoutingEvent upgradedEvt = dao.findByInviteCode(upgradedCode);
+                    return upgradedEvt != null
+                            && !upgradedEvt.getId().startsWith("ext_")
+                            && !"external_host".equals(upgradedEvt.getHostId());
+                }
+                return false;
+            });
+            ctx.result(gson.toJson(Map.of("exists", exists))).contentType("application/json");
         });
 
         routes.post("/api/events", ctx -> {
@@ -108,11 +147,12 @@ public class EventRoutes {
             }
 
             String userId = ctx.attribute("userId");
-            String normalizedCode = inviteCode.trim().toUpperCase();
+            String normalizedCode = inviteCode.trim().toUpperCase(Locale.ROOT);
             if (!SAFE_INVITE_CODE_PATTERN.matcher(normalizedCode).matches()) {
                 ctx.status(400).result("Invalid inviteCode");
                 return;
             }
+            boolean allowOfflineStub = Boolean.TRUE.equals(body.get("allowOfflineStub"));
 
             ScoutingEvent evt = jdbi.inTransaction(handle -> {
                 EventDao dao = handle.attach(EventDao.class);
@@ -124,9 +164,35 @@ public class EventRoutes {
                     return e;
                 }
 
-                // 为什么在本地查不到 inviteCode 时有意创建 ext_<CODE> 占位赛事：
-                // 赛场无公网/未连上 Host 前，成员需仅凭邀请码即刻进入房间并发起 P2P 握手；
-                // 待收到 Host 的权威 UUID 后，由 /api/events/external-sync 调用 reparentEventData 整体迁入。
+                // Legacy 6-char transition lookup: only match an ALREADY-EXISTENT authoritative upgraded 7-char event
+                // in the local DB; never synthesize or probe unknown codes by auto-appending a check digit.
+                if (InviteCodeUtil.isLegacy6(normalizedCode)) {
+                    String upgradedCode = InviteCodeUtil.upgradeLegacyCode(normalizedCode);
+                    ScoutingEvent upgradedEvt = dao.findByInviteCode(upgradedCode);
+                    if (upgradedEvt != null
+                            && !upgradedEvt.getId().startsWith("ext_")
+                            && !"external_host".equals(upgradedEvt.getHostId())) {
+                        dao.joinEvent(upgradedEvt.getId(), userId);
+                        return upgradedEvt;
+                    }
+                }
+
+                // Why default to 404 instead of auto-creating ext_<CODE>:
+                // Remote LAN phones typo'ing an invite code hit the Host's H2 backend directly;
+                // returning 404 prevents ghost rooms and Host DB pollution. Offline stubs require
+                // explicit user opt-in, loopback origin, and a valid 7-char Luhn mod 32 checksum.
+                if (!allowOfflineStub) {
+                    throw new io.javalin.http.NotFoundResponse("Event not found");
+                }
+
+                String remoteAddr = remoteAddrResolver.apply(ctx);
+                if (!SystemRoutes.isLoopbackAddress(remoteAddr)) {
+                    throw new io.javalin.http.ForbiddenResponse("Offline stub creation is restricted to local host loopback");
+                }
+                if (!InviteCodeUtil.isValidV2(normalizedCode)) {
+                    throw new io.javalin.http.BadRequestResponse("Invalid inviteCode checksum for offline stub");
+                }
+
                 String extEventId = "ext_" + normalizedCode;
                 String extHostId = "external_host";
                 userDao.ensureScoutUserPlaceholder(extHostId, "External Host");
@@ -198,14 +264,26 @@ public class EventRoutes {
             incoming.setId(cleanIncomingId);
             incoming.setInviteCode(cleanIncomingCode);
 
+            // Why reject incoming ext_* / external_host placeholder stubs on external-sync:
+            // Offline stubs are strictly created via POST /api/events/join (loopback + 7-char Luhn mod 32 gated);
+            // external-sync only persists authoritative remote events (which may reparent an existing local ext_* stub).
+            // Allowing external-sync to insert raw ext_<6-char> rows would let remote LAN clients bypass loopback/checksum
+            // gates and shadow upgraded 7-char rooms during legacy 6-char transition joins.
+            String rawHostId = incoming.getHostId() != null ? incoming.getHostId().trim() : "";
+            if (cleanIncomingId.toLowerCase(Locale.ROOT).startsWith("ext_") || "external_host".equals(rawHostId)) {
+                ctx.status(400).result("Invalid event payload: placeholder stubs cannot be synced via external-sync");
+                return;
+            }
+
             ScoutingEvent synced = jdbi.inTransaction(handle -> {
                 UserDao userDao = handle.attach(UserDao.class);
                 EventDao eventDao = handle.attach(EventDao.class);
 
-                String normalizedCode = incoming.getInviteCode().trim().toUpperCase(Locale.ROOT);
+                String rawIncomingCode = incoming.getInviteCode().trim().toUpperCase(Locale.ROOT);
+                String effectiveCode = rawIncomingCode;
                 String rawIncomingName = incoming.getName() != null ? incoming.getName().trim() : "";
                 String safeName = rawIncomingName.isEmpty()
-                        ? ("Event " + normalizedCode)
+                        ? ("Event " + effectiveCode)
                         : (rawIncomingName.length() > 100 ? rawIncomingName.substring(0, 100) : rawIncomingName);
                 incoming.setName(safeName);
 
@@ -214,13 +292,52 @@ public class EventRoutes {
                         : userId;
 
                 ScoutingEvent existing = eventDao.findById(incoming.getId());
+                ScoutingEvent existingRawByCode = eventDao.findByInviteCode(rawIncomingCode);
                 String existingCode = "";
+                boolean isLegacyCodeUpgrade = false;
+
+                // Security invariant: check existingRawByCode BEFORE attempting any legacy 6-char upgrade.
+                // Otherwise an attacker submitting an existing room's 6-char code under a new event ID
+                // could silently mint `legacy6 + check` and bypass both anti-hijack guards and stub reparenting.
+                if (existing == null
+                        && existingRawByCode == null
+                        && !incoming.getId().startsWith("ext_")
+                        && !"external_host".equals(hostId)
+                        && InviteCodeUtil.isLegacy6(rawIncomingCode)) {
+                    String upgradedCode = InviteCodeUtil.upgradeLegacyCode(rawIncomingCode);
+                    ScoutingEvent conflictEvt = eventDao.findByInviteCode(upgradedCode);
+                    if (conflictEvt != null
+                            && !conflictEvt.getId().equals(incoming.getId())
+                            && !conflictEvt.getId().startsWith("ext_")
+                            && !"external_host".equals(conflictEvt.getHostId())) {
+                        throw new io.javalin.http.ConflictResponse("Upgraded inviteCode is already occupied by another event");
+                    }
+                    effectiveCode = upgradedCode;
+                    incoming.setInviteCode(effectiveCode);
+                }
+
+                final String normalizedCode = effectiveCode;
                 if (existing != null) {
                     existingCode = existing.getInviteCode() != null
                             ? existing.getInviteCode().trim().toUpperCase(Locale.ROOT)
                             : "";
                     if (!existingCode.isEmpty() && !existingCode.equals(normalizedCode)) {
-                        throw new io.javalin.http.BadRequestResponse("Event inviteCode is immutable and cannot be changed");
+                        // Sole permitted inviteCode transition: deterministic one-way upgrade legacy6 -> legacy6 + check.
+                        boolean validOneWayUpgrade = InviteCodeUtil.isLegacy6(existingCode)
+                                && normalizedCode.equals(InviteCodeUtil.upgradeLegacyCode(existingCode))
+                                && !existing.getId().startsWith("ext_")
+                                && !"external_host".equals(existing.getHostId());
+                        if (!validOneWayUpgrade) {
+                            throw new io.javalin.http.BadRequestResponse("Event inviteCode is immutable and cannot be changed");
+                        }
+                        ScoutingEvent targetOwner = eventDao.findByInviteCode(normalizedCode);
+                        if (targetOwner != null
+                                && !targetOwner.getId().equals(existing.getId())
+                                && !targetOwner.getId().startsWith("ext_")
+                                && !"external_host".equals(targetOwner.getHostId())) {
+                            throw new io.javalin.http.ConflictResponse("Upgraded inviteCode is already occupied by another event");
+                        }
+                        isLegacyCodeUpgrade = true;
                     }
                     String existingHostId = existing.getHostId();
                     boolean isPlaceholderHost = existingHostId == null
@@ -280,7 +397,7 @@ public class EventRoutes {
                     eventDao.insert(incoming);
                 } else {
                     eventDao.updateFtcConfig(incoming.getId(), incoming.getFtcYear(), incoming.getFtcEventCode());
-                    if (existingCode.isEmpty()) {
+                    if (existingCode.isEmpty() || isLegacyCodeUpgrade) {
                         handle.execute("UPDATE events SET invite_code = ?, name = ?, host_id = ? WHERE id = ?",
                                 normalizedCode, safeName, hostId, incoming.getId());
                     } else {
@@ -850,13 +967,8 @@ public class EventRoutes {
     }
 
     private String generateInviteCode(EventDao dao) {
-        String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         while (true) {
-            StringBuilder sb = new StringBuilder(6);
-            for (int i = 0; i < 6; i++) {
-                sb.append(chars.charAt(ThreadLocalRandom.current().nextInt(chars.length())));
-            }
-            String code = sb.toString();
+            String code = InviteCodeUtil.generate();
             if (dao.findByInviteCode(code) == null) {
                 return code;
             }

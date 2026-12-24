@@ -27,6 +27,7 @@ async function waitUntil(predicate: () => boolean, maxAttempts = 80): Promise<vo
 vi.mock('@/services/api', () => ({
   listEvents: vi.fn().mockResolvedValue([]),
   createEvent: vi.fn(),
+  checkEventExists: vi.fn().mockResolvedValue({ exists: true }),
   joinEvent: vi.fn(),
   syncExternalEvent: vi.fn(),
   deleteEvent: vi.fn().mockResolvedValue(undefined),
@@ -245,7 +246,8 @@ describe('Custom TURN Configuration & Isolation', () => {
     })
     let clientPeer = createMockPeer()
     let nextPeerIsHost = true
-    global.RTCPeerConnection = vi.fn().mockImplementation(() => {
+    // Why: Vitest 5 enforces JS constructability for mocks invoked with `new`.
+    global.RTCPeerConnection = vi.fn().mockImplementation(function () {
       return nextPeerIsHost ? hostPeer : clientPeer
     }) as any
 
@@ -408,12 +410,12 @@ describe('Custom TURN Configuration & Isolation', () => {
     vi.mocked(joinEvent).mockResolvedValueOnce({
       id: 'evt-joined',
       name: 'Joined Event',
-      inviteCode: 'JOIN',
+      inviteCode: 'ABCDEFJ',
       hostId: 'host-j',
       customTurnConfig: customTurnB,
       hasCustomTurn: true
     })
-    await store.join('JOIN')
+    await store.join('ABCDEFJ')
     expect(store.currentEvent?.id).toBe('evt-joined')
     expect(getCustomTurnConfig()).toEqual(customTurnB)
 
@@ -422,7 +424,7 @@ describe('Custom TURN Configuration & Isolation', () => {
       {
         id: 'evt-joined',
         name: 'Joined Event',
-        inviteCode: 'JOIN',
+        inviteCode: 'ABCDEFJ',
         hostId: 'host-j',
         customTurnConfig: customTurnA,
         hasCustomTurn: true
