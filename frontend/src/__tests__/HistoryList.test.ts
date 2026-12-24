@@ -321,9 +321,10 @@ describe('HistoryList.vue Component & Animations', () => {
 
     const unconfirmed = createRecord({ id: 'r-unconfirmed', scoutId: 'scout-1', syncStatus: 'PENDING' })
     recordStore.records = [unconfirmed]
+    // Why: Pass the store's reactive array so markSynced() triggers re-render just like in production.
     const wrapper = mountHistory({
       props: {
-        records: [unconfirmed],
+        records: recordStore.records,
         loading: false
       }
     })

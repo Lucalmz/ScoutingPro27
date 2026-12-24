@@ -544,6 +544,7 @@ public class Main {
             com.bear27570.app.service.CrdtProjectionService.ensureCrdtSchema(jdbi);
             com.bear27570.app.routes.AiRoutes.ensureAiCopilotSchema(jdbi);
             com.bear27570.app.db.UserDeterministicIdMigrator.migrate(jdbi);
+            com.bear27570.app.db.LegacyInviteCodeUpgrader.migrate(jdbi);
 
             // ==========================================
             // 端口配置：默认 8080（标准防火墙规则端口），可通过 --port=N 或 DEV_PORT 自定义

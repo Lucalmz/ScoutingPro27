@@ -153,7 +153,12 @@ export async function createEventViaUi(page, eventName) {
   return { eventCode, eventId };
 }
 
-export async function joinEventViaUi(page, eventCode, allLivePages = [page], { waitForConnected = true } = {}) {
+export async function joinEventViaUi(
+  page,
+  eventCode,
+  allLivePages = [page],
+  { waitForConnected = true, confirmBeaconOnly = false } = {}
+) {
   await page.waitForFunction(() => {
     const btns = Array.from(document.querySelectorAll('.action-btn'));
     return btns.some((b) => {
@@ -174,6 +179,12 @@ export async function joinEventViaUi(page, eventCode, allLivePages = [page], { w
   await page.waitForSelector('.modal-overlay input', { timeout: 10000 });
   await page.type('.modal-overlay input', eventCode);
   await page.click('.btn-confirm');
+  if (confirmBeaconOnly) {
+    // Why: When no live Host exists, DashboardView pauses on the beacon_only warning card
+    // instead of auto-entering a hostless room; explicitly verify and confirm that UX path.
+    await page.waitForSelector('.join-probe-card.is-warn .btn-confirm', { visible: true, timeout: 15000 });
+    await page.click('.join-probe-card.is-warn .btn-confirm');
+  }
   await page.waitForSelector('.event-code strong, .event-meta strong, .status-pill', { timeout: 25000 });
   await waitForTransition(page, { strict: true });
   if (waitForConnected) {
@@ -533,6 +544,16 @@ export async function completeMobileWizardMatchViaUi(
 
   // Step 1: Auto
   await page.waitForSelector('.mobile-wizard-container.step-1', { visible: true, timeout: 8000 });
+  // Why: Puppeteer 26 hit-tests click coordinates; wait for the step curtain transition to clear.
+  await page.waitForFunction(() => {
+    const btn = document.querySelector('.auto-hero-hit');
+    if (!btn) return false;
+    btn.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = btn.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return Boolean(hit && (hit === btn || btn.contains(hit)));
+  }, { timeout: 8000 });
   for (let i = 0; i < autoHits; i++) {
     await page.click('.auto-hero-hit');
   }
@@ -540,6 +561,15 @@ export async function completeMobileWizardMatchViaUi(
 
   // Step 2: TeleOp
   await page.waitForSelector('.mobile-wizard-container.step-2', { visible: true, timeout: 8000 });
+  await page.waitForFunction(() => {
+    const btn = document.querySelector('.teleop-hero-hit');
+    if (!btn) return false;
+    btn.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = btn.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return Boolean(hit && (hit === btn || btn.contains(hit)));
+  }, { timeout: 8000 });
   for (let i = 0; i < teleopHits; i++) {
     await page.click('.teleop-hero-hit');
   }

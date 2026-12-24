@@ -40,20 +40,23 @@ describe('Legacy Alias End-to-End Flow & Authoritative ID Binding', () => {
     }
     vi.mocked(mqtt.connect).mockReturnValue(mockMqttClient)
 
-    global.RTCPeerConnection = vi.fn().mockImplementation(() => ({
-      createDataChannel: vi.fn().mockReturnValue({
-        send: vi.fn(),
-        readyState: 'open',
-        close: vi.fn()
-      }),
-      createOffer: vi.fn().mockResolvedValue({ type: 'offer', sdp: 'offer-sdp' }),
-      createAnswer: vi.fn().mockResolvedValue({ type: 'answer', sdp: 'answer-sdp' }),
-      setLocalDescription: vi.fn().mockResolvedValue(undefined),
-      setRemoteDescription: vi.fn().mockResolvedValue(undefined),
-      addIceCandidate: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn(),
-      connectionState: 'new'
-    })) as any
+    // Why: Vitest 5 enforces JS constructability for mocks invoked with `new`.
+    global.RTCPeerConnection = vi.fn().mockImplementation(function () {
+      return {
+        createDataChannel: vi.fn().mockReturnValue({
+          send: vi.fn(),
+          readyState: 'open',
+          close: vi.fn()
+        }),
+        createOffer: vi.fn().mockResolvedValue({ type: 'offer', sdp: 'offer-sdp' }),
+        createAnswer: vi.fn().mockResolvedValue({ type: 'answer', sdp: 'answer-sdp' }),
+        setLocalDescription: vi.fn().mockResolvedValue(undefined),
+        setRemoteDescription: vi.fn().mockResolvedValue(undefined),
+        addIceCandidate: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn(),
+        connectionState: 'new'
+      }
+    }) as any
   })
 
   afterEach(() => {

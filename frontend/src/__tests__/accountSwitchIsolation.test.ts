@@ -23,6 +23,7 @@ vi.mock('@/services/api', async () => {
     login: vi.fn(),
     listEvents: vi.fn(),
     createEvent: vi.fn(),
+    checkEventExists: vi.fn().mockResolvedValue({ exists: false }),
     joinEvent: vi.fn(),
     syncExternalEvent: vi.fn(),
     deleteEvent: vi.fn(),
@@ -279,15 +280,20 @@ describe('Device ECDSA Identity, Safe Logout Isolation & Dual-Entry Host Device 
     expect(api.joinEvent).not.toHaveBeenCalled()
   })
 
-  it('resolves blank Laptop C eventStore.join("ABC123") via Witness discovery & syncExternalEvent without creating ext_ stub', async () => {
+  it('resolves blank Laptop C eventStore.join("ABCDEFJ") via Witness discovery & syncExternalEvent without creating ext_ stub', async () => {
     ;(globalThis as any).__TEST_ENABLE_ROOM_DISCOVERY__ = true
     const userStore = useUserStore()
     const eventStore = useEventStore()
     userStore.user = { id: 'alice-id', username: 'LeadAlice', token: 'jwt-alice' }
 
+    vi.mocked(api.checkEventExists).mockResolvedValueOnce({ exists: false })
     mockDiscoverRoomWitness.mockResolvedValue({
       found: true,
-      hasLiveHost: false,
+      hasLiveHost: true,
+      signalingReachable: true,
+      beaconOnly: false,
+      hostSignatureVerified: true,
+      hostKeyMatchesPin: null,
       authoritativeEventId: 'uuid-real',
       eventName: 'Regionals',
       hostUserId: 'alice-id',
@@ -296,11 +302,11 @@ describe('Device ECDSA Identity, Safe Logout Isolation & Dual-Entry Host Device 
     })
     vi.mocked(api.syncExternalEvent).mockImplementation(async (evt) => evt)
 
-    const joined = await eventStore.join('abc123')
+    const joined = await eventStore.join('abcdefj')
 
     expect(mockDiscoverRoomWitness).toHaveBeenCalledWith(
       expect.objectContaining({
-        inviteCode: 'ABC123',
+        inviteCode: 'ABCDEFJ',
         userId: 'alice-id'
       })
     )
@@ -308,10 +314,11 @@ describe('Device ECDSA Identity, Safe Logout Isolation & Dual-Entry Host Device 
       expect.objectContaining({
         id: 'uuid-real',
         name: 'Regionals',
-        inviteCode: 'ABC123',
+        inviteCode: 'ABCDEFJ',
         hostId: 'alice-id'
       })
     )
+    expect(api.checkEventExists).toHaveBeenCalledWith('ABCDEFJ')
     expect(api.joinEvent).not.toHaveBeenCalled()
     expect(joined?.id).toBe('uuid-real')
     expect(eventStore.currentEvent?.id).toBe('uuid-real')

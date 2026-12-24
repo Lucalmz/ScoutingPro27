@@ -460,10 +460,14 @@ describe('DynamicFieldsRenderer.vue', () => {
         unit: 's'
       })
 
+      // Why: @vue/test-utils 2.6 clears emitted event history inside wrapper.unmount()'s finally
+      // block, so capture onBeforeUnmount emissions via the parent listener prop.
+      const updates: Record<string, any>[] = []
       const wrapper = mount(DynamicFieldsRenderer, {
         props: {
           definitions: [timerField],
-          modelValue: {}
+          modelValue: {},
+          'onUpdate:modelValue': (val: Record<string, any>) => updates.push(val)
         }
       })
 
@@ -475,9 +479,8 @@ describe('DynamicFieldsRenderer.vue', () => {
       vi.setSystemTime(now)
 
       wrapper.unmount()
-      const emitted = wrapper.emitted('update:modelValue')
-      expect(emitted).toBeTruthy()
-      const lastPayload = emitted![emitted!.length - 1][0] as Record<string, any>
+      expect(updates.length).toBeGreaterThan(0)
+      const lastPayload = updates[updates.length - 1]!
       expect(lastPayload.align_sec).toBeCloseTo(3.45, 2)
       expect(cancelSpy).toHaveBeenCalledWith(42)
     } finally {

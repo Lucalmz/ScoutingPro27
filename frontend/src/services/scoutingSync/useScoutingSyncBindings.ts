@@ -1,7 +1,7 @@
 import { watch, type Ref } from 'vue'
 import type { Router } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { useEventStore } from '@/stores/events'
+import { useEventStore, clearPendingHostPin } from '@/stores/events'
 import { useRecordStore } from '@/stores/records'
 import { useConnectionStore } from '@/stores/connection'
 import { useInboxStore } from '@/stores/inbox'
@@ -13,6 +13,7 @@ import { usePitBoxStore } from '@/stores/pitBox'
 import {
   extractRoomExtraMetadata,
   isPlaceholderEventId,
+  isPlaceholderHostUserId,
   saveEpochWitnessRecord,
   type EventEpochWitnessRecord,
   type WebRtcCallbacks,
@@ -1128,6 +1129,30 @@ export function useScoutingSyncBindings({
         const curId = (router.currentRoute.value.params.eventId as string) || curEvt?.id || eventId.value
         const upperCode = (witness.inviteCode || curEvt?.inviteCode || '').trim().toUpperCase()
         const alreadyAuthoritative = !isPlaceholderEventId(curId) && curId === witness.authoritativeEventId
+
+        // Authoritative event shield: once this client/host holds a non-placeholder event UUID,
+        // ignore foreign epoch witnesses carrying a conflicting event UUID or hostUserId so
+        // poisoned MQTT retained beacons cannot rename or migrate a legitimate event.
+        if (!isPlaceholderEventId(curId)) {
+          if (witness.authoritativeEventId && !isPlaceholderEventId(witness.authoritativeEventId) && witness.authoritativeEventId !== curId) {
+            console.warn(
+              `[WebRTC Bridge] Blocked foreign witness eventId "${witness.authoritativeEventId}" against authoritative "${curId}"`
+            )
+            return { abortUpgrade: true }
+          }
+          if (
+            curEvt?.hostId &&
+            !isPlaceholderHostUserId(curEvt.hostId) &&
+            witness.hostUserId &&
+            !isPlaceholderHostUserId(witness.hostUserId) &&
+            witness.hostUserId !== curEvt.hostId
+          ) {
+            console.warn(
+              `[WebRTC Bridge] Blocked foreign witness hostUserId "${witness.hostUserId}" against authoritative "${curEvt.hostId}"`
+            )
+            return { abortUpgrade: true }
+          }
+        }
         const witnessFtcYear =
           typeof witness.extra?.ftcYear === 'number' ? witness.extra.ftcYear : undefined
         const witnessFtcEventCode =
@@ -1201,7 +1226,31 @@ export function useScoutingSyncBindings({
         const upperRouteId = (currentRouteEventId || '').trim().toUpperCase()
         const upperInviteCode = (actualEvent.inviteCode || '').trim().toUpperCase()
 
+        // Guard against conflicting metadata arriving for an already-authoritative local event.
+        const existingCur = event.value || eventStore.currentEvent
+        if (currentRouteEventId && !isPlaceholderEventId(currentRouteEventId)) {
+          if (actualEvent.id !== currentRouteEventId) {
+            console.warn(
+              `[WebRTC Bridge] Blocked conflicting EVENT_METADATA "${actualEvent.id}" against authoritative "${currentRouteEventId}"`
+            )
+            return
+          }
+          if (
+            existingCur?.hostId &&
+            !isPlaceholderHostUserId(existingCur.hostId) &&
+            actualEvent.hostId &&
+            !isPlaceholderHostUserId(actualEvent.hostId) &&
+            actualEvent.hostId !== existingCur.hostId
+          ) {
+            console.warn(
+              `[WebRTC Bridge] Blocked conflicting EVENT_METADATA hostId "${actualEvent.hostId}" against authoritative "${existingCur.hostId}"`
+            )
+            return
+          }
+        }
+
         if (upperInviteCode && actualEvent.id && !isPlaceholderEventId(actualEvent.id)) {
+          clearPendingHostPin(upperInviteCode)
           const metaExtra = extractRoomExtraMetadata(actualEvent)
           saveEpochWitnessRecord({
             inviteCode: upperInviteCode,

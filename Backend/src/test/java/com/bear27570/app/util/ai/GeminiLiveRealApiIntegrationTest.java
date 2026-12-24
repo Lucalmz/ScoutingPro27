@@ -96,6 +96,19 @@ class GeminiLiveRealApiIntegrationTest {
         }
     }
 
+    /**
+     * Detect upstream Free Tier rate-limit / quota exhaustion responses so CI/local runs
+     * skip gracefully rather than flagging an external quota wall as a relay protocol regression.
+     */
+    private static boolean isUpstreamQuotaExhausted(List<String> errors, String closedInfo) {
+        String combined = (String.join(" | ", errors) + " | " + (closedInfo != null ? closedInfo : ""))
+                .toLowerCase(java.util.Locale.ROOT);
+        return combined.contains("rate limit exceeded")
+                || combined.contains("quota exceeded")
+                || combined.contains("resource_exhausted")
+                || combined.contains("too many requests");
+    }
+
     @Test
     void testMissingEnvFileReturnsEmptyMap(@TempDir Path tempDir) {
         Path missing = tempDir.resolve("nonexistent.env.local");
@@ -167,6 +180,10 @@ class GeminiLiveRealApiIntegrationTest {
                 }
             }
 
+            Assumptions.assumeFalse(
+                    isUpstreamQuotaExhausted(errors, closedInfo.get()),
+                    "Skipping live gemini-live-1 test due to upstream quota/rate-limit: " + errors + " | " + closedInfo.get()
+            );
             assertThat(errors)
                     .withFailMessage("Gemini Live 1 handshake errors: %s | closed: %s", errors, closedInfo.get())
                     .isEmpty();
@@ -197,6 +214,10 @@ class GeminiLiveRealApiIntegrationTest {
                 }
             }
 
+            Assumptions.assumeFalse(
+                    isUpstreamQuotaExhausted(errors, closedInfo.get()),
+                    "Skipping live gemini-live-1 test due to upstream quota/rate-limit: " + errors + " | " + closedInfo.get()
+            );
             assertThat(errors)
                     .withFailMessage("Gemini Live 1 runtime errors: %s | closed: %s", errors, closedInfo.get())
                     .isEmpty();
@@ -280,6 +301,10 @@ class GeminiLiveRealApiIntegrationTest {
                 }
             }
 
+            Assumptions.assumeFalse(
+                    isUpstreamQuotaExhausted(errors, closedInfo.get()),
+                    "Skipping live gemini-live-duplex-1 test due to upstream quota/rate-limit: " + errors + " | " + closedInfo.get()
+            );
             assertThat(errors)
                     .withFailMessage("Gemini Live Duplex 1 handshake errors: %s | closed: %s", errors, closedInfo.get())
                     .isEmpty();
@@ -305,6 +330,10 @@ class GeminiLiveRealApiIntegrationTest {
                 }
             }
 
+            Assumptions.assumeFalse(
+                    isUpstreamQuotaExhausted(errors, closedInfo.get()),
+                    "Skipping live gemini-live-duplex-1 test due to upstream quota/rate-limit: " + errors + " | " + closedInfo.get()
+            );
             assertThat(errors)
                     .withFailMessage("Gemini Live Duplex 1 runtime errors: %s | closed: %s", errors, closedInfo.get())
                     .isEmpty();

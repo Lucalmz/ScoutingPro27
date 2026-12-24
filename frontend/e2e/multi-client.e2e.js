@@ -1251,7 +1251,13 @@ async function runTest() {
         const hasM5 = (st) => Boolean(st?.scoutingRecords?.some((r) => r.matchNumber === 5 && r.teamNumber === 27570));
         return hasM5(sb) && hasM5(s1) && hasM5(s2);
       },
-      { timeoutMs: 35000, label: 'HostA exclusive Match 5 convergence across HostB, Client1, Client2' }
+      {
+        timeoutMs: 35000,
+        label: 'HostA exclusive Match 5 convergence across HostB, Client1, Client2',
+        // Why: Fast native P2P can satisfy `.connection-status.connected` before the TOFU
+        // device-rebind SasVerificationModal mounts; keep polling so CRDT sync unblocks promptly.
+        onPoll: () => confirmAnySasModals(livePages())
+      }
     );
     await switchToTab(pageHostB, 'history');
     const hostBHasM5Dom = await pageHostB.evaluate(() =>
@@ -1323,7 +1329,7 @@ async function runTest() {
     await robustLogin(pageHostC, hostUser);
 
     await pageHostC.waitForSelector('.empty-state', { timeout: 10000 });
-    await joinEventViaUi(pageHostC, eventCode, livePages());
+    await joinEventViaUi(pageHostC, eventCode, livePages(), { confirmBeaconOnly: true });
 
     const expectedHostCEpoch = hostAPromotedEpoch + 1;
     await waitForCondition(
@@ -1350,7 +1356,12 @@ async function runTest() {
             sc?.scoutingRecords?.some((r) => r.matchNumber === 5 && r.teamNumber === 27570)
         );
       },
-      { timeoutMs: 35000, label: 'Teammate relay recovery of Client2 Match 4 & HostA Match 5 on HostC' }
+      {
+        timeoutMs: 35000,
+        label: 'Teammate relay recovery of Client2 Match 4 & HostA Match 5 on HostC',
+        // Why: Ensure any late TOFU/SAS modal after HostC takeover is confirmed during convergence.
+        onPoll: () => confirmAnySasModals(livePages())
+      }
     );
     await pageHostC.evaluate(async () => {
       await window.__sp27E2eBridge.flushCrdtNow();
@@ -1384,9 +1395,11 @@ async function runTest() {
     assert.strictEqual(db3AfterAttack.some((r) => r.id === 'rec-attack-tampered' || r.id === 'rec-attack-rogue'), false, 'Forged relay attacks must NOT persist to HostC H2 DB');
     await switchToTab(pageHostC, 'history');
     const hostCAttackDom = await pageHostC.evaluate(() =>
-      Array.from(document.querySelectorAll('.history-card')).some((c) => (c.textContent || '').includes('#Q88') || (c.textContent || '').includes('#8888'))
+      // Why: Step 6 legitimately edited Client1's Match 1 to Team #8888, so matching `|| '#8888'`
+      // false-positives on `#Q1 #8888`; `#Q88` uniquely identifies forged Match 88 (`rec-attack-rogue`).
+      Array.from(document.querySelectorAll('.history-card')).some((c) => (c.textContent || '').includes('#Q88'))
     );
-    assert.strictEqual(hostCAttackDom, false, 'Forged Match 88 (#8888) must NOT render in HostC History DOM');
+    assert.strictEqual(hostCAttackDom, false, 'Forged Match 88 (#Q88) must NOT render in HostC History DOM');
     console.log(`✅ Step 9 passed: Bare-metal HostC restored via Witness (Epoch=${expectedHostCEpoch}), relay & dual attacks verified.`);
 
     // ========================================================================

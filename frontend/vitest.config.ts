@@ -3,7 +3,10 @@ import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
 
 export default defineConfig({
-  plugins: [vue() as any],
+  // Why: @vitejs/plugin-vue defaults to includeAbsolute: true when no devServer is present,
+  // turning public/ asset strings like /logo_transparent.png into ES imports whose file:/// URL
+  // lacks a Windows drive letter and crashes Vitest 5's VitestModuleEvaluator.createRequire.
+  plugins: [vue({ template: { transformAssetUrls: { includeAbsolute: false } } }) as any],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

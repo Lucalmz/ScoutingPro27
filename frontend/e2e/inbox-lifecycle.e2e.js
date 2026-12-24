@@ -359,8 +359,22 @@ async function runE2E() {
     const badgeBeforeRead = await scoutPage.$eval('.inbox-widget .badge', (el) => Number((el.textContent || '').trim()));
     assert.ok(badgeBeforeRead >= 2, `Expected >=2 unread badge on Scout, got ${badgeBeforeRead}`);
 
+    async function waitForInboxTargetReady(page, selector) {
+      await page.waitForSelector(selector, { visible: true, timeout: 6000 });
+      // Why: Wait for the 56px->430px morph animation and fade-delay to settle before Puppeteer 26 hit-testing.
+      await page.waitForFunction((sel) => {
+        const el = document.querySelector(sel);
+        const content = document.querySelector('.inbox-widget.is-open .inbox-dropdown-content');
+        if (!el || !content) return false;
+        const opacity = parseFloat(getComputedStyle(content).opacity || '0');
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return opacity >= 0.9 && Boolean(hit && (hit === el || el.contains(hit)));
+      }, { timeout: 6000 }, selector);
+    }
+
     await scoutPage.click('.inbox-widget .inbox-morph-container');
-    await scoutPage.waitForSelector('.inbox-widget.is-open .inbox-item', { visible: true, timeout: 6000 });
+    await waitForInboxTargetReady(scoutPage, '.inbox-widget.is-open .inbox-item.unread .mark-read');
     const dmTexts = await scoutPage.$$eval('.inbox-widget .inbox-item p', (els) => els.map((e) => (e.textContent || '').trim()));
     assert.ok(dmTexts.includes(firstDmBody), `Visible Inbox missing first DM "${firstDmBody}"`);
     assert.ok(dmTexts.includes(secondDmBody), `Visible Inbox missing second DM "${secondDmBody}"`);
@@ -380,7 +394,7 @@ async function runE2E() {
       { timeout: 10000 }
     );
     await scoutPage.click('.inbox-widget .inbox-morph-container');
-    await scoutPage.waitForSelector('.inbox-widget.is-open .inbox-item', { visible: true, timeout: 6000 });
+    await waitForInboxTargetReady(scoutPage, '.inbox-widget.is-open .close-btn');
     const afterReloadCounts = await scoutPage.evaluate(() => ({
       total: document.querySelectorAll('.inbox-widget .inbox-item').length,
       unread: document.querySelectorAll('.inbox-widget .inbox-item.unread').length
@@ -410,7 +424,7 @@ async function runE2E() {
     );
 
     await hostPage.click('.inbox-widget .inbox-morph-container');
-    await hostPage.waitForSelector('.inbox-widget.is-open .inbox-item.clickable', { visible: true, timeout: 6000 });
+    await waitForInboxTargetReady(hostPage, '.inbox-widget.is-open .inbox-item.clickable');
     await hostPage.click('.inbox-widget .inbox-item.clickable');
     await waitForTransition(hostPage, { strict: true });
 
@@ -426,7 +440,7 @@ async function runE2E() {
     // =========================================================================
     console.log('\n--- Step 10: Single Delete, Clear All & Multi-User Isolation ---');
     await scoutPage.click('.inbox-widget .inbox-morph-container');
-    await scoutPage.waitForSelector('.inbox-widget.is-open .inbox-item', { visible: true, timeout: 6000 });
+    await waitForInboxTargetReady(scoutPage, '.inbox-widget.is-open .inbox-item .delete-msg-btn');
     const scoutPreDeleteCount = await scoutPage.$$eval('.inbox-widget .inbox-item', (els) => els.length);
     assert.ok(scoutPreDeleteCount >= 2, `Expected at least 2 Inbox items on Scout before delete, got ${scoutPreDeleteCount}`);
     await scoutPage.click('.inbox-widget .inbox-item .delete-msg-btn');

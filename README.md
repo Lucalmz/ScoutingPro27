@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Season-BIOBUZZ_2026--2027-39FF14?style=for-the-badge&logoColor=black" alt="BIOBUZZ" />
   <img src="https://img.shields.io/badge/CRDT-TinyBase_10_%2B_HLC-8A2BE2?style=for-the-badge" alt="CRDT" />
   <img src="https://img.shields.io/badge/Security-Zero_Trust_%26_ECDSA-00C853?style=for-the-badge&logo=auth0&logoColor=white" alt="Security" />
-  <img src="https://img.shields.io/badge/Tests-1373_Unit_%2B_10_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-1408_Unit_%2B_11_E2E-10B981?style=for-the-badge&logo=checkmarx&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/Vue_3_%2B_Vite_8-35495E?style=for-the-badge&logo=vue.js&logoColor=4FC08D" alt="Vue.js" />
   <img src="https://img.shields.io/badge/Java_21_%2B_Javalin_7-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
   <img src="https://img.shields.io/badge/H2_%2B_Flyway_V11-003545?style=for-the-badge&logo=databricks&logoColor=white" alt="H2 Database" />
@@ -43,7 +43,7 @@
 >
 > **Two tracks, one repository:**
 > - **For Arena Teams (Ready-to-Run)**: Native Windows `.msi` / macOS `.dmg` Host + zero-install bleacher PWA — \$0/yr hosting.
-> - **For Developers (Reusable Kernel)**: Core P2P, HLC clock, and CRDT engine extracted as framework-agnostic [`prometheus-sync@0.2.1`](https://www.npmjs.com/package/prometheus-sync) ([source](https://github.com/Lucalmz/Prometheus-sync-core), `263` kernel tests).
+> - **For Developers (Reusable Kernel)**: Core P2P, HLC clock, and CRDT engine extracted as framework-agnostic [`prometheus-sync@0.3.1`](https://www.npmjs.com/package/prometheus-sync) ([source](https://github.com/Lucalmz/Prometheus-sync-core), `275` kernel tests).
 
 ---
 
@@ -56,7 +56,7 @@ Feature showcases, interactive capability slices, 4-role arena workflows, and de
 | **Official Portal Website** | **[scoutingpro27.pages.dev](https://scoutingpro27.pages.dev/)** | Bilingual (`EN` / `中文`, Dark / Light) interactive product site (Cloudflare Pages): dual-stack sync pipeline (`#architecture`), capability slices (`#capabilities`), deployment topology & 4-role playbooks (`#guide`), and release quickstart (`#quickstart`). |
 | **Interactive Live Demo** | **[scoutingpro27.pages.dev/#/demo](https://scoutingpro27.pages.dev/#/demo)** | **Zero-backend browser sandbox** running the real Vue 3 workbench against pre-seeded BIOBUZZ tournament data (`Scout`, `Pit Scout`, `Pit Hub 3D CAD & Battery Lab`, `Schedule`, `Whiteboard`, `Rankings & AST Formulas`, `Playoff Monte Carlo`, `History`, `Manage`). *Sync kernel is omitted and AI/pairing modals show safe feature overviews.* |
 | **10-Step Spotlight Guide** | **[scoutingpro27.pages.dev/#/demo?guide=1](https://scoutingpro27.pages.dev/#/demo?guide=1)** | Interactive spotlight overlay inside the Live Demo that auto-switches tabs, frames active controls, and guides first-time scouts step-by-step from TeleOp cycle logging to Playoff Monte Carlo. |
-| **Bleacher Cloud PWA** | **[lucalmz.github.io/ScoutingPro27/](https://lucalmz.github.io/ScoutingPro27/)** | **Production offline-first Web/PWA** for bleacher scouts on phones & tablets (GitHub Pages, 148 Workbox precached assets, IndexedDB storage, real TinyBase CRDT + WebRTC P2P sync with your Desktop Host). *In completely internet-free venues, scan the Desktop Host's `:8080` LAN/Hotspot QR instead.* |
+| **Bleacher Cloud PWA** | **[lucalmz.github.io/ScoutingPro27/](https://lucalmz.github.io/ScoutingPro27/)** | **Production offline-first Web/PWA** for bleacher scouts on phones & tablets (GitHub Pages, 141 Workbox precached assets, IndexedDB storage, real TinyBase CRDT + WebRTC P2P sync with your Desktop Host). *In completely internet-free venues, scan the Desktop Host's `:8080` LAN/Hotspot QR instead.* |
 
 ---
 
@@ -148,9 +148,9 @@ WebRTC hole-punching on Windows laptops commonly fails due to **Public Wi-Fi fir
 
 ### 2.3 Dual-Code Isolation & Split-Brain-Proof `hostEpoch` Failover
 
-- **Dual-Code Isolation & `prometheus-sync@0.2.1` Host Guards**:
-  - `inviteCode` is minted once on event creation from a 32-character unambiguous alphabet excluding `I/O/0/1` ($32^6 = 1,073,741,824$ combinations) and can **never be modified or reassigned** — serving as the room entry key, `SHA-256`/PBKDF2-HMAC signaling salt anchor, and temporary offline stub (`ext_<CODE>` / `evt-<CODE>`) that reparents all 12 local tables and Pit photos into the authoritative UUID on connect. `ftcEventCode` (`PUT /api/events/{id}/ftc-config`) can be freely bound or changed anytime for FTC Events API v2.0 sync without touching room identity.
-  - **Fail-Closed Inbound RBAC & Graceful Shutdown Flush (`0.2.1`)**: `isInboundMessageAuthorized` rejects `CUSTOM_FIELD_UPDATE` / `ASSIGNMENT_UPDATE` on the Host whenever `senderUserId` is missing or differs from `hostId`; `window.__sp27FlushAndDisconnect` flushes dirty CRDT rows (`keepalive: false`) before JCEF tears down H2 (with a `60 KiB` UTF-8 `keepalive` byte guard for normal unloads); boot hydration reconciles higher-version relational rows without resurrecting tombstones; and `AiUrlGuard` enforces SSRF filtering across AI HTTP, WebSocket voice (`gemini-live-duplex-1`, `gemini-live-1`, `gpt-realtime`), and proxy targets.
+- **Dual-Code Isolation & `prometheus-sync@0.3.1` Host Guards**:
+  - `inviteCode` is minted once on event creation as a **7-character Luhn mod 32** code (6 random payload chars from the unambiguous 32-char alphabet excluding `I/O/0/1`, preserving $32^6 = 1,073,741,824$ rooms, plus 1 check char catching 100% of single-char typos and 99.8% of adjacent transpositions offline) and can **never be modified or reassigned** — serving as the room entry key, `SHA-256`/PBKDF2-HMAC signaling salt anchor, and temporary offline stub (`ext_<CODE>` / `evt-<CODE>`) that reparents all 12 local tables and Pit photos into the authoritative UUID on connect. Existing 6-char authoritative rooms upgrade deterministically on startup (`legacy6 -> legacy6 + check`). `ftcEventCode` (`PUT /api/events/{id}/ftc-config`) can be freely bound or changed anytime for FTC Events API v2.0 sync without touching room identity.
+  - **QR Host Pinning, Signed Discovery & Fail-Closed RBAC (`0.3.1`)**: Host QR codes embed `&hp=<16-hex>` (the Host's ECDSA SPKI SHA-256 fingerprint); `verifyOptionalHostAuthorityFields` requires full `hostSigningPubKey` + `hostSignature` pairs whenever authority fields are present, discovery heartbeats are ECDSA-signed, and clients bound unverified epoch jumps (`MAX_UNVERIFIED_EPOCH_JUMP`). Non-Host devices (mobile Scouts / Standby Hosts) only forward a witness fingerprint or omit `&hp=`. `isInboundMessageAuthorized` rejects `CUSTOM_FIELD_UPDATE` / `ASSIGNMENT_UPDATE` on the Host whenever `senderUserId` is missing or differs from `hostId`; `window.__sp27FlushAndDisconnect` flushes dirty CRDT rows (`keepalive: false`) before JCEF tears down H2 (with a `60 KiB` UTF-8 `keepalive` byte guard for normal unloads); boot hydration reconciles higher-version relational rows without resurrecting tombstones; and `AiUrlGuard` enforces SSRF filtering across AI HTTP, WebSocket voice (`gemini-live-duplex-1`, `gemini-live-1`, `gpt-realtime`), and proxy targets.
 - **Control-Plane `hostEpoch` Decoupled from Data-Plane `HLC`**: Only desktop hosts hold `hostEpoch`; `hostEpoch` arbitrates host authority without ever overwriting cell-level HLC timestamps (`CalibratedMonotonicClock`, 3-RTT min-RTT calibration using `performance.now()` and rejecting `>300s` future skew).
 
 ```mermaid
@@ -178,7 +178,7 @@ sequenceDiagram
     HostB-->>HostA: "epoch_superseded (epoch=2)"
     HostA->>HostA: "Auto-demotes to Standby Client & merges pre-crash exclusive record into HostB"
 
-    Note over HostC,Phones: "Stage 6 (Fallback Path): Brand-new Laptop C enters immutable 6-char inviteCode (Epoch=3)"
+    Note over HostC,Phones: "Stage 6 (Fallback Path): Brand-new Laptop C enters immutable 7-char inviteCode (Epoch=3)"
     HostC->>MQTT: "Recovers authoritative UUID from S1 EPOCH_WITNESS into H2 #3"
     Phones<-->HostC: "S1 safely relays offline teammate S2's ECDSA-signed records into Laptop C"
 ```
@@ -189,11 +189,11 @@ sequenceDiagram
 
 | Layer | Core Technologies & Responsibilities |
 | :--- | :--- |
-| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8** + **Pinia 4** + **motion-v** + **@vueuse/core** + **Three.js 0.187** + **Web Workers** + **Vue I18n 9** (`2,083` bilingual keys) + **Workbox PWA** (`148` precached assets) + scoped View Transitions (`>= 200ms` duration floor, zero native `<select>`) |
-| **CRDT, Sync Kernel & Cryptography (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.2.1** kernel (`263` tests in [`Prometheus-sync-core`](https://github.com/Lucalmz/Prometheus-sync-core)) + `scoutingSync` adapters + **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, `60 KiB` keepalive guard, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
-| **Desktop Host & Container (`Backend/`)** | **Java 21 LTS** + **Javalin 7.2** (Jetty 12) + **JCEF Chromium 146** (custom frameless rounded title bar on Windows; native frame on macOS/Linux) |
-| **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.2** + **HikariCP** + **Jdbi3** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM / `AiUrlGuard`** + **Offbynull PortMapper** |
-| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest** (`131` files / `1,077` tests; sync kernel tests in `prometheus-sync`), **JUnit 5** (`53` classes / `296` tests; JaCoCo `>= 76%` line coverage), **Puppeteer** (`10` E2E suites) |
+| **Frontend & Offline PWA (`frontend/`)** | **Vue 3.5** + **TypeScript 6** + **Vite 8.4** (Rolldown) + **Pinia 4** + **motion-v** + **@vueuse/core** + **Three.js 0.188** + **Web Workers** + **Vue I18n 11** + **Vue Router 5** (`2,104` bilingual keys) + **vite-plugin-pwa 2.0 / Workbox** (`141` precached assets) + scoped View Transitions (`>= 200ms` duration floor, zero native `<select>`) |
+| **CRDT, Sync Kernel & Cryptography (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.3.1** kernel (`275` tests in [`Prometheus-sync-core`](https://github.com/Lucalmz/Prometheus-sync-core)) + `scoutingSync` adapters + **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, `&hp=` Host key-pinning, `60 KiB` keepalive guard, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
+| **Desktop Host & Container (`Backend/`)** | **Java 21 LTS** + **Javalin 7.3** (Jetty 12.1.15 w/ `ServicesResourceTransformer`) + **JCEF Chromium 152** (custom frameless rounded title bar on Windows; native frame on macOS/Linux) |
+| **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.6** + **HikariCP 7.1** + **Jdbi3 3.56** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM / `AiUrlGuard`** + **Offbynull PortMapper** |
+| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest 5** (`132` files / `1,093` tests; sync kernel tests in `prometheus-sync`), **JUnit 6** (`55` classes / `315` passing tests, `1` live-API quota-skipped; JaCoCo `82.04%`, gate `>= 76%`), **Puppeteer 26** (`11` E2E suites) |
 
 ---
 

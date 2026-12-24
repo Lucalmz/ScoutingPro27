@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { useEventStore } from '@/stores/events'
+import { useEventStore, setPendingHostPin, clearPendingHostPin } from '@/stores/events'
 import { useToastStore } from '@/stores/toast'
 import { checkUserExists } from '@/services/api'
 import { useI18n } from 'vue-i18n'
@@ -40,20 +40,48 @@ const effectiveInviteCode = computed(() => {
   return typeof q === 'string' ? q.trim().toUpperCase() : ''
 })
 
+async function tryAutoJoin(code: string, replaceRoute = false): Promise<void> {
+  const probe = await eventStore.probeRoom(code)
+  if (probe.status === 'local_hit' || probe.status === 'live_host') {
+    const evt = await eventStore.confirmJoinProbedRoom(probe)
+    if (evt) {
+      if (replaceRoute) {
+        router.replace(`/event/${evt.id}`)
+      } else {
+        router.push(`/event/${evt.id}`)
+      }
+      return
+    }
+  }
+  const nextQuery = { pendingJoin: probe.normalizedCode || code.trim().toUpperCase() }
+  if (replaceRoute) {
+    router.replace({ path: '/dashboard', query: nextQuery })
+  } else {
+    router.push({ path: '/dashboard', query: nextQuery })
+  }
+}
+
 onMounted(async () => {
   const b = route.query.b || route.query.broker
   if (b && typeof sessionStorage !== 'undefined') {
     sessionStorage.setItem('sp27-active-broker', String(b))
   }
+  const hp = route.query.hp
+  if (effectiveInviteCode.value) {
+    // Why: Clear any stale pin left in sessionStorage from a previous bad/outdated QR link so
+    // opening an unpinned join URL does not stay trapped in `pin_mismatch`.
+    if (typeof hp === 'string' && hp.trim()) {
+      setPendingHostPin(effectiveInviteCode.value, hp)
+    } else {
+      clearPendingHostPin(effectiveInviteCode.value)
+    }
+  }
   userStore.restoreFromCache()
   if (userStore.isLoggedIn) {
     if (effectiveInviteCode.value) {
       try {
-        const evt = await eventStore.join(effectiveInviteCode.value, 'Joined Event')
-        if (evt) {
-          router.replace(`/event/${evt.id}`)
-          return
-        }
+        await tryAutoJoin(effectiveInviteCode.value, true)
+        return
       } catch (e) {
         console.warn('[LoginView] Failed to auto-join with cached session:', e)
       }
@@ -67,11 +95,8 @@ async function handleQrScanned(code: string) {
   toastStore.showToast(t('qr_scanner.scan_success'), 'success')
   if (userStore.isLoggedIn) {
     try {
-      const evt = await eventStore.join(code, 'Joined Event')
-      if (evt) {
-        router.push(`/event/${evt.id}`)
-        return
-      }
+      await tryAutoJoin(code, false)
+      return
     } catch (e) {
       console.warn('[LoginView] Failed to auto-join after scan:', e)
     }
@@ -143,11 +168,8 @@ async function handleLogin() {
     toastStore.showToast(t('toast.welcome_back', { name: uname }), 'success')
     if (effectiveInviteCode.value) {
       try {
-        const evt = await eventStore.join(effectiveInviteCode.value, 'Joined Event')
-        if (evt) {
-          router.push(`/event/${evt.id}`)
-          return
-        }
+        await tryAutoJoin(effectiveInviteCode.value, false)
+        return
       } catch (e) {
         console.warn('[LoginView] Failed to auto-join after login:', e)
       }

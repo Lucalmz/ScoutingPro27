@@ -193,7 +193,7 @@ export function formatUserFriendlyError(
     (status === 404 && (path.includes('/events/join') || path.includes('/events/')))
   ) {
     return {
-      message: t('errors.invalid_invite_code') || '邀请码无效或赛事不存在，请向赛事管理员索取正确的 6 位邀请码',
+      message: t('errors.invalid_invite_code') || '邀请码无效或赛事不存在，请向赛事管理员索取正确的 7 位邀请码',
       detail
     }
   }

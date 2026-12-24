@@ -4,7 +4,9 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { switchLanguage } from '@/i18n'
 import { useUserStore } from '@/stores/user'
-import { useEventStore } from '@/stores/events'
+import { useEventStore, clearPendingHostPin, type RoomProbeResult } from '@/stores/events'
+import { isLegacyInviteCode6, upgradeLegacyInviteCode, validateInviteCode } from '@/utils/inviteCode'
+import { migrateEpochWitnessCode } from 'prometheus-sync/webrtc/epochStore'
 import { parseEventPackage } from '@/utils/offlineSync'
 import { useToastStore } from '@/stores/toast'
 import { useInboxStore } from '@/stores/inbox'
@@ -64,9 +66,64 @@ const newEventName = ref('')
 const inviteCode = ref('')
 const creating = ref(false)
 const joining = ref(false)
+const inviteInputBlurred = ref(false)
+const probeResult = ref<RoomProbeResult | null>(null)
 const enteringEventId = ref<string | null>(null)
 const hasInitialListRendered = ref(false)
 const newlyCreatedEventIds = new Set<string>()
+
+const inviteCodeValidation = computed(() => validateInviteCode(inviteCode.value))
+const liveInviteHint = computed(() => {
+  const v = inviteCodeValidation.value
+  if (v.status === 'EMPTY' || v.status === 'VALID_V2') return null
+  // Why (Modern Web Guidance validate-input-after-interaction): Don't flash a premature red
+  // length error while the user is still typing characters 1..5 of a 7-char code; still surface
+  // ambiguous/illegal characters, 7-char checksum typos, and 6-char legacy warnings immediately.
+  if (v.status === 'INVALID_LENGTH' && v.normalizedCode.length < 7 && !inviteInputBlurred.value) {
+    return null
+  }
+  if (v.status === 'AMBIGUOUS_CHAR') {
+    return {
+      level: 'error' as const,
+      text: t('dashboard.invite_err_ambiguous', { chars: v.ambiguousChars.join(', ') })
+    }
+  }
+  if (v.status === 'INVALID_CHAR') {
+    return { level: 'error' as const, text: t('dashboard.invite_err_invalid_char') }
+  }
+  if (v.status === 'CHECKSUM_MISMATCH') {
+    return { level: 'error' as const, text: t('dashboard.invite_err_checksum') }
+  }
+  if (v.status === 'LEGACY_6') {
+    return { level: 'warn' as const, text: t('dashboard.invite_warn_legacy6') }
+  }
+  return { level: 'error' as const, text: t('dashboard.invite_err_length') }
+})
+
+const canSubmitJoinProbe = computed(() => {
+  const s = inviteCodeValidation.value.status
+  return !joining.value && (s === 'VALID_V2' || s === 'LEGACY_6')
+})
+
+function onInviteInput() {
+  // Why: Manual typing in Dashboard's Join input represents an explicit user override, so clear
+  // any stale QR `&hp=` pin stored in sessionStorage for that room code while leaving programmatic
+  // `pendingJoin` / QR scan flows pinned.
+  if (inviteCode.value) {
+    clearPendingHostPin(inviteCode.value)
+  }
+}
+
+watch(inviteCode, () => {
+  probeResult.value = null
+})
+
+watch(showJoinModal, (open) => {
+  inviteInputBlurred.value = false
+  if (!open) {
+    probeResult.value = null
+  }
+})
 
 function openCardQr(evt: { inviteCode: string }) {
   selectedQrInviteCode.value = evt.inviteCode
@@ -85,20 +142,30 @@ async function onEventFileSelected(e: Event) {
   if (!file) return
   try {
     const pkg = parseEventPackage(await file.text())
-    let targetEvent = pkg.event
+    const origCode = (pkg.event.inviteCode || '').trim().toUpperCase()
+    const eventToImport = { ...pkg.event }
+    let upgradedCode: string | null = null
+    if (isLegacyInviteCode6(origCode)) {
+      upgradedCode = upgradeLegacyInviteCode(origCode)
+      eventToImport.inviteCode = upgradedCode
+    }
+    let targetEvent = eventToImport
     try {
-      const synced = await eventStore.syncExternal(pkg.event)
+      const synced = await eventStore.syncExternal(eventToImport)
       if (synced) {
         targetEvent = synced
       } else {
-        const existing = eventStore.events.find((ev) => ev.id === pkg.event.id)
-        if (!existing) eventStore.events.push(pkg.event)
-        else Object.assign(existing, pkg.event)
+        const existing = eventStore.events.find((ev) => ev.id === eventToImport.id)
+        if (!existing) eventStore.events.push(eventToImport)
+        else Object.assign(existing, eventToImport)
       }
     } catch {
-      const existing = eventStore.events.find((ev) => ev.id === pkg.event.id)
-      if (!existing) eventStore.events.push(pkg.event)
-      else Object.assign(existing, pkg.event)
+      const existing = eventStore.events.find((ev) => ev.id === eventToImport.id)
+      if (!existing) eventStore.events.push(eventToImport)
+      else Object.assign(existing, eventToImport)
+    }
+    if (upgradedCode && targetEvent.inviteCode === upgradedCode) {
+      migrateEpochWitnessCode(origCode, upgradedCode)
     }
     toastStore.showToast(t('offline_sync.import_success_event'), 'info')
     enterEvent(targetEvent)
@@ -145,11 +212,21 @@ onMounted(async () => {
     router.replace('/')
     return
   }
-  if (router.currentRoute?.value?.query?.join || router.currentRoute?.value?.query?.code) {
+  const routeQuery = router.currentRoute?.value?.query
+  const pendingJoin = typeof routeQuery?.pendingJoin === 'string' ? routeQuery.pendingJoin.trim().toUpperCase() : ''
+  const shouldOpenJoin = routeQuery?.openJoin === '1'
+  if (routeQuery?.join || routeQuery?.code || pendingJoin || shouldOpenJoin) {
     router.replace({ path: '/dashboard', query: {} })
   }
   eventStore.restoreFromCache()
   await eventStore.fetchEvents(userStore.userId)
+  if (pendingJoin) {
+    inviteCode.value = pendingJoin
+    showJoinModal.value = true
+    await handleJoin()
+  } else if (shouldOpenJoin) {
+    showJoinModal.value = true
+  }
 
   if (import.meta.env.MODE !== 'test' && typeof window !== 'undefined') {
     // Why: 在 Dashboard 空闲期提前把轻量化 EventView 壳层 chunk 预热进内存，
@@ -191,17 +268,61 @@ async function handleCreate() {
 }
 
 async function handleJoin() {
-  if (!inviteCode.value.trim()) return
+  inviteInputBlurred.value = true
+  const clean = inviteCode.value.trim().toUpperCase()
+  if (!clean || joining.value) return
   joining.value = true
-  const evt = await eventStore.join(
-    inviteCode.value.trim().toUpperCase(),
-    'Joined Event',
-  )
-  joining.value = false
-  if (evt) {
-    showJoinModal.value = false
-    inviteCode.value = ''
-    router.push(`/event/${evt.id}`)
+  probeResult.value = null
+  try {
+    const res = await eventStore.probeRoom(clean, { eventName: 'Joined Event' })
+    if (res.status === 'local_hit' || res.status === 'live_host') {
+      const evt = await eventStore.confirmJoinProbedRoom(res)
+      if (evt) {
+        showJoinModal.value = false
+        inviteCode.value = ''
+        probeResult.value = null
+        router.push(`/event/${evt.id}`)
+        return
+      }
+    }
+    probeResult.value = res
+    showJoinModal.value = true
+  } finally {
+    joining.value = false
+  }
+}
+
+async function handleConfirmBeaconJoin() {
+  if (!probeResult.value || joining.value) return
+  joining.value = true
+  try {
+    const evt = await eventStore.confirmJoinProbedRoom(probeResult.value)
+    if (evt) {
+      showJoinModal.value = false
+      inviteCode.value = ''
+      probeResult.value = null
+      router.push(`/event/${evt.id}`)
+    }
+  } finally {
+    joining.value = false
+  }
+}
+
+async function handleForceOfflineStubJoin() {
+  if (!probeResult.value || !probeResult.value.canForceOfflineStub || joining.value) return
+  joining.value = true
+  try {
+    const evt = await eventStore.confirmJoinProbedRoom(probeResult.value, { forceOfflineStub: true })
+    if (evt) {
+      showJoinModal.value = false
+      inviteCode.value = ''
+      probeResult.value = null
+      router.push(`/event/${evt.id}`)
+    } else if (eventStore.error) {
+      toastStore.showError(eventStore.error)
+    }
+  } finally {
+    joining.value = false
   }
 }
 
@@ -549,20 +670,81 @@ function handleOpenRenameModal(e?: MouseEvent) {
             <input
               v-model="inviteCode"
               type="text"
+              maxlength="12"
               :placeholder="t('dashboard.modal_join_placeholder')"
               :disabled="joining"
-              @keyup.enter="handleJoin"
+              :aria-invalid="liveInviteHint?.level === 'error' ? 'true' : 'false'"
+              :aria-describedby="liveInviteHint ? 'join-invite-hint' : undefined"
+              @input="onInviteInput"
+              @blur="inviteInputBlurred = true"
+              @keyup.enter="canSubmitJoinProbe && handleJoin()"
               style="text-transform: uppercase;"
             />
             <button v-if="isMobileClient" type="button" class="btn-scan-input" @click="showQrScannerModal = true" :title="t('dashboard.scan_qr_btn')">
               <span class="material-icons">qr_code_scanner</span>
             </button>
           </div>
+          <p v-if="liveInviteHint" id="join-invite-hint" class="join-inline-hint" :class="`is-${liveInviteHint.level}`">
+            {{ liveInviteHint.text }}
+          </p>
         </div>
+
+        <div v-if="probeResult && probeResult.status === 'beacon_only'" class="join-probe-card is-warn">
+          <div class="join-probe-title">{{ t('dashboard.probe_beacon_only_title') }}</div>
+          <p class="join-probe-desc">
+            {{ t('dashboard.probe_beacon_only_desc', { name: probeResult.discoveredName || probeResult.normalizedCode }) }}
+          </p>
+          <div class="join-probe-actions">
+            <button type="button" class="btn-confirm" :disabled="joining" @click="handleConfirmBeaconJoin">
+              {{ t('dashboard.probe_beacon_confirm_btn') }}
+            </button>
+          </div>
+        </div>
+
+        <div v-else-if="probeResult && probeResult.status === 'pin_mismatch'" class="join-probe-card is-error">
+          <div class="join-probe-title">{{ t('dashboard.probe_pin_mismatch_title') }}</div>
+          <p class="join-probe-desc">
+            {{ t('dashboard.probe_pin_mismatch_desc', { name: probeResult.discoveredName || probeResult.normalizedCode }) }}
+          </p>
+        </div>
+
+        <div v-else-if="probeResult && probeResult.status === 'not_found_online'" class="join-probe-card is-error">
+          <div class="join-probe-title">{{ t('dashboard.probe_not_found_title', { code: probeResult.normalizedCode }) }}</div>
+          <p class="join-probe-desc">{{ t('dashboard.probe_not_found_desc') }}</p>
+          <button
+            v-if="probeResult.canForceOfflineStub"
+            type="button"
+            class="btn-offline-stub-link"
+            :disabled="joining"
+            @click="handleForceOfflineStubJoin"
+          >
+            {{ t('dashboard.probe_force_offline_link') }}
+          </button>
+        </div>
+
+        <div v-else-if="probeResult && probeResult.status === 'offline_unverified'" class="join-probe-card is-warn">
+          <div class="join-probe-title">{{ t('dashboard.probe_offline_title') }}</div>
+          <p class="join-probe-desc">{{ t('dashboard.probe_offline_desc') }}</p>
+          <button
+            v-if="probeResult.canForceOfflineStub"
+            type="button"
+            class="btn-offline-stub-link"
+            :disabled="joining"
+            @click="handleForceOfflineStubJoin"
+          >
+            {{ t('dashboard.probe_offline_confirm_btn') }}
+          </button>
+        </div>
+
+        <div v-else-if="probeResult && probeResult.status === 'legacy_code'" class="join-probe-card is-warn">
+          <div class="join-probe-title">{{ t('dashboard.probe_legacy_title') }}</div>
+          <p class="join-probe-desc">{{ t('dashboard.probe_legacy_desc') }}</p>
+        </div>
+
         <div class="modal-actions" data-bloom-item>
           <button class="btn-cancel" @click="showJoinModal = false">{{ t('dashboard.btn_cancel') }}</button>
-          <button class="btn-confirm" :disabled="joining || !inviteCode.trim()" @click="handleJoin">
-            {{ joining ? t('dashboard.btn_joining') : t('dashboard.btn_join') }}
+          <button class="btn-confirm" :disabled="!canSubmitJoinProbe" @click="handleJoin">
+            {{ joining ? t('dashboard.btn_probing') : t('dashboard.btn_join') }}
           </button>
         </div>
       </div>
