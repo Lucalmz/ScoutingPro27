@@ -18,7 +18,8 @@ import { calcBiobuzzEndgameScore } from '@sp27/utils/analytics/rankings';
 import { generateDeterministicUserId } from '@sp27/utils/userId';
 
 export const SANDBOX_EVENT_ID = 'evt-biobuzz-2026-cnshq';
-export const SANDBOX_INVITE_CODE = 'RPC226';
+// Why: matches DEMO_INVITE_CODE; deterministic Luhn mod 32 upgrade of legacy 6-char 'RPC226'.
+export const SANDBOX_INVITE_CODE = 'RPC226V';
 export const SANDBOX_HOST_USER = {
   userId: generateDeterministicUserId('Host_27570'),
   username: 'Host_27570',

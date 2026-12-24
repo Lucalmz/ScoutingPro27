@@ -33,21 +33,21 @@ const VERIFIED_ECOSYSTEM_STACK: readonly EcosystemStackItem[] = [
   },
   {
     id: 'javalin7',
-    name: 'Javalin 7.2',
+    name: 'Javalin 7.3',
     category: { zh: '内嵌网关', en: 'Embedded API' },
     detail: { zh: 'Loopback + 局域网桥接', en: 'Loopback + LAN bridge' },
     iconKey: 'javalin',
   },
   {
-    id: 'jcef146',
-    name: 'JCEF Chromium 146',
+    id: 'jcef152',
+    name: 'JCEF Chromium 152',
     category: { zh: '桌面壳', en: 'Desktop Shell' },
     detail: { zh: '物理网卡直绑 ICE', en: 'Physical NIC ICE bind' },
     iconKey: 'jcef',
   },
   {
     id: 'h2-flyway',
-    name: 'H2 + Flyway 13',
+    name: 'H2 2.6 + Flyway 13',
     category: { zh: '嵌入式库', en: 'Embedded DB' },
     detail: { zh: 'V1–V11 脏行增量投影', en: 'V1–V11 dirty-row projection' },
     iconKey: 'h2',
@@ -61,9 +61,9 @@ const VERIFIED_ECOSYSTEM_STACK: readonly EcosystemStackItem[] = [
   },
   {
     id: 'prometheus-sync',
-    name: 'prometheus-sync 0.2.1',
+    name: 'prometheus-sync 0.3.1',
     category: { zh: '同步内核', en: 'Sync Kernel' },
-    detail: { zh: '3-RTT 晶振时钟 · 60 KiB 守卫', en: '3-RTT HLC · 60 KiB guard' },
+    detail: { zh: '3-RTT 晶振 · &hp= 验签钉扎', en: '3-RTT HLC · &hp= key pin' },
     iconKey: 'sync',
   },
   {
@@ -110,9 +110,9 @@ const VERIFIED_ECOSYSTEM_STACK: readonly EcosystemStackItem[] = [
   },
   {
     id: 'qa-suite',
-    name: 'Vitest · JUnit 5 · Puppeteer',
+    name: 'Vitest 5 · JUnit 6 · Puppeteer',
     category: { zh: '质量门禁', en: 'QA Gate' },
-    detail: { zh: '1,373 单测 + 10 E2E', en: '1,373 unit + 10 E2E' },
+    detail: { zh: '1,408 单测 + 11 E2E', en: '1,408 unit + 11 E2E' },
     iconKey: 'qa',
   },
 ] as const;

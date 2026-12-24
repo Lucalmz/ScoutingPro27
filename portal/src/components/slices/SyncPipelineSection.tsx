@@ -78,7 +78,7 @@ const TUN_BYPASS_LAYERS: readonly TunBypassLayerSpec[] = [
     code: 'L1 · CHROMIUM NIC BIND',
     title: {
       zh: 'Chromium Socket 级物理网卡直绑',
-      en: 'Physical NIC Socket Binding (JCEF 146)',
+      en: 'Physical NIC Socket Binding (JCEF 152)',
     },
     body: {
       zh: 'JCEF 启动注入 WebRTC-BindUsingInterfaceIndex 与 WebRTC-IPv6Default（关闭 mDNS 主机名隐藏），使 libwebrtc (50000-50099/UDP) 直接按物理网卡索引绑定，绕开 TUN 劫持。',
@@ -122,7 +122,7 @@ const PIPELINE_MOBILE_STAGES: readonly PipelineMobileStage[] = [
     id: 'edge-client',
     code: '01 · EDGE CLIENT',
     title: { zh: 'Bleacher PWA / Pit Client', en: 'Bleacher PWA / Pit Client' },
-    detail: 'Vue 3.5 · Workbox 148 assets · IndexedDB local write',
+    detail: 'Vue 3.5 · Workbox 141 assets · IndexedDB local write',
   },
   {
     id: 'crdt-core',
@@ -147,8 +147,8 @@ const PIPELINE_MOBILE_STAGES: readonly PipelineMobileStage[] = [
     id: 'host-authority',
     code: '04 · HOST AUTHORITY',
     title: {
-      zh: 'Javalin 7.2 + H2 Flyway V11 + hostEpoch',
-      en: 'Javalin 7.2 + H2 Flyway V11 + hostEpoch',
+      zh: 'Javalin 7.3 + H2 2.6 Flyway V11 + hostEpoch',
+      en: 'Javalin 7.3 + H2 2.6 Flyway V11 + hostEpoch',
     },
     detail: '127.0.0.1 H2 · dirtyRows -> 6 tables · 1500ms probe',
   },
@@ -459,8 +459,8 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
 
         <p className="mt-4 max-w-[64ch] text-sm sm:text-base leading-relaxed text-[var(--text-secondary)]">
           {isZh
-            ? '主控电脑突发断电黑屏，看台仍在逐轮记分；备机输入 6 位码，1.5s 从手机见证重建全场 TinyBase 10 表 CRDT。每条记录附带 ECDSA P-256 签名，并在 WebRTC、3.8s MQTT 加密隧道与二维码间热切换。'
-            : 'When the pit laptop loses power mid-round, bleachers keep logging locally. A backup laptop enters the 6-char code and rebuilds the 10-table TinyBase CRDT from phone witnesses in 1.5s — switching across WebRTC, 3.8s encrypted tunneling, and QR fallback.'}
+            ? '主控电脑突发断电黑屏，看台仍在逐轮记分；备机输入 7 位校验邀请码，1.5s 从手机见证重建全场 TinyBase 10 表 CRDT。每条记录附带 ECDSA P-256 签名与二维码公钥指纹钉扎（&hp=），并在 WebRTC、3.8s MQTT 加密隧道与二维码间热切换。'
+            : 'When the pit laptop loses power mid-round, bleachers keep logging locally. A backup laptop enters the 7-char checksummed code and rebuilds the 10-table TinyBase CRDT from phone witnesses in 1.5s — guarded by ECDSA P-256 signatures, QR &hp= key pinning, 3.8s encrypted tunneling, and QR fallback.'}
         </p>
       </div>
 
@@ -657,7 +657,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                   <line x1="12" y1="1" x2="252" y2="1" stroke={svgTokens.specular} strokeWidth="1" />
                   <circle cx="20" cy="22" r="4" fill={svgTokens.signal} className="slice-node-breathe" />
                   <text x="32" y="25.5" fill={svgTokens.signal} fontFamily="var(--font-mono)" fontSize="9.5" letterSpacing="1.3">
-                    ACTIVE CORE · SYNC 0.2.1
+                    ACTIVE CORE · SYNC 0.3.1
                   </text>
                   <text x="16" y="50" fill={svgTokens.textPrimary} fontFamily="var(--font-sans)" fontSize="14.5" fontWeight="600">
                     TinyBase 10-Table CRDT
@@ -740,7 +740,7 @@ export function SyncPipelineSection({ locale, id = 'architecture' }: SyncPipelin
                     04 · HOST PERSISTENCE
                   </text>
                   <text x="16" y="48" fill={svgTokens.textPrimary} fontFamily="var(--font-sans)" fontSize="14" fontWeight="600">
-                    Javalin 7.2 + H2 V11
+                    Javalin 7.3 + H2 2.6 V11
                   </text>
                   <text x="16" y="68" fill={svgTokens.textBody} fontFamily="var(--font-mono)" fontSize="11">
                     + hostEpoch Fencing

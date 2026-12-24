@@ -306,48 +306,56 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 900,
-    rollupOptions: {
+    // Why: Vite 8.4 / Rolldown deprecates build.rollupOptions and output.manualChunks
+    // in favor of build.rolldownOptions.output.codeSplitting.groups.
+    rolldownOptions: {
       input: {
         main: path.resolve(portalSrcDir, '../index.html'),
         demo: path.resolve(portalSrcDir, '../demo.html'),
       },
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('/three/') || id.includes('\\three\\')) {
-              return 'vendor-three';
-            }
-            if (
-              id.includes('/vue/') ||
-              id.includes('\\vue\\') ||
-              id.includes('/@vue/') ||
-              id.includes('\\@vue\\') ||
-              id.includes('/pinia/') ||
-              id.includes('\\pinia\\') ||
-              id.includes('/vue-router/') ||
-              id.includes('\\vue-router\\') ||
-              id.includes('/vue-i18n/') ||
-              id.includes('\\vue-i18n\\')
-            ) {
-              return 'vendor-vue';
-            }
-            if (
-              id.includes('highlight.js') ||
-              id.includes('markdown-it') ||
-              id.includes('dompurify')
-            ) {
-              return 'vendor-markdown';
-            }
-            if (
-              id.includes('/react/') ||
-              id.includes('\\react\\') ||
-              id.includes('/react-dom/') ||
-              id.includes('\\react-dom\\')
-            ) {
-              return 'vendor-react';
-            }
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            {
+              name(id) {
+                if (id.includes('node_modules')) {
+                  if (id.includes('/three/') || id.includes('\\three\\')) {
+                    return 'vendor-three';
+                  }
+                  if (
+                    id.includes('/vue/') ||
+                    id.includes('\\vue\\') ||
+                    id.includes('/@vue/') ||
+                    id.includes('\\@vue\\') ||
+                    id.includes('/pinia/') ||
+                    id.includes('\\pinia\\') ||
+                    id.includes('/vue-router/') ||
+                    id.includes('\\vue-router\\') ||
+                    id.includes('/vue-i18n/') ||
+                    id.includes('\\vue-i18n\\')
+                  ) {
+                    return 'vendor-vue';
+                  }
+                  if (
+                    id.includes('highlight.js') ||
+                    id.includes('markdown-it') ||
+                    id.includes('dompurify')
+                  ) {
+                    return 'vendor-markdown';
+                  }
+                  if (
+                    id.includes('/react/') ||
+                    id.includes('\\react\\') ||
+                    id.includes('/react-dom/') ||
+                    id.includes('\\react-dom\\')
+                  ) {
+                    return 'vendor-react';
+                  }
+                }
+                return null;
+              },
+            },
+          ],
         },
       },
     },

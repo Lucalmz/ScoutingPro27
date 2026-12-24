@@ -5,6 +5,7 @@ export interface EventEpochWitnessRecord {
   authoritativeEventId: string;
   eventName: string;
   hostUserId: string;
+  hostKeyFingerprint?: string;
   extra?: Record<string, unknown>;
   highestSeenEpoch: number;
   activeHostSessionId: string;
@@ -56,7 +57,15 @@ export async function discoverRoomWitness(_params: {
   inviteCode: string;
   userId: string;
   username: string;
+  expectedHostKeyFingerprint?: string;
 }): Promise<{
+  found: boolean;
+  hasLiveHost: boolean;
+  signalingReachable: boolean;
+  beaconOnly: boolean;
+  hostSignatureVerified: boolean;
+  hostKeyFingerprint?: string;
+  hostKeyMatchesPin: boolean | null;
   authoritativeEventId: string;
   eventName: string;
   hostUserId: string;
@@ -64,14 +73,22 @@ export async function discoverRoomWitness(_params: {
   highestSeenEpoch: number;
   activeHostSessionId: string;
   activeHostDeviceId: string;
+  witnessMaxHlcPts: number[];
 }> {
   return {
+    found: false,
+    hasLiveHost: false,
+    signalingReachable: false,
+    beaconOnly: false,
+    hostSignatureVerified: false,
+    hostKeyMatchesPin: null,
     authoritativeEventId: '',
     eventName: '',
     hostUserId: '',
     highestSeenEpoch: 0,
     activeHostSessionId: '',
     activeHostDeviceId: '',
+    witnessMaxHlcPts: [],
   };
 }
 
@@ -87,8 +104,29 @@ export function saveEpochWitnessRecord(_record: EventEpochWitnessRecord): void {
   // No-op in Demo mode
 }
 
+export function migrateEpochWitnessCode(
+  _oldInviteCode: string,
+  _newInviteCode: string,
+): EventEpochWitnessRecord | null {
+  // No-op in Demo mode (no persisted witness records in browser sandbox)
+  return null;
+}
+
 export function isPlaceholderEventId(id: string): boolean {
-  return /^(evt-|ext_)/i.test((id || '').trim());
+  const trimmed = (id || '').trim();
+  // Why: Live Demo intentionally seeds 'evt-biobuzz-2026-cnshq' while demoWebRtcBridge keeps
+  // connStore status at 'waiting'; exempting the seed ID prevents EventView from showing the
+  // unverified-stub-banner across the interactive sandbox.
+  if (trimmed === 'evt-biobuzz-2026-cnshq') {
+    return false;
+  }
+  return /^(evt-|ext_)/i.test(trimmed);
+}
+
+export function isPlaceholderHostUserId(hostUserId?: string | null): boolean {
+  if (!hostUserId || !hostUserId.trim()) return true;
+  const lower = hostUserId.trim().toLowerCase();
+  return lower === 'external_host' || lower === 'remote-host' || lower === 'unknown';
 }
 
 export function extractRoomExtraMetadata(_evt: unknown): Record<string, unknown> {

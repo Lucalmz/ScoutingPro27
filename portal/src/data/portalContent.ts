@@ -54,10 +54,10 @@ export const DEPLOYMENT_MODES: readonly DeploymentModeConfig[] = [
       zh: '桌面端主机 .msi / .dmg',
       en: 'Desktop Host .msi/.dmg',
     },
-    badge: 'JAVA 21 + JCEF 146',
+    badge: 'JAVA 21 + JCEF 152',
     summary: {
-      zh: '单进程内置 Javalin 7.2 与 H2 (127.0.0.1 回环)，托管比赛大厅、排班对账、官方 FTC API 代理与热备恢复。',
-      en: 'Single-process Javalin 7.2 + loopback H2 (127.0.0.1) hosting lobby authority, official FTC sync, and split-brain-proof failover.',
+      zh: '单进程内置 Javalin 7.3 与 H2 2.6 (127.0.0.1 回环)，托管比赛大厅、排班对账、官方 FTC API 代理与热备恢复。',
+      en: 'Single-process Javalin 7.3 + loopback H2 2.6 (127.0.0.1) hosting lobby authority, official FTC sync, and split-brain-proof failover.',
     },
     offline: {
       modeLabel: {
@@ -95,7 +95,7 @@ export const DEPLOYMENT_MODES: readonly DeploymentModeConfig[] = [
         zh: '无自有云主机费用 · 公共 MQTT WSS + 自带 AI Key / Ollama',
         en: 'Zero server rent · Public MQTT WSS + BYOK AI / local Ollama',
       },
-      bindEndpoint: '127.0.0.1:8080 (JCEF 146) · BindUsingInterfaceIndex NIC',
+      bindEndpoint: '127.0.0.1:8080 (JCEF 152) · BindUsingInterfaceIndex NIC',
       portsAndTransport:
         '50000-50009/UDP (UPnP, 198.18.* filtered) · WSS · 3.8s VDC',
       syncAndLatency: '<50 ms Direct P2P · 3-RTT Crystal HLC · 1.5s hostEpoch probe',
@@ -197,8 +197,8 @@ export const DEPLOYMENT_MODES: readonly DeploymentModeConfig[] = [
       portsAndTransport: 'USB / AirDrop (.event / .info / .pitbox.json) · 0 WAN bytes',
       syncAndLatency: '0 ms local TinyBase write · atomic JSON reparent',
       securityGate: {
-        zh: '不可变 6 位 inviteCode (32^6) · ECDSA P-256 离线验签',
-        en: 'Immutable 6-char inviteCode (32^6) · ECDSA P-256 offline verify',
+        zh: '不可变 7 位 Luhn32 inviteCode · 二维码 &hp= 指纹钉扎 · ECDSA P-256',
+        en: 'Immutable 7-char Luhn32 inviteCode · QR &hp= pin · ECDSA P-256',
       },
       commandLabel: {
         zh: '全离线赛事包与考察包流转路径',
@@ -214,7 +214,7 @@ export const DEPLOYMENT_MODES: readonly DeploymentModeConfig[] = [
       statusTag: 'WITNESS RELAY · EPOCH',
       cloudCost: '$0/yr',
       cloudCostNote: {
-        zh: '空备机输入 6 位邀请码即可经由队友手机见证恢复权威 UUID',
+        zh: '空备机输入 7 位校验邀请码即可经由队友手机见证恢复权威 UUID',
         en: 'Empty backup laptop recovers authoritative UUID via phone witness',
       },
       bindEndpoint: 'WS /ws/signal/{room} · Retained MQTT epoch-beacon',
@@ -272,14 +272,14 @@ export const ROLE_WORKFLOWS: readonly RoleWorkflowConfig[] = [
       {
         step: '01',
         title: {
-          zh: '创建代号与不可变 6 位房间码',
-          en: 'Create Callsign & 6-Char Room',
+          zh: '创建代号与不可变 7 位校验房间码',
+          en: 'Create Callsign & 7-Char Room',
         },
         body: {
-          zh: '打开软件即用考察员代号注册（免邮箱），点击「创建赛事」生成全局不可变 6 位 inviteCode（32 字符集去除了 I/O/0/1）。',
-          en: 'Register with callsign + password (no email needed), then click Create Event to mint an immutable 6-char inviteCode (unambiguous 32-char alphabet).',
+          zh: '打开软件即用考察员代号注册（免邮箱），点击「创建赛事」生成全局不可变 7 位 Luhn mod 32 inviteCode（6 位无歧义字符 + 1 位校验位，离线拦截误输）。',
+          en: 'Register with callsign + password (no email needed), then click Create Event to mint an immutable 7-char Luhn mod 32 inviteCode (6 unambiguous payload chars + 1 check char).',
         },
-        commandOrAction: 'Dashboard -> Create Event -> Copy 6-char inviteCode',
+        commandOrAction: 'Dashboard -> Create Event -> Copy 7-char inviteCode',
       },
       {
         step: '02',
@@ -347,8 +347,8 @@ export const ROLE_WORKFLOWS: readonly RoleWorkflowConfig[] = [
           en: 'Scan QR & 10s Pre-Match Check',
         },
         body: {
-          zh: '手机相机扫码或输入 6 位码加入后核对 4 位 SAS；点击「表单」顶部排班横幅一键预填场次/红蓝阵营/队号，并对照实时 Pit 预览卡片。',
-          en: 'Join via QR or 6-char code and confirm 4-digit SAS; tap the 1-tap Next Match banner on Scout to pre-fill match, alliance, and Team # against the live Pit preview card.',
+          zh: '手机相机扫码（含 &hp= 主机公钥钉扎）或输入 7 位校验码加入后核对 4 位 SAS；点击「表单」顶部排班横幅一键预填场次/红蓝阵营/队号，并对照实时 Pit 预览卡片。',
+          en: 'Join via QR (with &hp= host key pin) or 7-char code and confirm 4-digit SAS; tap the 1-tap Next Match banner on Scout to pre-fill match, alliance, and Team # against the live Pit preview card.',
         },
         commandOrAction: 'Scout -> Tap Next Match Banner -> Verify Pit Intel Card',
       },
@@ -547,44 +547,44 @@ export const ENGINEERING_PROOF_CARDS: readonly EngineeringProofCard[] = [
   {
     id: 'automated-tests',
     eyebrow: 'QA GATE · CI VERIFIED',
-    metric: '1,373',
+    metric: '1,408',
     title: {
-      zh: '自动化单测 + 10 套全栈 E2E',
-      en: 'Automated Unit & 10 E2E Suites',
+      zh: '自动化单测 + 11 套全栈 E2E',
+      en: 'Automated Unit & 11 E2E Suites',
     },
     detail: {
-      zh: '1,077 个 Vitest 前端用例（131 文件）+ 296 个 JUnit 5 后端用例（53 类，JaCoCo ≥76% 行覆盖）+ 10 套 Puppeteer E2E（另含 prometheus-sync@0.2.1 263 项内核单测）。',
-      en: '1,077 Vitest specs (131 files) + 296 JUnit 5 tests (53 classes, JaCoCo >=76% line coverage) + 10 Puppeteer E2E suites (plus 263 kernel tests in prometheus-sync@0.2.1).',
+      zh: '1,093 个 Vitest 5 前端用例（132 文件）+ 315 个 JUnit 6 后端通过用例（55 类，1 项实时 API 配额跳过，JaCoCo 82.04%）+ 11 套 Puppeteer E2E（另含 prometheus-sync@0.3.1 275 项内核单测）。',
+      en: '1,093 Vitest 5 specs (132 files) + 315 passing JUnit 6 tests (55 classes, 1 live-API quota-skipped, JaCoCo 82.04%) + 11 Puppeteer E2E suites (plus 275 kernel tests in prometheus-sync@0.3.1).',
     },
     sourceRef: 'README.md · Backend/pom.xml',
   },
   {
     id: 'i18n-zero-cloud',
     eyebrow: 'BILINGUAL · $0 CLOUD COST',
-    metric: '2,083',
+    metric: '2,104',
     title: {
       zh: '双语词条 · 年云端运维 $0/yr',
       en: 'i18n Keys · $0/yr Cloud Hosting',
     },
     detail: {
-      zh: 'en.json / zh.json 2,083 条中英双语键全覆盖，配合 Workbox 148 项离线资源预缓存，零云端数据库与后端月租。',
-      en: 'Complete en.json / zh.json bilingual coverage across 2,083 keys plus 148 Workbox precached PWA assets — zero recurring cloud server fees.',
+      zh: 'en.json / zh.json 2,104 条中英双语键全覆盖，配合 Workbox 141 项离线资源预缓存，零云端数据库与后端月租。',
+      en: 'Complete en.json / zh.json bilingual coverage across 2,104 keys plus 141 Workbox precached PWA assets — zero recurring cloud server fees.',
     },
     sourceRef: 'CONTRACT.md §16 · README.md',
   },
   {
     id: 'crdt-hlc',
-    eyebrow: 'PROMETHEUS-SYNC 0.2.1 · CRDT',
+    eyebrow: 'PROMETHEUS-SYNC 0.3.1 · CRDT',
     metric: '10-Table',
     title: {
       zh: 'TinyBase CRDT · 3-RTT 晶振时钟',
       en: 'TinyBase CRDT · 3-RTT HLC',
     },
     detail: {
-      zh: '10 表单元格级合并，3 轮 min-RTT 校准（拒收 >300s 偏移包），内置 60 KiB keepalive 守卫、Fail-Closed 入站鉴权与关机强制刷盘至 H2 V11。',
-      en: '10 cell-level CRDT tables, 3-RTT clock calibration (rejects >300s skew), 60 KiB keepalive guard, fail-closed host RBAC, and shutdown flush to H2 V11.',
+      zh: '10 表单元格级合并，3 轮 min-RTT 校准（拒收 >300s 偏移包），内置 &hp= Host 指纹钉扎、发现心跳验签、60 KiB keepalive 守卫与关机刷盘至 H2 2.6。',
+      en: '10 cell-level CRDT tables, 3-RTT clock calibration (rejects >300s skew), &hp= host key pinning, signed discovery heartbeats, 60 KiB keepalive guard, and shutdown flush to H2 2.6.',
     },
-    sourceRef: 'CONTRACT.md §10 · prometheus-sync@0.2.1',
+    sourceRef: 'CONTRACT.md §10 · prometheus-sync@0.3.1',
   },
   {
     id: 'analytics-ast',
@@ -633,8 +633,8 @@ export const QUICKSTART_DISTRIBUTIONS: readonly QuickstartDistributionSpec[] = [
       en: 'One-click Desktop Host setup with Gatekeeper bypass',
     },
     summary: {
-      zh: '从 GitHub Releases 下载原生安装包，内置 Java 21 运行时、JCEF Chromium 146 与本地 H2 数据库。',
-      en: 'Download prebuilt native installers from GitHub Releases bundling Java 21, JCEF Chromium 146, and embedded H2 storage.',
+      zh: '从 GitHub Releases 下载原生安装包，内置 Java 21 运行时、JCEF Chromium 152 与本地 H2 2.6 数据库。',
+      en: 'Download prebuilt native installers from GitHub Releases bundling Java 21, JCEF Chromium 152, and embedded H2 2.6 storage.',
     },
     items: [
       {
@@ -745,7 +745,7 @@ export const QUICKSTART_DISTRIBUTIONS: readonly QuickstartDistributionSpec[] = [
     },
     microBadge: 'JDK 21+ · MAVEN 3.8+ · NODE >=22.18 / 24.12',
     headline: {
-      zh: '前后端源码编译、无头启动与 1,373 项全量回归',
+      zh: '前后端源码编译、无头启动与 1,408 项全量回归',
       en: 'Compile frontend into Backend classpath, launch, and verify',
     },
     summary: {
@@ -788,12 +788,12 @@ export const QUICKSTART_DISTRIBUTIONS: readonly QuickstartDistributionSpec[] = [
         id: 'verify-suites',
         badge: 'STEP 3 · QA SUITES',
         title: {
-          zh: '运行 1,373 项单元与 10 套 Puppeteer E2E 套件',
-          en: 'Run 1,373 Unit Tests & 10 Puppeteer E2E Suites',
+          zh: '运行 1,408 项单元与 11 套 Puppeteer E2E 套件',
+          en: 'Run 1,408 Unit Tests & 11 Puppeteer E2E Suites',
         },
         description: {
-          zh: '分别在 frontend/ 与 Backend/ 运行 Vitest（1,077）、JUnit 5（296，含 JaCoCo ≥76% 门禁）与 10 套全栈 E2E。',
-          en: 'Execute frontend Vitest (1,077), backend JUnit 5 (296 w/ JaCoCo >=76% gate), and 10 full-stack Puppeteer E2E suites.',
+          zh: '分别在 frontend/ 与 Backend/ 运行 Vitest 5（1,093）、JUnit 6（315 通过，1 项实时 API 配额跳过，JaCoCo 82.04%）与 11 套全栈 E2E。',
+          en: 'Execute frontend Vitest 5 (1,093), backend JUnit 6 (315 passing, 1 live-API quota-skipped, JaCoCo 82.04%), and 11 full-stack Puppeteer E2E suites.',
         },
         command: 'cd frontend && npm run type-check && npx vitest run',
         note: {

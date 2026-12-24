@@ -236,7 +236,15 @@ export async function createEvent(body: { name: string }): Promise<CreateEventRe
   return { id, inviteCode: code };
 }
 
-export async function joinEvent(inviteCode: string): Promise<ScoutingEvent> {
+export async function checkEventExists(inviteCode: string): Promise<{ exists: boolean }> {
+  const code = inviteCode.trim().toUpperCase();
+  return { exists: db.events.some((e) => e.inviteCode.toUpperCase() === code) };
+}
+
+export async function joinEvent(
+  inviteCode: string,
+  _options?: { allowOfflineStub?: boolean },
+): Promise<ScoutingEvent> {
   const code = inviteCode.trim().toUpperCase();
   const existing = db.events.find((e) => e.inviteCode.toUpperCase() === code);
   if (existing) return { ...existing };

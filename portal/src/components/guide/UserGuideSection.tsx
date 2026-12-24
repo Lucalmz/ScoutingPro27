@@ -686,12 +686,12 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
                 {isZh ? '授人以渔 · 开发者开源内核' : 'FOR DEVELOPERS · REUSABLE KERNEL'}
               </div>
               <h3 className="mt-2 text-base sm:text-lg font-medium tracking-[-0.015em] text-[var(--foreground)] m-0">
-                prometheus-sync@0.2.1
+                prometheus-sync@0.3.1
               </h3>
               <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)] m-0">
                 {isZh
-                  ? '零框架依赖的 WebRTC P2P + TinyBase CRDT + 晶振单调钟内核（263 项独立单测），内置 60 KiB keepalive 守卫与 Fail-Closed 入站鉴权钩子。'
-                  : 'Framework-agnostic WebRTC P2P + TinyBase CRDT + calibrated clock SDK (263 kernel tests) with 60 KiB keepalive guard and fail-closed inbound auth hooks.'}
+                  ? '零框架依赖的 WebRTC P2P + TinyBase CRDT + 晶振单调钟内核（275 项独立单测），内置 Host 公钥指纹钉扎（&hp=）、发现心跳验签与 60 KiB keepalive 守卫。'
+                  : 'Framework-agnostic WebRTC P2P + TinyBase CRDT + calibrated clock SDK (275 kernel tests) with Host key-pinning (&hp=), signed discovery heartbeats, and 60 KiB keepalive guard.'}
               </p>
               <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--secondary)] px-3 py-2 min-w-0">
                 <code className="min-w-0 flex-1 font-mono text-[11.5px] text-[var(--foreground)] overflow-x-auto whitespace-nowrap">

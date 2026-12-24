@@ -23,7 +23,9 @@ import { calcBiobuzzEndgameScore } from '@sp27/utils/analytics/rankings';
 import { generateDeterministicUserId } from '@sp27/utils/userId';
 
 export const DEMO_EVENT_ID = 'evt-biobuzz-2026-cnshq';
-export const DEMO_INVITE_CODE = 'RPC226';
+// Why: upgraded deterministically from legacy 6-char 'RPC226' via Luhn mod 32 check char ('V')
+// so the Live Demo matches v1.3.3 7-char invite code validation without triggering LEGACY_6 warnings.
+export const DEMO_INVITE_CODE = 'RPC226V';
 export const DEMO_FTC_YEAR = 2026;
 export const DEMO_FTC_EVENT_CODE = 'CNSHQ';
 
