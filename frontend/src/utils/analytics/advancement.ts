@@ -318,6 +318,47 @@ function parseOfficialAdvancementMap(
 }
 
 /**
+ * 判断官方 /v2.0/{season}/advancement/{eventCode} 响应是否明确表示本赛事不存在晋级名额。
+ * 必须区分显式 `slots: 0` 与缺失/未发布字段，仅在显式 slots <= 0、无 advancesTo 且无有效晋级队伍时返回 true。
+ */
+export function isOfficialNonAdvancing(
+  officialAdvancement?: OfficialAdvancementResponse | null
+): boolean {
+  if (!officialAdvancement || typeof officialAdvancement !== 'object') {
+    return false
+  }
+  const rawSlots = pickCI(officialAdvancement, 'slots', 'Slots')
+  if (rawSlots === undefined || rawSlots === null) {
+    return false
+  }
+  let explicitSlots: number | null = null
+  if (typeof rawSlots === 'number' && Number.isFinite(rawSlots)) {
+    explicitSlots = Math.trunc(rawSlots)
+  } else if (typeof rawSlots === 'string' && rawSlots.trim()) {
+    const parsed = Number.parseInt(rawSlots.trim(), 10)
+    if (Number.isFinite(parsed)) explicitSlots = parsed
+  }
+  if (explicitSlots === null || explicitSlots > 0) {
+    return false
+  }
+  const advancesTo = String(pickCI(officialAdvancement, 'advancesTo', 'AdvancesTo') ?? '').trim()
+  if (advancesTo.length > 0) {
+    return false
+  }
+  const advArr = pickCI<unknown[]>(officialAdvancement, 'advancement', 'Advancement')
+  if (Array.isArray(advArr)) {
+    for (const item of advArr) {
+      if (!item || typeof item !== 'object') continue
+      const teamNum = extractAllianceTeamNumber(
+        pickCI(item, 'team', 'teamNumber', 'displayTeam', 'Team', 'TeamNumber')
+      )
+      if (teamNum > 0) return false
+    }
+  }
+  return true
+}
+
+/**
  * 严格按照 FTC 官方竞赛规则实时汇算全部战队的晋级分与晋级状态（支持官方晋级列表与顺延）
  */
 export function calculateAdvancement(
@@ -329,11 +370,15 @@ export function calculateAdvancement(
   officialAdvancement?: OfficialAdvancementResponse | null,
   explicitSlotsOverride = false
 ): AdvancementDetail[] {
-  const rawOfficialSlots = parseFiniteInt(pickCI(officialAdvancement, 'slots', 'Slots'), 0)
-  const slots =
+  const hasPositiveSlotsArg =
     typeof advancementSlots === 'number' && Number.isFinite(advancementSlots) && advancementSlots > 0
-      ? Math.trunc(advancementSlots)
-      : (rawOfficialSlots > 0 ? rawOfficialSlots : DEFAULT_ADVANCEMENT_SLOTS)
+  if (!explicitSlotsOverride && !hasPositiveSlotsArg && isOfficialNonAdvancing(officialAdvancement)) {
+    return []
+  }
+  const rawOfficialSlots = parseFiniteInt(pickCI(officialAdvancement, 'slots', 'Slots'), 0)
+  const slots = hasPositiveSlotsArg
+    ? Math.trunc(advancementSlots!)
+    : (rawOfficialSlots > 0 ? rawOfficialSlots : DEFAULT_ADVANCEMENT_SLOTS)
   const teamMap = new Map<number, TeamAccumulator>()
 
   const totalTeams = officialRankings.length

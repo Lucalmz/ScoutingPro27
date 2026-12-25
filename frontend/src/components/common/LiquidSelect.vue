@@ -218,8 +218,10 @@ function scrollOptionIntoView(el: Element | null | undefined) {
   }
 }
 
+let isUnmounted = false
+
 async function openMenu() {
-  if (props.disabled) return
+  if (props.disabled || isUnmounted) return
   if (activeCloseHandler && activeCloseHandler !== closeMenu) {
     activeCloseHandler()
   }
@@ -233,6 +235,7 @@ async function openMenu() {
     hasOpened.value = true
     if (!isTestEnv) {
       await nextTick()
+      if (isUnmounted) return
     }
   }
 
@@ -240,6 +243,7 @@ async function openMenu() {
   attachGlobalListeners()
 
   await nextTick()
+  if (isUnmounted) return
   const activeEl = portalRef.value?.querySelector('.liquid-select-option.active, .liquid-select-option.highlighted')
   scrollOptionIntoView(activeEl)
 }
@@ -375,6 +379,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  isUnmounted = true
   if (activeCloseHandler === closeMenu) {
     activeCloseHandler = null
   }

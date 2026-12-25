@@ -268,6 +268,14 @@ export function useMobileWizardForm(
   }
 
   onUnmounted(() => {
+    if (autoGlowTimer) {
+      clearTimeout(autoGlowTimer)
+      autoGlowTimer = null
+    }
+    if (teleopGlowTimer) {
+      clearTimeout(teleopGlowTimer)
+      teleopGlowTimer = null
+    }
     if (draftDebounceTimer) {
       clearTimeout(draftDebounceTimer)
       try {

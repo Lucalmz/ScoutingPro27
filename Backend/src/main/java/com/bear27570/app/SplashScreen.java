@@ -287,6 +287,9 @@ public class SplashScreen extends JWindow {
         this.failed = true;
         this.closePending = false;
         this.onClosedCallback = null;
+        if (animTimer != null && animTimer.isRunning()) {
+            animTimer.stop();
+        }
         String detail = (errorMessage != null && !errorMessage.trim().isEmpty())
                 ? errorMessage.trim()
                 : "Unexpected initialization error";
@@ -294,12 +297,38 @@ public class SplashScreen extends JWindow {
             detail = detail.substring(0, 41) + "...";
         }
         if (!detail.toLowerCase().startsWith("startup failed")) {
-            this.statusText = "Startup failed: " + detail;
+            this.statusText = "Startup failed: " + detail + " (click or ESC to exit)";
         } else {
-            this.statusText = detail;
+            this.statusText = detail + " (click or ESC to exit)";
         }
         this.displayedProgress = Math.max(this.displayedProgress, this.targetProgress);
+        if (getClientPropertySafe() == null) {
+            contentPanel.putClientProperty("sp27.exitBound", Boolean.TRUE);
+            contentPanel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            contentPanel.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(java.awt.event.MouseEvent e) {
+                    if (failed) {
+                        dispose();
+                        System.exit(1);
+                    }
+                }
+            });
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(ev -> {
+                if (failed && ev.getID() == java.awt.event.KeyEvent.KEY_PRESSED
+                        && ev.getKeyCode() == java.awt.event.KeyEvent.VK_ESCAPE) {
+                    dispose();
+                    System.exit(1);
+                    return true;
+                }
+                return false;
+            });
+        }
         contentPanel.repaint();
+    }
+
+    private Object getClientPropertySafe() {
+        return contentPanel != null ? contentPanel.getClientProperty("sp27.exitBound") : null;
     }
 
     public boolean isFailed() {

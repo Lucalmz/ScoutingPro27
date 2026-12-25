@@ -364,6 +364,62 @@ public class AdvancementCalculator {
      * @param explicitSlotsOverride  是否由调用方显式指定了 ?slots= 参数覆盖官方名额
      * @return 排序规整的战队晋级情况 JsonArray
      */
+    /**
+     * 判断官方 /v2.0/{season}/advancement/{eventCode} 响应是否明确表示本赛事不存在晋级名额。
+     * 必须区分“显式 slots: 0”与“字段缺失/未发布”，仅在显式 slots <= 0、无 advancesTo 且无有效晋级队伍时返回 true。
+     */
+    public static boolean isOfficialNonAdvancing(JsonObject rawOfficialAdvancement) {
+        if (rawOfficialAdvancement == null) {
+            return false;
+        }
+        String slotsKey = null;
+        if (rawOfficialAdvancement.has("slots") && !rawOfficialAdvancement.get("slots").isJsonNull()) {
+            slotsKey = "slots";
+        } else if (rawOfficialAdvancement.has("Slots") && !rawOfficialAdvancement.get("Slots").isJsonNull()) {
+            slotsKey = "Slots";
+        }
+        if (slotsKey == null) {
+            return false;
+        }
+        JsonElement slotsEl = rawOfficialAdvancement.get(slotsKey);
+        if (!slotsEl.isJsonPrimitive()) {
+            return false;
+        }
+        int explicitSlots;
+        try {
+            explicitSlots = slotsEl.getAsInt();
+        } catch (NumberFormatException ignored) {
+            try {
+                explicitSlots = Integer.parseInt(slotsEl.getAsString().trim());
+            } catch (NumberFormatException ignored2) {
+                return false;
+            }
+        }
+        if (explicitSlots > 0) {
+            return false;
+        }
+        String advancesTo = extractString(rawOfficialAdvancement, "advancesTo", "AdvancesTo");
+        if (!advancesTo.isEmpty()) {
+            return false;
+        }
+        JsonArray advArr = null;
+        if (rawOfficialAdvancement.has("advancement") && rawOfficialAdvancement.get("advancement").isJsonArray()) {
+            advArr = rawOfficialAdvancement.getAsJsonArray("advancement");
+        } else if (rawOfficialAdvancement.has("Advancement") && rawOfficialAdvancement.get("Advancement").isJsonArray()) {
+            advArr = rawOfficialAdvancement.getAsJsonArray("Advancement");
+        }
+        if (advArr != null) {
+            for (JsonElement el : advArr) {
+                if (!el.isJsonObject()) continue;
+                int teamNum = extractTeamNumber(el.getAsJsonObject(), "team", "teamNumber", "displayTeam", "Team", "TeamNumber");
+                if (teamNum > 0) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     public static JsonArray calculateAdvancement(
             JsonArray officialRankings,
             JsonArray officialAlliances,
@@ -373,6 +429,11 @@ public class AdvancementCalculator {
             JsonObject rawOfficialAdvancement,
             boolean explicitSlotsOverride
     ) {
+        // Why: Explicit official slots=0 with no advancesTo and no advancing teams signals a non-advancing event;
+        // returning [] avoids fabricating 4 fake ADVANCING teams and keeps Rankings in normal performance mode.
+        if (!explicitSlotsOverride && advancementSlots <= 0 && isOfficialNonAdvancing(rawOfficialAdvancement)) {
+            return new JsonArray();
+        }
         int officialSlots = rawOfficialAdvancement != null
                 ? extractIntCI(rawOfficialAdvancement, 0, "slots", "Slots")
                 : 0;

@@ -10,6 +10,15 @@ import type {
   PlayoffBracketNode
 } from '@/types/playoff'
 
+interface BaseConnectorPath {
+  key: string
+  fromId: string
+  toId: string
+  d: string
+  isLoser: boolean
+  involvesHighlight: boolean
+}
+
 interface ConnectorPath {
   key: string
   d: string
@@ -41,7 +50,24 @@ const hoveredMatchId = ref<string | null>(null)
 const canvasRef = ref<HTMLElement | null>(null)
 const winnerSvgRef = ref<SVGSVGElement | null>(null)
 const cardRefs = new Map<string, HTMLElement>()
-const connectorPaths = ref<ConnectorPath[]>([])
+const baseConnectorPaths = ref<BaseConnectorPath[]>([])
+// Why: Derive hover/focus highlighting over cached SVG geometry so mouseover never forces
+// layout thrashing via getBoundingClientRect() inside rebuildConnectors().
+const connectorPaths = computed<ConnectorPath[]>(() => {
+  const hovered = hoveredMatchId.value
+  const hasActiveFocus = props.highlightedAlliance !== null || hovered !== null
+  return baseConnectorPaths.value.map((conn) => {
+    const isHovered = hovered !== null && (hovered === conn.fromId || hovered === conn.toId)
+    const isActive = isHovered || conn.involvesHighlight
+    return {
+      key: conn.key,
+      d: conn.d,
+      isLoser: conn.isLoser,
+      isActive,
+      isMuted: hasActiveFocus && !isActive
+    }
+  })
+})
 const winnerConnectorPaths = computed<ConnectorPath[]>(() =>
   connectorPaths.value.filter((conn) => !conn.isLoser)
 )
@@ -275,13 +301,13 @@ function handleSideClick(proj: MatchProjection, side: 'red' | 'blue'): void {
 function rebuildConnectors(): void {
   const canvasEl = canvasRef.value
   if (!canvasEl) {
-    connectorPaths.value = []
+    baseConnectorPaths.value = []
     return
   }
 
   const canvasRect = canvasEl.getBoundingClientRect()
   if (canvasRect.width <= 0 || canvasRect.height <= 0) {
-    connectorPaths.value = []
+    baseConnectorPaths.value = []
     return
   }
 
@@ -291,8 +317,7 @@ function rebuildConnectors(): void {
     height: Math.max(1, Math.round(canvasEl.scrollHeight))
   }
 
-  const hasActiveFocus = props.highlightedAlliance !== null || hoveredMatchId.value !== null
-  const paths: ConnectorPath[] = []
+  const paths: BaseConnectorPath[] = []
   for (const node of props.template) {
     const fromEl = cardRefs.get(node.id)
     if (!fromEl) continue
@@ -328,20 +353,19 @@ function rebuildConnectors(): void {
       const y2 = (toRect.top + toRect.height * yOffset - canvasRect.top) / actualScale
       const dx = Math.max(24, Math.abs(x2 - x1) * 0.48)
       const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`
-      const isHovered = hoveredMatchId.value === node.id || hoveredMatchId.value === tgt.targetId
-      const isActive = isHovered || involvesHighlight
 
       paths.push({
         key: `${node.id}->${tgt.targetId}:${tgt.isLoser ? 'L' : 'W'}`,
+        fromId: node.id,
+        toId: tgt.targetId,
         d,
         isLoser: tgt.isLoser,
-        isActive,
-        isMuted: hasActiveFocus && !isActive
+        involvesHighlight
       })
     }
   }
 
-  connectorPaths.value = paths
+  baseConnectorPaths.value = paths
 }
 
 function handleCanvasTransitionEnd(e: TransitionEvent): void {
@@ -352,7 +376,7 @@ function handleCanvasTransitionEnd(e: TransitionEvent): void {
 }
 
 watch(
-  [() => props.projections, () => props.highlightedAlliance, zoom, hoveredMatchId],
+  [() => props.projections, () => props.highlightedAlliance, zoom],
   async () => {
     await nextTick()
     rebuildConnectors()

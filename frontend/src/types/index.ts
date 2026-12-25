@@ -556,7 +556,7 @@ export interface OfficialAdvancementSlot {
 }
 
 export interface OfficialAdvancementResponse {
-  advancesTo?: string
+  advancesTo?: string | null
   slots?: number
   fcmpReserved?: number
   advancement?: OfficialAdvancementSlot[]

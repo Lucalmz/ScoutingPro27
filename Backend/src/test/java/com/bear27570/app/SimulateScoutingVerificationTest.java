@@ -2,6 +2,7 @@ package com.bear27570.app;
 
 import com.bear27570.app.db.JdbiConfig;
 import com.bear27570.app.util.FtcApiClient;
+import com.bear27570.app.util.InviteCodeUtil;
 import com.bear27570.app.util.SimulateScouting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -86,7 +87,9 @@ class SimulateScoutingVerificationTest {
             String hostId = (String) event.get().get("host_id");
             assertThat(event.get().get("ftc_year")).isNull();
             assertThat(event.get().get("ftc_event_code")).isNull();
-            assertThat(event.get().get("invite_code")).isEqualTo("BUZZ26");
+            String inviteCode = (String) event.get().get("invite_code");
+            assertThat(InviteCodeUtil.validate(inviteCode).isValidV2()).isTrue();
+            assertThat(inviteCode).isEqualTo(InviteCodeUtil.deriveValidV2FromRaw("BUZZ26"));
 
             // 2. Verify Pit Scouting Records (16 teams) & hardware-vs-claim invariants first so match checks can cross-verify
             List<Map<String, Object>> pitRecords = handle.createQuery("SELECT * FROM pit_scouting_records WHERE event_id = 'EVENT_BIOBUZZ26'").mapToMap().list();
@@ -522,7 +525,9 @@ class SimulateScoutingVerificationTest {
                 assertThat(evt).isPresent();
                 assertThat(((Number) evt.get().get("ftc_year")).intValue()).isEqualTo(2026);
                 assertThat(evt.get().get("ftc_event_code")).isEqualTo("CNHAQ1");
-                assertThat(evt.get().get("invite_code")).isEqualTo("CNHAQ1");
+                String cnhaqInvite = (String) evt.get().get("invite_code");
+                assertThat(InviteCodeUtil.validate(cnhaqInvite).isValidV2()).isTrue();
+                assertThat(cnhaqInvite).isEqualTo(InviteCodeUtil.deriveValidV2FromRaw("CNHAQ1"));
 
                 var teams = handle.createQuery("SELECT * FROM event_official_teams WHERE event_id = 'EVENT_CNHAQ1'").mapToMap().list();
                 assertThat(teams).hasSize(6);
@@ -556,5 +561,55 @@ class SimulateScoutingVerificationTest {
         } finally {
             mockServer.stop(0);
         }
+    }
+
+    @Test
+    void testReRunIsIdempotentClearsStaleCrdtAndPreservesExistingPasswords() {
+        SimulateScouting.main(new String[]{"BIOBUZZ26"});
+
+        String dbUrl = JdbiConfig.resolveAppDbUrl();
+        Jdbi jdbi = JdbiConfig.create(dbUrl, "sa", "");
+        String hostId = com.bear27570.app.util.UserUtil.generateDeterministicUserId("Lucalmz");
+        String customHash = org.mindrot.jbcrypt.BCrypt.hashpw("MyCustomPass!99", org.mindrot.jbcrypt.BCrypt.gensalt());
+
+        List<String> firstIds = new ArrayList<>();
+        String[] firstInvite = new String[1];
+        jdbi.useHandle(handle -> {
+            firstInvite[0] = handle.createQuery("SELECT invite_code FROM events WHERE id = 'EVENT_BIOBUZZ26'")
+                    .mapTo(String.class).one();
+            firstIds.addAll(handle.createQuery("SELECT id FROM scouting_records WHERE event_id = 'EVENT_BIOBUZZ26' ORDER BY id")
+                    .mapTo(String.class).list());
+            assertThat(firstIds).hasSize(48);
+
+            // Seed stale CRDT snapshot & custom password before re-running SimulateScouting
+            handle.execute(
+                    "INSERT INTO event_crdt_state (event_id, host_epoch, snapshot_revision, crdt_snapshot_json) VALUES (?, ?, ?, ?)",
+                    "EVENT_BIOBUZZ26", 6, 71, "[{\"scouting_records\":{}},{}]"
+            );
+            handle.execute("UPDATE users SET password = ? WHERE id = ?", customHash, hostId);
+        });
+
+        SimulateScouting.main(new String[]{"BIOBUZZ26"});
+
+        // SimulateScouting closes cached HikariCP pools in its finally block, so re-open a handle pool to inspect post-run state.
+        Jdbi jdbiAfter = JdbiConfig.create(dbUrl, "sa", "");
+        jdbiAfter.useHandle(handle -> {
+            long crdtCount = handle.createQuery("SELECT COUNT(*) FROM event_crdt_state WHERE event_id = 'EVENT_BIOBUZZ26'")
+                    .mapTo(Long.class).one();
+            assertThat(crdtCount).isZero();
+
+            String secondInvite = handle.createQuery("SELECT invite_code FROM events WHERE id = 'EVENT_BIOBUZZ26'")
+                    .mapTo(String.class).one();
+            assertThat(secondInvite).isEqualTo(firstInvite[0]);
+            assertThat(InviteCodeUtil.validate(secondInvite).isValidV2()).isTrue();
+
+            List<String> secondIds = handle.createQuery("SELECT id FROM scouting_records WHERE event_id = 'EVENT_BIOBUZZ26' ORDER BY id")
+                    .mapTo(String.class).list();
+            assertThat(secondIds).isEqualTo(firstIds);
+
+            String retainedHash = handle.createQuery("SELECT password FROM users WHERE id = ?")
+                    .bind(0, hostId).mapTo(String.class).one();
+            assertThat(retainedHash).isEqualTo(customHash);
+        });
     }
 }

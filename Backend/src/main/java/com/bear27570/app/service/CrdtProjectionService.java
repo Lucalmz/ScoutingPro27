@@ -808,8 +808,10 @@ public class CrdtProjectionService {
                 rowMutated = true;
             }
             if (clearScoutingSignature) {
-                cellsObj.remove("authorPubKey");
-                cellsObj.remove("authorSig");
+                // Why: TinyBase MergeableStore ignores omitted keys during HLC merge; write explicit ""
+                // at a newer server HLC so client IndexedDB caches overwrite stale signatures instead of keeping them.
+                setStampedCell(cellsObj, "authorPubKey", localGson.toJsonTree(""), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+                setStampedCell(cellsObj, "authorSig", localGson.toJsonTree(""), nextServerHlcAfter(snapEl, hlcSeq[0]++));
                 rowMutated = true;
             }
             if (rowMutated) {
@@ -944,10 +946,11 @@ public class CrdtProjectionService {
                     if (!newEventId.equals(cellEventId)) {
                         setStampedCell(cellsObj, "eventId", localGson.toJsonTree(newEventId), nextServerHlcAfter(snapEl, hlcSeq[0]++));
                         if ("scouting_records".equals(tableId)) {
-                            cellsObj.remove("authorPubKey");
-                            cellsObj.remove("authorSig");
+                            // Why: overwrite with "" at newer server HLC so TinyBase clients clear cached stale signatures.
+                            setStampedCell(cellsObj, "authorPubKey", localGson.toJsonTree(""), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+                            setStampedCell(cellsObj, "authorSig", localGson.toJsonTree(""), nextServerHlcAfter(snapEl, hlcSeq[0]++));
                         } else if ("member_identities".equals(tableId)) {
-                            cellsObj.remove("hostSig");
+                            setStampedCell(cellsObj, "hostSig", localGson.toJsonTree(""), nextServerHlcAfter(snapEl, hlcSeq[0]++));
                         }
                         trimStampHash(rowStamp);
                         tableMutated = true;
@@ -967,6 +970,78 @@ public class CrdtProjectionService {
     // 为什么在复合唯一键 MERGE 前先做主键冲突避让：
     // 不同设备离线生成或迁入时，可能出现“同一业务复合键对应不同 id”或“候选 id 已被另一赛事/复合键占用”，
     // 若直接执行 H2 MERGE KEY(...) 会触发主键唯一约束 500 导致整包 CRDT 事务回滚。
+    /**
+     * Marks duplicate scouting_records rows as tombstones inside the persisted `event_crdt_state`
+     * snapshot using server HLCs strictly ahead of existing cells so client IndexedDB stores
+     * converge on deletion instead of resurrecting losers.
+     */
+    public static boolean tombstoneScoutingRecordsInSnapshot(
+            Handle handle,
+            String eventId,
+            Map<String, Integer> loserNewVersions
+    ) {
+        if (handle == null || eventId == null || eventId.isBlank()
+                || loserNewVersions == null || loserNewVersions.isEmpty()) {
+            return false;
+        }
+        SnapshotRow row = handle.createQuery(
+                        "SELECT event_id, snapshot_revision, crdt_snapshot_json FROM event_crdt_state WHERE event_id = :eventId")
+                .bind("eventId", eventId)
+                .map((rs, ctx) -> new SnapshotRow(
+                        rs.getString("event_id"),
+                        rs.getLong("snapshot_revision"),
+                        rs.getString("crdt_snapshot_json")
+                ))
+                .findFirst()
+                .orElse(null);
+        if (row == null) {
+            return false;
+        }
+        JsonElement snapEl = parseNullableJsonArray(row.crdtSnapshotJson());
+        if (snapEl == null) {
+            return false;
+        }
+        MutableTableHandle tableHandle = getOrCreateMutableTable(snapEl, "scouting_records");
+        if (tableHandle == null) {
+            return false;
+        }
+        Gson localGson = new Gson();
+        int[] hlcSeq = {0};
+        boolean tableMutated = false;
+
+        for (Map.Entry<String, Integer> entry : loserNewVersions.entrySet()) {
+            String recId = entry.getKey();
+            int nextVersion = Math.max(2, entry.getValue() != null ? entry.getValue() : 2);
+            JsonElement existingEl = tableHandle.rowsObj().get(recId);
+            if (existingEl == null || !existingEl.isJsonArray()) {
+                continue;
+            }
+            JsonArray rowStamp = existingEl.getAsJsonArray();
+            if (rowStamp.size() < 1 || !rowStamp.get(0).isJsonObject()) {
+                continue;
+            }
+            JsonObject cellsObj = rowStamp.get(0).getAsJsonObject();
+            setStampedCell(cellsObj, "isDeleted", localGson.toJsonTree(true), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+            setStampedCell(cellsObj, "version", localGson.toJsonTree(nextVersion), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+            setStampedCell(cellsObj, "authorPubKey", localGson.toJsonTree(""), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+            setStampedCell(cellsObj, "authorSig", localGson.toJsonTree(""), nextServerHlcAfter(snapEl, hlcSeq[0]++));
+            trimStampHash(rowStamp);
+            tableMutated = true;
+        }
+        if (!tableMutated) {
+            return false;
+        }
+        trimStampHash(tableHandle.tableStamp());
+        trimStampHash(tableHandle.tablesStamp());
+        handle.createUpdate(
+                        "UPDATE event_crdt_state SET crdt_snapshot_json = :json, snapshot_revision = :rev, updated_at = CURRENT_TIMESTAMP WHERE event_id = :eventId")
+                .bind("json", localGson.toJson(snapEl))
+                .bind("rev", row.snapshotRevision() + 1L)
+                .bind("eventId", eventId)
+                .execute();
+        return true;
+    }
+
     private static String resolveSafeCompositeRowPk(
             Handle handle,
             String tableName,
@@ -2415,6 +2490,16 @@ public class CrdtProjectionService {
                         dependenciesJson = gson.toJson(valRes.getDependencies());
                     }
                 }
+            }
+
+            // Cross-event guard: never allow a CRDT snapshot for event B to hijack an existing custom field id owned by event A.
+            String existingOwnerEventId = handle.createQuery("SELECT event_id FROM event_custom_fields WHERE id = :id LIMIT 1")
+                    .bind("id", id)
+                    .mapTo(String.class)
+                    .findFirst()
+                    .orElse(null);
+            if (existingOwnerEventId != null && !eventId.equals(existingOwnerEventId)) {
+                continue;
             }
 
             handle.createUpdate(

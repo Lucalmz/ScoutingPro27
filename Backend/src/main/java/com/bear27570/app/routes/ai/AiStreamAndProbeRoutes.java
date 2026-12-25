@@ -143,37 +143,48 @@ public final class AiStreamAndProbeRoutes {
         }
 
         if (!streaming) {
-            try {
-                Boolean nonStreamThinking = (profileId == null && provider != null && enableThinkingOverride == null)
-                        ? Boolean.FALSE
-                        : enableThinkingOverride;
-                AiClient.ThinkingOptions thinkingOpts = (nonStreamThinking != null || thinkingBudgetOverride != null || reasoningEffortOverride != null)
-                        ? new AiClient.ThinkingOptions(nonStreamThinking, thinkingBudgetOverride, reasoningEffortOverride)
-                        : null;
-                AiClient.ChatResult result = AiClient.chatWithMeta(
-                        profile, sysPrompt, staticSystemPrefix, dynamicContext, msgList,
-                        tempOverride, modelOverride, thinkingOpts, tools, toolChoice
-                );
-                Map<String, Object> resp = new LinkedHashMap<>();
-                resp.put("reply", result.reply());
-                if (result.reasoning() != null) {
-                    resp.put("reasoning", result.reasoning());
+            final AiProviderProfile fProfile = profile;
+            final String fSysPrompt = sysPrompt;
+            final String fStaticPrefix = staticSystemPrefix;
+            final String fDynamicContext = dynamicContext;
+            final List<Map<String, Object>> fMsgList = msgList;
+            final Double fTempOverride = tempOverride;
+            final String fModelOverride = modelOverride;
+            final Boolean nonStreamThinking = (profileId == null && provider != null && enableThinkingOverride == null)
+                    ? Boolean.FALSE
+                    : enableThinkingOverride;
+            final AiClient.ThinkingOptions fThinkingOpts = (nonStreamThinking != null || thinkingBudgetOverride != null || reasoningEffortOverride != null)
+                    ? new AiClient.ThinkingOptions(nonStreamThinking, thinkingBudgetOverride, reasoningEffortOverride)
+                    : null;
+            final List<JsonObject> fTools = tools;
+            final JsonElement fToolChoice = toolChoice;
+            ctx.async(() -> {
+                try {
+                    AiClient.ChatResult result = AiClient.chatWithMeta(
+                            fProfile, fSysPrompt, fStaticPrefix, fDynamicContext, fMsgList,
+                            fTempOverride, fModelOverride, fThinkingOpts, fTools, fToolChoice
+                    );
+                    Map<String, Object> resp = new LinkedHashMap<>();
+                    resp.put("reply", result.reply());
+                    if (result.reasoning() != null) {
+                        resp.put("reasoning", result.reasoning());
+                    }
+                    if (result.thinkingSignature() != null) {
+                        resp.put("thinkingSignature", result.thinkingSignature());
+                    }
+                    if (result.usage() != null) {
+                        resp.put("usage", result.usage());
+                    }
+                    if (result.toolCalls() != null && !result.toolCalls().isEmpty()) {
+                        resp.put("toolCalls", result.toolCalls());
+                    }
+                    ctx.result(gson.toJson(resp)).contentType("application/json");
+                } catch (IllegalArgumentException e) {
+                    ctx.status(400).result(gson.toJson(Map.of("error", e.getMessage()))).contentType("application/json");
+                } catch (Exception e) {
+                    ctx.status(500).result(gson.toJson(Map.of("error", e.getMessage() != null ? e.getMessage() : "AI chat failed"))).contentType("application/json");
                 }
-                if (result.thinkingSignature() != null) {
-                    resp.put("thinkingSignature", result.thinkingSignature());
-                }
-                if (result.usage() != null) {
-                    resp.put("usage", result.usage());
-                }
-                if (result.toolCalls() != null && !result.toolCalls().isEmpty()) {
-                    resp.put("toolCalls", result.toolCalls());
-                }
-                ctx.result(gson.toJson(resp)).contentType("application/json");
-            } catch (IllegalArgumentException e) {
-                ctx.status(400).result(gson.toJson(Map.of("error", e.getMessage()))).contentType("application/json");
-            } catch (Exception e) {
-                ctx.status(500).result(gson.toJson(Map.of("error", e.getMessage() != null ? e.getMessage() : "AI chat failed"))).contentType("application/json");
-            }
+            });
             return;
         }
 
@@ -214,7 +225,9 @@ public final class AiStreamAndProbeRoutes {
         ctx.header("X-Accel-Buffering", "no");
 
         ctx.async(() -> {
-            final Object streamLock = new Object();
+            // Why ReentrantLock with tryLock() on heartbeat: when an active chunk write holds the lock or stalls
+            // on a slow mobile socket, heartbeat ticks skip cleanly instead of blocking all shared scheduler threads.
+            final java.util.concurrent.locks.ReentrantLock streamLock = new java.util.concurrent.locks.ReentrantLock();
             final AiStreamSupport.StreamCancelHandle cancelHandle = new AiStreamSupport.StreamCancelHandle();
             final AtomicBoolean isFinished = new AtomicBoolean(false);
 
@@ -247,14 +260,15 @@ public final class AiStreamAndProbeRoutes {
 
             ScheduledFuture<?> heartbeatTask = heartbeatScheduler.scheduleAtFixedRate(() -> {
                 if (cancelHandle.isCancelled() || isFinished.get()) return;
-                synchronized (streamLock) {
+                if (!streamLock.tryLock()) return;
+                try {
                     if (cancelHandle.isCancelled() || isFinished.get()) return;
-                    try {
-                        out.write(": heartbeat\n\n".getBytes(StandardCharsets.UTF_8));
-                        out.flush();
-                    } catch (Exception e) {
-                        cancelHandle.cancel();
-                    }
+                    out.write(": heartbeat\n\n".getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                } catch (Exception e) {
+                    cancelHandle.cancel();
+                } finally {
+                    streamLock.unlock();
                 }
             }, 15, 15, TimeUnit.SECONDS);
 
@@ -266,40 +280,41 @@ public final class AiStreamAndProbeRoutes {
                     if (cancelHandle.isCancelled() || isFinished.get()) {
                         throw new RuntimeException("Stream cancelled by client");
                     }
-                    synchronized (streamLock) {
+                    streamLock.lock();
+                    try {
                         if (cancelHandle.isCancelled() || isFinished.get()) {
                             throw new RuntimeException("Stream cancelled by client");
                         }
-                        try {
-                            String eventJson;
-                            if ("reasoning".equals(chunk.kind()) && chunk.text() != null) {
-                                eventJson = gson.toJson(Map.of("reasoning", chunk.text()));
-                            } else if ("thinking_signature".equals(chunk.kind()) && chunk.text() != null) {
-                                eventJson = gson.toJson(Map.of("thinkingSignature", chunk.text()));
-                            } else if ("tool_call_start".equals(chunk.kind()) && chunk.text() != null) {
-                                JsonObject wrapper = new JsonObject();
-                                wrapper.add("tool_call_start", JsonParser.parseString(chunk.text()));
-                                eventJson = gson.toJson(wrapper);
-                            } else if ("tool_calls".equals(chunk.kind()) && chunk.text() != null) {
-                                JsonObject wrapper = new JsonObject();
-                                wrapper.add("tool_calls", JsonParser.parseString(chunk.text()));
-                                eventJson = gson.toJson(wrapper);
-                            } else if ("usage".equals(chunk.kind()) && chunk.usage() != null) {
-                                JsonObject wrapper = new JsonObject();
-                                wrapper.add("usage", chunk.usage());
-                                eventJson = gson.toJson(wrapper);
-                            } else if ("text".equals(chunk.kind()) && chunk.text() != null) {
-                                eventJson = gson.toJson(Map.of("text", chunk.text()));
-                            } else {
-                                return;
-                            }
-                            String event = "data: " + eventJson + "\n\n";
-                            out.write(event.getBytes(StandardCharsets.UTF_8));
-                            out.flush();
-                        } catch (Exception e) {
-                            cancelHandle.cancel();
-                            throw new RuntimeException("Client disconnected", e);
+                        String eventJson;
+                        if ("reasoning".equals(chunk.kind()) && chunk.text() != null) {
+                            eventJson = gson.toJson(Map.of("reasoning", chunk.text()));
+                        } else if ("thinking_signature".equals(chunk.kind()) && chunk.text() != null) {
+                            eventJson = gson.toJson(Map.of("thinkingSignature", chunk.text()));
+                        } else if ("tool_call_start".equals(chunk.kind()) && chunk.text() != null) {
+                            JsonObject wrapper = new JsonObject();
+                            wrapper.add("tool_call_start", JsonParser.parseString(chunk.text()));
+                            eventJson = gson.toJson(wrapper);
+                        } else if ("tool_calls".equals(chunk.kind()) && chunk.text() != null) {
+                            JsonObject wrapper = new JsonObject();
+                            wrapper.add("tool_calls", JsonParser.parseString(chunk.text()));
+                            eventJson = gson.toJson(wrapper);
+                        } else if ("usage".equals(chunk.kind()) && chunk.usage() != null) {
+                            JsonObject wrapper = new JsonObject();
+                            wrapper.add("usage", chunk.usage());
+                            eventJson = gson.toJson(wrapper);
+                        } else if ("text".equals(chunk.kind()) && chunk.text() != null) {
+                            eventJson = gson.toJson(Map.of("text", chunk.text()));
+                        } else {
+                            return;
                         }
+                        String event = "data: " + eventJson + "\n\n";
+                        out.write(event.getBytes(StandardCharsets.UTF_8));
+                        out.flush();
+                    } catch (Exception e) {
+                        cancelHandle.cancel();
+                        throw new RuntimeException("Client disconnected", e);
+                    } finally {
+                        streamLock.unlock();
                     }
                 };
 
@@ -309,16 +324,20 @@ public final class AiStreamAndProbeRoutes {
                 );
 
                 if (!cancelHandle.isCancelled() && !isFinished.get()) {
-                    synchronized (streamLock) {
+                    streamLock.lock();
+                    try {
                         if (!cancelHandle.isCancelled() && !isFinished.get()) {
                             out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
                             out.flush();
                         }
+                    } finally {
+                        streamLock.unlock();
                     }
                 }
             } catch (Throwable e) {
                 if (!cancelHandle.isCancelled() && !isFinished.get()) {
-                    synchronized (streamLock) {
+                    streamLock.lock();
+                    try {
                         if (!cancelHandle.isCancelled() && !isFinished.get()) {
                             try {
                                 String errEvent = "data: " + gson.toJson(Map.of("error", e.getMessage() != null ? e.getMessage() : e.toString())) + "\n\n";
@@ -328,6 +347,8 @@ public final class AiStreamAndProbeRoutes {
                                 cancelHandle.cancel();
                             }
                         }
+                    } finally {
+                        streamLock.unlock();
                     }
                 }
             } finally {
@@ -496,84 +517,92 @@ public final class AiStreamAndProbeRoutes {
             return;
         }
 
-        long start = System.currentTimeMillis();
-        try {
-            HttpClient client = AiProxyResolver.buildHttpClient(proxyHost, proxyPort, testUrl);
+        final String fProxyHost = proxyHost;
+        final Integer fProxyPort = proxyPort;
+        final String fTestUrl = testUrl;
+        final String fProtocol = protocol;
+        final String fRawApiKey = rawApiKey;
+        final String fAnthropicVersion = anthropicVersion;
+        final long start = System.currentTimeMillis();
+        ctx.async(() -> {
+            try {
+                HttpClient client = AiProxyResolver.buildHttpClient(fProxyHost, fProxyPort, fTestUrl);
 
-            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
-                    .uri(URI.create(testUrl))
-                    .timeout(Duration.ofSeconds(8))
-                    .GET();
+                HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                        .uri(URI.create(fTestUrl))
+                        .timeout(Duration.ofSeconds(8))
+                        .GET();
 
-            boolean hasKey = (rawApiKey != null && !rawApiKey.isBlank());
-            if ("GEMINI".equals(protocol)) {
-                if (hasKey) reqBuilder.header("x-goog-api-key", rawApiKey);
-            } else if ("ANTHROPIC".equals(protocol)) {
-                reqBuilder.header("anthropic-version", anthropicVersion);
-                if (hasKey) reqBuilder.header("x-api-key", rawApiKey);
-            } else {
-                if (hasKey) reqBuilder.header("Authorization", "Bearer " + rawApiKey);
-            }
-
-            HttpResponse<String> response = client.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            int code = response.statusCode();
-            long latency = System.currentTimeMillis() - start;
-
-            Map<String, Object> result = new LinkedHashMap<>();
-            List<String> models = List.of();
-            boolean modelsSupported = false;
-            boolean success;
-            String message;
-            String messageCode;
-
-            if (code >= 200 && code < 300) {
-                success = true;
-                modelsSupported = true;
-                models = AiClient.parseModelsResponse(protocol, response.body());
-                messageCode = hasKey ? "PROBE_AUTH_OK" : "PROBE_REACHABLE_OK";
-                message = hasKey
-                        ? "API Key and endpoint authenticated successfully! (200 OK)"
-                        : "Endpoint reached successfully! (200 OK)";
-            } else if ("ANTHROPIC".equals(protocol) && (code == 404 || code == 405)) {
-                success = true;
-                modelsSupported = false;
-                messageCode = "PROBE_MODELS_UNSUPPORTED";
-                message = "Endpoint reachable, but model discovery endpoint is not exposed (HTTP " + code + "). Enter a model ID directly to chat.";
-            } else if (!hasKey && (code == 401 || code == 403)) {
-                success = true;
-                modelsSupported = false;
-                messageCode = "PROBE_NEEDS_KEY";
-                message = "Network connection is reachable (HTTP " + code + "). Please enter and save your API key to authenticate.";
-            } else {
-                success = false;
-                if (code == 401 || code == 403 || code == 400) {
-                    messageCode = "PROBE_AUTH_FAILED";
-                    message = "Authentication failed (HTTP " + code + "): Invalid or unauthorized API key.";
+                boolean hasKey = (fRawApiKey != null && !fRawApiKey.isBlank());
+                if ("GEMINI".equals(fProtocol)) {
+                    if (hasKey) reqBuilder.header("x-goog-api-key", fRawApiKey);
+                } else if ("ANTHROPIC".equals(fProtocol)) {
+                    reqBuilder.header("anthropic-version", fAnthropicVersion);
+                    if (hasKey) reqBuilder.header("x-api-key", fRawApiKey);
                 } else {
-                    messageCode = "PROBE_HTTP_ERROR";
-                    message = "Endpoint returned HTTP " + code;
+                    if (hasKey) reqBuilder.header("Authorization", "Bearer " + fRawApiKey);
                 }
-            }
 
-            result.put("success", success);
-            result.put("modelsSupported", modelsSupported);
-            result.put("statusCode", code);
-            result.put("latencyMs", latency);
-            result.put("models", models);
-            result.put("messageCode", messageCode);
-            result.put("message", message);
-            if (!success) {
-                result.put("error", message);
+                HttpResponse<String> response = client.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                int code = response.statusCode();
+                long latency = System.currentTimeMillis() - start;
+
+                Map<String, Object> result = new LinkedHashMap<>();
+                List<String> models = List.of();
+                boolean modelsSupported = false;
+                boolean success;
+                String message;
+                String messageCode;
+
+                if (code >= 200 && code < 300) {
+                    success = true;
+                    modelsSupported = true;
+                    models = AiClient.parseModelsResponse(fProtocol, response.body());
+                    messageCode = hasKey ? "PROBE_AUTH_OK" : "PROBE_REACHABLE_OK";
+                    message = hasKey
+                            ? "API Key and endpoint authenticated successfully! (200 OK)"
+                            : "Endpoint reached successfully! (200 OK)";
+                } else if ("ANTHROPIC".equals(fProtocol) && (code == 404 || code == 405)) {
+                    success = true;
+                    modelsSupported = false;
+                    messageCode = "PROBE_MODELS_UNSUPPORTED";
+                    message = "Endpoint reachable, but model discovery endpoint is not exposed (HTTP " + code + "). Enter a model ID directly to chat.";
+                } else if (!hasKey && (code == 401 || code == 403)) {
+                    success = true;
+                    modelsSupported = false;
+                    messageCode = "PROBE_NEEDS_KEY";
+                    message = "Network connection is reachable (HTTP " + code + "). Please enter and save your API key to authenticate.";
+                } else {
+                    success = false;
+                    if (code == 401 || code == 403 || code == 400) {
+                        messageCode = "PROBE_AUTH_FAILED";
+                        message = "Authentication failed (HTTP " + code + "): Invalid or unauthorized API key.";
+                    } else {
+                        messageCode = "PROBE_HTTP_ERROR";
+                        message = "Endpoint returned HTTP " + code;
+                    }
+                }
+
+                result.put("success", success);
+                result.put("modelsSupported", modelsSupported);
+                result.put("statusCode", code);
+                result.put("latencyMs", latency);
+                result.put("models", models);
+                result.put("messageCode", messageCode);
+                result.put("message", message);
+                if (!success) {
+                    result.put("error", message);
+                }
+                ctx.result(gson.toJson(result)).contentType("application/json");
+            } catch (Exception e) {
+                long latency = System.currentTimeMillis() - start;
+                ctx.result(gson.toJson(Map.of(
+                        "success", false,
+                        "models", List.of(),
+                        "error", e.getMessage() != null ? e.getMessage() : e.toString(),
+                        "latencyMs", latency
+                ))).contentType("application/json");
             }
-            ctx.result(gson.toJson(result)).contentType("application/json");
-        } catch (Exception e) {
-            long latency = System.currentTimeMillis() - start;
-            ctx.result(gson.toJson(Map.of(
-                    "success", false,
-                    "models", List.of(),
-                    "error", e.getMessage() != null ? e.getMessage() : e.toString(),
-                    "latencyMs", latency
-            ))).contentType("application/json");
-        }
+        });
     }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LiquidMorphPopover from '@/components/common/LiquidMorphPopover.vue'
 import { usePitScoutStore } from '@/stores/pitScout'
@@ -73,9 +73,24 @@ const myTeamNumber = computed<number | null>(() => {
 const duplicateSet = computed(() => new Set(props.duplicateTeams))
 const bannedSet = computed(() => new Set(props.bannedTeams))
 
+let blurTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearBlurTimer(): void {
+  if (blurTimer !== null) {
+    clearTimeout(blurTimer)
+    blurTimer = null
+  }
+}
+
+onBeforeUnmount(() => {
+  clearBlurTimer()
+})
+
 const knownTeams = computed<KnownTeamOption[]>(() => {
   const rankIdxMap = new Map<number, { rank: number; spNpOpr: number | null; avgRating: number | null }>()
-  const sortedRankings = recordStore.rankings
+  // Why: Prevent cross-event team leakage when recordStore is still transitioning between events.
+  const isEventAligned = recordStore.currentEventId === props.eventId
+  const sortedRankings = (isEventAligned ? recordStore.rankings : [])
     .slice()
     .sort((a, b) => (b.spNpOpr ?? b.avgRating ?? 0) - (a.spNpOpr ?? a.avgRating ?? 0))
 
@@ -100,9 +115,11 @@ const knownTeams = computed<KnownTeamOption[]>(() => {
   for (const tNum of rankIdxMap.keys()) allTeamNums.add(tNum)
   for (const tNum of nameByTeam.keys()) allTeamNums.add(tNum)
   for (const tNum of props.teamStrengthMap.keys()) allTeamNums.add(tNum)
-  for (const m of recordStore.officialMatches) {
-    for (const mt of m.teams || []) {
-      if (mt.teamNumber > 0) allTeamNums.add(mt.teamNumber)
+  if (isEventAligned) {
+    for (const m of recordStore.officialMatches) {
+      for (const mt of m.teams || []) {
+        if (mt.teamNumber > 0) allTeamNums.add(mt.teamNumber)
+      }
     }
   }
 
@@ -166,6 +183,7 @@ function getAutocompleteOptions(allianceNum: number, slotIdx: number): KnownTeam
 }
 
 function onFocusSlot(alliance: PlayoffAlliance, slotIdx: number): void {
+  clearBlurTimer()
   const key = slotKey(alliance.number, slotIdx)
   const current = alliance.teams[slotIdx]
   draftInputs.value[key] = typeof current === 'number' && current > 0 ? String(current) : ''
@@ -176,25 +194,42 @@ function onInputSlot(allianceNum: number, slotIdx: number, event: Event): void {
   const target = event.target as HTMLInputElement
   const raw = target.value
   const key = slotKey(allianceNum, slotIdx)
+  // Why: Buffer edits locally and commit only on Enter/change/blur so typing multi-digit
+  // team numbers (e.g. 2 -> 27 -> 27570) does not churn localStorage or prune overrides mid-edit.
   draftInputs.value[key] = raw
   activeSlotKey.value = key
+}
 
+function commitDraftSlot(alliance: PlayoffAlliance, slotIdx: number): void {
+  const key = slotKey(alliance.number, slotIdx)
+  const current = alliance.teams[slotIdx] ?? null
+  const raw = draftInputs.value[key]
+  if (raw === undefined) return
   const trimmed = raw.trim()
+  let nextVal: number | null
   if (!trimmed) {
-    emit('setTeam', allianceNum, slotIdx, null)
-    return
+    nextVal = null
+  } else {
+    const parsed = Number(trimmed)
+    if (Number.isInteger(parsed) && parsed > 0) {
+      nextVal = parsed
+    } else {
+      draftInputs.value[key] = current !== null ? String(current) : ''
+      return
+    }
   }
-  const parsed = Number(trimmed)
-  if (Number.isInteger(parsed) && parsed > 0) {
-    emit('setTeam', allianceNum, slotIdx, parsed)
+  draftInputs.value[key] = nextVal !== null ? String(nextVal) : ''
+  if (nextVal !== current) {
+    emit('setTeam', alliance.number, slotIdx, nextVal)
   }
 }
 
 function onBlurSlot(alliance: PlayoffAlliance, slotIdx: number): void {
   const key = slotKey(alliance.number, slotIdx)
-  const val = alliance.teams[slotIdx]
-  draftInputs.value[key] = typeof val === 'number' && val > 0 ? String(val) : ''
-  setTimeout(() => {
+  commitDraftSlot(alliance, slotIdx)
+  clearBlurTimer()
+  blurTimer = setTimeout(() => {
+    blurTimer = null
     if (activeSlotKey.value === key) {
       activeSlotKey.value = null
     }
@@ -473,6 +508,8 @@ const ateTransformsByAlliance = computed<Map<number, AteSegmentTransforms>>(() =
                 :data-testid="`alliance-${alliance.number}-slot-${slotIdx - 1}-input`"
                 @focus="onFocusSlot(alliance, slotIdx - 1)"
                 @input="onInputSlot(alliance.number, slotIdx - 1, $event)"
+                @change="commitDraftSlot(alliance, slotIdx - 1)"
+                @keydown.enter.prevent="commitDraftSlot(alliance, slotIdx - 1); activeSlotKey = null"
                 @blur="onBlurSlot(alliance, slotIdx - 1)"
               />
 

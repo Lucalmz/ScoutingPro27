@@ -940,4 +940,82 @@ describe('CRDT ScoutingRecord ECDSA Signing, Relay Defense & Pure Derived Confli
     sessionC.unbind()
     await bus.destroyAll()
   })
+
+  it('10. Host accepts plain-HTTP self-authored unsigned records, signs them with Host key, and rejects spoofing/author mutation', async () => {
+    const eventId = 'evt-http-lan'
+    const hostId = 'host-lan'
+    const scoutId = 'scout-http'
+    const idHost = await makeVirtualIdentity('dev_host_http_10')
+    const now = Date.now()
+    const hostStore = createStandaloneCrdtStore('host-http-10', () => now, 300)
+    const senderStore = createStandaloneCrdtStore('sender-http-10', () => now, 300)
+
+    await withIdentity(idHost, () =>
+      registerLocalMemberIdentity({ store: hostStore, eventId, userId: hostId, eventHostId: hostId })
+    )
+
+    // 1. Plain-HTTP self-authored unsigned record (boundSenderUserId === scoutId) -> Host signs & ingests
+    const unsignedSelf = makeRecord({ id: 'rec-http-self', eventId, scoutId, matchNumber: 3, teamNumber: 27570, totalScore: 77 })
+    writeScoutingRecordToCrdt(senderStore, unsignedSelf)
+    const snap = senderStore.getMergeableContent()
+    const res = await withIdentity(idHost, () =>
+      sanitizeIncomingCrdtSyncBody({
+        store: hostStore,
+        eventId,
+        eventHostId: hostId,
+        isHostMode: true,
+        senderPeerId: 'peer-http',
+        boundSenderUserId: scoutId,
+        localDeviceId: idHost.deviceId,
+        message: 3,
+        body: [snap[0], snap[1], 1]
+      })
+    )
+    expect(res.rejectedRecords).toHaveLength(0)
+    const stored = readScoutingRecordsFromCrdt(hostStore, eventId).find((r) => r.id === 'rec-http-self')
+    expect(stored).toBeDefined()
+    expect(stored?.totalScore).toBe(77)
+    expect(stored?.authorPubKey).toBe(idHost.signingPubKey)
+    expect(stored?.authorSig).toBeTruthy()
+    expect(await verifyScoutingRecordSignature(stored!)).toBe(true)
+
+    // 2. Unsigned record spoofing a different scoutId -> rejected
+    const spoofStore = createStandaloneCrdtStore('spoof-http-10', () => now, 300)
+    writeScoutingRecordToCrdt(spoofStore, makeRecord({ id: 'rec-http-spoof', eventId, scoutId: 'other-scout', matchNumber: 4, totalScore: 99 }))
+    const spoofSnap = spoofStore.getMergeableContent()
+    const spoofRes = await withIdentity(idHost, () =>
+      sanitizeIncomingCrdtSyncBody({
+        store: hostStore,
+        eventId,
+        eventHostId: hostId,
+        isHostMode: true,
+        senderPeerId: 'peer-http',
+        boundSenderUserId: scoutId,
+        localDeviceId: idHost.deviceId,
+        message: 3,
+        body: [spoofSnap[0], spoofSnap[1], 1]
+      })
+    )
+    expect(spoofRes.rejectedRecords.some((r) => r.recordId === 'rec-http-spoof' && r.reason === 'missing_author_signature')).toBe(true)
+
+    // 3. Existing record owned by another scout, sender tries unsigned overwrite claiming self -> rejected (cannot_alter_author)
+    writeScoutingRecordToCrdt(hostStore, makeRecord({ id: 'rec-owned-other', eventId, scoutId: 'other-scout', matchNumber: 5, totalScore: 50 }))
+    const alterStore = createStandaloneCrdtStore('alter-http-10', () => now, 300)
+    writeScoutingRecordToCrdt(alterStore, makeRecord({ id: 'rec-owned-other', eventId, scoutId, matchNumber: 5, totalScore: 10 }))
+    const alterSnap = alterStore.getMergeableContent()
+    const alterRes = await withIdentity(idHost, () =>
+      sanitizeIncomingCrdtSyncBody({
+        store: hostStore,
+        eventId,
+        eventHostId: hostId,
+        isHostMode: true,
+        senderPeerId: 'peer-http',
+        boundSenderUserId: scoutId,
+        localDeviceId: idHost.deviceId,
+        message: 3,
+        body: [alterSnap[0], alterSnap[1], 1]
+      })
+    )
+    expect(alterRes.rejectedRecords.some((r) => r.recordId === 'rec-owned-other' && r.reason === 'cannot_alter_author')).toBe(true)
+  })
 })

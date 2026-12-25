@@ -5,6 +5,7 @@ import com.bear27570.app.dao.ScheduleDao;
 import com.bear27570.app.model.MatchScheduleItem;
 import com.bear27570.app.model.ScoutAssignment;
 import com.bear27570.app.model.ScoutingEvent;
+import com.bear27570.app.util.DbUtil;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -114,27 +115,38 @@ public class ScheduleRoutes {
                 }
             }
 
-            jdbi.useTransaction(handle -> {
-                ScheduleDao dao = handle.attach(ScheduleDao.class);
-                if (replace) {
-                    dao.clearSchedulesByEvent(eventId);
-                    // 若覆盖赛程，现有排班也一并清空重建
-                    dao.clearAssignmentsByEvent(eventId);
-                }
-                for (MatchScheduleItem item : items) {
-                    dao.upsertSchedule(item);
+            try {
+                synchronized (DbUtil.RECORD_WRITE_LOCK) {
+                    DbUtil.withDeadlockRetry(() -> jdbi.useTransaction(handle -> {
+                        ScheduleDao dao = handle.attach(ScheduleDao.class);
+                        if (replace) {
+                            dao.clearSchedulesByEvent(eventId);
+                            // 若覆盖赛程，现有排班也一并清空重建
+                            dao.clearAssignmentsByEvent(eventId);
+                        }
+                        for (MatchScheduleItem item : items) {
+                            item.setId(resolveSafeSchedulePk(handle, item));
+                            dao.upsertSchedule(item);
 
-                    // 自动初始化 4 个工位的留空排班（若尚不存在）
-                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "red1", item.getRed1());
-                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "red2", item.getRed2());
-                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "blue1", item.getBlue1());
-                    initStationAssignment(dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "blue2", item.getBlue2());
-                }
+                            // 自动初始化 4 个工位的留空排班（若尚不存在）
+                            initStationAssignment(handle, dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "red1", item.getRed1());
+                            initStationAssignment(handle, dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "red2", item.getRed2());
+                            initStationAssignment(handle, dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "blue1", item.getBlue1());
+                            initStationAssignment(handle, dao, eventId, item.getMatchNumber(), item.getTournamentLevel(), item.getSeries(), "blue2", item.getBlue2());
+                        }
 
-                for (ScoutAssignment a : explicitAssignments) {
-                    dao.upsertAssignment(a);
+                        for (ScoutAssignment a : explicitAssignments) {
+                            a.setId(resolveSafeAssignmentPk(handle, a));
+                            dao.upsertAssignment(a);
+                        }
+                    }));
                 }
-            });
+            } catch (io.javalin.http.HttpResponseException e) {
+                throw e;
+            } catch (Exception e) {
+                ctx.status(500).result("Failed to save schedule batch: " + e.getMessage());
+                return;
+            }
 
             ctx.status(200).result(gson.toJson(Map.of("success", true, "count", items.size()))).contentType("application/json");
         });
@@ -151,11 +163,18 @@ public class ScheduleRoutes {
                 throw new io.javalin.http.ForbiddenResponse("Only the event host can modify match schedule or assignments");
             }
 
-            jdbi.useTransaction(handle -> {
-                ScheduleDao dao = handle.attach(ScheduleDao.class);
-                dao.clearAssignmentsByEvent(eventId);
-                dao.clearSchedulesByEvent(eventId);
-            });
+            try {
+                synchronized (DbUtil.RECORD_WRITE_LOCK) {
+                    DbUtil.withDeadlockRetry(() -> jdbi.useTransaction(handle -> {
+                        ScheduleDao dao = handle.attach(ScheduleDao.class);
+                        dao.clearAssignmentsByEvent(eventId);
+                        dao.clearSchedulesByEvent(eventId);
+                    }));
+                }
+            } catch (Exception e) {
+                ctx.status(500).result("Failed to clear schedule: " + e.getMessage());
+                return;
+            }
             ctx.status(200).result(gson.toJson(Map.of("success", true))).contentType("application/json");
         });
 
@@ -194,18 +213,79 @@ public class ScheduleRoutes {
                 }
             }
 
-            jdbi.useTransaction(handle -> {
-                ScheduleDao dao = handle.attach(ScheduleDao.class);
-                for (ScoutAssignment a : list) {
-                    dao.upsertAssignment(a);
+            try {
+                synchronized (DbUtil.RECORD_WRITE_LOCK) {
+                    DbUtil.withDeadlockRetry(() -> jdbi.useTransaction(handle -> {
+                        ScheduleDao dao = handle.attach(ScheduleDao.class);
+                        for (ScoutAssignment a : list) {
+                            a.setId(resolveSafeAssignmentPk(handle, a));
+                            dao.upsertAssignment(a);
+                        }
+                    }));
                 }
-            });
+            } catch (Exception e) {
+                ctx.status(500).result("Failed to update assignments: " + e.getMessage());
+                return;
+            }
 
             ctx.status(200).result(gson.toJson(Map.of("success", true, "count", list.size()))).contentType("application/json");
         });
     }
 
-    private void initStationAssignment(ScheduleDao dao, String eventId, int matchNumber, String level, int series, String station, int teamNumber) {
+    private static String resolveSafeSchedulePk(org.jdbi.v3.core.Handle handle, MatchScheduleItem item) {
+        String existingPk = handle.createQuery(
+                        "SELECT id FROM match_schedules WHERE event_id = :eventId AND match_number = :m AND tournament_level = :lvl AND series = :s LIMIT 1")
+                .bind("eventId", item.getEventId())
+                .bind("m", item.getMatchNumber())
+                .bind("lvl", item.getTournamentLevel())
+                .bind("s", item.getSeries())
+                .mapTo(String.class)
+                .findFirst()
+                .orElse(null);
+        String candidate = item.getId();
+        String owner = handle.createQuery("SELECT event_id FROM match_schedules WHERE id = :id LIMIT 1")
+                .bind("id", candidate)
+                .mapTo(String.class)
+                .findFirst()
+                .orElse(null);
+        if (owner == null || Objects.equals(existingPk, candidate)) {
+            return candidate;
+        }
+        if (existingPk != null) {
+            return existingPk;
+        }
+        return buildScheduleId(item.getEventId(), item.getMatchNumber(), item.getTournamentLevel(), item.getSeries())
+                + "_" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    private static String resolveSafeAssignmentPk(org.jdbi.v3.core.Handle handle, ScoutAssignment a) {
+        String existingPk = handle.createQuery(
+                        "SELECT id FROM scout_assignments WHERE event_id = :eventId AND match_number = :m AND tournament_level = :lvl AND series = :s AND station = :st LIMIT 1")
+                .bind("eventId", a.getEventId())
+                .bind("m", a.getMatchNumber())
+                .bind("lvl", a.getTournamentLevel())
+                .bind("s", a.getSeries())
+                .bind("st", a.getStation())
+                .mapTo(String.class)
+                .findFirst()
+                .orElse(null);
+        String candidate = a.getId();
+        String owner = handle.createQuery("SELECT event_id FROM scout_assignments WHERE id = :id LIMIT 1")
+                .bind("id", candidate)
+                .mapTo(String.class)
+                .findFirst()
+                .orElse(null);
+        if (owner == null || Objects.equals(existingPk, candidate)) {
+            return candidate;
+        }
+        if (existingPk != null) {
+            return existingPk;
+        }
+        return buildAssignmentId(a.getEventId(), a.getMatchNumber(), a.getTournamentLevel(), a.getSeries(), a.getStation())
+                + "_" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    private void initStationAssignment(org.jdbi.v3.core.Handle handle, ScheduleDao dao, String eventId, int matchNumber, String level, int series, String station, int teamNumber) {
         String tournamentLevel = normalizeTournamentLevel(level);
         int normalizedSeries = normalizeSeries(series, tournamentLevel);
         String id = buildAssignmentId(eventId, matchNumber, tournamentLevel, normalizedSeries, station);
@@ -213,6 +293,7 @@ public class ScheduleRoutes {
         if (existing == null) {
             // 初始工位保持 scoutId 和 scoutName 为 null（永远支持留空）
             ScoutAssignment a = new ScoutAssignment(id, eventId, matchNumber, tournamentLevel, normalizedSeries, station, teamNumber, null, null);
+            a.setId(resolveSafeAssignmentPk(handle, a));
             dao.upsertAssignment(a);
         } else if (existing.getTeamNumber() != teamNumber) {
             // 已有工位排班：仅更新队伍编号，严格保留原有已排班人员 scoutId 和 scoutName
@@ -227,6 +308,7 @@ public class ScheduleRoutes {
                     existing.getScoutId(),
                     existing.getScoutName()
             );
+            updated.setId(resolveSafeAssignmentPk(handle, updated));
             dao.upsertAssignment(updated);
         }
     }

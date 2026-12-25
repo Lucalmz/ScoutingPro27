@@ -1,6 +1,19 @@
 import type { ScoutingRecord } from '@/types'
 
 /**
+ * Parses ISO-8601 UTC strings (`2026-03-15T10:00:00.000Z`) and H2 space-separated timestamps
+ * (`2026-03-15 10:00:00.0`) into comparable epoch milliseconds without `'T'` vs `' '` ASCII bugs.
+ */
+export function parseTimestampMs(raw?: string | null): number {
+  if (!raw || typeof raw !== 'string') return 0
+  const trimmed = raw.trim()
+  if (!trimmed) return 0
+  const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T')
+  const parsed = Date.parse(normalized)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+/**
  * Normalizes raw FTC / user tournamentLevel values into canonical buckets:
  * QUALIFICATION, PLAYOFF, PRACTICE, or OTHER.
  */

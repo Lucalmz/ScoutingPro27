@@ -107,6 +107,36 @@ async function waitForTransition(page) {
 }
 
 /**
+ * Wait until an element is mounted, unclipped, and genuinely hit-testable at its center point
+ * (not covered by an active View Transition snapshot or an in-flight motion-v clip-path curtain).
+ * Required for Puppeteer 26+, which strictly rejects clicks when elementFromPoint misses the node.
+ */
+async function waitForInteractive(page, selector, timeoutMs = 5000) {
+  await page.waitForFunction((sel) => {
+    if (
+      document.documentElement.hasAttribute('data-direction') ||
+      document.documentElement.hasAttribute('data-transition-type')
+    ) {
+      return false;
+    }
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    let r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1) return false;
+    let cx = r.left + r.width / 2;
+    let cy = r.top + r.height / 2;
+    if (cx < 0 || cy < 0 || cx >= window.innerWidth || cy >= window.innerHeight) {
+      el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
+      r = el.getBoundingClientRect();
+      cx = r.left + r.width / 2;
+      cy = r.top + r.height / 2;
+    }
+    const hit = document.elementFromPoint(cx, cy);
+    return Boolean(hit && (hit === el || el.contains(hit)));
+  }, { timeout: timeoutMs }, selector);
+}
+
+/**
  * Waits briefly for any active transient toast notification to settle,
  * and hides `.toast-container` so floating toasts never occlude UI elements in guide captures.
  */
@@ -671,7 +701,7 @@ const COPY = {
       ],
       s02: [
         { selector: ['.channel-pill-bar', '.qr-modal-header'], label: '(1) 公网云端 / 赛场热点切换', desc: '看台没网就切到“赛场内网/热点”，照样点对点传数据', color: '#38bdf8', preferredPos: 'right' },
-        { selector: '.code-badge-bar', label: '(2) 6 位赛事邀请码', desc: '不会扫码时，点一下复制 6 位代码发给队友手动输入', color: '#f59e0b', preferredPos: 'left' },
+        { selector: '.code-badge-bar', label: '(2) 7 位赛事邀请码', desc: '不会扫码时，点一下复制 7 位校验码发给队友手动输入', color: '#f59e0b', preferredPos: 'left' },
         { selector: '.qr-canvas-container canvas', label: '(3) 手机相机直接扫码进场', desc: '队员打开手机相机或微信/浏览器扫一扫直接进入活动', color: '#39ff14', preferredPos: 'right' },
         { selector: '.url-copy-box', label: '(4) 网页入场直达链接', desc: '点击“复制链接”可快速粘贴发到微信/QQ 战队群', color: '#a855f7', preferredPos: 'bottom' }
       ],
@@ -801,7 +831,7 @@ const COPY = {
       ],
       s02: [
         { selector: ['.channel-pill-bar', '.qr-modal-header'], label: '(1) Cloud vs Arena LAN / Hotspot', desc: 'No venue internet? Switch to Arena LAN/Hotspot for direct local sync', color: '#38bdf8', preferredPos: 'right' },
-        { selector: '.code-badge-bar', label: '(2) 6-Character Invite Code', desc: 'Tap to copy the event code for teammates typing manually', color: '#f59e0b', preferredPos: 'left' },
+        { selector: '.code-badge-bar', label: '(2) 7-Character Invite Code', desc: 'Tap to copy the 7-character checksummed code for manual entry', color: '#f59e0b', preferredPos: 'left' },
         { selector: '.qr-canvas-container canvas', label: '(3) Scan QR Code on Any Phone', desc: 'Scouts scan directly with camera or browser to join your event lobby', color: '#39ff14', preferredPos: 'right' },
         { selector: '.url-copy-box', label: '(4) Direct Join Web Link', desc: 'One-click copy link to paste into team chat or Discord', color: '#a855f7', preferredPos: 'bottom' }
       ],
@@ -1436,9 +1466,11 @@ async function captureLocaleSuite(browser, lang) {
     await page.waitForSelector('.action-btn, .dashboard-view', { timeout: 15000 });
     await waitForTransition(page);
 
+    await waitForInteractive(page, '.action-btn.primary');
     await page.click('.action-btn.primary');
     await page.waitForSelector('.modal-overlay .modal-card input', { visible: true, timeout: 8000 });
     await page.type('.modal-overlay .modal-card input', c.eventName);
+    await waitForInteractive(page, '.btn-confirm');
     await page.click('.btn-confirm');
     await page.waitForSelector('.event-view', { timeout: 15000 });
     await waitForTransition(page);
@@ -1525,6 +1557,7 @@ async function captureLocaleSuite(browser, lang) {
     await suppressToasts(page);
     await page.waitForSelector('.host-qr-btn', { visible: true, timeout: 8000 });
     await waitForRectStable(page, '.host-qr-btn');
+    await waitForInteractive(page, '.host-qr-btn');
     await page.click('.host-qr-btn');
     await page.waitForSelector('.qr-modal-dialog .qr-canvas-container canvas', { visible: true, timeout: 8000 });
     await delay(500);
@@ -1682,21 +1715,28 @@ async function captureLocaleSuite(browser, lang) {
     await delay(400);
 
     // Step 0 -> fill team #27570 and select Red Alliance
+    await waitForInteractive(mobilePage, '.alliance-btn.red-btn');
     await mobilePage.click('.alliance-btn.red-btn');
     await mobilePage.click('.number-input-wrap .giant-num-input', { clickCount: 3 });
     await mobilePage.type('.number-input-wrap .giant-num-input', '27570');
     await delay(250);
 
     // Go to Step 2 (TeleOp) via Stepper or Next buttons
+    await waitForInteractive(mobilePage, '.btn-wizard-primary');
     await mobilePage.click('.btn-wizard-primary'); // Step 0 -> 1 (Auto)
-    await delay(300);
+    await waitForInteractive(mobilePage, '.step-auto, .step-1', 5000).catch(() => {});
+    await waitForInteractive(mobilePage, '.btn-wizard-primary');
     await mobilePage.click('.btn-wizard-primary'); // Step 1 -> 2 (TeleOp)
     await mobilePage.waitForSelector('.step-teleop .teleop-hero-hit', { visible: true, timeout: 8000 });
-    await delay(250);
+    // Wait for stepCurtainMotion clip-path reveal (540ms + 60ms delay) to uncover the preset capsules
+    await waitForInteractive(mobilePage, '.step-teleop .preset-capsules-grid .btn-preset-capsule:nth-child(3)', 8000);
+    await waitForInteractive(mobilePage, '.step-teleop .teleop-hero-hit', 8000);
+    await delay(150);
 
     // Tap some realistic TeleOp cycles on mobile wizard
     await mobilePage.click('.step-teleop .preset-capsules-grid .btn-preset-capsule:nth-child(3)'); // 3 balls
     await delay(150);
+    await waitForInteractive(mobilePage, '.step-teleop .btn-new-cycle');
     await mobilePage.click('.step-teleop .btn-new-cycle');
     await delay(150);
     await mobilePage.click('.step-teleop .teleop-hero-hit');
@@ -1838,10 +1878,12 @@ async function captureLocaleSuite(browser, lang) {
       btn.click();
     });
     await page.waitForSelector('.cf-modal-card .btn-create-field', { visible: true, timeout: 8000 });
+    await waitForInteractive(page, '.cf-modal-card .btn-create-field');
     await page.click('.cf-modal-card .btn-create-field');
     await page.waitForSelector('.cf-modal-card input[type="text"]', { visible: true, timeout: 8000 });
     await page.type('.cf-modal-card input[type="text"]', c.customFieldSample.name);
     await page.waitForSelector('.cf-modal-card .btn-save', { visible: true, timeout: 5000 });
+    await waitForInteractive(page, '.cf-modal-card .btn-save');
     await page.click('.cf-modal-card .btn-save');
     await page.waitForSelector('.cf-modal-card .cf-card', { visible: true, timeout: 8000 });
     await delay(500);

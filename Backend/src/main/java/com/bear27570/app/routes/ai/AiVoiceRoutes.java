@@ -571,23 +571,33 @@ public final class AiVoiceRoutes {
             modelOverride = AiUrlGuard.stripControlChars(modelOverride.trim());
         }
 
-        try {
-            String text;
-            if ("GEMINI".equals(protocol)) {
-                text = transcribeWithGemini(profile, rawKey, cleanBase64, mimeType.trim(), language, modelOverride);
-            } else if ("OPENAI".equals(protocol)) {
-                text = transcribeWithOpenAi(profile, rawKey, audioBytes, mimeType.trim(), language, modelOverride);
-            } else {
-                ctx.status(400).result(gson.toJson(Map.of("error", "Unsupported protocol for transcription: " + protocol))).contentType("application/json");
-                return;
+        final AiProviderProfile fProfile = profile;
+        final String fProtocol = protocol;
+        final String fRawKey = rawKey;
+        final String fCleanBase64 = cleanBase64;
+        final byte[] fAudioBytes = audioBytes;
+        final String fMimeType = mimeType.trim();
+        final String fLanguage = language;
+        final String fModelOverride = modelOverride;
+        ctx.async(() -> {
+            try {
+                String text;
+                if ("GEMINI".equals(fProtocol)) {
+                    text = transcribeWithGemini(fProfile, fRawKey, fCleanBase64, fMimeType, fLanguage, fModelOverride);
+                } else if ("OPENAI".equals(fProtocol)) {
+                    text = transcribeWithOpenAi(fProfile, fRawKey, fAudioBytes, fMimeType, fLanguage, fModelOverride);
+                } else {
+                    ctx.status(400).result(gson.toJson(Map.of("error", "Unsupported protocol for transcription: " + fProtocol))).contentType("application/json");
+                    return;
+                }
+                ctx.status(200).result(gson.toJson(Map.of("text", text))).contentType("application/json");
+            } catch (IllegalArgumentException e) {
+                ctx.status(400).result(gson.toJson(Map.of("error", e.getMessage()))).contentType("application/json");
+            } catch (Exception e) {
+                logger.warn("[AiVoiceRoutes] Audio transcription failed: {}", e.getMessage());
+                ctx.status(502).result(gson.toJson(Map.of("error", e.getMessage() != null ? e.getMessage() : "Audio transcription failed"))).contentType("application/json");
             }
-            ctx.status(200).result(gson.toJson(Map.of("text", text))).contentType("application/json");
-        } catch (IllegalArgumentException e) {
-            ctx.status(400).result(gson.toJson(Map.of("error", e.getMessage()))).contentType("application/json");
-        } catch (Exception e) {
-            logger.warn("[AiVoiceRoutes] Audio transcription failed: {}", e.getMessage());
-            ctx.status(502).result(gson.toJson(Map.of("error", e.getMessage() != null ? e.getMessage() : "Audio transcription failed"))).contentType("application/json");
-        }
+        });
     }
 
     private String transcribeWithGemini(

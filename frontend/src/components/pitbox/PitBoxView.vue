@@ -138,6 +138,12 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (pitBoxStore.isFullscreenDisplay) {
+    pitBoxStore.isFullscreenDisplay = false
+  }
+  if (typeof document !== 'undefined' && document.fullscreenElement && document.exitFullscreen) {
+    void document.exitFullscreen().catch(() => {})
+  }
   pitBoxStore.releaseCadAssetData()
   if (fsTickTimer) {
     clearInterval(fsTickTimer)

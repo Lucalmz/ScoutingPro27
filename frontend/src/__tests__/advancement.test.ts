@@ -7,7 +7,8 @@ import {
   calcPlayoffPoints,
   calcAwardPoints,
   calculateAdvancement,
-  buildAdvancementMap
+  buildAdvancementMap,
+  isOfficialNonAdvancing
 } from '@/utils/analytics/advancement'
 import type {
   OfficialRanking,
@@ -493,6 +494,28 @@ describe('FTC Official Advancement Points Calculator', () => {
       const adv = calculateAdvancement(rankings, [], [], matches, 2)
       expect(adv.find(t => t.teamNumber === 1001)?.playoffPoints).toBe(40)
       expect(adv.find(t => t.teamNumber === 1002)?.playoffPoints).toBe(20)
+    })
+
+    it('returns [] for explicit official slots=0 non-advancing events unless explicitly overridden', () => {
+      const rankings: OfficialRanking[] = [
+        { rank: 1, teamNumber: 2001 },
+        { rank: 2, teamNumber: 2002 },
+        { rank: 3, teamNumber: 2003 }
+      ]
+      const nonAdvancing: OfficialAdvancementResponse = {
+        advancesTo: null,
+        slots: 0,
+        fcmpReserved: 0,
+        advancement: []
+      }
+      expect(isOfficialNonAdvancing(nonAdvancing)).toBe(true)
+      expect(calculateAdvancement(rankings, [], [], [], undefined, nonAdvancing, false)).toEqual([])
+      expect(isOfficialNonAdvancing({ advancement: [] })).toBe(false)
+
+      const overridden = calculateAdvancement(rankings, [], [], [], 2, nonAdvancing, true)
+      expect(overridden).toHaveLength(3)
+      expect(overridden[0]?.advancementStatus).toBe('ADVANCING')
+      expect(overridden[1]?.advancementStatus).toBe('ADVANCING')
     })
   })
 })

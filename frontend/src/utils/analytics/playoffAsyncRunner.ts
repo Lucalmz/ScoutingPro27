@@ -7,7 +7,7 @@ import type {
   SwingMatchImpact
 } from '@/types/playoff'
 import {
-  computeSwingMatches,
+  resolveProjectedBracket,
   simulatePlayoffMonteCarlo,
   teamStrengthMapToRecord,
   type TeamStrengthInput
@@ -99,21 +99,65 @@ async function runFallbackSimulation(
 
   let swingMatches: SwingMatchImpact[] = []
   const target = input.targetAllianceNumber ?? null
-  if (target !== null && target > 0) {
-    await yieldToEventLoop()
-    if (isStale()) return null
-    swingMatches = computeSwingMatches(
+  if (target !== null && target > 0 && input.alliances.some((a) => a.number === target)) {
+    const swingIterations = Math.max(400, Math.min(1000, Math.floor(iterations / 4)))
+    const baseSeed = input.seed ?? 0x5f3759df
+    const projections = resolveProjectedBracket(
       input.template,
       input.alliances,
       input.overrides,
       input.officialResults,
-      input.teamStrengthMap,
-      target,
-      {
-        iterations: Math.max(400, Math.min(1000, Math.floor(iterations / 4))),
-        seed: input.seed
-      }
+      input.teamStrengthMap
     )
+    const candidates = projections.filter(
+      (p) => p.isPlayable && !p.isSkippedReset && p.sourceState === 'predicted'
+    )
+    const impacts: SwingMatchImpact[] = []
+    for (const proj of candidates) {
+      // Why: Yield between candidate evaluations in main-thread fallback mode so rapid edits
+      // can preempt stale simulations without freezing the UI.
+      await yieldToEventLoop()
+      if (isStale()) return null
+
+      const redSim = simulatePlayoffMonteCarlo(
+        input.template,
+        input.alliances,
+        { ...input.overrides, [proj.matchId]: 'red' },
+        input.officialResults,
+        input.teamStrengthMap,
+        { iterations: swingIterations, seed: baseSeed }
+      )
+      const blueSim = simulatePlayoffMonteCarlo(
+        input.template,
+        input.alliances,
+        { ...input.overrides, [proj.matchId]: 'blue' },
+        input.officialResults,
+        input.teamStrengthMap,
+        { iterations: swingIterations, seed: baseSeed }
+      )
+      const titleProbIfRedWins = redSim.allianceOdds[target]?.titleProb ?? 0
+      const titleProbIfBlueWins = blueSim.allianceOdds[target]?.titleProb ?? 0
+      const swingDelta = Math.round(Math.abs(titleProbIfRedWins - titleProbIfBlueWins) * 10000) / 10000
+      impacts.push({
+        matchId: proj.matchId,
+        label: proj.node.label,
+        allianceNumber: target,
+        redAllianceNumber: proj.redAllianceNumber,
+        blueAllianceNumber: proj.blueAllianceNumber,
+        titleProbIfRedWins,
+        titleProbIfBlueWins,
+        swingDelta: Object.is(swingDelta, -0) ? 0 : swingDelta
+      })
+    }
+    const orderById = new Map<string, number>()
+    for (const node of input.template) {
+      orderById.set(node.id, node.order)
+    }
+    impacts.sort((a, b) => {
+      if (b.swingDelta !== a.swingDelta) return b.swingDelta - a.swingDelta
+      return (orderById.get(a.matchId) ?? 0) - (orderById.get(b.matchId) ?? 0)
+    })
+    swingMatches = impacts
   }
 
   if (isStale()) return null

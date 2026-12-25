@@ -764,4 +764,93 @@ class FtcApiClientTest {
         assertThat(m2.get("startTime").getAsString()).isEqualTo("2026-12-02T09:06:00Z");
         assertThat(m2.has("actualStartTime")).isFalse();
     }
+
+    @Test
+    void testNonAdvancingEventsReturnEmptyAdvancementWhileRegionalStillComputes() throws Exception {
+        String emptyJson = "{\"matches\":[],\"schedule\":[],\"rankings\":[],\"alliances\":[],\"awards\":[]}";
+        String rankingsTwoTeams = "{\"rankings\":[{\"rank\":1,\"teamNumber\":1001},{\"rank\":2,\"teamNumber\":1002}]}";
+
+        for (String code : new String[]{"SLOTS_ZERO", "SCRIM_EVT", "WORLDS_EVT", "REG_EVT"}) {
+            mockServer.createContext("/v2.0/2026/rankings/" + code, ex -> {
+                byte[] b = rankingsTwoTeams.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/alliances/" + code, ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/awards/" + code, ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/schedule/" + code + "/qual/hybrid", ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/schedule/" + code + "/playoff/hybrid", ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/matches/" + code, ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+        }
+
+        // Case 1: Explicit slots=0 with null advancesTo and empty advancement array
+        mockServer.createContext("/v2.0/2026/advancement/SLOTS_ZERO", ex -> {
+            byte[] b = "{\"advancesTo\":null,\"slots\":0,\"fcmpReserved\":0,\"advancement\":[]}".getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+
+        // Case 2..4: Missing official advancement (404) resolved via /events?eventCode=...
+        mockServer.createContext("/v2.0/2026/advancement/SCRIM_EVT", ex -> {
+            ex.sendResponseHeaders(404, -1);
+            ex.close();
+        });
+        mockServer.createContext("/v2.0/2026/advancement/WORLDS_EVT", ex -> {
+            ex.sendResponseHeaders(404, -1);
+            ex.close();
+        });
+        mockServer.createContext("/v2.0/2026/advancement/REG_EVT", ex -> {
+            ex.sendResponseHeaders(404, -1);
+            ex.close();
+        });
+        mockServer.createContext("/v2.0/2026/events", ex -> {
+            String query = ex.getRequestURI().getQuery();
+            String body = "{\"events\":[]}";
+            if ("eventCode=SCRIM_EVT".equals(query)) {
+                body = "{\"events\":[{\"code\":\"SCRIM_EVT\",\"type\":\"0\",\"typeName\":\"Scrimmage\"}]}";
+            } else if ("eventCode=WORLDS_EVT".equals(query)) {
+                body = "{\"events\":[{\"code\":\"WORLDS_EVT\",\"type\":\"6\",\"typeName\":\"FIRST Championship\"}]}";
+            } else if ("eventCode=REG_EVT".equals(query)) {
+                body = "{\"events\":[{\"code\":\"REG_EVT\",\"type\":\"4\",\"typeName\":\"Regional Championship\"}]}";
+            }
+            byte[] b = body.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+
+        FtcApiClient client = new FtcApiClient("http://127.0.0.1:" + mockPort, "testuser", "testtoken");
+        assertThat(client.fetchOfficialAdvancementSlots(2026, "SLOTS_ZERO")).isZero();
+        assertThat(client.fetchAdvancement(2026, "SLOTS_ZERO")).isEmpty();
+        assertThat(client.fetchAdvancement(2026, "SCRIM_EVT")).isEmpty();
+        assertThat(client.fetchAdvancement(2026, "WORLDS_EVT")).isEmpty();
+        assertThat(client.fetchAdvancement(2026, "REG_EVT")).hasSize(2);
+    }
 }

@@ -727,4 +727,43 @@ describe('usePlayoffStore', () => {
     const dummyRanking: RankingRow = makeRanking(101, 100)
     expect(dummyRanking.teamNumber).toBe(101)
   })
+
+  it('preserves manual overrides on offline recovery when cached bundle matches active snapshot, and resets memory on logout', async () => {
+    const store = usePlayoffStore()
+    store.loadEventState('evt-offline-ov')
+    store.setAllianceRoster(1, [101, 102])
+    store.setAllianceRoster(4, [401, 402])
+
+    vi.mocked(api.fetchFtcMatches).mockResolvedValueOnce([
+      makeOfficialMatch({
+        matchNum: 1,
+        tournamentLevel: 'PLAYOFF',
+        series: 1,
+        redTeams: [101, 102],
+        blueTeams: [401, 402],
+        scores: { red: 140, blue: 80 }
+      })
+    ])
+    const liveRes = await store.syncOfficialNow('evt-offline-ov', 2026, 'OFFOV')
+    expect(liveRes.status).toBe('live')
+
+    // User applies a manual What-If override after live sync
+    store.setMatchOverride('M1', 'blue')
+    expect(store.overrides.M1).toBe('blue')
+
+    // Simulate network failure where cached bundle signature matches active official snapshot
+    vi.stubGlobal('navigator', { onLine: false, hardwareConcurrency: 4 })
+    const offlineRes = await store.syncOfficialNow('evt-offline-ov', 2026, 'OFFOV')
+    expect(offlineRes.status).toBe('offline_cached')
+    expect(store.officialSyncStatus).toBe('offline_cached')
+    expect(store.overrides.M1).toBe('blue')
+
+    // Verify userStore.logout() resets playoff store memory state
+    const { useUserStore } = await import('@/stores/user')
+    const userStore = useUserStore()
+    await userStore.logout()
+    expect(store.currentEventId).toBeNull()
+    expect(store.overrides).toEqual({})
+    expect(store.lastOfficialSnapshot).toEqual([])
+  })
 })

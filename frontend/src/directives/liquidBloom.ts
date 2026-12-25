@@ -192,6 +192,9 @@ export const vLiquidBloom: Directive<HTMLElement, LiquidBloomSize | undefined> =
       activeAnimations.set(el, handles)
       Promise.all(handles.map((a) => Promise.resolve(a.finished).catch(() => {}))).finally(() => {
         if (activeAnimations.get(el) === handles) {
+          for (const anim of handles) {
+            try { anim.cancel() } catch {}
+          }
           for (const target of tracked) {
             target.style.removeProperty('will-change')
           }

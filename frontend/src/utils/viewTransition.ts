@@ -51,6 +51,13 @@ export function registerExternalLocalVtSkip(skipFn: (() => void) | null): void {
 }
 
 export function skipActiveLocalViewTransition(): void {
+  const hasLocalScope =
+    typeof document !== 'undefined' && document.documentElement.dataset.vtScope === 'local'
+  if (activeLocalVt === null && activeExternalLocalSkip === null && !hasLocalScope) {
+    // Why: Do not bump globalVtEpoch when no local VT is active, otherwise calling this during an
+    // in-flight root/shared route VT permanently prevents router's finally block from cleaning up <html>.
+    return
+  }
   activeVtToken++
   claimGlobalVtEpoch()
   if (activeExternalLocalSkip) {

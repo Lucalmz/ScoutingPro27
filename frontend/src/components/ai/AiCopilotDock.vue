@@ -139,6 +139,8 @@ function onSplitterPointerDown(e: PointerEvent) {
   dragStartWidth = aiStore.dockWidth
   window.addEventListener('pointermove', onWindowPointerMove)
   window.addEventListener('pointerup', onWindowPointerUp)
+  window.addEventListener('pointercancel', onWindowPointerUp)
+  window.addEventListener('blur', onWindowPointerUp)
   document.body.style.cursor = 'col-resize'
   document.body.style.userSelect = 'none'
 }
@@ -153,6 +155,8 @@ function onWindowPointerUp() {
   isDragging.value = false
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointerup', onWindowPointerUp)
+  window.removeEventListener('pointercancel', onWindowPointerUp)
+  window.removeEventListener('blur', onWindowPointerUp)
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
 }

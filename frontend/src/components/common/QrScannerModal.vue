@@ -35,6 +35,10 @@ const torchOn = ref(false)
 let mediaStream: MediaStream | null = null
 let scanAnimId: number | null = null
 let videoTrack: MediaStreamTrack | null = null
+let decodeCanvas: HTMLCanvasElement | null = null
+let lastDecodeMs = 0
+let cameraSeq = 0
+let isUnmounted = false
 
 function extractInviteCode(raw: string): string {
   if (!raw) return ''
@@ -115,6 +119,7 @@ async function startCamera() {
     return
   }
 
+  const seq = ++cameraSeq
   try {
     // Request environment facing camera (back camera on mobile)
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -126,6 +131,15 @@ async function startCamera() {
       audio: false
     })
 
+    // Guard against modal close/unmount/reopen while getUserMedia was pending so the hardware camera never leaks.
+    if (seq !== cameraSeq || !props.modelValue || isUnmounted) {
+      stream.getTracks().forEach((tr) => tr.stop())
+      return
+    }
+
+    if (mediaStream && mediaStream !== stream) {
+      mediaStream.getTracks().forEach((tr) => tr.stop())
+    }
     mediaStream = stream
     const [track] = stream.getVideoTracks()
     videoTrack = track || null
@@ -141,6 +155,10 @@ async function startCamera() {
     }
 
     await nextTick()
+    if (seq !== cameraSeq || !props.modelValue || isUnmounted) {
+      stopCamera()
+      return
+    }
     if (videoRef.value) {
       try {
         videoRef.value.srcObject = stream
@@ -150,10 +168,16 @@ async function startCamera() {
       if (typeof videoRef.value.play === 'function') {
         await videoRef.value.play().catch(() => {})
       }
+      if (seq !== cameraSeq || !props.modelValue || isUnmounted) {
+        stopCamera()
+        return
+      }
       isScanning.value = true
+      lastDecodeMs = 0
       startScanLoop()
     }
   } catch (err: any) {
+    if (seq !== cameraSeq || isUnmounted) return
     console.warn('[QrScannerModal] Camera access error:', err)
     hasCamera.value = false
     cameraError.value = t('qr_scanner.camera_denied')
@@ -161,6 +185,7 @@ async function startCamera() {
 }
 
 function stopCamera() {
+  cameraSeq++
   isScanning.value = false
   if (scanAnimId !== null) {
     cancelAnimationFrame(scanAnimId)
@@ -190,44 +215,51 @@ async function toggleTorch() {
 function startScanLoop() {
   if (!isScanning.value) return
 
-  const video = videoRef.value
-  const canvas = canvasRef.value || document.createElement('canvas')
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  if (now - lastDecodeMs >= 150) {
+    const video = videoRef.value
+    if (!decodeCanvas) {
+      decodeCanvas = canvasRef.value || document.createElement('canvas')
+    }
+    const canvas = canvasRef.value || decodeCanvas
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
 
-  if (video && video.readyState >= video.HAVE_CURRENT_DATA && ctx) {
-    const vw = video.videoWidth
-    const vh = video.videoHeight
-    if (vw > 0 && vh > 0) {
-      // Keep canvas resolution balanced for fast decoding
-      const maxDim = 640
-      let cw = vw
-      let ch = vh
-      if (cw > maxDim || ch > maxDim) {
-        if (cw > ch) {
-          ch = Math.round((ch * maxDim) / cw)
-          cw = maxDim
-        } else {
-          cw = Math.round((cw * maxDim) / ch)
-          cw = maxDim
+    if (video && video.readyState >= video.HAVE_CURRENT_DATA && ctx) {
+      const vw = video.videoWidth
+      const vh = video.videoHeight
+      if (vw > 0 && vh > 0) {
+        lastDecodeMs = now
+        // Keep canvas resolution balanced for fast decoding
+        const maxDim = 640
+        let cw = vw
+        let ch = vh
+        if (cw > maxDim || ch > maxDim) {
+          if (cw > ch) {
+            ch = Math.round((ch * maxDim) / cw)
+            cw = maxDim
+          } else {
+            cw = Math.round((cw * maxDim) / ch)
+            ch = maxDim
+          }
         }
-      }
 
-      canvas.width = cw
-      canvas.height = ch
-      ctx.drawImage(video, 0, 0, cw, ch)
+        if (canvas.width !== cw) canvas.width = cw
+        if (canvas.height !== ch) canvas.height = ch
+        ctx.drawImage(video, 0, 0, cw, ch)
 
-      try {
-        const imgData = ctx.getImageData(0, 0, cw, ch)
-        const qr = jsQR(imgData.data, imgData.width, imgData.height, {
-          inversionAttempts: 'dontInvert'
-        })
+        try {
+          const imgData = ctx.getImageData(0, 0, cw, ch)
+          const qr = jsQR(imgData.data, imgData.width, imgData.height, {
+            inversionAttempts: 'dontInvert'
+          })
 
-        if (qr && qr.data) {
-          handleDetectedCode(qr.data)
-          return
+          if (qr && qr.data) {
+            handleDetectedCode(qr.data)
+            return
+          }
+        } catch (scanErr) {
+          console.warn('[QrScannerModal] Decoding error:', scanErr)
         }
-      } catch (scanErr) {
-        console.warn('[QrScannerModal] Decoding error:', scanErr)
       }
     }
   }
@@ -309,7 +341,9 @@ watch(
 )
 
 onUnmounted(() => {
+  isUnmounted = true
   stopCamera()
+  decodeCanvas = null
 })
 </script>
 

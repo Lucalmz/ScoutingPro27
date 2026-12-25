@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted, nextTick, type Ref } from 'vue'
+import { ref, computed, watch, onUnmounted, onDeactivated, nextTick, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { motion, LayoutGroup } from 'motion-v'
 import { useMediaQuery } from '@vueuse/core'
@@ -189,6 +189,7 @@ watch(claimedFlowerNectars, (nectars) => {
 // 实物特写图
 const photoKeys = ref<string[]>([])
 const photoPreviews = ref<{ key: string; url: string }[]>([])
+let photoLoadSeq = 0
 const fileInput = ref<HTMLInputElement | null>(null)
 
 // 自动计算汇总自述总分
@@ -325,10 +326,12 @@ async function reloadFormData(num: number | null) {
   // 同步记录初始快照（防止异步加载图片时序导致 isDirty 误判）
   initialSnapshot = takeSnapshot()
 
-  // 加载图片预览
+  // 加载图片预览 (sequence-guarded so rapid team switches never append stale photos)
+  const loadSeq = ++photoLoadSeq
   photoPreviews.value = []
   for (const key of photoKeys.value) {
     const url = await getPhotoUrl(key, pitStore.currentEventId || '')
+    if (loadSeq !== photoLoadSeq) return
     if (url) photoPreviews.value.push({ key, url })
   }
 }
@@ -696,7 +699,12 @@ function runDrawerSurfaceTension() {
           fill: 'both'
         }
       )
-      if (itemAnim) drawerWaapiAnims.push(itemAnim)
+      if (itemAnim) {
+        drawerWaapiAnims.push(itemAnim)
+        void Promise.resolve(itemAnim.finished).catch(() => {}).finally(() => {
+          try { itemAnim.cancel() } catch {}
+        })
+      }
     })
   }
 }
@@ -722,12 +730,21 @@ watch(
   { immediate: true }
 )
 
-onUnmounted(() => {
+function releaseDrawerGlobalEffects() {
   cancelDrawerWaapi()
   if (typeof document !== 'undefined') {
     document.body.style.overflow = ''
     window.removeEventListener('keydown', onGlobalKeyDown)
   }
+}
+
+onDeactivated(() => {
+  releaseDrawerGlobalEffects()
+})
+
+onUnmounted(() => {
+  photoLoadSeq++
+  releaseDrawerGlobalEffects()
 })
 </script>
 

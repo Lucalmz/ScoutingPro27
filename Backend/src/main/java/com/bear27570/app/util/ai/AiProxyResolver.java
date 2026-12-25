@@ -241,7 +241,8 @@ public final class AiProxyResolver {
     private static void closeHttpClientQuietly(HttpClient client) {
         if (client == null) return;
         try {
-            client.shutdownNow();
+            // Why: graceful shutdown() prevents LRU eviction from killing active SSE/Voice streams in flight.
+            client.shutdown();
         } catch (Throwable ignored) {}
     }
 }

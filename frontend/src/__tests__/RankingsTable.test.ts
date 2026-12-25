@@ -781,4 +781,171 @@ describe('RankingsTable Integration', () => {
       }
     }
   })
+
+  it('clearly badges, highlights, summarizes, and filters advancing teams when event has advancement', async () => {
+    const i18nInstance = createTestI18n('zh')
+    const rows = [
+      {
+        teamNumber: 27570,
+        matchCount: 5,
+        brokenCount: 0,
+        avgAutoScore: 30,
+        avgTeleopScore: 50,
+        avgEndgameScore: 20,
+        maxScore: 110,
+        avgRating: 100,
+        advancementPoints: 136,
+        advancementRank: 1,
+        advancementStatus: 'ADVANCING' as const,
+        advancementOfficialStatus: 'FIRST',
+        advancementRolledDown: false,
+        advancementAdvancesTo: 'CNCMPLB',
+        trend: 'up' as const
+      },
+      {
+        teamNumber: 11115,
+        matchCount: 5,
+        brokenCount: 0,
+        avgAutoScore: 25,
+        avgTeleopScore: 45,
+        avgEndgameScore: 18,
+        maxScore: 95,
+        avgRating: 88,
+        advancementPoints: 112,
+        advancementRank: 2,
+        advancementStatus: 'ALREADY_ADVANCING' as const,
+        advancementOfficialStatus: 'ALREADY_ADVANCING',
+        advancementRolledDown: false,
+        advancementAdvancesTo: 'CNCMPLB',
+        trend: 'stable' as const
+      },
+      {
+        teamNumber: 8417,
+        matchCount: 5,
+        brokenCount: 0,
+        avgAutoScore: 20,
+        avgTeleopScore: 40,
+        avgEndgameScore: 12,
+        maxScore: 80,
+        avgRating: 72,
+        advancementPoints: 64,
+        advancementRank: 3,
+        advancementStatus: 'BUBBLE' as const,
+        advancementAdvancesTo: 'CNCMPLB',
+        trend: 'down' as const
+      },
+      {
+        teamNumber: 9999,
+        matchCount: 5,
+        brokenCount: 0,
+        avgAutoScore: 15,
+        avgTeleopScore: 30,
+        avgEndgameScore: 10,
+        maxScore: 60,
+        avgRating: 55,
+        advancementPoints: 20,
+        advancementRank: 4,
+        advancementStatus: 'COMPETING' as const,
+        advancementAdvancesTo: 'CNCMPLB',
+        trend: 'down' as const
+      }
+    ]
+
+    const wrapper = track(
+      mount(RankingsTable, {
+        props: { rankings: rows, loading: false },
+        global: { plugins: [i18nInstance] }
+      })
+    )
+
+    // Positive controls: table and rows mounted
+    expect(wrapper.find('table').classes()).toContain('has-advancement')
+    expect(wrapper.findAll('tr[data-team-row]')).toHaveLength(4)
+
+    // Row highlight classes & inline team badges
+    const row27570 = wrapper.find('[data-team-row="27570"]')
+    const row11115 = wrapper.find('[data-team-row="11115"]')
+    const row8417 = wrapper.find('[data-team-row="8417"]')
+    const row9999 = wrapper.find('[data-team-row="9999"]')
+
+    expect(row27570.classes()).toContain('is-advancing-row')
+    expect(row27570.find('[data-testid="team-advanced-badge"]').text()).toContain('已晋级')
+    expect(row11115.classes()).toContain('is-already-advancing-row')
+    expect(row11115.find('[data-testid="team-advanced-badge"]').text()).toContain('往站已晋级')
+    expect(row8417.classes()).not.toContain('is-advancing-row')
+    expect(row8417.find('[data-testid="team-advanced-badge"]').exists()).toBe(false)
+    expect(row9999.find('[data-testid="team-advanced-badge"]').exists()).toBe(false)
+
+    // Toolbar summary pill with target event code & advancing-only filter toggle
+    const summaryPill = wrapper.find('[data-testid="advancement-summary-pill"]')
+    expect(summaryPill.exists()).toBe(true)
+    expect(summaryPill.text()).toContain('已晋级 1 队')
+    expect(summaryPill.text()).toContain('往站已晋级 1 队')
+    expect(summaryPill.text()).toContain('CNCMPLB')
+
+    const filterBtn = wrapper.find('[data-testid="filter-advancing-only"]')
+    expect(filterBtn.exists()).toBe(true)
+    expect(filterBtn.attributes('aria-pressed')).toBe('false')
+    await filterBtn.trigger('click')
+    expect(filterBtn.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAll('tr[data-team-row]').map(tr => tr.attributes('data-team-row'))).toEqual(['27570', '11115'])
+
+    // Toggle back to all rows
+    await filterBtn.trigger('click')
+    expect(wrapper.findAll('tr[data-team-row]')).toHaveLength(4)
+
+    // English locale check
+    i18nInstance.global.locale.value = 'en'
+    await nextTick()
+    expect(wrapper.find('[data-team-row="27570"] [data-testid="team-advanced-badge"]').text()).toContain('Advanced')
+    expect(wrapper.find('[data-team-row="11115"] [data-testid="team-advanced-badge"]').text()).toContain('Pre-Qual')
+  })
+
+  it('renders Rankings normally with zero advancement badges, row highlights, or summary controls on non-advancing events', () => {
+    const rows = [
+      {
+        teamNumber: 27570,
+        matchCount: 5,
+        brokenCount: 0,
+        avgAutoScore: 30,
+        avgTeleopScore: 50,
+        avgEndgameScore: 20,
+        maxScore: 110,
+        avgRating: 100,
+        advancementPoints: 0,
+        advancementStatus: 'NONE' as const,
+        trend: 'up' as const
+      },
+      {
+        teamNumber: 11115,
+        matchCount: 4,
+        brokenCount: 0,
+        avgAutoScore: 20,
+        avgTeleopScore: 40,
+        avgEndgameScore: 15,
+        maxScore: 80,
+        avgRating: 75,
+        trend: 'stable' as const
+      }
+    ]
+
+    const wrapper = track(
+      mount(RankingsTable, {
+        props: { rankings: rows, loading: false },
+        global: { plugins: [createTestI18n('zh')] }
+      })
+    )
+
+    // Positive preconditions: table and both team rows are rendered
+    expect(wrapper.find('table').exists()).toBe(true)
+    expect(wrapper.findAll('tr[data-team-row]')).toHaveLength(2)
+
+    // Negative assertions: completely clean UI when event has no advancement
+    expect(wrapper.find('table').classes()).not.toContain('has-advancement')
+    expect(wrapper.findAll('[data-testid="team-advanced-badge"]')).toHaveLength(0)
+    expect(wrapper.findAll('.is-advancing-row')).toHaveLength(0)
+    expect(wrapper.findAll('.is-already-advancing-row')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="advancement-summary-pill"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="filter-advancing-only"]').exists()).toBe(false)
+  })
 })

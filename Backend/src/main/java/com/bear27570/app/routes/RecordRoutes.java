@@ -114,6 +114,8 @@ public class RecordRoutes {
                                 eventDao.joinEvent(record.getEventId(), record.getScoutId());
                             }
                             
+                            record.setCreatedAt(DbUtil.normalizeIsoTimestampToLocalSql(record.getCreatedAt()));
+                            record.setUpdatedAt(DbUtil.normalizeIsoTimestampToLocalSql(record.getUpdatedAt()));
                             recordDao.upsert(record);
                         });
                     });
@@ -207,6 +209,8 @@ public class RecordRoutes {
                                     eventDao.joinEvent(r.getEventId(), r.getScoutId());
                                 }
 
+                                r.setCreatedAt(DbUtil.normalizeIsoTimestampToLocalSql(r.getCreatedAt()));
+                                r.setUpdatedAt(DbUtil.normalizeIsoTimestampToLocalSql(r.getUpdatedAt()));
                                 r.setSyncStatus("SYNCED");
                                 recordDao.upsert(r);
                             }

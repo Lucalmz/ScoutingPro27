@@ -383,6 +383,7 @@ export const useUserStore = defineStore('user', () => {
         { useScheduleStore },
         { useAiStore },
         { usePitBoxStore },
+        { usePlayoffStore },
         { useCustomFieldsStore },
         { useNavigationStore },
         { evictMobilePhotoMemoryCache },
@@ -397,6 +398,7 @@ export const useUserStore = defineStore('user', () => {
         import('@/stores/schedule'),
         import('@/stores/ai'),
         import('@/stores/pitBox'),
+        import('@/stores/playoff'),
         import('@/stores/customFields'),
         import('@/stores/navigation'),
         import('@/services/mobilePhotoCache'),
@@ -412,6 +414,7 @@ export const useUserStore = defineStore('user', () => {
       useScheduleStore().clearLocalCache()
       useAiStore().resetUserSession()
       usePitBoxStore().resetMemoryState()
+      usePlayoffStore().resetMemoryState()
       useCustomFieldsStore().clearMemoryOnly()
       useNavigationStore().clearAllPositions()
       evictMobilePhotoMemoryCache()

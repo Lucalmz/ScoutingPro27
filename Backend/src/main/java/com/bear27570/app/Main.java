@@ -488,6 +488,9 @@ public class Main {
                         // callback immediately (avoiding leak until GC finalize) but allows the download to proceed
                         // to a default path unless explicitly cancelled via CefDownloadItemCallback in onDownloadUpdated.
                         if (downloadItem != null) {
+                            if (cancelledDownloadIds.size() > 256) {
+                                cancelledDownloadIds.clear();
+                            }
                             cancelledDownloadIds.add(downloadItem.getId());
                         }
                         callback.Continue("", false);
@@ -506,8 +509,9 @@ public class Main {
                 if (cancelledDownloadIds.contains(id)) {
                     if (itemCallback != null) {
                         itemCallback.cancel();
-                    }
-                    if (downloadItem.isCanceled() || downloadItem.isComplete()) {
+                        // Remove after issuing cancel so entries never leak if CEF omits a follow-up update.
+                        cancelledDownloadIds.remove(id);
+                    } else if (downloadItem.isCanceled() || downloadItem.isComplete()) {
                         cancelledDownloadIds.remove(id);
                     }
                 }
@@ -545,6 +549,7 @@ public class Main {
             com.bear27570.app.routes.AiRoutes.ensureAiCopilotSchema(jdbi);
             com.bear27570.app.db.UserDeterministicIdMigrator.migrate(jdbi);
             com.bear27570.app.db.LegacyInviteCodeUpgrader.migrate(jdbi);
+            com.bear27570.app.db.DuplicateRecordCleaner.migrate(jdbi);
 
             // ==========================================
             // 端口配置：默认 8080（标准防火墙规则端口），可通过 --port=N 或 DEV_PORT 自定义
@@ -699,12 +704,14 @@ public class Main {
                 }
             });
             
-            // Handle file downloads (e.g. CSV exports)
+            final AtomicReference<JFrame> mainFrameRef = new AtomicReference<>();
+            // Handle file downloads (e.g. CSV exports); pass owner JFrame so modal dialog never drops behind undecorated JCEF window.
             cefClient.addDownloadHandler(createDownloadHandler(
                     suggestedName -> {
+                        JFrame owner = mainFrameRef.get();
                         JFileChooser fileChooser = new JFileChooser();
                         fileChooser.setSelectedFile(new File(suggestedName));
-                        int result = fileChooser.showSaveDialog(null);
+                        int result = fileChooser.showSaveDialog(owner);
                         return result == JFileChooser.APPROVE_OPTION ? fileChooser.getSelectedFile() : null;
                     },
                     SwingUtilities::invokeLater
@@ -764,6 +771,7 @@ public class Main {
             // ==========================================
             SwingUtilities.invokeLater(() -> {
                 JFrame frame = new JFrame("ScoutingPro27");
+                mainFrameRef.set(frame);
 
                 // 统一全窗口 Pit Wall 冷石墨背景 (#0B0E10)，消除任何边缘和子像素间隙闪白/泛灰
                 Color windowBg = new Color(0x0B, 0x0E, 0x10);
@@ -812,10 +820,24 @@ public class Main {
                 frame.setLocationRelativeTo(null);
                 updateWindowShape(frame);
 
+                final AtomicBoolean closeTriggered = new AtomicBoolean(false);
                 frame.addWindowListener(new WindowAdapter() {
                     @Override
                     public void windowClosing(WindowEvent e) {
+                        if (!closeTriggered.compareAndSet(false, true)) {
+                            return;
+                        }
                         frame.setVisible(false);
+                        // Daemon watchdog ensures a deadlocked native CEF/AWT shutdown never leaves a zombie process holding H2/port 8080.
+                        Thread watchdog = new Thread(() -> {
+                            try {
+                                Thread.sleep(6000L);
+                                logger.warn("Shutdown watchdog triggered after 6s; forcing halt.");
+                                Runtime.getRuntime().halt(0);
+                            } catch (InterruptedException ignored) {}
+                        }, "app-shutdown-watchdog");
+                        watchdog.setDaemon(true);
+                        watchdog.start();
                         new Thread(() -> {
                             // Flush debounced CRDT state to H2 before tearing down CEF/Javalin/H2,
                             // while still guaranteeing a minimum drain window for HOST_LEAVING signaling.
@@ -830,7 +852,14 @@ public class Main {
                                     150L,
                                     2500L
                             );
-                            SwingUtilities.invokeLater(frame::dispose);
+                            try {
+                                browser.close(true);
+                            } catch (Throwable ignored) {}
+                            try {
+                                SwingUtilities.invokeAndWait(frame::dispose);
+                            } catch (Throwable ignored) {
+                                SwingUtilities.invokeLater(frame::dispose);
+                            }
                             gracefulShutdown.run();
                             System.exit(0);
                         }, "app-graceful-shutdown").start();
@@ -1095,14 +1124,24 @@ public class Main {
         if (frame == null) return;
         if (!System.getProperty("os.name", "").toLowerCase().contains("win")) return;
         if (!frame.isUndecorated()) return;
-        if ((frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) != 0) {
+        boolean maximized = (frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) != 0;
+        int w = frame.getWidth();
+        int h = frame.getHeight();
+        String sig = maximized ? "MAX" : (w + "x" + h);
+        // Why: Skip duplicate native Win32 SetWindowRgn calls for identical dimensions to avoid DWM stalls on drag/resize.
+        Object prevSig = frame.getRootPane() != null ? frame.getRootPane().getClientProperty("sp27.lastShapeSig") : null;
+        if (sig.equals(prevSig)) {
+            return;
+        }
+        if (maximized) {
             frame.setShape(null);
+        } else if (w > 0 && h > 0) {
+            frame.setShape(new RoundRectangle2D.Float(0, 0, w, h, WINDOW_CORNER_RADIUS, WINDOW_CORNER_RADIUS));
         } else {
-            int w = frame.getWidth();
-            int h = frame.getHeight();
-            if (w > 0 && h > 0) {
-                frame.setShape(new RoundRectangle2D.Float(0, 0, w, h, WINDOW_CORNER_RADIUS, WINDOW_CORNER_RADIUS));
-            }
+            return;
+        }
+        if (frame.getRootPane() != null) {
+            frame.getRootPane().putClientProperty("sp27.lastShapeSig", sig);
         }
     }
 

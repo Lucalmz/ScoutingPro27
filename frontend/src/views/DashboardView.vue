@@ -119,8 +119,8 @@ watch(inviteCode, () => {
 })
 
 watch(showJoinModal, (open) => {
-  inviteInputBlurred.value = false
   if (!open) {
+    inviteInputBlurred.value = false
     probeResult.value = null
   }
 })

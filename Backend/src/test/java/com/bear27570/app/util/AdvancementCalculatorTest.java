@@ -702,4 +702,37 @@ public class AdvancementCalculatorTest {
         }
         assertEquals(2, advancingCount);
     }
+
+    @Test
+    @DisplayName("Explicit official slots=0 with empty advancesTo/advancement returns [] unless explicit override is supplied")
+    void testOfficialNonAdvancingReturnsEmptyUnlessOverridden() {
+        JsonArray rankings = new JsonArray();
+        for (int i = 1; i <= 4; i++) {
+            JsonObject r = new JsonObject();
+            r.addProperty("teamNumber", 2000 + i);
+            r.addProperty("rank", i);
+            rankings.add(r);
+        }
+
+        JsonObject nonAdvancing = com.google.gson.JsonParser.parseString(
+                "{\"advancesTo\":null,\"slots\":0,\"fcmpReserved\":0,\"advancement\":[]}"
+        ).getAsJsonObject();
+
+        assertTrue(AdvancementCalculator.isOfficialNonAdvancing(nonAdvancing));
+        assertTrue(AdvancementCalculator.calculateAdvancement(
+                rankings, new JsonArray(), new JsonArray(), new JsonArray(), 0, nonAdvancing, false
+        ).isEmpty());
+
+        // Missing slots key is NOT treated as explicit non-advancing
+        JsonObject missingSlots = com.google.gson.JsonParser.parseString("{\"advancement\":[]}").getAsJsonObject();
+        assertFalse(AdvancementCalculator.isOfficialNonAdvancing(missingSlots));
+
+        // Explicit positive override still calculates requested advancing count
+        JsonArray overridden = AdvancementCalculator.calculateAdvancement(
+                rankings, new JsonArray(), new JsonArray(), new JsonArray(), 2, nonAdvancing, true
+        );
+        assertEquals(4, overridden.size());
+        assertEquals("ADVANCING", overridden.get(0).getAsJsonObject().get("advancementStatus").getAsString());
+        assertEquals("ADVANCING", overridden.get(1).getAsJsonObject().get("advancementStatus").getAsString());
+    }
 }

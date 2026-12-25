@@ -192,6 +192,6 @@ public class WindowResizer extends MouseAdapter {
 
         frame.setBounds(newX, newY, newW, newH);
         frame.validate();
-        Main.updateWindowShape(frame);
+        // Shape update is driven once by Main's componentResized listener (cached by dimensions).
     }
 }

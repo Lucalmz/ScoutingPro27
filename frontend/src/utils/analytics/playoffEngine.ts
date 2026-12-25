@@ -1301,7 +1301,9 @@ export function matchOfficialPlayoffSchedules(
           series: normalizeMatchSeries(official.series, 'PLAYOFF'),
           description: official.description ?? null,
           startTime: official.startTime ?? null,
-          sidesSwapped: false
+          sidesSwapped: false,
+          redTeams: (rawRed.active.length > 0 ? rawRed.active : rawRed.all).slice(),
+          blueTeams: (rawBlue.active.length > 0 ? rawBlue.active : rawBlue.all).slice()
         }
         break
       }
@@ -1312,7 +1314,9 @@ export function matchOfficialPlayoffSchedules(
           series: normalizeMatchSeries(official.series, 'PLAYOFF'),
           description: official.description ?? null,
           startTime: official.startTime ?? null,
-          sidesSwapped: true
+          sidesSwapped: true,
+          redTeams: (rawBlue.active.length > 0 ? rawBlue.active : rawBlue.all).slice(),
+          blueTeams: (rawRed.active.length > 0 ? rawRed.active : rawRed.all).slice()
         }
         break
       }
@@ -1401,7 +1405,17 @@ export function resolveProjectedBracket(
         teamsOverlapRoster(rawOfficial.blueTeams, blueStrength.rosterTeams))
     )
     const officialResult = officialAppliesToMatchup ? rawOfficial : undefined
-    const officialSchedule = officialSchedules?.[node.id]
+    const rawSchedule = officialSchedules?.[node.id]
+    // Why: Guard officialSchedule with the same roster-overlap check as officialResult so
+    // stale FTC schedule hints never attach to a projected matchup with different alliances.
+    const officialSchedule =
+      rawSchedule &&
+      redAllianceNumber !== null &&
+      blueAllianceNumber !== null &&
+      (!rawSchedule.redTeams?.length || teamsOverlapRoster(rawSchedule.redTeams, redStrength.rosterTeams)) &&
+      (!rawSchedule.blueTeams?.length || teamsOverlapRoster(rawSchedule.blueTeams, blueStrength.rosterTeams))
+        ? rawSchedule
+        : undefined
 
     const redTeams =
       officialResult && !manualOverride && officialResult.redTeams.length > 0
@@ -1744,7 +1758,9 @@ export function simulatePlayoffMonteCarlo(
 
   const allianceNumbers = alliances.map((a) => a.number).sort((a, b) => a - b)
   const allianceProfiles = new Map<number, TeamMcProfile[]>()
+  const allianceRosters = new Map<number, number[]>()
   for (const a of alliances) {
+    allianceRosters.set(a.number, getRosterTeams(a))
     const active = getActivePair(a)
     const profiles = active.map((teamNumber) => {
       const s = lookupTeamStrength(teamStrengthMap, teamNumber) ?? getFallbackTeamStrength(teamNumber)
@@ -1772,15 +1788,18 @@ export function simulatePlayoffMonteCarlo(
     rankSum.set(num, 0)
   }
 
-  const lockedOutcome = new Map<string, 'red' | 'blue'>()
+  // Why: Separate unconditional manual overrides from officialResults, which may only lock
+  // outcomes when the simulated participants still match the official match's alliance rosters.
+  const lockedOverrides = new Map<string, 'red' | 'blue'>()
+  const officialByMatch = new Map<string, OfficialPlayoffMatchSync>()
   for (const node of orderedNodes) {
     const ov = overrides[node.id]
     if (ov === 'red' || ov === 'blue') {
-      lockedOutcome.set(node.id, ov)
+      lockedOverrides.set(node.id, ov)
     } else {
       const off = officialResults[node.id]
       if (off && off.winner !== 'tie') {
-        lockedOutcome.set(node.id, off.winner)
+        officialByMatch.set(node.id, off)
       }
     }
   }
@@ -1806,7 +1825,18 @@ export function simulatePlayoffMonteCarlo(
       const blueAlliance = resolveSlotAlliance(node.blueSource, winners, losers)
       if (redAlliance === null || blueAlliance === null) continue
 
-      let sideWinner = lockedOutcome.get(node.id)
+      let sideWinner = lockedOverrides.get(node.id)
+      if (!sideWinner) {
+        const off = officialByMatch.get(node.id)
+        if (
+          off &&
+          off.winner !== 'tie' &&
+          teamsOverlapRoster(off.redTeams, allianceRosters.get(redAlliance) ?? []) &&
+          teamsOverlapRoster(off.blueTeams, allianceRosters.get(blueAlliance) ?? [])
+        ) {
+          sideWinner = off.winner
+        }
+      }
       if (!sideWinner) {
         const redProf = allianceProfiles.get(redAlliance) ?? []
         const blueProf = allianceProfiles.get(blueAlliance) ?? []

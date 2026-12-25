@@ -646,10 +646,14 @@ public class FtcApiClient {
     }
 
     /**
-     * 查询 FTC 官方 /v2.0/{season}/advancement/{eventCode} 提供的赛事晋级名额 (slots)，若赛事未发布或返回 404 则回退默认 4
+     * 查询 FTC 官方 /v2.0/{season}/advancement/{eventCode} 提供的赛事晋级名额 (slots)；
+     * 若官方明确声明无晋级（slots=0 且无 advancesTo / 晋级队伍）返回 0，若未发布或返回 404 则回退默认 4。
      */
     public int fetchOfficialAdvancementSlots(int season, String eventCode) {
         JsonObject rawAdv = fetchOfficialAdvancementRaw(season, eventCode);
+        if (AdvancementCalculator.isOfficialNonAdvancing(rawAdv)) {
+            return 0;
+        }
         if (rawAdv != null) {
             int slots = AdvancementCalculator.extractTeamNumber(rawAdv, "slots", "Slots");
             if (slots > 0) {
@@ -657,6 +661,58 @@ public class FtcApiClient {
             }
         }
         return AdvancementCalculator.DEFAULT_ADVANCEMENT_SLOTS;
+    }
+
+    /**
+     * 根据 FTC Events API v2.0 /events?eventCode=... 判断赛事类型是否天然不存在晋级名额
+     * （如 Scrimmage、League Meet、FIRST Championship、Premier、Off-Season 等）。
+     * 绝不排除 Qualifier("2")、LeagueTournament("3")、Regional/State Championship("4")、SuperQualifier("5")。
+     */
+    boolean isNonAdvancingEventType(int season, String eventCode) {
+        if (eventCode == null || eventCode.isBlank()
+                || "BIOBUZZ_SYNTHETIC".equalsIgnoreCase(eventCode)
+                || "SYNTHETIC".equalsIgnoreCase(eventCode)) {
+            return false;
+        }
+        String normalizedCode = eventCode.trim().toUpperCase(Locale.ROOT);
+        try {
+            JsonObject rawObj = fetchJsonWithCache("/v2.0/" + season + "/events?eventCode=" + normalizedCode);
+            if (rawObj == null || !rawObj.has("events") || !rawObj.get("events").isJsonArray()) {
+                return false;
+            }
+            Set<String> nonAdvancingTypes = Set.of("0", "1", "6", "7", "10", "11", "12", "13", "14", "15", "17");
+            String[] nonAdvancingKeywords = {
+                    "scrimmage", "league meet", "first championship", "world championship",
+                    "premier", "off-season", "offseason", "kickoff", "workshop",
+                    "demo", "exhibition", "practice", "volunteer"
+            };
+            for (JsonElement el : rawObj.getAsJsonArray("events")) {
+                if (!el.isJsonObject()) continue;
+                JsonObject eObj = el.getAsJsonObject();
+                String code = getStrCI(eObj, "", "code");
+                if (!normalizedCode.equalsIgnoreCase(code)) continue;
+                String type = getStrCI(eObj, "", "type").trim();
+                if (nonAdvancingTypes.contains(type)) {
+                    return true;
+                }
+                String typeName = getStrCI(eObj, "", "typeName").toLowerCase(Locale.ROOT);
+                boolean isProtectedAdvancingName = typeName.contains("regional")
+                        || typeName.contains("state")
+                        || typeName.contains("qualifier")
+                        || typeName.contains("league tournament");
+                if (!isProtectedAdvancingName && !typeName.isEmpty()) {
+                    for (String kw : nonAdvancingKeywords) {
+                        if (typeName.contains(kw)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+        } catch (Exception ignored) {
+            return false;
+        }
+        return false;
     }
 
     /**
@@ -684,6 +740,17 @@ public class FtcApiClient {
 
         JsonObject rawOfficialAdv = fetchOfficialAdvancementRaw(season, eventCode);
         boolean hasExplicitSlots = explicitSlots != null && explicitSlots > 0;
+        if (!hasExplicitSlots) {
+            if (AdvancementCalculator.isOfficialNonAdvancing(rawOfficialAdv)) {
+                return new JsonArray();
+            }
+            boolean missingOfficialSlots = rawOfficialAdv == null
+                    || ((!rawOfficialAdv.has("slots") || rawOfficialAdv.get("slots").isJsonNull())
+                    && (!rawOfficialAdv.has("Slots") || rawOfficialAdv.get("Slots").isJsonNull()));
+            if (missingOfficialSlots && isNonAdvancingEventType(season, eventCode)) {
+                return new JsonArray();
+            }
+        }
         int resolvedSlots;
         if (hasExplicitSlots) {
             resolvedSlots = explicitSlots;

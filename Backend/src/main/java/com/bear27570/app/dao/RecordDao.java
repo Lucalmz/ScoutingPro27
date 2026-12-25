@@ -64,8 +64,40 @@ public interface RecordDao {
             is_deleted     = src.is_deleted,
             updated_at     = src.updated_at,
             version        = src.version,
-            author_pub_key = COALESCE(NULLIF(TRIM(src.author_pub_key), ''), target.author_pub_key),
-            author_sig     = COALESCE(NULLIF(TRIM(src.author_sig), ''), target.author_sig),
+            author_pub_key = CASE
+                WHEN NULLIF(TRIM(src.author_sig), '') IS NOT NULL THEN src.author_pub_key
+                WHEN target.event_id = src.event_id
+                  AND target.scout_id = src.scout_id
+                  AND target.match_number = src.match_number
+                  AND target.team_number = src.team_number
+                  AND target.auto_score = src.auto_score
+                  AND target.teleop_score = src.teleop_score
+                  AND target.endgame_score = src.endgame_score
+                  AND target.total_score = src.total_score
+                  AND COALESCE(target.notes, '') = COALESCE(src.notes, '')
+                  AND COALESCE(target.raw_data, '') = COALESCE(src.raw_data, '')
+                  AND COALESCE(target.is_broken, FALSE) = COALESCE(src.is_broken, FALSE)
+                  AND COALESCE(target.is_deleted, FALSE) = COALESCE(src.is_deleted, FALSE)
+                THEN target.author_pub_key
+                ELSE NULL
+            END,
+            author_sig     = CASE
+                WHEN NULLIF(TRIM(src.author_sig), '') IS NOT NULL THEN src.author_sig
+                WHEN target.event_id = src.event_id
+                  AND target.scout_id = src.scout_id
+                  AND target.match_number = src.match_number
+                  AND target.team_number = src.team_number
+                  AND target.auto_score = src.auto_score
+                  AND target.teleop_score = src.teleop_score
+                  AND target.endgame_score = src.endgame_score
+                  AND target.total_score = src.total_score
+                  AND COALESCE(target.notes, '') = COALESCE(src.notes, '')
+                  AND COALESCE(target.raw_data, '') = COALESCE(src.raw_data, '')
+                  AND COALESCE(target.is_broken, FALSE) = COALESCE(src.is_broken, FALSE)
+                  AND COALESCE(target.is_deleted, FALSE) = COALESCE(src.is_deleted, FALSE)
+                THEN target.author_sig
+                ELSE NULL
+            END,
             host_sig       = COALESCE(NULLIF(TRIM(src.host_sig), ''), target.host_sig)
         WHEN NOT MATCHED THEN
           INSERT (

@@ -12,6 +12,7 @@ import org.jdbi.v3.core.Jdbi;
 import org.mindrot.jbcrypt.BCrypt;
 
 import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class SimulateScouting {
@@ -93,9 +94,12 @@ public class SimulateScouting {
 
         Jdbi jdbi = JdbiConfig.create(dataSource);
         com.bear27570.app.routes.AiRoutes.ensureAiCopilotSchema(jdbi);
+        com.bear27570.app.service.CrdtProjectionService.ensureCrdtSchema(jdbi);
 
         // 执行用户确定性 ID 迁移与重名归并，确保底层用户模型架构大一统
         UserDeterministicIdMigrator.migrate(jdbi);
+        // 先升级历史非法/6位旧邀请码，确保后续保留校验与冲突检测基于 V2 规范
+        com.bear27570.app.db.LegacyInviteCodeUpgrader.migrate(jdbi);
 
         try {
             JsonArray matches = null;
@@ -132,9 +136,7 @@ public class SimulateScouting {
             final boolean finalUsedOfficialApi = usedOfficialApi;
 
             final String eventId = "EVENT_" + finalEventCode;
-            final String inviteCode = "BIOBUZZ26".equalsIgnoreCase(finalEventCode)
-                    ? "BUZZ26"
-                    : (finalEventCode.length() > 6 ? finalEventCode.substring(0, 6) : finalEventCode);
+            final String inviteCodeSeed = isSyntheticCode ? "BUZZ26" : finalEventCode;
             final String eventName;
             if ("CNHAQ1".equalsIgnoreCase(finalEventCode)) {
                 eventName = "杭州一资格赛 (CNHAQ1 仿真)";
@@ -154,16 +156,16 @@ public class SimulateScouting {
 
             System.out.println("正在初始化 Host [Lucalmz] 和 4 名 Scouter 账号 (确定性 ID 规范)...");
             jdbi.useTransaction(handle -> {
-                handle.execute("MERGE INTO users (id, username, password) KEY(id) VALUES (?, ?, ?)", hId, hostUsername, defaultPasswordHash);
-                handle.execute("UPDATE users SET password = ? WHERE id = ? AND (password IS NULL OR password = '')", defaultPasswordHash, hId);
+                ensureUserWithoutOverwritingPassword(handle, hId, hostUsername, defaultPasswordHash);
 
                 for (int i = 0; i < 4; i++) {
                     String sName = "Scouter " + (char) ('A' + i);
                     String sId = UserUtil.generateDeterministicUserId(sName);
                     scouterIds[i] = sId;
-                    handle.execute("MERGE INTO users (id, username, password) KEY(id) VALUES (?, ?, ?)", sId, sName, defaultPasswordHash);
-                    handle.execute("UPDATE users SET password = ? WHERE id = ? AND (password IS NULL OR password = '')", defaultPasswordHash, sId);
+                    ensureUserWithoutOverwritingPassword(handle, sId, sName, defaultPasswordHash);
                 }
+
+                String inviteCode = resolveEventInviteCode(handle, eventId, inviteCodeSeed);
 
                 System.out.println("正在创建仿真赛事: " + eventName + " (InviteCode: " + inviteCode
                         + (boundFtcEventCode != null ? ", 绑定 FTC: " + boundFtcYear + "/" + boundFtcEventCode : ", 未绑定 FTC API") + ")...");
@@ -172,12 +174,14 @@ public class SimulateScouting {
                         eventId, eventName, inviteCode, hId, boundFtcYear, boundFtcEventCode
                 );
 
+                // 清理该赛事的旧数据（含 CRDT 快照与旧成员关联）以支持完全幂等重置，避免旧 UUID 与新仿真数据混成冲突
+                handle.execute("DELETE FROM event_crdt_state WHERE event_id = ?", eventId);
+                handle.execute("DELETE FROM event_users WHERE event_id = ?", eventId);
                 handle.execute("MERGE INTO event_users (event_id, user_id) KEY(event_id, user_id) VALUES (?, ?)", eventId, hId);
                 for (int i = 0; i < 4; i++) {
                     handle.execute("MERGE INTO event_users (event_id, user_id) KEY(event_id, user_id) VALUES (?, ?)", eventId, scouterIds[i]);
                 }
 
-                // 清理该赛事的旧数据以支持幂等重置
                 handle.execute("DELETE FROM scouting_records WHERE event_id = ?", eventId);
                 handle.execute("DELETE FROM pit_scouting_records WHERE event_id = ?", eventId);
                 handle.execute("DELETE FROM match_schedules WHERE event_id = ?", eventId);
@@ -205,27 +209,27 @@ public class SimulateScouting {
                 handle.execute("""
                     INSERT INTO event_custom_fields (id, event_id, target, phase, name, field_key, field_type, min_val, max_val, step_val, unit, order_seq, is_active)
                     VALUES (?, ?, 'MATCH', 'teleop', '卡球次数', 'intake_jam', 'number', 0, 10, 1, '次', 1, TRUE)
-                """, UUID.randomUUID().toString(), eventId);
+                """, deterministicId("cf:" + eventId + ":MATCH:intake_jam"), eventId);
 
                 handle.execute("""
                     INSERT INTO event_custom_fields (id, event_id, target, phase, name, field_key, field_type, options_json, order_seq, is_active)
                     VALUES (?, ?, 'MATCH', 'teleop', '飞手抗压', 'driver_pressure', 'select', ?, 2, TRUE)
-                """, UUID.randomUUID().toString(), eventId, "[{\"label\":\"沉着冷静\",\"value\":\"calm\"},{\"label\":\"略有慌乱\",\"value\":\"nervous\"},{\"label\":\"严重失常\",\"value\":\"panicked\"}]");
+                """, deterministicId("cf:" + eventId + ":MATCH:driver_pressure"), eventId, "[{\"label\":\"沉着冷静\",\"value\":\"calm\"},{\"label\":\"略有慌乱\",\"value\":\"nervous\"},{\"label\":\"严重失常\",\"value\":\"panicked\"}]");
 
                 handle.execute("""
                     INSERT INTO event_custom_fields (id, event_id, target, phase, name, field_key, field_type, min_val, max_val, step_val, order_seq, is_active)
                     VALUES (?, ?, 'MATCH', 'overall', '防守表现', 'defense_rating', 'level', 1, 5, 1, 3, TRUE)
-                """, UUID.randomUUID().toString(), eventId);
+                """, deterministicId("cf:" + eventId + ":MATCH:defense_rating"), eventId);
 
                 handle.execute("""
                     INSERT INTO event_custom_fields (id, event_id, target, phase, name, field_key, field_type, options_json, order_seq, is_active)
                     VALUES (?, ?, 'PIT', 'hardware', '吸球速率', 'intake_speed', 'select', ?, 1, TRUE)
-                """, UUID.randomUUID().toString(), eventId, "[{\"label\":\"瞬吸(<0.5s)\",\"value\":\"instant\"},{\"label\":\"顺畅(0.5~1s)\",\"value\":\"smooth\"},{\"label\":\"较慢(>1s)\",\"value\":\"slow\"}]");
+                """, deterministicId("cf:" + eventId + ":PIT:intake_speed"), eventId, "[{\"label\":\"瞬吸(<0.5s)\",\"value\":\"instant\"},{\"label\":\"顺畅(0.5~1s)\",\"value\":\"smooth\"},{\"label\":\"较慢(>1s)\",\"value\":\"slow\"}]");
 
                 handle.execute("""
                     INSERT INTO event_custom_fields (id, event_id, target, phase, name, field_key, field_type, options_json, order_seq, is_active)
                     VALUES (?, ?, 'PIT', 'strategy', '自主寻路方案', 'auto_pathing', 'select', ?, 2, TRUE)
-                """, UUID.randomUUID().toString(), eventId, "[{\"label\":\"纯里程计\",\"value\":\"pure_odom\"},{\"label\":\"视觉+里程计融合\",\"value\":\"vision_fusion\"},{\"label\":\"按时间硬走\",\"value\":\"time_based\"}]");
+                """, deterministicId("cf:" + eventId + ":PIT:auto_pathing"), eventId, "[{\"label\":\"纯里程计\",\"value\":\"pure_odom\"},{\"label\":\"视觉+里程计融合\",\"value\":\"vision_fusion\"},{\"label\":\"按时间硬走\",\"value\":\"time_based\"}]");
 
                 // 2. 插入赛程与侦察任务分配 (支持 QUALIFICATION & PLAYOFF, series & description, 过滤替补 onField=false)
                 System.out.println("正在生成 " + finalMatches.size() + " 场赛程与工位分配...");
@@ -248,9 +252,9 @@ public class SimulateScouting {
                     int blue2 = starters[3];
 
                     handle.execute("""
-                        INSERT INTO match_schedules (id, event_id, match_number, tournament_level, series, description, red1, red2, blue1, blue2)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, UUID.randomUUID().toString(), eventId, matchNum, level, series, description, red1, red2, blue1, blue2);
+                        MERGE INTO match_schedules (id, event_id, match_number, tournament_level, series, description, red1, red2, blue1, blue2)
+                        KEY(id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, deterministicId("sched:" + eventId + ":" + level + ":" + series + ":" + matchNum), eventId, matchNum, level, series, description, red1, red2, blue1, blue2);
 
                     if ("PLAYOFF".equals(level)) playoffScheduleCount++;
                     else qualScheduleCount++;
@@ -260,9 +264,9 @@ public class SimulateScouting {
                         int stTeam = starters[s];
                         if (stTeam <= 0) continue;
                         handle.execute("""
-                            INSERT INTO scout_assignments (id, event_id, match_number, tournament_level, series, station, team_number, scout_id, scout_name)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, UUID.randomUUID().toString(), eventId, matchNum, level, series, stations[s], stTeam, scouterIds[s], "Scouter " + (char) ('A' + s));
+                            MERGE INTO scout_assignments (id, event_id, match_number, tournament_level, series, station, team_number, scout_id, scout_name)
+                            KEY(id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, deterministicId("assign:" + eventId + ":" + level + ":" + series + ":" + matchNum + ":" + stations[s]), eventId, matchNum, level, series, stations[s], stTeam, scouterIds[s], "Scouter " + (char) ('A' + s));
                     }
                 }
 
@@ -377,7 +381,7 @@ public class SimulateScouting {
                             '[]', 1, FALSE, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                         )
                     """)
-                    .bind(0, UUID.randomUUID().toString())
+                    .bind(0, deterministicId("pit:" + eventId + ":" + teamNum))
                     .bind(1, eventId)
                     .bind(2, teamNum)
                     .bind(3, pitScoutId)
@@ -516,13 +520,13 @@ public class SimulateScouting {
                                     : "Q" + matchNum;
 
                             handle.createUpdate("""
-                                INSERT INTO scouting_records (
+                                MERGE INTO scouting_records (
                                     id, event_id, scout_id, scout_name,
                                     match_number, team_number,
                                     auto_score, teleop_score, endgame_score, total_score,
                                     notes, raw_data, sync_status, is_broken, is_deleted,
                                     created_at, updated_at, version
-                                ) VALUES (
+                                ) KEY(id) VALUES (
                                     ?, ?, ?, ?,
                                     ?, ?,
                                     ?, ?, ?, ?,
@@ -530,7 +534,7 @@ public class SimulateScouting {
                                     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1
                                 )
                             """)
-                            .bind(0, UUID.randomUUID().toString())
+                            .bind(0, deterministicId("rec:" + eventId + ":" + level + ":" + series + ":" + matchNum + ":" + teamNumber))
                             .bind(1, eventId)
                             .bind(2, scouterId)
                             .bind(3, scouterName)
@@ -585,7 +589,7 @@ public class SimulateScouting {
                                 ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                             )
                         """)
-                        .bind(0, UUID.randomUUID().toString())
+                        .bind(0, deterministicId("tag:" + eventId + ":" + teamNum + ":" + tag))
                         .bind(1, eventId)
                         .bind(2, teamNum)
                         .bind(3, tag)
@@ -937,5 +941,62 @@ public class SimulateScouting {
             sum += validIntervals.get(i);
         }
         return Math.round((sum / 4.0) * 10.0) / 10.0;
+    }
+
+    /**
+     * Deterministic UUIDv3 derived from natural composite keys so re-running SimulateScouting
+     * produces stable row IDs across H2 and client IndexedDB/CRDT caches instead of duplicates.
+     */
+    private static String deterministicId(String key) {
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private static void ensureUserWithoutOverwritingPassword(
+            org.jdbi.v3.core.Handle handle, String userId, String username, String defaultPasswordHash
+    ) {
+        Optional<String> existingId = handle.createQuery("SELECT id FROM users WHERE id = ?")
+                .bind(0, userId)
+                .mapTo(String.class)
+                .findOne();
+        if (existingId.isEmpty()) {
+            handle.execute("INSERT INTO users (id, username, password) VALUES (?, ?, ?)", userId, username, defaultPasswordHash);
+        } else {
+            // Preserve custom passwords set by the user on existing local accounts
+            handle.execute("UPDATE users SET password = ? WHERE id = ? AND (password IS NULL OR password = '')", defaultPasswordHash, userId);
+        }
+    }
+
+    private static String resolveEventInviteCode(org.jdbi.v3.core.Handle handle, String eventId, String seed) {
+        Optional<String> existing = handle.createQuery("SELECT invite_code FROM events WHERE id = ?")
+                .bind(0, eventId)
+                .mapTo(String.class)
+                .findOne();
+        if (existing.isPresent() && InviteCodeUtil.validate(existing.get()).isValidV2()) {
+            return existing.get();
+        }
+        String candidate = InviteCodeUtil.deriveValidV2FromRaw(seed);
+        if (!isInviteCodeTakenByOther(handle, candidate, eventId)) {
+            return candidate;
+        }
+        String salted = InviteCodeUtil.deriveValidV2FromRaw(seed + ":" + eventId);
+        if (!isInviteCodeTakenByOther(handle, salted, eventId)) {
+            return salted;
+        }
+        for (int attempt = 0; attempt < 16; attempt++) {
+            String gen = InviteCodeUtil.generate();
+            if (!isInviteCodeTakenByOther(handle, gen, eventId)) {
+                return gen;
+            }
+        }
+        return InviteCodeUtil.generate();
+    }
+
+    private static boolean isInviteCodeTakenByOther(org.jdbi.v3.core.Handle handle, String code, String eventId) {
+        return handle.createQuery("SELECT 1 FROM events WHERE UPPER(invite_code) = UPPER(?) AND id <> ?")
+                .bind(0, code)
+                .bind(1, eventId)
+                .mapTo(Integer.class)
+                .findOne()
+                .isPresent();
     }
 }

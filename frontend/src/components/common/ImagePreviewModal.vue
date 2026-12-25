@@ -162,7 +162,10 @@ const currentDisplayUrl = computed(() => {
 
 const hasMultiple = computed(() => props.images && props.images.length > 1)
 
+let closeZoomEpoch = 0
+
 async function close() {
+  if (isClosingZoom) return
   const vtName = effectiveZoomName.value
   const sourceEl = activeZoomSourceEl
   const canReverseZoom = Boolean(
@@ -182,6 +185,7 @@ async function close() {
     return
   }
 
+  const epoch = ++closeZoomEpoch
   isClosingZoom = true
   vtActive.value = true
   await runLocalViewTransition({
@@ -202,6 +206,7 @@ async function close() {
       )
     },
     onFinish: () => {
+      if (epoch !== closeZoomEpoch) return
       clearSourceElZoomStyles(sourceEl)
       activeZoomName.value = null
       activeZoomSourceEl = null

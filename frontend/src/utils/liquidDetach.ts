@@ -474,6 +474,12 @@ export async function openLiquidDetach(
   void Promise.all(
     activeAnims.map((a) => Promise.resolve(a.finished).catch(() => {}))
   ).finally(() => {
+    // Cancel finished fill:'both' animations so elements do not keep permanent transform containing blocks.
+    for (const anim of activeAnims) {
+      if (anim !== cardAnim) {
+        try { anim.cancel() } catch {}
+      }
+    }
     for (const node of trackedNodes) {
       node.style.removeProperty('will-change')
     }

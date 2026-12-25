@@ -12,6 +12,7 @@ import { useCustomFieldsStore } from '@/stores/customFields'
 import { usePitBoxStore } from '@/stores/pitBox'
 import {
   extractRoomExtraMetadata,
+  getEpochWitnessRecord,
   isPlaceholderEventId,
   isPlaceholderHostUserId,
   saveEpochWitnessRecord,
@@ -345,7 +346,27 @@ export function useScoutingSyncBindings({
           applyScheduleFullSync: scheduleStore.applyScheduleFullSync,
           syncExternalEvent: eventStore.syncExternal,
           applyCrdtSnapshot: (snap, snapshotEventId) =>
-            getOrCreateEventCrdt(snapshotEventId || eid).persistence.applyMergeableSnapshot(snap, true)
+            getOrCreateEventCrdt(snapshotEventId || eid).persistence.applyMergeableSnapshot(snap, true),
+          sanitizeClientCrdtSnapshot: async (snap, senderUserId, targetEid) => {
+            if (!Array.isArray(snap) || snap.length < 2) return undefined
+            const handle = getOrCreateEventCrdt(targetEid || eid)
+            const curEvt = event.value || eventStore.currentEvent
+            const res = await sanitizeIncomingCrdtSyncBody({
+              store: handle.store,
+              eventId: targetEid || eid,
+              eventHostId: curEvt?.hostId,
+              isHostMode: true,
+              senderPeerId: `offline:${senderUserId}`,
+              boundSenderUserId: senderUserId,
+              localDeviceId: handle.deviceId,
+              message: 3,
+              body: [snap[0], snap[1], 1]
+            })
+            if (Array.isArray(res.msgBody) && res.msgBody.length >= 2) {
+              return [res.msgBody[0], res.msgBody[1]]
+            }
+            return undefined
+          }
         })
       },
       sendPoisonedFutureHlcFrame: async (futureYears = 10) => {
@@ -619,7 +640,7 @@ export function useScoutingSyncBindings({
         inviteCode,
         userId: userStore.userId,
         eventHostId: curEvt?.hostId,
-        getHostEpoch: () => connStore.rtcService?.getHostEpoch?.() || 1,
+        getHostEpoch: () => Math.max(1, connStore.rtcService?.getHostEpoch?.() || 0, getEpochWitnessRecord(inviteCode || curEvt?.inviteCode || '')?.highestSeenEpoch || 0),
         isDesktopHost: isDesktopHost() && !isMobileDevice(),
         stores: { pitStore, scheduleStore, customFieldsStore, recordStore, pitBoxStore }
       })
@@ -640,6 +661,10 @@ export function useScoutingSyncBindings({
     if (inviteCode) {
       migrateClockAnchor(inviteCode, newId)
     }
+    try {
+      const { migrateMobilePhotosEventId } = await import('@/services/mobilePhotoCache')
+      await migrateMobilePhotosEventId(oldId, newId)
+    } catch {}
     await migrateBridgeCrdtId(oldId, newId, inviteCode)
   }
 
@@ -1287,10 +1312,6 @@ export function useScoutingSyncBindings({
         if (actualEvent.id && isEphemeralPlaceholder && actualEvent.id !== currentRouteEventId) {
           console.log(`[EventView] Migrating temporary event ID "${currentRouteEventId}" to authoritative UUID "${actualEvent.id}"`)
           await migrateEventScopedState(currentRouteEventId, actualEvent.id, upperInviteCode)
-          try {
-            const { migrateMobilePhotosEventId } = await import('@/services/mobilePhotoCache')
-            await migrateMobilePhotosEventId(currentRouteEventId, actualEvent.id)
-          } catch {}
           await router.replace({
             path: `/event/${actualEvent.id}`,
             query: router.currentRoute.value.query
@@ -1363,7 +1384,7 @@ export function useScoutingSyncBindings({
       inviteCode: evt?.inviteCode,
       userId: userStore.userId,
       eventHostId: evt?.hostId,
-      getHostEpoch: () => connStore.rtcService?.getHostEpoch?.() || 1,
+      getHostEpoch: () => Math.max(1, connStore.rtcService?.getHostEpoch?.() || 0, getEpochWitnessRecord(evt?.inviteCode || '')?.highestSeenEpoch || 0),
       isDesktopHost: isDesktopHost() && !isMobileDevice(),
       stores: { pitStore, scheduleStore, customFieldsStore, recordStore, pitBoxStore }
     })

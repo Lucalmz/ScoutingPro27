@@ -80,6 +80,9 @@ router.beforeEach((to, from) => {
 // while guaranteeing one-shot settlement so navigation cannot hang if VT aborts.
 router.beforeResolve((to, from) => {
   if (to.path === from.path || !canUseViewTransition()) {
+    if (currentTransition) {
+      try { currentTransition.skipTransition?.() } catch {}
+    }
     transitionState.markSharedDashboardEnter(false)
     if (transitionState.activeToken) {
       transitionState.clear(transitionState.activeToken)
@@ -94,6 +97,9 @@ router.beforeResolve((to, from) => {
     String(from.params.eventId) === String(to.params.eventId)
 
   if (isSameEventDetailTransition) {
+    if (currentTransition) {
+      try { currentTransition.skipTransition?.() } catch {}
+    }
     transitionState.markSharedDashboardEnter(false)
     if (transitionState.activeToken) {
       transitionState.clear(transitionState.activeToken)
@@ -153,7 +159,11 @@ router.beforeResolve((to, from) => {
             resolve()
           }
           const failsafeTimer = setTimeout(finishUpdate, 1200)
-          const unregisterAfter = router.afterEach(() => {
+          const unregisterAfter = router.afterEach((_to, _from, failure) => {
+            if (failure) {
+              finishUpdate()
+              return
+            }
             nextTick().then(finishUpdate).catch(finishUpdate)
           })
           const unregisterError = router.onError(() => {
@@ -184,19 +194,22 @@ router.beforeResolve((to, from) => {
     thisTransition.ready?.catch(() => {})
     thisTransition.updateCallbackDone?.catch(proceedGuard)
 
-    // Cleanup reliably only if this transition is still the active global VT
+    // Always release route-level locks when this transition is still current; gate only
+    // shared data-transition-type removal on matching global epoch so a newer VT keeps its attribute.
     thisTransition.finished.catch(() => {}).finally(() => {
       proceedGuard()
-      if (currentTransition === thisTransition && getGlobalVtEpoch() === vtEpoch) {
+      if (currentTransition === thisTransition) {
         currentTransition = null
         transitionState.endRouteTransition(routeEpoch)
         if (token !== null) {
           transitionState.clear(token)
         }
         document.documentElement.removeAttribute('data-direction')
-        document.documentElement.removeAttribute('data-transition-type')
         document.documentElement.removeAttribute('data-to-type')
         document.documentElement.removeAttribute('data-from-type')
+        if (getGlobalVtEpoch() === vtEpoch) {
+          document.documentElement.removeAttribute('data-transition-type')
+        }
       }
     })
   })

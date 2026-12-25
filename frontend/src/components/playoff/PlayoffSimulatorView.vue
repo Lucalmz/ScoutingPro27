@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { motion, LayoutGroup } from 'motion-v'
@@ -97,6 +97,32 @@ onBeforeUnmount(() => {
     importCloseTimer = null
   }
   terminatePlayoffWorker()
+})
+
+onActivated(() => {
+  if (!props.eventId) return
+  if (playoffStore.currentEventId !== props.eventId) {
+    playoffStore.loadEventState(props.eventId)
+  } else if (
+    playoffStore.simulation === null &&
+    playoffStore.alliances.some((a) => a.teams.some((t) => typeof t === 'number' && t > 0))
+  ) {
+    playoffStore.scheduleSimulation()
+  }
+})
+
+onDeactivated(() => {
+  // Why: Top-layer native <dialog> elements survive <KeepAlive> deactivation unless explicitly closed.
+  inspectedMatchId.value = null
+  if (isImportModalOpen.value || importDialogRef.value?.open) {
+    isImportModalOpen.value = false
+    syncImportDialogState(false)
+  }
+  if (importCloseTimer) {
+    clearTimeout(importCloseTimer)
+    importCloseTimer = null
+  }
+  isImportClosing.value = false
 })
 
 watch(
@@ -278,7 +304,11 @@ function syncImportDialogState(open: boolean): void {
   if (open) {
     if (!el.open) {
       if (typeof el.showModal === 'function') {
-        el.showModal()
+        try {
+          el.showModal()
+        } catch {
+          el.setAttribute('open', '')
+        }
       } else {
         el.setAttribute('open', '')
       }

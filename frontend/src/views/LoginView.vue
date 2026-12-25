@@ -92,7 +92,6 @@ onMounted(async () => {
 
 async function handleQrScanned(code: string) {
   scannedInviteCode.value = code
-  toastStore.showToast(t('qr_scanner.scan_success'), 'success')
   if (userStore.isLoggedIn) {
     try {
       await tryAutoJoin(code, false)

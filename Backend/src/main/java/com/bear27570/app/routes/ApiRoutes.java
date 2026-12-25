@@ -56,6 +56,7 @@ public class ApiRoutes {
         return t;
     });
     private final ScheduledThreadPoolExecutor heartbeatScheduler = createHeartbeatScheduler();
+    private final ScheduledThreadPoolExecutor voiceAuthScheduler = createVoiceAuthScheduler();
     private volatile AiRoutes aiRoutes;
     private volatile Runnable shutdownCallback;
 
@@ -73,8 +74,18 @@ public class ApiRoutes {
     }
 
     private static ScheduledThreadPoolExecutor createHeartbeatScheduler() {
-        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(2, r -> {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(4, r -> {
             Thread t = new Thread(r, "sse-heartbeat-thread");
+            t.setDaemon(true);
+            return t;
+        });
+        executor.setRemoveOnCancelPolicy(true);
+        return executor;
+    }
+
+    private static ScheduledThreadPoolExecutor createVoiceAuthScheduler() {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(2, r -> {
+            Thread t = new Thread(r, "ai-voice-auth-timeout");
             t.setDaemon(true);
             return t;
         });
@@ -110,6 +121,7 @@ public class ApiRoutes {
         }
         gcScheduler.shutdownNow();
         heartbeatScheduler.shutdownNow();
+        voiceAuthScheduler.shutdownNow();
     }
 
     public static String asString(Object val) {
@@ -208,7 +220,7 @@ public class ApiRoutes {
         new PitScoutRoutes(jdbi, gson).register(routes);
         new CustomFieldRoutes(jdbi, gson).register(routes);
         new CrdtRoutes(jdbi, gson).register(routes);
-        this.aiRoutes = new AiRoutes(jdbi, gson, heartbeatScheduler);
+        this.aiRoutes = new AiRoutes(jdbi, gson, heartbeatScheduler, voiceAuthScheduler);
         this.aiRoutes.register(routes);
 
         // ==================== Test Cleanup & Shutdown ====================

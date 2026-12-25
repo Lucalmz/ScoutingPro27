@@ -426,7 +426,9 @@ class SyncAndDataStabilityFixesTest {
             Map<String, JsonObject> mergedRecs = CrdtProjectionService.extractTableRows(afterMerge.get("snapshot"), "scouting_records");
             assertThat(mergedRecs.get("r_alt").get("scoutId").getAsString()).isEqualTo(aliceId);
             assertThat(mergedRecs.get("r_alt").get("scoutName").getAsString()).isEqualTo("alice_renamed");
-            assertThat(mergedRecs.get("r_alt").has("authorSig")).isFalse();
+            // Why: TinyBase applyMergeableChanges ignores omitted keys, so cleared signatures must be stamped as explicit "".
+            assertThat(mergedRecs.get("r_alt").get("authorSig").getAsString()).isEmpty();
+            assertThat(mergedRecs.get("r_alt").get("authorPubKey").getAsString()).isEmpty();
 
             jdbi.useHandle(h -> {
                 var row = h.createQuery("SELECT scout_id, author_sig FROM scouting_records WHERE id = 'r_alt'").mapToMap().one();
@@ -454,7 +456,8 @@ class SyncAndDataStabilityFixesTest {
             Map<String, JsonObject> migRecs = CrdtProjectionService.extractTableRows(
                     JsonParser.parseString(migratedSnapJson), "scouting_records");
             assertThat(migRecs.get("r_alice").get("scoutId").getAsString()).isEqualTo("new-scout-target");
-            assertThat(migRecs.get("r_alice").has("authorSig")).isFalse();
+            assertThat(migRecs.get("r_alice").get("authorSig").getAsString()).isEmpty();
+            assertThat(migRecs.get("r_alice").get("authorPubKey").getAsString()).isEmpty();
         });
     }
 

@@ -558,8 +558,12 @@ export function saveScoutAssignments(
 }
 
 // --- Pit Scouting & Official Teams ---
-export function fetchPitRecords(eventId: string): Promise<{ records: import('@/types').PitScoutingRecord[]; officialTeams: import('@/types').OfficialTeamInfo[] }> {
-  return request<{ records: import('@/types').PitScoutingRecord[]; officialTeams: import('@/types').OfficialTeamInfo[] }>('GET', `/events/${encodeURIComponent(eventId)}/pit-records`)
+export function fetchPitRecords(
+  eventId: string,
+  options?: { includeDeleted?: boolean }
+): Promise<{ records: import('@/types').PitScoutingRecord[]; officialTeams: import('@/types').OfficialTeamInfo[] }> {
+  const qs = options?.includeDeleted ? '?includeDeleted=true' : ''
+  return request<{ records: import('@/types').PitScoutingRecord[]; officialTeams: import('@/types').OfficialTeamInfo[] }>('GET', `/events/${encodeURIComponent(eventId)}/pit-records${qs}`)
 }
 
 export function savePitRecord(eventId: string, record: import('@/types').PitScoutingRecord): Promise<{ success: boolean; record: import('@/types').PitScoutingRecord }> {

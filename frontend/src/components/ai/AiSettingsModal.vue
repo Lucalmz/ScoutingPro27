@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { motion, LayoutGroup } from 'motion-v'
 import { useAiStore, type ConnectionCheckResponse } from '@/stores/ai'
@@ -375,8 +375,17 @@ watch(
           }
         },
         getTargetEl: () => dialogRef.value,
-        update: () => {
+        update: async () => {
           if (seq !== dialogWatchSeq) return
+          if (!dialogRef.value) {
+            await nextTick()
+            if (seq !== dialogWatchSeq) return
+          }
+          if (!dialogRef.value) {
+            isShellMounted.value = false
+            aiStore.closeSettingsModal()
+            return
+          }
           openNativeDialog()
           isShellMounted.value = true
         }
@@ -403,6 +412,15 @@ function handleCancel(e: Event) {
   e.preventDefault()
   aiStore.closeSettingsModal()
 }
+
+onBeforeUnmount(() => {
+  dialogWatchSeq++
+  resetDetach()
+  closeNativeDialog()
+  if (aiStore.settingsModalOpen) {
+    aiStore.closeSettingsModal()
+  }
+})
 
 function handleNativeClose() {
   if (aiStore.settingsModalOpen) aiStore.closeSettingsModal()

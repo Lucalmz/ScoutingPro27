@@ -228,6 +228,15 @@ export function setTeamTagActive(
   tag: TeamTagItem,
   active: boolean
 ): string {
+  const normalized = normalizeTagName(tag.tag)
+  if (!normalized || !tag.teamNumber) return ''
+  const rowId = teamTagRowId(tag.teamNumber, normalized)
+  if (!active && store.hasRow(CRDT_TABLES.TEAM_TAGS, rowId)) {
+    // Why: only toggle active=false on existing rows so id, color, isPreset, and createdBy stay intact
+    // (overwriting createdBy with "" would lock scouts out of deleting their own tags on Host).
+    setChangedCells(store, CRDT_TABLES.TEAM_TAGS, rowId, { active: false })
+    return rowId
+  }
   return writeTeamTagToCrdt(store, { ...tag, eventId: tag.eventId || eventId }, active)
 }
 

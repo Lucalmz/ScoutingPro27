@@ -53,8 +53,11 @@ public class PitScoutRoutes {
                 throw new ForbiddenResponse("Not a member of this event");
             }
 
+            boolean includeDeleted = "true".equalsIgnoreCase(ctx.queryParam("includeDeleted"));
             Map<String, Object> result = jdbi.withExtension(PitScoutDao.class, dao -> {
-                List<PitScoutingRecord> records = dao.findActivePitRecordsByEvent(eventId);
+                List<PitScoutingRecord> records = includeDeleted
+                        ? dao.findAllPitRecordsByEvent(eventId)
+                        : dao.findActivePitRecordsByEvent(eventId);
                 List<OfficialTeam> officialTeams = dao.findOfficialTeamsByEvent(eventId);
                 return Map.of("records", records, "officialTeams", officialTeams);
             });
@@ -91,6 +94,8 @@ public class PitScoutRoutes {
                 record.setScoutName(record.getScoutId() != null ? record.getScoutId() : userId);
             }
             record.setEventId(eventId);
+            record.setCreatedAt(DbUtil.normalizeIsoTimestampToLocalSql(record.getCreatedAt()));
+            record.setUpdatedAt(DbUtil.normalizeIsoTimestampToLocalSql(record.getUpdatedAt()));
             normalizePitRecord(record);
 
             try {
@@ -100,6 +105,12 @@ public class PitScoutRoutes {
                             String existingEventId = dao.findEventIdByRecordId(record.getId());
                             if (existingEventId != null && !existingEventId.equals(eventId)) {
                                 throw new ForbiddenResponse("Pit record ID belongs to another event");
+                            }
+                            if (existingEventId != null) {
+                                PitScoutingRecord byTeam = dao.findPitRecordByTeam(eventId, record.getTeamNumber());
+                                if (byTeam == null || !record.getId().equals(byTeam.getId())) {
+                                    record.setId(UUID.randomUUID().toString());
+                                }
                             }
                             dao.upsertPitRecord(record);
                         });
@@ -157,7 +168,15 @@ public class PitScoutRoutes {
                                 if (existingEventId != null && !existingEventId.equals(eventId)) {
                                     throw new ForbiddenResponse("Pit record ID belongs to another event");
                                 }
+                                if (existingEventId != null) {
+                                    PitScoutingRecord byTeam = dao.findPitRecordByTeam(eventId, r.getTeamNumber());
+                                    if (byTeam == null || !r.getId().equals(byTeam.getId())) {
+                                        r.setId(UUID.randomUUID().toString());
+                                    }
+                                }
                                 r.setEventId(eventId);
+                                r.setCreatedAt(DbUtil.normalizeIsoTimestampToLocalSql(r.getCreatedAt()));
+                                r.setUpdatedAt(DbUtil.normalizeIsoTimestampToLocalSql(r.getUpdatedAt()));
                                 normalizePitRecord(r);
                                 dao.upsertPitRecord(r);
                             }

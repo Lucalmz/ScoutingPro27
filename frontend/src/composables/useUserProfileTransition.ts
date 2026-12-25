@@ -123,11 +123,17 @@ export function useUserProfileTransition() {
       } catch {}
     }
 
-    if (!canUseProfileViewTransition()) {
+    const rootRunningRouteVt =
+      typeof document !== 'undefined' &&
+      Boolean(document.documentElement.dataset.transitionType) &&
+      document.documentElement.dataset.vtScope !== 'local'
+    if (rootRunningRouteVt || !canUseProfileViewTransition()) {
       setTriggerVtNames(lastTriggerEl, false)
       isProfileTransitioning.value = false
       profileTransitionPhase.value = 'idle'
-      clearDocumentPhaseAttrs()
+      if (!rootRunningRouteVt) {
+        clearDocumentPhaseAttrs()
+      }
       setVisible(true)
       lastLandingSeq.value++
       return
@@ -271,11 +277,17 @@ export function useUserProfileTransition() {
       } catch {}
     }
 
-    if (!canUseProfileViewTransition()) {
+    const rootRunningRouteVtClose =
+      typeof document !== 'undefined' &&
+      Boolean(document.documentElement.dataset.transitionType) &&
+      document.documentElement.dataset.vtScope !== 'local'
+    if (rootRunningRouteVtClose || !canUseProfileViewTransition()) {
       setTriggerVtNames(lastTriggerEl, false)
       isProfileTransitioning.value = false
       profileTransitionPhase.value = 'idle'
-      clearDocumentPhaseAttrs()
+      if (!rootRunningRouteVtClose) {
+        clearDocumentPhaseAttrs()
+      }
       setVisible(false)
       await nextTick()
       restoreTriggerFocus()

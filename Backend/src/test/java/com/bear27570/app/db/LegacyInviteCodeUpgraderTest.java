@@ -68,4 +68,21 @@ class LegacyInviteCodeUpgraderTest {
         int secondRun = LegacyInviteCodeUpgrader.migrate(jdbi);
         assertThat(secondRun).isEqualTo(0);
     }
+
+    @Test
+    void testUpgradesMalformedAmbiguousAuthoritativeCodeLikeCnhaq1ToValidV2() {
+        jdbi.useHandle(h ->
+                h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES ('EVENT_CNHAQ1', 'Legacy Sim', 'CNHAQ1', 'u-host')"));
+
+        int upgraded = LegacyInviteCodeUpgrader.migrate(jdbi);
+        assertThat(upgraded).isEqualTo(1);
+
+        String newCode = jdbi.withHandle(h ->
+                h.createQuery("SELECT invite_code FROM events WHERE id = 'EVENT_CNHAQ1'").mapTo(String.class).one());
+        assertThat(InviteCodeUtil.isValidV2(newCode)).isTrue();
+        assertThat(newCode).hasSize(7);
+        assertThat(newCode).isEqualTo(InviteCodeUtil.deriveValidV2FromRaw("CNHAQ1"));
+
+        assertThat(LegacyInviteCodeUpgrader.migrate(jdbi)).isZero();
+    }
 }

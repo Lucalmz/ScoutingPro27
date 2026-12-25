@@ -376,6 +376,18 @@ describe('utils/viewTransition', () => {
     expect(document.documentElement.hasAttribute('data-vt-scope')).toBe(false)
   })
 
+  it('does not bump globalVtEpoch when skipActiveLocalViewTransition is called during an active root VT', () => {
+    const e0 = claimGlobalVtEpoch()
+    document.documentElement.dataset.transitionType = 'shared'
+    delete document.documentElement.dataset.vtScope
+    registerExternalLocalVtSkip(null)
+
+    skipActiveLocalViewTransition()
+    expect(getGlobalVtEpoch()).toBe(e0)
+    expect(document.documentElement.dataset.transitionType).toBe('shared')
+    delete document.documentElement.dataset.transitionType
+  })
+
   it('never uses a descendant space before ::view-transition-* in any production .vue or .css file', () => {
     const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     const badSelectors: string[] = []

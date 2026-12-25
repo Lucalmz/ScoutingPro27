@@ -786,6 +786,78 @@ describe('Records Store', () => {
     await hostRecords.deleteRecord('self_2')
     expect(hostRecords.records.find(r => r.id === 'self_1')?.isConflict).toBe(false)
   })
+
+  it('drops stale SYNCED localStorage records missing from backend while keeping PENDING, and prevents bystander migrateScoutId re-signing', async () => {
+    const staleSynced = {
+      ...createDummyRecord('stale_synced_1', 27570, 10, 10, 10, 'alice'),
+      syncStatus: 'SYNCED' as const,
+      authorPubKey: 'PUB_OLD',
+      authorSig: 'SIG_OLD'
+    }
+    const localPending = {
+      ...createDummyRecord('local_pending_1', 16093, 12, 12, 12, 'alice'),
+      syncStatus: 'PENDING' as const
+    }
+    localStorage.setItem('scoutingpro_records', JSON.stringify([staleSynced, localPending]))
+    vi.mocked(api.listRecords).mockResolvedValue([
+      { ...createDummyRecord('server_new_1', 12527, 8, 8, 8, 'alice'), version: 1 }
+    ])
+
+    setActivePinia(createPinia())
+    const userStore = useUserStore()
+    const eventStore = useEventStore()
+    const recStore = useRecordStore()
+    userStore.$patch({ user: { id: 'charlie', username: 'Charlie', token: 'tok-c' } })
+    eventStore.$patch({
+      events: [{ id: 'e1', name: 'E1', inviteCode: 'E1CODE', hostId: 'host_u' }],
+      currentEvent: { id: 'e1', name: 'E1', inviteCode: 'E1CODE', hostId: 'host_u' }
+    })
+
+    await recStore.fetchRecords('e1')
+    expect(recStore.records.some(r => r.id === 'stale_synced_1')).toBe(false)
+    expect(recStore.records.some(r => r.id === 'local_pending_1')).toBe(true)
+    expect(recStore.records.some(r => r.id === 'server_new_1')).toBe(true)
+
+    // Bystander scout (charlie) running migrateScoutId for alice -> alice_new must clear stale sigs
+    // and must NOT re-sign with charlie's key.
+    recStore.records.push({
+      ...createDummyRecord('mig_1', 11111, 5, 5, 5, 'alice'),
+      authorPubKey: 'ALICE_PUB',
+      authorSig: 'ALICE_SIG'
+    })
+    recStore.migrateScoutId('alice', 'alice_new', 'Alice New')
+    await Promise.resolve()
+    await Promise.resolve()
+    const migrated = recStore.records.find(r => r.id === 'mig_1')
+    expect(migrated?.scoutId).toBe('alice_new')
+    expect(migrated?.authorPubKey).toBeUndefined()
+    expect(migrated?.authorSig).toBeUndefined()
+  })
+
+  it('preserves createdBy on offline addTag fallback and removeTag CRDT tombstone', async () => {
+    vi.mocked(api.addTeamTag).mockRejectedValue(new Error('offline'))
+    vi.mocked(api.deleteTeamTag).mockRejectedValue(new Error('offline'))
+
+    const { getOrCreateEventCrdt, resetCrdtRegistryForTesting } = await import('prometheus-sync/crdt')
+    const { readTeamTagsFromCrdt, CRDT_TABLES, teamTagRowId } = await import('@/services/scoutingSync')
+    await resetCrdtRegistryForTesting()
+
+    setActivePinia(createPinia())
+    const userStore = useUserStore()
+    const recStore = useRecordStore()
+    userStore.$patch({ user: { id: 'scout-alice', username: 'Alice', token: 'tok-a' } })
+    const handle = getOrCreateEventCrdt('evt-tag-offline', { enableHttp: false, enableIndexedDb: false })
+
+    const addRes = await recStore.addTag('evt-tag-offline', 27570, 'Fast Cycle', 'blue', false)
+    expect(addRes.success).toBe(true)
+    expect(addRes.tag?.createdBy).toBe('scout-alice')
+    expect(readTeamTagsFromCrdt(handle.store, 'evt-tag-offline')[0]?.createdBy).toBe('scout-alice')
+
+    await recStore.removeTag('evt-tag-offline', 27570, 'Fast Cycle')
+    const row = handle.store.getRow(CRDT_TABLES.TEAM_TAGS, teamTagRowId(27570, 'fast cycle'))
+    expect(row.active).toBe(false)
+    expect(row.createdBy).toBe('scout-alice')
+  })
 })
 
 

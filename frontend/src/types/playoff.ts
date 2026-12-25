@@ -98,6 +98,8 @@ export interface OfficialPlayoffScheduleHint {
   description?: string | null
   startTime?: string | null
   sidesSwapped: boolean
+  redTeams?: number[]
+  blueTeams?: number[]
 }
 
 export interface MatchProjection {

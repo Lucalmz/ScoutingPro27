@@ -291,7 +291,13 @@ describe('PlayoffSimulatorView & Playoff Workbench Components', () => {
     expect((a1s0.element as HTMLInputElement).value).toBe('')
     expect(wrapper.find('[data-testid="duplicate-team-warning"]').exists()).toBe(false)
 
-    // Manually enter 101 in Alliance 1 slot 0 & 102 in slot 1
+    // Typing intermediate digits (`input` alone) must NOT commit bogus partial team numbers until change/Enter/blur
+    ;(a1s0.element as HTMLInputElement).value = '27'
+    await a1s0.trigger('input')
+    await flushPromises()
+    expect(usePlayoffStore().alliances[0]?.teams[0]).toBeNull()
+
+    // Manually enter 101 in Alliance 1 slot 0 & 102 in slot 1 (`setValue` fires input + change)
     await a1s0.setValue('101')
     await wrapper.find('[data-testid="alliance-1-slot-1-input"]').setValue('102')
     await flushPromises()

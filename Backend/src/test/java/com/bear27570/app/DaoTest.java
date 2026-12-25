@@ -156,7 +156,28 @@ class DaoTest {
             assertThat(fetched.getTotalScore()).isEqualTo(150); // Still 150
             assertThat(fetched.getVersion()).isEqualTo(2);
 
-            // 4. Higher version without new signature preserves existing non-empty authorPubKey/authorSig
+            // 4. Higher version without new signature preserves existing signature only when
+            //    all signed canonical fields remain identical; mutating content clears stale sigs.
+            ScoutingRecord r3Same = new ScoutingRecord();
+            r3Same.setId("rec1");
+            r3Same.setEventId("e1");
+            r3Same.setScoutId("scoutA");
+            r3Same.setScoutName("Scout A");
+            r3Same.setMatchNumber(1);
+            r3Same.setTeamNumber(27570);
+            r3Same.setTotalScore(150);
+            r3Same.setVersion(3);
+            r3Same.setHostSig("hostSigV3");
+            r3Same.setUpdatedAt("2026-08-14 10:12:00");
+            dao.upsert(r3Same);
+
+            fetched = dao.findById("rec1");
+            assertThat(fetched.getTotalScore()).isEqualTo(150);
+            assertThat(fetched.getVersion()).isEqualTo(3);
+            assertThat(fetched.getAuthorPubKey()).isEqualTo("pubKeyA");
+            assertThat(fetched.getAuthorSig()).isEqualTo("sigV2");
+            assertThat(fetched.getHostSig()).isEqualTo("hostSigV3");
+
             ScoutingRecord r3 = new ScoutingRecord();
             r3.setId("rec1");
             r3.setEventId("e1");
@@ -165,17 +186,17 @@ class DaoTest {
             r3.setMatchNumber(1);
             r3.setTeamNumber(27570);
             r3.setTotalScore(200);
-            r3.setVersion(3);
-            r3.setHostSig("hostSigV3");
+            r3.setVersion(4);
+            r3.setHostSig("hostSigV4");
             r3.setUpdatedAt("2026-08-14 10:15:00");
             dao.upsert(r3);
 
             fetched = dao.findById("rec1");
             assertThat(fetched.getTotalScore()).isEqualTo(200);
-            assertThat(fetched.getVersion()).isEqualTo(3);
-            assertThat(fetched.getAuthorPubKey()).isEqualTo("pubKeyA");
-            assertThat(fetched.getAuthorSig()).isEqualTo("sigV2");
-            assertThat(fetched.getHostSig()).isEqualTo("hostSigV3");
+            assertThat(fetched.getVersion()).isEqualTo(4);
+            assertThat(fetched.getAuthorPubKey()).isNull();
+            assertThat(fetched.getAuthorSig()).isNull();
+            assertThat(fetched.getHostSig()).isEqualTo("hostSigV4");
 
             // 5. Same version: newer updatedAt overwrites older updatedAt
             ScoutingRecord r4 = new ScoutingRecord();
@@ -186,7 +207,7 @@ class DaoTest {
             r4.setMatchNumber(1);
             r4.setTeamNumber(27570);
             r4.setTotalScore(220);
-            r4.setVersion(3); // Same version 3
+            r4.setVersion(4); // Same version 4
             r4.setUpdatedAt("2026-08-14 10:20:00"); // Newer than 10:15:00
             dao.upsert(r4);
 
@@ -202,7 +223,7 @@ class DaoTest {
             r5.setMatchNumber(1);
             r5.setTeamNumber(27570);
             r5.setTotalScore(210);
-            r5.setVersion(3);
+            r5.setVersion(4);
             r5.setUpdatedAt("2026-08-14 10:10:00"); // Older than 10:20:00
             dao.upsert(r5);
 

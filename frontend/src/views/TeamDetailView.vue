@@ -156,6 +156,7 @@ function handleBack() {
 
 function onGlobalKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
+    if (isPitDrawerOpen.value || e.defaultPrevented) return
     handleBack()
   }
 }
@@ -245,6 +246,41 @@ function getMatchBiobuzzMeta(match: ScoutingRecord) {
   }
 }
 
+interface TeamMatchViewModel {
+  match: ScoutingRecord
+  biobuzz: ReturnType<typeof getMatchBiobuzzMeta>
+  hasBiobuzzDetails: boolean
+  customBadges: ReturnType<typeof getMatchCustomBadges>
+  canEdit: boolean
+}
+
+// Why: Precompute parsed rawData and custom field badges per match so typing comments
+// does not trigger repeated synchronous JSON.parse calls on every keystroke.
+const teamMatchViewModels = computed<TeamMatchViewModel[]>(() => {
+  void eventStore.isHost
+  void userStore.userId
+  return teamMatches.value.map(match => {
+    const biobuzz = getMatchBiobuzzMeta(match)
+    const hasBiobuzzDetails =
+      biobuzz.endgame.flowerNectars > 0 ||
+      biobuzz.endgame.flowerPollens > 0 ||
+      biobuzz.endgame.gardenBalls > 0 ||
+      biobuzz.endgame.teleopPark ||
+      biobuzz.endgame.flowerDescore ||
+      biobuzz.endgame.g410EarlyFlowerFoul ||
+      biobuzz.autoCycleSec !== null ||
+      biobuzz.predictCycleSec !== null ||
+      biobuzz.teleopCyclesCount > 0
+    return {
+      match,
+      biobuzz,
+      hasBiobuzzDetails,
+      customBadges: getMatchCustomBadges(match),
+      canEdit: canEditRecord(match)
+    }
+  })
+})
+
 function loadEventData(eventId: string) {
   if (!eventId) return
   recordStore.currentEventId = eventId
@@ -316,10 +352,14 @@ onBeforeRouteLeave((to) => {
     connStore.clearConnectedScouts()
     connStore.setStatus('offline')
     if (props.eventId) {
-      if (isDesktopHost() && !isMobileDevice()) {
-        void getExistingEventCrdt(props.eventId)?.flushNow().catch(() => {})
-      }
-      void disposeEventCrdt(props.eventId)
+      const leavingEventId = props.eventId
+      const shouldFlush = isDesktopHost() && !isMobileDevice()
+      void (async () => {
+        if (shouldFlush) {
+          await getExistingEventCrdt(leavingEventId)?.flushNow().catch(() => {})
+        }
+        await disposeEventCrdt(leavingEventId)
+      })()
     }
   }
 })
@@ -504,15 +544,15 @@ async function saveComment(match: ScoutingRecord) {
             @enter="enterMatch"
           >
             <div
-              v-for="(match, index) in teamMatches"
-              :key="match.id"
+              v-for="(vm, index) in teamMatchViewModels"
+              :key="vm.match.id"
               :data-index="index"
               class="match-card"
-              :class="{ 'is-broken': match.isBroken }"
+              :class="{ 'is-broken': vm.match.isBroken }"
             >
             <div class="match-header">
-              <h3>{{ t('team_detail.match') }} #{{ formatMatchBadge(match) }}</h3>
-              <span v-if="match.isBroken" class="broken-badge">
+              <h3>{{ t('team_detail.match') }} #{{ formatMatchBadge(vm.match) }}</h3>
+              <span v-if="vm.match.isBroken" class="broken-badge">
                 <span class="material-icons" style="font-size: 14px;">build</span>
                 {{ t('team_detail.is_broken') }}
               </span>
@@ -521,80 +561,70 @@ async function saveComment(match: ScoutingRecord) {
             <div class="score-grid">
               <div class="score-item">
                 <span class="label">{{ t('history.auto') }}</span>
-                <span class="value">{{ match.autoScore }}</span>
+                <span class="value">{{ vm.match.autoScore }}</span>
               </div>
               <div class="score-item">
                 <span class="label">{{ t('history.teleop') }}</span>
-                <span class="value">{{ match.teleopScore }}</span>
+                <span class="value">{{ vm.match.teleopScore }}</span>
               </div>
               <div class="score-item">
                 <span class="label">{{ t('history.endgame') }}</span>
-                <span class="value">{{ match.endgameScore }}</span>
+                <span class="value">{{ vm.match.endgameScore }}</span>
               </div>
               <div class="score-item total">
                 <span class="label">{{ t('scouting.total_score') }}</span>
-                <span class="value">{{ match.totalScore }}</span>
+                <span class="value">{{ vm.match.totalScore }}</span>
               </div>
             </div>
 
             <!-- BIOBUZZ Endgame & Cycle Breakdown Badges -->
             <div
-              v-if="
-                getMatchBiobuzzMeta(match).endgame.flowerNectars > 0 ||
-                getMatchBiobuzzMeta(match).endgame.flowerPollens > 0 ||
-                getMatchBiobuzzMeta(match).endgame.gardenBalls > 0 ||
-                getMatchBiobuzzMeta(match).endgame.teleopPark ||
-                getMatchBiobuzzMeta(match).endgame.flowerDescore ||
-                getMatchBiobuzzMeta(match).endgame.g410EarlyFlowerFoul ||
-                getMatchBiobuzzMeta(match).autoCycleSec !== null ||
-                getMatchBiobuzzMeta(match).predictCycleSec !== null ||
-                getMatchBiobuzzMeta(match).teleopCyclesCount > 0
-              "
+              v-if="vm.hasBiobuzzDetails"
               class="match-custom-badges-row"
             >
-              <span v-if="getMatchBiobuzzMeta(match).endgame.flowerNectars > 0" class="match-cf-badge cf-color-purple">
+              <span v-if="vm.biobuzz.endgame.flowerNectars > 0" class="match-cf-badge cf-color-purple">
                 <span class="cf-name">Nectar:</span>
-                <span class="cf-val">{{ getMatchBiobuzzMeta(match).endgame.flowerNectars }}</span>
+                <span class="cf-val">{{ vm.biobuzz.endgame.flowerNectars }}</span>
               </span>
-              <span v-if="getMatchBiobuzzMeta(match).endgame.flowerBottomBonusCount > 0" class="match-cf-badge cf-color-green">
+              <span v-if="vm.biobuzz.endgame.flowerBottomBonusCount > 0" class="match-cf-badge cf-color-green">
                 <span class="cf-name">Bottom Bonus:</span>
-                <span class="cf-val">{{ getMatchBiobuzzMeta(match).endgame.flowerBottomBonusCount }}</span>
+                <span class="cf-val">{{ vm.biobuzz.endgame.flowerBottomBonusCount }}</span>
               </span>
-              <span v-if="getMatchBiobuzzMeta(match).endgame.flowerPollens > 0" class="match-cf-badge cf-color-orange">
+              <span v-if="vm.biobuzz.endgame.flowerPollens > 0" class="match-cf-badge cf-color-orange">
                 <span class="cf-name">Pollen:</span>
-                <span class="cf-val">{{ getMatchBiobuzzMeta(match).endgame.flowerPollens }}</span>
+                <span class="cf-val">{{ vm.biobuzz.endgame.flowerPollens }}</span>
               </span>
-              <span v-if="getMatchBiobuzzMeta(match).endgame.gardenBalls > 0" class="match-cf-badge cf-color-green">
+              <span v-if="vm.biobuzz.endgame.gardenBalls > 0" class="match-cf-badge cf-color-green">
                 <span class="cf-name">Garden:</span>
-                <span class="cf-val">{{ getMatchBiobuzzMeta(match).endgame.gardenBalls }}</span>
+                <span class="cf-val">{{ vm.biobuzz.endgame.gardenBalls }}</span>
               </span>
-              <span v-if="getMatchBiobuzzMeta(match).endgame.teleopPark" class="match-cf-badge cf-color-blue">
+              <span v-if="vm.biobuzz.endgame.teleopPark" class="match-cf-badge cf-color-blue">
                 <span class="cf-val">Park +5</span>
               </span>
-              <span v-if="getMatchBiobuzzMeta(match).endgame.flowerDescore" class="match-cf-badge cf-color-purple">
+              <span v-if="vm.biobuzz.endgame.flowerDescore" class="match-cf-badge cf-color-purple">
                 <span class="cf-val">Descore</span>
               </span>
-              <span v-if="getMatchBiobuzzMeta(match).endgame.g410EarlyFlowerFoul" class="match-cf-badge cf-color-orange">
+              <span v-if="vm.biobuzz.endgame.g410EarlyFlowerFoul" class="match-cf-badge cf-color-orange">
                 <span class="cf-val">G410 Foul</span>
               </span>
-              <span v-if="getMatchBiobuzzMeta(match).autoCycleSec !== null" class="match-cf-badge cf-color-cyan">
+              <span v-if="vm.biobuzz.autoCycleSec !== null" class="match-cf-badge cf-color-cyan">
                 <span class="cf-name">{{ t('scouting.auto_cycle_time') }}:</span>
-                <span class="cf-val">{{ getMatchBiobuzzMeta(match).autoCycleSec }}s</span>
+                <span class="cf-val">{{ vm.biobuzz.autoCycleSec }}s</span>
               </span>
-              <span v-if="getMatchBiobuzzMeta(match).predictCycleSec !== null" class="match-cf-badge cf-color-blue">
+              <span v-if="vm.biobuzz.predictCycleSec !== null" class="match-cf-badge cf-color-blue">
                 <span class="cf-name">{{ t('scouting.predict_cycle_time') }}:</span>
-                <span class="cf-val">{{ getMatchBiobuzzMeta(match).predictCycleSec }}s</span>
+                <span class="cf-val">{{ vm.biobuzz.predictCycleSec }}s</span>
               </span>
-              <span v-else-if="getMatchBiobuzzMeta(match).teleopCyclesCount > 0" class="match-cf-badge">
+              <span v-else-if="vm.biobuzz.teleopCyclesCount > 0" class="match-cf-badge">
                 <span class="cf-name">{{ t('scouting.predict_cycle_time') }}:</span>
                 <span class="cf-val">{{ t('rankings.predict_cycle_insufficient_short') }}</span>
               </span>
             </div>
 
             <!-- 单场自定义字段徽章 -->
-            <div v-if="getMatchCustomBadges(match).length > 0" class="match-custom-badges-row">
+            <div v-if="vm.customBadges.length > 0" class="match-custom-badges-row">
               <span
-                v-for="badge in getMatchCustomBadges(match)"
+                v-for="badge in vm.customBadges"
                 :key="badge.key"
                 class="match-cf-badge"
                 :class="`cf-color-${badge.color}`"
@@ -610,8 +640,8 @@ async function saveComment(match: ScoutingRecord) {
                 {{ t('team_detail.comments') }}
                 
                 <button 
-                  v-if="editingMatchId !== match.id && canEditRecord(match)" 
-                  @click="startEditComment(match)"  
+                  v-if="editingMatchId !== vm.match.id && vm.canEdit" 
+                  @click="startEditComment(vm.match)"  
                   class="btn-icon" 
                   style="margin-left: auto;"
                   title="Edit Evaluation"
@@ -622,8 +652,8 @@ async function saveComment(match: ScoutingRecord) {
               
               <MotionPresence mode="popLayout">
                 <motion.div
-                  v-if="editingMatchId === match.id"
-                  :key="`edit-comment-${match.id}`"
+                  v-if="editingMatchId === vm.match.id"
+                  :key="`edit-comment-${vm.match.id}`"
                   class="edit-comment-area"
                   v-bind="BLUR_CROSSFADE"
                 >
@@ -635,18 +665,18 @@ async function saveComment(match: ScoutingRecord) {
                   ></textarea>
                   <div class="edit-actions">
                     <button @click="cancelEditComment" class="btn-cancel" :disabled="isSaving">{{ t('common.cancel') }}</button>
-                    <button @click="saveComment(match)" class="btn-save" :disabled="isSaving">{{ isSaving ? t('common.saving') : t('common.save') }}</button>
+                    <button @click="saveComment(vm.match)" class="btn-save" :disabled="isSaving">{{ isSaving ? t('common.saving') : t('common.save') }}</button>
                   </div>
                 </motion.div>
                 <motion.p
-                  v-else-if="match.notes"
-                  :key="`view-comment-${match.id}`"
+                  v-else-if="vm.match.notes"
+                  :key="`view-comment-${vm.match.id}`"
                   class="comments-text"
                   v-bind="BLUR_CROSSFADE"
-                >{{ match.notes }}</motion.p>
+                >{{ vm.match.notes }}</motion.p>
                 <motion.p
                   v-else
-                  :key="`empty-comment-${match.id}`"
+                  :key="`empty-comment-${vm.match.id}`"
                   class="comments-text empty"
                   v-bind="BLUR_CROSSFADE"
                 >{{ t('team_detail.no_evaluation') }}</motion.p>

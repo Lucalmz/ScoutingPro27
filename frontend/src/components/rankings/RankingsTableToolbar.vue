@@ -16,11 +16,18 @@ defineProps<{
   visibleCustomFields: CustomFieldDefinition[]
   selectedCustomKeys: string[]
   showCustomColsDropdown: boolean
+  hasEventAdvancement?: boolean
+  advancingCount?: number
+  alreadyAdvancingCount?: number
+  advancingConfirmed?: boolean
+  advancesTo?: string | null
+  showAdvancingOnly?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'update:selectedTagFilter', val: string | null): void
   (e: 'update:showCustomColsDropdown', val: boolean): void
+  (e: 'update:showAdvancingOnly', val: boolean): void
   (e: 'toggleCustomCol', key: string): void
   (e: 'selectAllCustomCols'): void
   (e: 'clearAllCustomCols'): void
@@ -83,6 +90,40 @@ function getFieldBadge(f: CustomFieldDefinition): string {
         </button>
       </div>
     </LayoutGroup>
+
+    <!-- 晋级状态汇总与快捷筛选（仅在赛事存在晋级机制时展示） -->
+    <div
+      v-if="hasEventAdvancement && ((advancingCount ?? 0) > 0 || (alreadyAdvancingCount ?? 0) > 0)"
+      class="advancement-toolbar-group"
+    >
+      <div class="advancement-summary-pill" data-testid="advancement-summary-pill">
+        <span class="material-icons adv-pill-icon" aria-hidden="true">verified</span>
+        <span>
+          {{
+            advancingConfirmed
+              ? t('rankings.advancement_summary_confirmed', { count: advancingCount ?? 0 })
+              : t('rankings.advancement_summary_projected', { count: advancingCount ?? 0 })
+          }}
+        </span>
+        <span v-if="(alreadyAdvancingCount ?? 0) > 0" class="adv-pill-sub">
+          · {{ t('rankings.advancement_summary_already', { count: alreadyAdvancingCount ?? 0 }) }}
+        </span>
+        <span v-if="advancesTo" class="adv-pill-target">
+          → {{ advancesTo }}
+        </span>
+      </div>
+      <button
+        type="button"
+        class="btn-advancing-only"
+        :class="{ active: Boolean(showAdvancingOnly) }"
+        :aria-pressed="Boolean(showAdvancingOnly)"
+        data-testid="filter-advancing-only"
+        @click="emit('update:showAdvancingOnly', !showAdvancingOnly); hapticSelection()"
+      >
+        <span class="material-icons" style="font-size: 14px;" aria-hidden="true">filter_alt</span>
+        <span>{{ t('rankings.advancement_filter_only') }}</span>
+      </button>
+    </div>
 
     <!-- 自定义列下拉选择器 -->
     <div v-if="availableCustomFields.length > 0" class="custom-cols-picker-wrapper">
@@ -359,6 +400,71 @@ function getFieldBadge(f: CustomFieldDefinition): string {
 .filter-chip-label {
   position: relative;
   z-index: 1;
+}
+
+.advancement-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.advancement-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success);
+  white-space: nowrap;
+}
+
+.adv-pill-icon {
+  font-size: 14px;
+}
+
+.adv-pill-sub {
+  color: var(--status-info);
+  font-weight: 600;
+}
+
+.adv-pill-target {
+  color: var(--foreground);
+  opacity: 0.85;
+  font-weight: 600;
+}
+
+.btn-advancing-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-advancing-only:hover {
+  border-color: var(--status-success-border);
+  color: var(--foreground);
+}
+
+.btn-advancing-only.active {
+  background: var(--status-success-bg);
+  border-color: var(--status-success);
+  color: var(--status-success);
 }
 
 @media (max-width: 680px) {

@@ -21,16 +21,16 @@
 | §4 | `[382, 485]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
 | §5 | `[489, 521]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
 | §6 | `[525, 587]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
-| §7 | `[591, 738]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
-| §8 | `[742, 855]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
-| §9 | `[859, 1017]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
-| §10 | `[1021, 1079]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
-| §11 | `[1083, 1263]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1267, 1693]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1697, 1729]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1733, 1787]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1791, 1953]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[1957, 2097]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
+| §7 | `[591, 740]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
+| §8 | `[744, 857]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
+| §9 | `[861, 1019]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
+| §10 | `[1023, 1082]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
+| §11 | `[1086, 1271]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
+| §12 | `[1275, 1701]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1705, 1737]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1741, 1796]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1800, 1962]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[1966, 2106]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -417,7 +417,7 @@ interface ScoutingEvent {
 
 ### `POST /api/events`
 - **说明**：创建新赛事，自动生成终身不可变的 **7 位**大写校验邀请码（**6 位随机字符 + 1 位 Luhn mod 32 校验位**，字符集 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`，避开 `I/O/0/1`，空间 $32^6 \approx 10.7$ 亿；离线 100% 检出单字符输错、99.8% 检出相邻两位换位），当前用户自动成为 Host 并加入赛事。
-- **启动期旧房升级（`LegacyInviteCodeUpgrader`）**：应用启动紧接 `UserDeterministicIdMigrator.migrate(jdbi)` 之后，事务内将本地 H2 中非存根（`id NOT LIKE 'ext_%' AND host_id != 'external_host'`）的合法 6 位无校验位历史赛事单向确定性升级为 `legacy6 + computeCheckChar(legacy6)`；若目标 7 位码已被他房占用则记录 WARN 并跳过（绝不覆盖）。
+- **启动期旧房升级（`LegacyInviteCodeUpgrader`）**：应用启动紧接 `UserDeterministicIdMigrator.migrate(jdbi)` 之后，事务内将本地 H2 中非存根（`id NOT LIKE 'ext_%' AND host_id != 'external_host'`）的合法 6 位无校验位历史赛事单向确定性升级为 `legacy6 + computeCheckChar(legacy6)`；对于包含易混字符（`0`/`1`/`I`/`O`，如旧仿真码 `CNHAQ1`）或长度/字符非法的存量权威赛事码，通过 `InviteCodeUtil.deriveValidV2FromRaw`（`0->Z`, `1->L`, `I->J`, `O->Q` + SHA-256 确定性补足 6 位 + Luhn mod 32 校验位，碰撞时加 `:id` 盐或 `generate()`）升级为合法 7 位 V2 码（例如 `CNHAQ1 -> CNHAQL7`），已满足 `isValidV2` 的行跳过，存根行绝不改写。
 - **Request**：`{ name: string }`（`trim()` 后必填非空且 `<= 100` 字符）
 - **Response**：`{ id: string; inviteCode: string }`
   - 错误码：`400` (`"Invalid JSON body"` / `"Event name is required"` / `"Event name cannot exceed 100 characters"`)
@@ -696,7 +696,9 @@ interface ScoutingFormData {
   - `HistoryList.vue` 在卡片操作栏为**本人记录（或 Host 视角下任意记录）**提供带确认弹窗的软删除按钮（`recordStore.deleteRecord`），便于在确实重记同一场时直接删除多余记录并自动消解对端 `isConflict`；`ScoutingForm` / `useMobileWizardForm` 编辑查重校验目标记录原属主 `targetScoutId`。
   - 排行榜与 NP-OPR 在只读计算阶段临时按最新 `updatedAt` 去重以防重复计分。
 - **未来时钟钳位**：传入 `updatedAt > CURRENT_TIMESTAMP + 5s` 时，服务端钳位为 `CURRENT_TIMESTAMP`。
-- **签名列保留**：更新时 `author_pub_key` / `author_sig` / `host_sig` 使用 `COALESCE(NULLIF(TRIM(src...), ''), target...)`，空值不会覆盖已有签名。
+- **签名列保留与篡改清除（`RecordDao.upsert`）**：当入站记录自带非空 `author_sig` 时直接写入新签名；当入站记录未携带 `author_sig` 时，仅在全部被签名业务字段（`event_id`, `scout_id`, `match_number`, `team_number`, `auto_score`, `teleop_score`, `endgame_score`, `total_score`, `notes`, `raw_data`, `is_broken`, `is_deleted`）与 `target` 完全一致时才保留既有 `author_pub_key`/`author_sig`，任意字段变更都会将旧作者签名清空为 `NULL`（防止旧签名错误背书变更后的内容）；`host_sig` 仍使用 `COALESCE(NULLIF(TRIM(src.host_sig), ''), target.host_sig)`。
+- **同内容历史重复记录启动自愈（`DuplicateRecordCleaner`）**：紧接 `LegacyInviteCodeUpgrader.migrate(jdbi)` 之后，按精确内容指纹 `(event_id, scout_id, match_number, team_number, auto_score, teleop_score, endgame_score, total_score, COALESCE(notes,''), COALESCE(raw_data,''), is_broken)` 对 `is_deleted = FALSE` 记录分组；确定性胜出顺序为最高 `version` → 有 `author_sig` → 最早 `created_at` → 最小 `id`。败者软删除墓碑化（`is_deleted = TRUE, version = nextVersion, author_pub_key = NULL, author_sig = NULL`）并经 `CrdtProjectionService.tombstoneScoutingRecordsInSnapshot` 在 CRDT 快照中以严格更新 HLC 显式盖章 `isDeleted=true` 与 `""` 空签名（推进 `snapshot_revision + 1`）。绝不触碰多侦察员冲突或同人不同内容记录。
+- **客户端缓存防复活（`records.ts#fetchRecords` / `pitScout.ts#fetchPitData`）**：拉取服务端列表后，仅保留 `syncStatus === 'PENDING'` 的本地缓存缺失项；已 `SYNCED` 但服务端不再返回的旧记录直接丢弃，防止已墓碑清理或重置库的数据被 `localStorage` 复活回推。
 - **用户占位与自动入赛**：`POST /api/records` 与 `POST /api/records/sync` 在 `scoutId` 非空时自动调用 `ensureScoutUserPlaceholder` 与 `eventDao.joinEvent`。
 
 ### 7.4 接口契约
@@ -807,8 +809,8 @@ interface OfficialTeam { // 前端 types/index.ts 命名为 OfficialTeamInfo（�
 ### 8.2 接口契约
 
 #### `GET /api/events/{eventId}/pit-records`
-- **说明**：赛事成员获取全部未删除（`is_deleted = FALSE`）Pit 侦察记录与官方战队底册。
-- **Request**：`Path: { eventId: string }`
+- **说明**：赛事成员获取 Pit 侦察记录与官方战队底册。默认（缺省或 `includeDeleted=false`）仅返回未删除（`is_deleted = FALSE`）记录以保持向后兼容；传入 `?includeDeleted=true` 时同时返回软删除墓碑以便客户端清理过期 `SYNCED` 本地缓存。
+- **Request**：`Path: { eventId: string }`, `Query: { includeDeleted?: boolean }`
 - **Response**：`{ records: PitScoutingRecord[]; officialTeams: OfficialTeam[] }`
   - 错误码：`400` (`"Invalid eventId"`), `403` (`"Not a member of this event"`)
 
@@ -1056,7 +1058,8 @@ interface FormulaValidationErrorResponse {
     - `requestedEpoch = Math.max(1, hostEpoch)`；若 `< DB.hostEpoch` 返回 `409 (stale_epoch)`。
     - **非 Host 严禁抬升 `hostEpoch`**：当 `eventHostId` 为本机已设密注册账号（`isRegisteredUserWithPassword(eventHostId) == true`）且请求方非该 Host（`!callerUserId.equals(eventHostId)`）时，若 `requestedEpoch > currentEpoch` 直接拒绝并返回 `403 Forbidden`（`"Only the event host can advance hostEpoch"`），防止普通成员恶意抬高纪元锁死真 Host（`409`）。
     - 若 `requestedEpoch == DB.hostEpoch && snapshotRevision > 0 && snapshotRevision < DB.snapshotRevision` 返回 `409 (stale_revision)`（有意保留 `snapshotRevision === 0` 无版本写入与同修订号并发写入兼容既有调用）。
-    - **并发同版本自动合并推进**：在非 Host 净化后、写库与关系投影前，对 `previousSnapshotEl` 与入站快照执行 `mergeTinyBaseSnapshotsByHlc`（`scouting_records` 与 `member_identities` 为防止撕裂 ECDSA 签名采用**整行原子择优**；其余 8 张表按单元格 TinyBase 16 字符 HLC 合并，平局 `>= 0` 以入站为准兼容静态 HLC 测试夹具）。若为同 `hostEpoch` 同 `snapshotRevision (>0)` 并发写入或从旧快照补回了任何缺失/较新单元格，将 `effectiveRev` 推进至 `existing.snapshotRevision + 1` 并在响应返回 `merged: true`。
+    - **并发同版本自动合并推进与显式空签名擦除**：在非 Host 净化后、写库与关系投影前，对 `previousSnapshotEl` 与入站快照执行 `mergeTinyBaseSnapshotsByHlc`（`scouting_records` 与 `member_identities` 为防止撕裂 ECDSA 签名采用**整行原子择优**；其余 8 张表按单元格 TinyBase 16 字符 HLC 合并，平局 `>= 0` 以入站为准兼容静态 HLC 测试夹具）。清除 `authorPubKey`/`authorSig`/`hostSig`（如账号合并、迁入/迁移、重定基与去重墓碑化）时严禁仅删 JSON 键，必须在更新的服务端 HLC 下显式盖章 `""` 空串，避免 TinyBase `applyMergeableChanges` 忽略缺失键而残留旧签名。若为同 `hostEpoch` 同 `snapshotRevision (>0)` 并发写入或从旧快照补回了任何缺失/较新单元格，将 `effectiveRev` 推进至 `existing.snapshotRevision + 1` 并在响应返回 `merged: true`。
+    - **纯 HTTP 局域网无 WebCrypto 自签兼容（`recordSignature.ts#sanitizeIncomingCrdtSyncBody`）**：当非 HTTPS 局域网终端无法使用 WebCrypto 时，Host 在 `isHostMode && boundSenderUserId && scoutId === boundSenderUserId && !authorPubKey && !authorSig` 且不改变既有记录作者的前提下，接受本人未签名 `scouting_records` 并以 Host 设备 ECDSA 密钥代签写入本地 `store`（同时从入站克隆载荷剥离未签名原件），冒用他人 `scoutId` 或篡改作者仍直接拒绝。
     - **关系表 `version` LWW 守卫与复合键 PK 碰撞自愈**：`projectScoutingRecords` 与 `projectPitAndPhotos` 均跳过 `incomingVersion < existingDbVersion` 的降级覆写（`>=` 正常放行以支持同版本跨端 Pit 合并投影）；`pit_scouting_records`、`team_tags`、`match_schedules`、`scout_assignments` 在按复合唯一键 `MERGE` 前通过 `resolveSafeCompositeRowPk` 消除跨赛事或同赛事异键的主键 `id` 碰撞，避免整包事务 `500` 回滚。
     - **前端卸载增量与 `409` 自愈 (`prometheus-sync/crdt/*`)**：`crdtApi.saveCrdtState` 在 JSON UTF-8 体积 `> 60 KiB` 时自动将 `keepalive` 降级为 `false`（规避 Fetch 64 KiB 硬上限同步抛 `TypeError`）；`crdtPersistence` 在 `keepalive: true` 且服务端已有基准快照（`snapshotRevision > 0`）时仅裁剪脏行子树并附带 `isDelta: true`，并在 `pagehide`/`visibilitychange(hidden)` 提前刷盘；收到 `409 stale_revision` 时先回退乐观 `+1` 并触发 `hydrateFromH2()` 合并远端快照后再重排 `scheduleFlush()`（`MAX_STALE_RETRIES = 3`）；收到 `200 { merged: true }` 时异步回拉 `hydrateFromH2()` 吸收对端并发单元格。前端 `hydrateAndBindEventCrdt` 在 `h2Res.loaded === true` 时仅将版本化表（`scouting_records`、`pit_records`）中严格更高 `version` 的关系表行反向合入 CRDT 并自动补签因改 `scoutId`/过户清空签名的本人记录，不复活无版本号表或高版本软删墓碑。
     - 首次写入（`existing == null`）：`effectiveRev = Math.max(1L, snapshotRevision)`（即使传入 `0` 也返回 `1`）；新纪元跃迁（`requestedEpoch > existing.hostEpoch`）：`effectiveRev = Math.max(snapshotRevision, existing.snapshotRevision + 1)`。
@@ -1195,7 +1198,12 @@ interface FormulaValidationErrorResponse {
 
 ### `GET /api/ftc/{season}/advancement/{eventCode}`
 - **说明**：实时汇算赛事全部战队的 FTC 官方标准晋级分、晋级状态及顺延结果。若 `rankings` 为空但 `teams` 非空，则按队伍顺序构建默认 `rank = 1..N`。
-- **设计取舍（`slots <= 0` 与双大小写解析）**：`slots <= 0`（或非有限数）在 HTTP 参数、Java `AdvancementCalculator` 及 TS `advancement.ts` 中均有意视为“未指定名额”，统一回退至官方 `/v2.0/{season}/advancement/{eventCode}` 返回的 `slots` 后再回退默认 `4`；负队号在双端统一夹紧丢弃；场次/队伍/排名同时兼容 FTC API 原始 PascalCase（`MatchNum`/`TeamNumber`/`Alliance` 等）与前端归一化 camelCase 字段。
+- **设计取舍（无晋级赛事与 `slots <= 0` 双端判定）**：
+  - 区分“显式官方 `slots: 0`（且 `advancesTo` 为空、`advancement` 数组无有效正整数队号）”与“字段缺失/未发布”。当未显式传入 `?slots=` 时：
+    1. `AdvancementCalculator.isOfficialNonAdvancing` / `advancement.ts#isOfficialNonAdvancing` 命中显式无晋级声明直接返回 `[]`（`fetchOfficialAdvancementSlots` 返回 `0`）；
+    2. 官方 `/advancement/{eventCode}` 缺失 `slots` 时，`FtcApiClient.isNonAdvancingEventType` 经 `/v2.0/{season}/events?eventCode=...`（复用 45 秒缓存）识别无晋级赛事类型码（`0`/`1`/`6`/`7`/`10`–`15`/`17`：Scrimmage、League Meet、FIRST Championship、Other、Kickoff、Workshop、Demo/Exhibition、Volunteer、Practice、OffSeason、Premier）或受保护白名单外的对应 `typeName` 关键词，命中时同样返回 `[]`（绝不排除 Qualifier `2`、LeagueTournament `3`、Regional/State Championship `4`、SuperQualifier `5`）。
+    3. 前端 `RankingsTable` 与 `RankingsTableToolbar` 仅在存在非 `'NONE'` `advancementStatus` 时渲染行高亮、队号旁晋级徽章（区分 `已晋级` / `晋级区` / `往站已晋级` / `顺延晋级`）、汇总胶囊与“仅看已晋级”筛选；无晋级赛事完全保持原样照常显示。
+  - 若调用方显式传入 `?slots=<N>`（`N > 0`），或官方未发布且不属于已知无晋级赛事类型，则按传入 `N` 或默认 `4` 名额计算；负队号双端统一夹紧丢弃；字段同时兼容 FTC API 原始 PascalCase 与前端归一化 camelCase。
 - **Request**：`Path: { season: number; eventCode: string }`, `Query: { slots?: number }`（可选覆盖官方晋级名额；**非整数或 `<= 0` 时静默忽略**并回退至官方 `/v2.0/{season}/advancement/{eventCode}` 的 `slots`，再回退默认 `4`）
 - **Response**：
   ```ts
@@ -1754,7 +1762,8 @@ interface AiContextConfig {
   - 否则将 `resolveAppDbFile()` 路径中的 `\` 归一化为 `/`，默认构造 `jdbc:h2:<dbPath>;AUTO_SERVER=TRUE;LOCK_TIMEOUT=15000;AUTO_RECONNECT=TRUE`；若启用 `--no-auto-server` / `-Dscouting.noAutoServer=true` / `SCOUTING_NO_AUTO_SERVER=true`，则构造 `jdbc:h2:<dbPath>;AUTO_SERVER=FALSE;LOCK_TIMEOUT=15000`。
   - `AppConfig` 静态块及 `Main.initAndRun` 在未预设 `h2.bindAddress` 时强制设置为 `127.0.0.1`。
   - **HikariCP 连接池（`JdbiConfig.java`）**：`maximumPoolSize = 10`、`minimumIdle = 2`、`connectionTimeout = 10000 ms`、`idleTimeout = 60000 ms`、`maxLifetime = 1800000 ms`，默认凭据 `user = "sa"`, `password = ""`。
-  - **Schema 迁移与启动期幂等自愈**：`Main.initAndRun` 依次执行 `Flyway.locations("classpath:db")`（**`V1`–`V11`**，含 `cleanDisabled(false)`；先执行 `flyway.repair()` 再执行 `flyway.migrate()`），随后执行 `CrdtProjectionService.ensureCrdtSchema(jdbi)`、`AiRoutes.ensureAiCopilotSchema(jdbi)`（委托 `AiSchemaBootstrap.ensureAiCopilotSchema(jdbi)`）与 `UserDeterministicIdMigrator.migrate(jdbi)`。
+  - **Schema 迁移与启动期幂等自愈**：`Main.initAndRun` 依次执行 `Flyway.locations("classpath:db")`（**`V1`–`V11`**，含 `cleanDisabled(false)`；先执行 `flyway.repair()` 再执行 `flyway.migrate()`），随后执行 `CrdtProjectionService.ensureCrdtSchema(jdbi)`、`AiRoutes.ensureAiCopilotSchema(jdbi)`（委托 `AiSchemaBootstrap.ensureAiCopilotSchema(jdbi)`）、`UserDeterministicIdMigrator.migrate(jdbi)`、`LegacyInviteCodeUpgrader.migrate(jdbi)` 与 `DuplicateRecordCleaner.migrate(jdbi)`。
+  - **仿真数据生成器幂等契约（`SimulateScouting.java`）**：同步执行 `CrdtProjectionService.ensureCrdtSchema` 与 `LegacyInviteCodeUpgrader.migrate`；保留已有合法 V2 邀请码，否则以 `InviteCodeUtil.deriveValidV2FromRaw`（冲突时加 `:eventId` 盐或 `generate()`）生成确定性 7 位 V2 邀请码；重置目标赛事前同步执行 `DELETE FROM event_crdt_state` 与 `DELETE FROM event_users`；全部业务行（自定义字段、赛程、排班、Pit、打分记录、标签）采用自然复合键推导的确定性 UUIDv3，且 `scouting_records`/`match_schedules`/`scout_assignments` 使用 `MERGE INTO ... KEY(id)`；不覆盖既有 `Lucalmz`/`Scouter A..D` 的非空自定义密码。
 - **`<dataDir>` 内标准子路径清单**：
   - `app_data.mv.db`（H2 数据库）、`jwt.secret`（HMAC-SHA256 密钥）、`master.key`（AES-256 主密钥）、`pit_photos/{eventId}/{key}.webp`、`jcef_profile`（及多开 `jcef_profile_2..10`）。
 
@@ -2086,8 +2095,8 @@ interface AiContextConfig {
   - `csvExport.ts`：`downloadCSV(filename, headers, rows)`（触发浏览器/JCEF 下载回调）。
   - `pwaUpdater.ts`：`registerPwaServiceWorker()`（仅非桌面端 `isDesktopHost() === false` 时以 `updateViaCache: 'none'` 注册 `./sw.js`，监听 `visibilitychange`/`pageshow`/`online` 与周期探测 `registration.update()`，并在旧版控制器被新 SW 接管时经 `sp27_sw_reloaded_at` 5s 防循环冷却保护自动刷新页面）。
   - `analytics/playoffBracketTemplates.ts`：FTC 官方 4 / 6 / 8 联盟双败拓扑模板、败者组交叉防过早重赛连线与条件 Grand Finals Bracket Reset。
-  - `analytics/playoffEngine.ts`：纯 TypeScript 无 DOM/Vue 计算内核（`inferPlayoffFormatFromOfficialData`、`inferProvisionalAlliancesFromMatches`、`buildTeamStrengthMap`、`evaluateAllianceStrength`、`matchOfficialPlayoffResults`、`matchOfficialPlayoffSchedules`、`calculateMatchupWinProb`、`resolveProjectedBracket`、`simulatePlayoffMonteCarlo`、`computeSwingMatches`）。
-  - `analytics/playoffWorker.ts` & `analytics/playoffAsyncRunner.ts`：Vite ESM Web Worker 入口与异步调度器（`60ms` 防抖、单调 `seq` 竞态丢弃、低核移动端 3,000 / 桌面端 5,000 自适应采样及无 `Worker` 异步 Promise 降级）。
+  - `analytics/playoffEngine.ts`：纯 TypeScript 无 DOM/Vue 计算内核（`inferPlayoffFormatFromOfficialData`、`inferProvisionalAlliancesFromMatches`、`buildTeamStrengthMap`、`evaluateAllianceStrength`、`matchOfficialPlayoffResults`、`matchOfficialPlayoffSchedules`、`calculateMatchupWinProb`、`resolveProjectedBracket`、`simulatePlayoffMonteCarlo`、`computeSwingMatches`；`resolveProjectedBracket` 对 `officialSchedule` 与 `simulatePlayoffMonteCarlo` 对 `officialResults` 均强制校验双方联盟阵容重叠，防止假设推演改写对阵后误锁旧官网结果）。
+  - `analytics/playoffWorker.ts` & `analytics/playoffAsyncRunner.ts`：Vite ESM Web Worker 入口与异步调度器（`60ms` 防抖、单调 `seq` 竞态丢弃、低核移动端 3,000 / 桌面端 5,000 自适应采样及无 `Worker` 异步 Promise 降级；降级循环在候选关键场之间让出事件循环并检查 `isStale()`；`stores/playoff.ts` 在 `res && !res.error` 时更新结果、响应轻量输入签名重算、离线恢复且签名未变时保留手动假设锁，并随 `userStore.logout()` 重置内存状态）。
   - `cad/cadParseCore.ts`、`cad/cadThreeMfParser.ts`、`cad/cadParseWorker.ts`、`cad/cadWorkerRunner.ts`、`cad/cadModelLoader.ts`、`cad/cadKinematics.ts` & `cad/cadSceneOptimizer.ts`：生产级流式 Worker 3D 解析与加载流水线（`cadThreeMfParser.ts` 单次解压并过滤切片 G-code，以 4MB UTF-8 分块零 DOM 扫描 `.model` 与 Production `p:path` 多文件装配体，支持全部 6 种 3MF 单位、`<basematerials>`/`<m:colorgroup>`/`<m:pbmetallicdisplayproperties>` 智能分层索引复用与去冗余层级；`cadParseCore.ts` 支持流式分块 ASCII STL/OBJ、末尾填充与 RGB555 彩色二进制 STL、`o`/`g`/`usemtl` 多部件 OBJ 保留与顶点数颜色）；遵循依赖倒转原则由 `cadModelLoader.ts` 抽象注册表统一适配 `GLTFLoader`（`BASE_URL` Draco/Meshopt、外部 `.bin` 显式报错与法线补齐）、`FBXLoader`（`UnitScaleFactor` 识别、相机/灯光裁剪与 Phong/Lambert→PBR `MeshStandardMaterial` 升级）、Worker 3MF 分帧装配与共享材质/几何体池，支持 `CadLoadProgress` 阶段进度与 `AbortSignal` 取消加载；`cadAssetStorage.ts` 优先通过 IndexedDB `eventId` 索引按赛事查询与清理，真实 IDB 就绪时不再在内存常驻大体积二进制副本；`cadKinematics.ts` 保持纯场景图与运动学计算（确定性 `nodePath` 索引、Rest Pose 快照、Hinge/Slider 自由度变换、Cubic 预设插值与 Ghost/X-Ray Focus 材质隔离还原）。
     - **渲染优化、阻尼惯性与装配体树设计取舍（`cadSceneOptimizer.ts` / `RobotCadStage.vue` / `CadKinematicsPanel.vue`）**：
       - **单 RAF 防重入与静态场景冻结**：`renderTick` 使用 `isInRenderTick` 守卫拦截 `OrbitControls` `'change'` 事件的同步重入调度，彻底消除活跃帧内的 `requestAnimationFrame` 指数级倍增；`scene.matrixWorldAutoUpdate = false` 配合加载期一次性 `updateMatrixWorld(true)`，仅在 DOF 关节/爆炸/显隐/选中变更时执行定向脏更新，避免每帧对数千静态节点遍历计算矩阵。

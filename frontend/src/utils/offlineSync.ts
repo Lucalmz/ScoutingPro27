@@ -676,6 +676,7 @@ export interface BatchImportContext {
   applyScheduleFullSync?: (schedules: import('@/types').MatchScheduleItem[], assignments: import('@/types').ScoutAssignment[]) => void
   syncExternalEvent?: (event: ScoutingEvent) => Promise<ScoutingEvent | null | void>
   applyCrdtSnapshot?: (snapshot: unknown, eventId?: string) => boolean
+  sanitizeClientCrdtSnapshot?: (snapshot: unknown, senderUserId: string, eventId: string) => Promise<unknown>
 }
 
 export interface BatchImportExecutionResult {
@@ -685,13 +686,19 @@ export interface BatchImportExecutionResult {
   totalDropped: number
 }
 
-function maybeApplyIncomingCrdtSnapshot(
+async function maybeApplyIncomingCrdtSnapshot(
   syncPkg: SyncPackageFile,
   applyCrdtSnapshot?: (snapshot: unknown, eventId?: string) => boolean,
-  eventId?: string
-): void {
-  const snapshot = syncPkg.payload?.crdtSnapshot
+  eventId?: string,
+  sanitizeClientCrdtSnapshot?: (snapshot: unknown, senderUserId: string, eventId: string) => Promise<unknown>,
+  isHost = false
+): Promise<void> {
+  let snapshot = syncPkg.payload?.crdtSnapshot
   if (snapshot === undefined || !applyCrdtSnapshot) return
+  if (isHost && syncPkg.packetType === 'CLIENT_PUSH' && sanitizeClientCrdtSnapshot) {
+    snapshot = await sanitizeClientCrdtSnapshot(snapshot, syncPkg.sender?.userId || '', eventId || syncPkg.eventId)
+    if (snapshot === undefined || snapshot === null) return
+  }
   const scan = scanMergeableContent(snapshot, Date.now())
   if (scan.hasFutureSkew) {
     console.warn(
@@ -797,7 +804,13 @@ export async function executeBatchSyncImport(ctx: BatchImportContext): Promise<B
       }
 
       for (const syncPkg of crdtSnapshotsToApply) {
-        maybeApplyIncomingCrdtSnapshot(syncPkg, ctx.applyCrdtSnapshot, eventId)
+        await maybeApplyIncomingCrdtSnapshot(
+          syncPkg,
+          ctx.applyCrdtSnapshot,
+          eventId,
+          ctx.sanitizeClientCrdtSnapshot,
+          true
+        )
       }
     } else {
       const allLegitimateRecords: ScoutingRecord[] = []
@@ -833,7 +846,13 @@ export async function executeBatchSyncImport(ctx: BatchImportContext): Promise<B
       }
 
       for (const syncPkg of crdtSnapshotsToApply) {
-        maybeApplyIncomingCrdtSnapshot(syncPkg, ctx.applyCrdtSnapshot, eventId)
+        await maybeApplyIncomingCrdtSnapshot(
+          syncPkg,
+          ctx.applyCrdtSnapshot,
+          eventId,
+          ctx.sanitizeClientCrdtSnapshot,
+          true
+        )
       }
     }
   }

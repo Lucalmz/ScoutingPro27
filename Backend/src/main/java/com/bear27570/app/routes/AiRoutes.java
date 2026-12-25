@@ -23,10 +23,19 @@ public class AiRoutes {
     private final AiVoiceRoutes voiceRoutes;
 
     public AiRoutes(Jdbi jdbi, Gson gson, ScheduledThreadPoolExecutor heartbeatScheduler) {
+        this(jdbi, gson, heartbeatScheduler, heartbeatScheduler);
+    }
+
+    public AiRoutes(
+            Jdbi jdbi,
+            Gson gson,
+            ScheduledThreadPoolExecutor heartbeatScheduler,
+            ScheduledThreadPoolExecutor voiceAuthScheduler
+    ) {
         this.profileRoutes = new AiProfileRoutes(jdbi, gson);
         this.threadRoutes = new AiThreadRoutes(jdbi, gson);
         this.streamAndProbeRoutes = new AiStreamAndProbeRoutes(jdbi, gson, heartbeatScheduler);
-        this.voiceRoutes = new AiVoiceRoutes(jdbi, gson, heartbeatScheduler);
+        this.voiceRoutes = new AiVoiceRoutes(jdbi, gson, voiceAuthScheduler);
     }
 
     public static void ensureAiCopilotSchema(Jdbi jdbi) {

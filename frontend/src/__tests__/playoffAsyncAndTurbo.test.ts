@@ -394,13 +394,14 @@ describe('Playoff Async Runner, Store Sync/Persistence, Context Builder & Turbo 
       expect(store.projections.find(p => p.matchId === 'M1')?.sourceState).toBe('manual')
       expect(store.projections.find(p => p.matchId === 'M1')?.officialResult?.winner).toBe('red')
 
-      // Offline / network error recovers cached snapshot and overwrites back to official
+      // Offline / network error recovers cached snapshot; when signature matches active official bundle,
+      // manual What-If overrides are preserved instead of wiping user work.
       vi.stubGlobal('navigator', { onLine: false, hardwareConcurrency: 4 })
       const offlineRes = await store.syncOfficialNow('evt-sync', 2026, 'CNCMP')
       expect(offlineRes.status).toBe('offline_cached')
       expect(store.officialSyncStatus).toBe('offline_cached')
       expect(store.lastOfficialSnapshot).toHaveLength(1)
-      expect(store.overrides).toEqual({})
+      expect(store.overrides).toEqual({ M1: 'blue' })
 
       vi.stubGlobal('navigator', { onLine: true, hardwareConcurrency: 4 })
       fetchFtcSpy.mockRejectedValueOnce(new api.LocalApiTimeoutError('/ftc/2026/matches/CNCMP', 8000))

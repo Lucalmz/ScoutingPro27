@@ -38,11 +38,14 @@ public final class LegacyInviteCodeUpgrader {
             for (Map<String, Object> row : candidates) {
                 String id = String.valueOf(row.get("id"));
                 String oldCode = String.valueOf(row.get("invite_code"));
-                if (!InviteCodeUtil.isLegacy6(oldCode)) {
+                if (InviteCodeUtil.isValidV2(oldCode)) {
                     continue;
                 }
                 String normalizedOld = InviteCodeUtil.normalize(oldCode);
-                String upgradedCode = InviteCodeUtil.upgradeLegacyCode(normalizedOld);
+                boolean isLegacy6 = InviteCodeUtil.isLegacy6(oldCode);
+                String upgradedCode = isLegacy6
+                        ? InviteCodeUtil.upgradeLegacyCode(normalizedOld)
+                        : InviteCodeUtil.deriveValidV2FromRaw(normalizedOld.isEmpty() ? id : normalizedOld);
 
                 Long conflict = handle.createQuery(
                         "SELECT COUNT(*) FROM events WHERE invite_code = :code AND id != :id")
@@ -51,9 +54,21 @@ public final class LegacyInviteCodeUpgrader {
                         .mapTo(Long.class)
                         .one();
                 if (conflict != null && conflict > 0L) {
-                    logger.warn("Skipped legacy invite code upgrade for event {}: target {} already occupied",
-                            id, upgradedCode);
-                    continue;
+                    if (isLegacy6) {
+                        logger.warn("Skipped legacy invite code upgrade for event {}: target {} already occupied",
+                                id, upgradedCode);
+                        continue;
+                    }
+                    upgradedCode = InviteCodeUtil.deriveValidV2FromRaw(normalizedOld + ":" + id);
+                    Long fallbackConflict = handle.createQuery(
+                            "SELECT COUNT(*) FROM events WHERE invite_code = :code AND id != :id")
+                            .bind("code", upgradedCode)
+                            .bind("id", id)
+                            .mapTo(Long.class)
+                            .one();
+                    if (fallbackConflict != null && fallbackConflict > 0L) {
+                        upgradedCode = InviteCodeUtil.generate();
+                    }
                 }
 
                 handle.createUpdate("UPDATE events SET invite_code = :upgraded WHERE id = :id")
@@ -61,7 +76,11 @@ public final class LegacyInviteCodeUpgrader {
                         .bind("id", id)
                         .execute();
                 upgradedCount++;
-                logger.info("Upgraded legacy invite code for event {}: {} -> {}", id, normalizedOld, upgradedCode);
+                if (isLegacy6) {
+                    logger.info("Upgraded legacy invite code for event {}: {} -> {}", id, normalizedOld, upgradedCode);
+                } else {
+                    logger.info("Upgraded malformed legacy invite code for event {}: {} -> {}", id, normalizedOld, upgradedCode);
+                }
             }
             return upgradedCount;
         });

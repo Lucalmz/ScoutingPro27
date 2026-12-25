@@ -275,7 +275,10 @@ public class EventRoutes {
                 return;
             }
 
-            ScoutingEvent synced = jdbi.inTransaction(handle -> {
+            ScoutingEvent synced;
+            try {
+                synchronized (com.bear27570.app.util.DbUtil.RECORD_WRITE_LOCK) {
+                    synced = com.bear27570.app.util.DbUtil.withDeadlockRetry(() -> jdbi.inTransaction(handle -> {
                 UserDao userDao = handle.attach(UserDao.class);
                 EventDao eventDao = handle.attach(EventDao.class);
 
@@ -429,7 +432,15 @@ public class EventRoutes {
 
                 eventDao.joinEvent(incoming.getId(), userId);
                 return eventDao.findById(incoming.getId());
-            });
+                    }));
+                }
+            } catch (io.javalin.http.HttpResponseException e) {
+                throw e;
+            } catch (Exception e) {
+                logger.error("external-sync failed for event {}", incoming.getId(), e);
+                ctx.status(500).result("Failed to sync event: " + e.getMessage());
+                return;
+            }
 
             hydrateTurnConfig(synced);
             ctx.status(200).result(gson.toJson(synced)).contentType("application/json");
@@ -747,8 +758,16 @@ public class EventRoutes {
         if (oldEventId == null || newEventId == null || oldEventId.equals(newEventId)) {
             return;
         }
-        // 1. scouting_records
-        handle.execute("UPDATE scouting_records SET event_id = ? WHERE event_id = ?", newEventId, oldEventId);
+        // 1. scouting_records: clear ECDSA signatures and bump version because SP27_REC_V1 binds eventId.
+        handle.execute("""
+            UPDATE scouting_records
+            SET event_id = ?,
+                author_pub_key = NULL,
+                author_sig = NULL,
+                version = COALESCE(version, 1) + 1,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE event_id = ?
+        """, newEventId, oldEventId);
 
         // 2. pit_scouting_records: keep whichever row has the higher version on team conflict
         handle.execute("""

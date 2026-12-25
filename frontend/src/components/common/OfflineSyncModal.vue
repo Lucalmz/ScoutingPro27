@@ -370,6 +370,29 @@ async function applyImport() {
             void handle.flushNow().catch(() => {})
           }
           return applied
+        },
+        sanitizeClientCrdtSnapshot: async (snap, senderUserId, snapshotEventId) => {
+          if (!Array.isArray(snap) || snap.length < 2) return undefined
+          const { sanitizeIncomingCrdtSyncBody } = await import('@/services/scoutingSync')
+          const handle = getOrCreateEventCrdt(snapshotEventId)
+          if (!getExistingEventCrdt(snapshotEventId) && snapshotEventId !== currentEvent.value?.id) {
+            tempForeignCrdtIds.add(snapshotEventId)
+          }
+          const res = await sanitizeIncomingCrdtSyncBody({
+            store: handle.store,
+            eventId: snapshotEventId,
+            eventHostId: currentEvent.value?.hostId,
+            isHostMode: true,
+            senderPeerId: `offline:${senderUserId}`,
+            boundSenderUserId: senderUserId,
+            localDeviceId: handle.deviceId,
+            message: 3,
+            body: [snap[0], snap[1], 1]
+          })
+          if (Array.isArray(res.msgBody) && res.msgBody.length >= 2) {
+            return [res.msgBody[0], res.msgBody[1]]
+          }
+          return undefined
         }
       })
     } finally {

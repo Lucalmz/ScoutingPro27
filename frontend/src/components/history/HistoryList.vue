@@ -254,28 +254,67 @@ function getMatchSummaryMeta(rec: ScoutingRecord) {
   }
 }
 
-const highlightTop = ref(0)
-const highlightHeight = ref(0)
-const highlightVisible = ref(false)
+const highlightElRef = ref<HTMLElement | null>(null)
 
 function onCardEnter(e: MouseEvent) {
   const target = e.currentTarget as HTMLElement
-  if (target) {
-    highlightTop.value = target.offsetTop
-    highlightHeight.value = target.offsetHeight
-    highlightVisible.value = true
+  const hl = highlightElRef.value
+  if (target && hl) {
+    hl.style.transform = `translate3d(0, ${target.offsetTop}px, 0)`
+    hl.style.height = `${target.offsetHeight}px`
+    hl.style.opacity = '1'
   }
 }
 
 function onListLeave() {
-  highlightVisible.value = false
+  const hl = highlightElRef.value
+  if (hl) {
+    hl.style.opacity = '0'
+  }
 }
 
-const highlightStyle = computed(() => ({
-  transform: `translate3d(0, ${highlightTop.value}px, 0)`,
-  height: `${highlightHeight.value}px`,
-  opacity: highlightVisible.value ? 1 : 0
-}))
+interface HistoryDisplayVM {
+  summaryMeta: ReturnType<typeof getMatchSummaryMeta>
+  formattedDate: string
+  scoutDisplayName: string
+  canEdit: boolean
+  canDelete: boolean
+  canResync: boolean
+}
+
+// Why: Memoize per-record JSON.parse, toLocaleString, and ownership checks so hovering/scrolling
+// over hundreds of history cards never re-parses rawData or re-formats dates synchronously.
+const recordDisplayMap = computed<Map<string, HistoryDisplayVM>>(() => {
+  // Touch reactive auth/conn/event deps explicitly
+  void eventStore.isHost
+  void userStore.userId
+  void userStore.username
+  void connStore.isStandbyHost
+  void connStore.connectedScouts
+  const map = new Map<string, HistoryDisplayVM>()
+  for (const rec of sortedRecords.value) {
+    map.set(rec.id, {
+      summaryMeta: getMatchSummaryMeta(rec),
+      formattedDate: formatDate(rec.createdAt),
+      scoutDisplayName: getScoutDisplayName(rec),
+      canEdit: canEditRecord(rec),
+      canDelete: canDeleteRecord(rec),
+      canResync: canShowResync(rec)
+    })
+  }
+  return map
+})
+
+function getDisplayVm(rec: ScoutingRecord): HistoryDisplayVM {
+  return recordDisplayMap.value.get(rec.id) ?? {
+    summaryMeta: getMatchSummaryMeta(rec),
+    formattedDate: formatDate(rec.createdAt),
+    scoutDisplayName: getScoutDisplayName(rec),
+    canEdit: canEditRecord(rec),
+    canDelete: canDeleteRecord(rec),
+    canResync: canShowResync(rec)
+  }
+}
 
 // Staggered Right-Slide Entrance on initial load/KeepAlive tab activation + Local Add/Delete (CRDT sync NEVER animates)
 const historyPanelRef = ref<HTMLElement | null>(null)
@@ -495,7 +534,7 @@ function leave(el: Element, done: () => void) {
       style="position: relative;" 
       @mouseleave="onListLeave"
     >
-      <div class="hover-highlight" :style="highlightStyle" key="highlight-bg"></div>
+      <div ref="highlightElRef" class="hover-highlight" style="opacity: 0;" key="highlight-bg"></div>
       <div
         v-for="(rec, index) in sortedRecords"
         :key="rec.id"
@@ -516,10 +555,10 @@ function leave(el: Element, done: () => void) {
               {{ t('history.match') }} #{{ formatMatchBadge(rec) }} | {{ t('history.team') }} #{{ rec.teamNumber }}
             </span>
             <div class="card-meta">
-              <span class="card-date">{{ formatDate(rec.createdAt) }}</span>
-              <span v-if="rec.scoutId || rec.scoutName" class="card-scout-id" :title="getScoutDisplayName(rec)">
+              <span class="card-date">{{ getDisplayVm(rec).formattedDate }}</span>
+              <span v-if="rec.scoutId || rec.scoutName" class="card-scout-id" :title="getDisplayVm(rec).scoutDisplayName">
                 <span class="material-icons scout-meta-icon">person</span>
-                <span class="scout-meta-name">{{ getScoutDisplayName(rec) }}</span>
+                <span class="scout-meta-name">{{ getDisplayVm(rec).scoutDisplayName }}</span>
               </span>
             </div>
           </div>
@@ -551,37 +590,37 @@ function leave(el: Element, done: () => void) {
           <span>{{ t('history.endgame') }}: {{ rec.endgameScore }} {{ t('history.pts') }}</span>
         </div>
 
-        <div v-if="getMatchSummaryMeta(rec).hasBiobuzzDetails" class="card-biobuzz-pills">
-          <span v-if="getMatchSummaryMeta(rec).endgame.flowerNectars > 0" class="biobuzz-pill">
-            N {{ getMatchSummaryMeta(rec).endgame.flowerNectars }}
-            <template v-if="getMatchSummaryMeta(rec).endgame.flowerBottomBonusCount > 0">
-              (B{{ getMatchSummaryMeta(rec).endgame.flowerBottomBonusCount }})
+        <div v-if="getDisplayVm(rec).summaryMeta.hasBiobuzzDetails" class="card-biobuzz-pills">
+          <span v-if="getDisplayVm(rec).summaryMeta.endgame.flowerNectars > 0" class="biobuzz-pill">
+            N {{ getDisplayVm(rec).summaryMeta.endgame.flowerNectars }}
+            <template v-if="getDisplayVm(rec).summaryMeta.endgame.flowerBottomBonusCount > 0">
+              (B{{ getDisplayVm(rec).summaryMeta.endgame.flowerBottomBonusCount }})
             </template>
           </span>
-          <span v-if="getMatchSummaryMeta(rec).endgame.flowerPollens > 0" class="biobuzz-pill">
-            P {{ getMatchSummaryMeta(rec).endgame.flowerPollens }}
+          <span v-if="getDisplayVm(rec).summaryMeta.endgame.flowerPollens > 0" class="biobuzz-pill">
+            P {{ getDisplayVm(rec).summaryMeta.endgame.flowerPollens }}
           </span>
-          <span v-if="getMatchSummaryMeta(rec).endgame.gardenBalls > 0" class="biobuzz-pill">
-            G {{ getMatchSummaryMeta(rec).endgame.gardenBalls }}
+          <span v-if="getDisplayVm(rec).summaryMeta.endgame.gardenBalls > 0" class="biobuzz-pill">
+            G {{ getDisplayVm(rec).summaryMeta.endgame.gardenBalls }}
           </span>
-          <span v-if="getMatchSummaryMeta(rec).endgame.teleopPark" class="biobuzz-pill is-park">
+          <span v-if="getDisplayVm(rec).summaryMeta.endgame.teleopPark" class="biobuzz-pill is-park">
             Park +5
           </span>
-          <span v-if="getMatchSummaryMeta(rec).endgame.flowerDescore" class="biobuzz-pill is-descore">
+          <span v-if="getDisplayVm(rec).summaryMeta.endgame.flowerDescore" class="biobuzz-pill is-descore">
             Descore
           </span>
-          <span v-if="getMatchSummaryMeta(rec).endgame.g410EarlyFlowerFoul" class="biobuzz-pill is-foul">
+          <span v-if="getDisplayVm(rec).summaryMeta.endgame.g410EarlyFlowerFoul" class="biobuzz-pill is-foul">
             G410
           </span>
-          <span v-if="getMatchSummaryMeta(rec).predictCycleSec !== null" class="biobuzz-pill is-cycle">
-            {{ t('scouting.predict_cycle_time') }}: {{ getMatchSummaryMeta(rec).predictCycleSec }}s
+          <span v-if="getDisplayVm(rec).summaryMeta.predictCycleSec !== null" class="biobuzz-pill is-cycle">
+            {{ t('scouting.predict_cycle_time') }}: {{ getDisplayVm(rec).summaryMeta.predictCycleSec }}s
           </span>
         </div>
 
         <!-- Edit, Delete & Resync buttons -->
-        <div v-if="canEditRecord(rec) || canDeleteRecord(rec) || canShowResync(rec)" class="card-actions">
+        <div v-if="getDisplayVm(rec).canEdit || getDisplayVm(rec).canDelete || getDisplayVm(rec).canResync" class="card-actions">
           <button
-            v-if="canEditRecord(rec)"
+            v-if="getDisplayVm(rec).canEdit"
             class="btn-edit"
             :class="{ 'btn-edit-conflict': rec.isConflict }"
             @click="startEdit(rec)"
@@ -590,7 +629,7 @@ function leave(el: Element, done: () => void) {
           </button>
 
           <button
-            v-if="canDeleteRecord(rec)"
+            v-if="getDisplayVm(rec).canDelete"
             type="button"
             class="btn-delete"
             :disabled="deletingIds.has(rec.id)"
@@ -600,7 +639,7 @@ function leave(el: Element, done: () => void) {
           </button>
 
           <button
-            v-if="canShowResync(rec)"
+            v-if="getDisplayVm(rec).canResync"
             type="button"
             class="btn-resync"
             @click="retrySyncRecord(rec)"

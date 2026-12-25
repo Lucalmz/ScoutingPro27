@@ -77,7 +77,6 @@ public interface PitScoutDao {
             )
         ) THEN
           UPDATE SET
-            id                          = src.id,
             scout_id                    = src.scout_id,
             scout_name                  = src.scout_name,
             robot_name                  = src.robot_name,

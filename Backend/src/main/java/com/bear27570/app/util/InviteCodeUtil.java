@@ -103,6 +103,47 @@ public final class InviteCodeUtil {
         return res.normalizedCode() + computeCheckChar(res.normalizedCode());
     }
 
+    /**
+     * Deterministically derives a valid 7-character Luhn mod 32 invite code from an arbitrary
+     * legacy/simulated seed string by mapping ambiguous characters (`0->Z`, `1->L`, `I->J`, `O->Q`),
+     * stripping non-alphabet characters, and padding shorter payloads from SHA-256 of the input.
+     */
+    public static String deriveValidV2FromRaw(String rawOrSeed) {
+        String source = rawOrSeed == null ? "" : rawOrSeed.trim().toUpperCase(Locale.ROOT);
+        StringBuilder payload = new StringBuilder(PAYLOAD_LENGTH);
+        for (int i = 0; i < source.length() && payload.length() < PAYLOAD_LENGTH; i++) {
+            char c = source.charAt(i);
+            char mapped = switch (c) {
+                case '0' -> 'Z';
+                case '1' -> 'L';
+                case 'I' -> 'J';
+                case 'O' -> 'Q';
+                default -> c;
+            };
+            if (ALPHABET.indexOf(mapped) >= 0) {
+                payload.append(mapped);
+            }
+        }
+        if (payload.length() < PAYLOAD_LENGTH) {
+            try {
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] digest = md.digest(source.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                int idx = 0;
+                while (payload.length() < PAYLOAD_LENGTH) {
+                    int b = digest[idx % digest.length] & 0xFF;
+                    payload.append(ALPHABET.charAt(b % RADIX));
+                    idx++;
+                }
+            } catch (java.security.NoSuchAlgorithmException e) {
+                while (payload.length() < PAYLOAD_LENGTH) {
+                    payload.append('X');
+                }
+            }
+        }
+        String payload6 = payload.toString();
+        return payload6 + computeCheckChar(payload6);
+    }
+
     public static String normalize(String raw) {
         return raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
     }

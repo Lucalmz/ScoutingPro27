@@ -9,6 +9,7 @@ import {
   memberIdentityRowId,
   readMemberIdentitiesFromCrdt,
   writeMemberIdentityToCrdt,
+  writeScoutingRecordToCrdt,
   type MemberIdentityEntry
 } from './crdtSchema'
 
@@ -76,11 +77,17 @@ export async function signScoutingRecordWithDeviceKey(
   record: ScoutingRecord
 ): Promise<{ signed: boolean; authorPubKey?: string; authorSig?: string }> {
   if (!hasSubtleCrypto()) {
+    // Clear stale signature fields when WebCrypto is unavailable (e.g., plain HTTP LAN)
+    // so a mutated record never carries an invalid signature from an earlier version.
+    delete record.authorPubKey
+    delete record.authorSig
     return { signed: false }
   }
   try {
     const identity = await getOrCreateDeviceIdentity()
     if (!identity.signingKeyPair?.privateKey || !identity.signingPubKey) {
+      delete record.authorPubKey
+      delete record.authorSig
       return { signed: false }
     }
     const payload = buildRecordCanonicalPayload(record)
@@ -89,6 +96,8 @@ export async function signScoutingRecordWithDeviceKey(
     record.authorSig = authorSig
     return { signed: true, authorPubKey: identity.signingPubKey, authorSig }
   } catch {
+    delete record.authorPubKey
+    delete record.authorSig
     return { signed: false }
   }
 }
@@ -525,18 +534,26 @@ export async function sanitizeIncomingCrdtSyncBody(
 
   // Step B: Sanitize `scouting_records`
   const rejectedRecords: RejectedRecordNotice[] = []
+  const acceptedUnsignedHttpRecords: Array<{ rowId: string; record: ScoutingRecord }> = []
   const recTableStamp = clonedTablesMap[CRDT_TABLES.SCOUTING_RECORDS] as unknown[] | undefined
+  let recRowsMapRef: Record<string, unknown> | undefined
+  let recTableMutated = false
   if (Array.isArray(recTableStamp) && isPlainObject(recTableStamp[0]) && hasSubtleCrypto()) {
     const recRowsMap = recTableStamp[0] as Record<string, unknown>
-    let recTableMutated = false
+    recRowsMapRef = recRowsMap
 
     for (const [rowId, rowStamp] of Object.entries(recRowsMap)) {
       const existingRow = store.getRow(CRDT_TABLES.SCOUTING_RECORDS, rowId)
       const incomingCells = extractIncomingCells(rowStamp) ?? {}
       const merged = { ...existingRow, ...incomingCells } as CanonicalRecordInput & {
         scoutId?: string
+        scoutName?: string
+        createdAt?: string
+        updatedAt?: string
+        version?: number
         authorPubKey?: string
         authorSig?: string
+        hostSig?: string
       }
 
       const scoutId = typeof merged.scoutId === 'string' ? merged.scoutId : ''
@@ -545,7 +562,51 @@ export async function sanitizeIncomingCrdtSyncBody(
 
       let rejectReason: string | null = null
       if (!authorPubKey || !authorSig) {
-        rejectReason = 'missing_author_signature'
+        // Why allow unsigned self-authored rows on Host when boundSenderUserId === scoutId:
+        // Mobile scouts opening plain-HTTP LAN URLs (`http://<lan-ip>:8080`) lack `crypto.subtle`
+        // and cannot sign ECDSA payloads locally. After checking transport-authenticated author
+        // identity and immutability, Host signs the row with its own key in Step C before merging
+        // so all HTTPS peers and backend EcdsaRecordVerifier accept it.
+        const existingScoutId = typeof existingRow.scoutId === 'string' ? existingRow.scoutId.trim() : ''
+        if (isHostMode && boundSenderUserId && scoutId === boundSenderUserId) {
+          if (existingScoutId && existingScoutId !== boundSenderUserId) {
+            rejectReason = 'cannot_alter_author'
+          } else {
+            const rawDataStr =
+              typeof merged.rawDataJson === 'string' && merged.rawDataJson
+                ? merged.rawDataJson
+                : typeof merged.rawData === 'string' && merged.rawData
+                ? merged.rawData
+                : '{}'
+            acceptedUnsignedHttpRecords.push({
+              rowId,
+              record: {
+                id: typeof merged.id === 'string' && merged.id ? merged.id : rowId,
+                eventId: typeof merged.eventId === 'string' && merged.eventId ? merged.eventId : eventId,
+                scoutId,
+                scoutName: typeof merged.scoutName === 'string' ? merged.scoutName : '',
+                matchNumber: Number(merged.matchNumber || 0),
+                teamNumber: Number(merged.teamNumber || 0),
+                autoScore: Number(merged.autoScore || 0),
+                teleopScore: Number(merged.teleopScore || 0),
+                endgameScore: Number(merged.endgameScore || 0),
+                totalScore: Number(merged.totalScore || 0),
+                notes: typeof merged.notes === 'string' ? merged.notes : '',
+                rawData: rawDataStr,
+                syncStatus: 'SYNCED',
+                createdAt: typeof merged.createdAt === 'string' ? merged.createdAt : '',
+                updatedAt: typeof merged.updatedAt === 'string' ? merged.updatedAt : '',
+                isBroken: Boolean(merged.isBroken),
+                isDeleted: Boolean(merged.isDeleted),
+                version: Math.max(1, Number(merged.version || 1)),
+                ...(typeof merged.hostSig === 'string' && merged.hostSig ? { hostSig: merged.hostSig } : {})
+              }
+            })
+            continue
+          }
+        } else {
+          rejectReason = 'missing_author_signature'
+        }
       } else {
         const sigValid = await verifyScoutingRecordSignature(merged)
         if (!sigValid) {
@@ -749,6 +810,56 @@ export async function sanitizeIncomingCrdtSyncBody(
       }
     } catch {
       // Leave un-stripped on transient signing failure so post-settle countersign can retry
+    }
+  }
+
+  // Step C.2: On Host, sign accepted plain-HTTP self-authored scouting records with Host's ECDSA key
+  // and write them directly into the local MergeableStore before stripping the unsigned copies from the
+  // cloned inbound payload (mirrors Step C member_identities countersigning).
+  if (isHostMode && acceptedUnsignedHttpRecords.length > 0 && hasSubtleCrypto()) {
+    try {
+      const identity = await getOrCreateDeviceIdentity()
+      if (identity.signingKeyPair?.privateKey && identity.signingPubKey) {
+        const signedRecords: Array<{ rowId: string; record: ScoutingRecord }> = []
+        for (const item of acceptedUnsignedHttpRecords) {
+          if (!item.record.matchNumber || !item.record.teamNumber) continue
+          const payload = buildRecordCanonicalPayload(item.record)
+          const authorSig = await signDataEcdsa(identity.signingKeyPair.privateKey, payload)
+          signedRecords.push({
+            rowId: item.rowId,
+            record: {
+              ...item.record,
+              authorPubKey: identity.signingPubKey,
+              authorSig
+            }
+          })
+        }
+        if (signedRecords.length > 0) {
+          store.transaction(() => {
+            for (const item of signedRecords) {
+              writeScoutingRecordToCrdt(store, item.record)
+            }
+          })
+          if (recRowsMapRef && recTableStamp) {
+            for (const item of signedRecords) {
+              delete recRowsMapRef[item.rowId]
+            }
+            recTableMutated = true
+            clonedTablesMap[CRDT_TABLES.SCOUTING_RECORDS] = recTableStamp.slice(0, 2)
+            mutatedTables = true
+          }
+        }
+      }
+    } catch {
+      // Fail-closed: drop unsigned rows if Host signing fails so they never enter CRDT unsigned
+      if (recRowsMapRef && recTableStamp) {
+        for (const item of acceptedUnsignedHttpRecords) {
+          delete recRowsMapRef[item.rowId]
+        }
+        recTableMutated = true
+        clonedTablesMap[CRDT_TABLES.SCOUTING_RECORDS] = recTableStamp.slice(0, 2)
+        mutatedTables = true
+      }
     }
   }
 

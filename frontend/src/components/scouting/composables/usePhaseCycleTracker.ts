@@ -1,4 +1,4 @@
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useBumpAnimation } from '@/composables/useBumpAnimation'
 import { hapticLight, hapticMedium, hapticSelection, hapticWarning } from '@/utils/haptics'
 
@@ -426,6 +426,13 @@ export function usePhaseCycleTracker(options: UsePhaseCycleTrackerOptions) {
 
   onMounted(() => {
     scrollToBottom(false)
+  })
+
+  onUnmounted(() => {
+    if (tapTimeout) {
+      clearTimeout(tapTimeout)
+      tapTimeout = null
+    }
   })
 
   return {

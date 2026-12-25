@@ -30,6 +30,7 @@ import {
   signScoutingRecordWithDeviceKey
 } from './recordSignature'
 import { getOrCreateEventCrdt, setCrdtDeviceId, type CreateEventCrdtOptions, type EventCrdtHandle } from 'prometheus-sync/crdt'
+import { getEpochWitnessRecord, saveEpochWitnessRecord } from 'prometheus-sync/webrtc'
 import { getOrCreateDeviceIdentity } from '@/utils/identityStore'
 
 const localWriteDepth = new Map<string, number>()
@@ -337,6 +338,23 @@ export async function hydrateAndBindEventCrdt(params: HydrateAndBindParams): Pro
   const hadIdbData = hashesAfterIdb[0] !== 0 || hashesAfterIdb[1] !== 0
 
   const h2Res = await handle.hydrateFromH2()
+  // Persist H2's authoritative hostEpoch into local epochStore so a cleared localStorage
+  // or fresh browser session never elects at epoch 1 below H2 and locks out writes with 409 stale_epoch.
+  if (h2Res.loaded && h2Res.hostEpoch > 1 && handleOpts.inviteCode) {
+    const upperCode = handleOpts.inviteCode.trim().toUpperCase()
+    const existingWitness = getEpochWitnessRecord(upperCode)
+    if (!existingWitness || existingWitness.highestSeenEpoch < h2Res.hostEpoch) {
+      saveEpochWitnessRecord({
+        inviteCode: upperCode,
+        authoritativeEventId: existingWitness?.authoritativeEventId || cleanId,
+        eventName: existingWitness?.eventName || '',
+        hostUserId: existingWitness?.hostUserId || eventHostId || '',
+        ...(existingWitness?.extra ? { extra: existingWitness.extra } : {}),
+        ...(existingWitness?.hostKeyFingerprint ? { hostKeyFingerprint: existingWitness.hostKeyFingerprint } : {}),
+        highestSeenEpoch: h2Res.hostEpoch
+      })
+    }
+  }
 
   await registerLocalMemberIdentity({
     store: handle.store,

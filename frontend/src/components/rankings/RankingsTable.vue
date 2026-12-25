@@ -11,7 +11,7 @@ import {
 import { useI18n } from 'vue-i18n'
 import { motion } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
-import type { RankingRow, BragInfo } from '@/types'
+import type { RankingRow, BragInfo, ScoutingRecord } from '@/types'
 import { useEventStore } from '@/stores/events'
 import { useRecordStore } from '@/stores/records'
 import { usePitScoutStore } from '@/stores/pitScout'
@@ -104,8 +104,9 @@ const SortArrow = defineComponent({
   }
 })
 
-// 标签筛选
+// 标签筛选与晋级筛选
 const selectedTagFilter = ref<string | null>(null)
+const showAdvancingOnly = ref(false)
 
 const activeEventId = computed<string>(() =>
   eventStore.currentEvent?.id || recordStore.currentEventId || (route.params.eventId as string) || ''
@@ -116,8 +117,40 @@ const scopedTeamTags = computed(() => {
   return eid ? recordStore.teamTags.filter(t => !t.eventId || t.eventId === eid) : recordStore.teamTags
 })
 
+const hasEventAdvancement = computed<boolean>(() =>
+  props.rankings.some(r => Boolean(r.advancementStatus && r.advancementStatus !== 'NONE'))
+)
+
+const advancingCount = computed<number>(() =>
+  props.rankings.filter(r => r.advancementStatus === 'ADVANCING').length
+)
+
+const alreadyAdvancingCount = computed<number>(() =>
+  props.rankings.filter(r => r.advancementStatus === 'ALREADY_ADVANCING').length
+)
+
+const advancingConfirmed = computed<boolean>(() =>
+  props.rankings.some(r => r.advancementStatus === 'ADVANCING' && r.advancementOfficialStatus === 'FIRST')
+)
+
+const advancesToTarget = computed<string | null>(() => {
+  for (const r of props.rankings) {
+    if (r.advancementAdvancesTo && r.advancementAdvancesTo.trim()) {
+      return r.advancementAdvancesTo.trim()
+    }
+  }
+  return null
+})
+
 watch(activeEventId, () => {
   selectedTagFilter.value = null
+  showAdvancingOnly.value = false
+})
+
+watch(hasEventAdvancement, (hasAdv) => {
+  if (!hasAdv) {
+    showAdvancingOnly.value = false
+  }
 })
 
 const availableFilterTags = computed<string[]>(() => {
@@ -154,6 +187,9 @@ function setSort(key: SortKey) {
 
 const filteredRankings = computed<RankingRow[]>(() => {
   let arr = [...props.rankings]
+  if (hasEventAdvancement.value && showAdvancingOnly.value) {
+    arr = arr.filter(r => r.advancementStatus === 'ADVANCING' || r.advancementStatus === 'ALREADY_ADVANCING')
+  }
   if (selectedTagFilter.value) {
     const matchingTeams = new Set(
       scopedTeamTags.value
@@ -208,15 +244,25 @@ const sorted = computed<RankingRow[]>(() => {
   return arr
 })
 
+const bannedTeamsSet = computed(() => new Set(recordStore.bannedTeams))
+
 const bragInfoMap = computed(() => {
   const map = new Map<number, BragInfo | null>()
   const eventId = eventStore.currentEvent?.id
+  // Why: Pre-index activeRecords once per recalculation (O(R + T) instead of O(T * R)).
+  const recordsByTeam = new Map<number, ScoutingRecord[]>()
+  for (const r of recordStore.activeRecords) {
+    if (eventId && r.eventId !== eventId) continue
+    let list = recordsByTeam.get(r.teamNumber)
+    if (!list) {
+      list = []
+      recordsByTeam.set(r.teamNumber, list)
+    }
+    list.push(r)
+  }
   for (const row of props.rankings) {
     const pitRec = pitStore.getUnifiedTeam(row.teamNumber)?.pitRecord
-    const teamMatches = recordStore.activeRecords.filter(
-      r => r.teamNumber === row.teamNumber && (!eventId || r.eventId === eventId)
-    )
-    map.set(row.teamNumber, calculateBragIndex(pitRec, teamMatches) ?? null)
+    map.set(row.teamNumber, calculateBragIndex(pitRec, recordsByTeam.get(row.teamNumber) ?? []) ?? null)
   }
   return map
 })
@@ -248,9 +294,13 @@ function formatAdvancementStatus(status?: string, row?: RankingRow): string {
   if (!status) return ''
   switch (status.toUpperCase()) {
     case 'ADVANCING':
-      return row?.advancementRolledDown
-        ? t('rankings.advancement_status_rolled_down')
-        : t('rankings.advancement_status_advancing')
+      if (row?.advancementRolledDown) {
+        return t('rankings.advancement_status_rolled_down')
+      }
+      if (row?.advancementOfficialStatus === 'FIRST') {
+        return t('rankings.advancement_status_confirmed')
+      }
+      return t('rankings.advancement_status_advancing')
     case 'ALREADY_ADVANCING':
       return t('rankings.advancement_status_already_advancing')
     case 'DECLINED':
@@ -264,6 +314,38 @@ function formatAdvancementStatus(status?: string, row?: RankingRow): string {
     default:
       return status
   }
+}
+
+interface TeamAdvancementBadgeInfo {
+  label: string
+  variant: 'confirmed' | 'rolled-down' | 'projected' | 'already'
+  icon: string
+}
+
+function getTeamAdvancementBadge(row: RankingRow): TeamAdvancementBadgeInfo | null {
+  if (!hasEventAdvancement.value) return null
+  if (row.advancementStatus === 'ADVANCING') {
+    if (row.advancementOfficialStatus === 'FIRST') {
+      return {
+        label: t('rankings.advancement_team_badge_confirmed'),
+        variant: row.advancementRolledDown ? 'rolled-down' : 'confirmed',
+        icon: 'verified'
+      }
+    }
+    return {
+      label: t('rankings.advancement_team_badge_projected'),
+      variant: 'projected',
+      icon: 'workspace_premium'
+    }
+  }
+  if (row.advancementStatus === 'ALREADY_ADVANCING') {
+    return {
+      label: t('rankings.advancement_team_badge_already'),
+      variant: 'already',
+      icon: 'verified'
+    }
+  }
+  return null
 }
 
 function getAdvancementTooltip(row: RankingRow): string {
@@ -290,6 +372,9 @@ function getAdvancementTooltip(row: RankingRow): string {
     parts.push(t('rankings.advancement_declined_note'))
   } else if (row.advancementStatus === 'INELIGIBLE') {
     parts.push(t('rankings.advancement_ineligible_note'))
+  }
+  if (row.advancementAdvancesTo && row.advancementAdvancesTo.trim()) {
+    parts.push(t('rankings.advancement_target_note', { target: row.advancementAdvancesTo.trim() }))
   }
   return parts.join(' · ')
 }
@@ -404,16 +489,15 @@ function viewTeamDetails(teamNumber: number) {
   }
 }
 
-const highlightTop = ref(0)
-const highlightHeight = ref(0)
-const highlightVisible = ref(false)
+const highlightElRef = ref<HTMLElement | null>(null)
 
 function onRowEnter(e: MouseEvent) {
   const target = e.currentTarget as HTMLElement
-  if (target) {
-    highlightTop.value = target.offsetTop
-    highlightHeight.value = target.offsetHeight
-    highlightVisible.value = true
+  const hl = highlightElRef.value
+  if (target && hl) {
+    hl.style.transform = `translate3d(0, ${target.offsetTop}px, 0)`
+    hl.style.height = `${target.offsetHeight}px`
+    hl.style.opacity = '1'
   }
 }
 
@@ -422,14 +506,11 @@ function onCardEnter(e: MouseEvent) {
 }
 
 function onListLeave() {
-  highlightVisible.value = false
+  const hl = highlightElRef.value
+  if (hl) {
+    hl.style.opacity = '0'
+  }
 }
-
-const highlightStyle = computed(() => ({
-  transform: `translate3d(0, ${highlightTop.value}px, 0)`,
-  height: `${highlightHeight.value}px`,
-  opacity: highlightVisible.value ? 1 : 0
-}))
 
 // Staggered Right-Slide Entrance on initial load and KeepAlive tab activation (fixed step cadence)
 const tableContainerRef = ref<HTMLElement | null>(null)
@@ -444,9 +525,9 @@ const rankDeltaByTeam = ref<Map<number, number>>(new Map())
 const sortedOrderKey = computed(() => sorted.value.slice(0, 40).map((r) => r.teamNumber).join(','))
 let prevRankByTeam = new Map<number, number>()
 
-watch([sortKey, sortDir, selectedTagFilter], () => {
+watch([sortKey, sortDir, selectedTagFilter, showAdvancingOnly], () => {
   cancelCascade()
-  highlightVisible.value = false
+  onListLeave()
   rankDeltaByTeam.value = new Map()
   prevRankByTeam = new Map(sorted.value.map((r, i) => [r.teamNumber, i + 1]))
 })
@@ -492,14 +573,20 @@ watch(
         :visible-custom-fields="visibleCustomFields"
         :selected-custom-keys="selectedCustomKeys"
         v-model:show-custom-cols-dropdown="showCustomColsDropdown"
+        :has-event-advancement="hasEventAdvancement"
+        :advancing-count="advancingCount"
+        :already-advancing-count="alreadyAdvancingCount"
+        :advancing-confirmed="advancingConfirmed"
+        :advances-to="advancesToTarget"
+        v-model:show-advancing-only="showAdvancingOnly"
         @toggle-custom-col="toggleCustomCol"
         @select-all-custom-cols="selectAllCustomCols"
         @clear-all-custom-cols="clearAllCustomCols"
       />
 
       <div ref="tableContainerRef" class="table-container" style="position: relative;" @mouseleave="onListLeave">
-        <div class="hover-highlight" :style="highlightStyle" key="highlight-bg"></div>
-        <table>
+        <div ref="highlightElRef" class="hover-highlight" style="opacity: 0;" key="highlight-bg"></div>
+        <table :class="{ 'has-advancement': hasEventAdvancement }">
           <thead @mouseenter="onListLeave">
             <tr>
               <th @click="setSort('advancementPoints')" class="sortable advancement-col-th" :title="t('rankings.advancement_points_desc')">
@@ -583,6 +670,10 @@ watch(
               :layout-dependency="`${sortTriggerSeq}-${sortedOrderKey}`"
               :transition="SPRING_PAGE"
               class="ranking-row"
+              :class="{
+                'is-advancing-row': hasEventAdvancement && row.advancementStatus === 'ADVANCING',
+                'is-already-advancing-row': hasEventAdvancement && row.advancementStatus === 'ALREADY_ADVANCING'
+              }"
               @mouseenter="onRowEnter"
             >
               <td class="advancement-cell" :title="getAdvancementTooltip(row)">
@@ -618,7 +709,17 @@ watch(
                       class="rank-delta-pill"
                       :class="rankDeltaByTeam.get(row.teamNumber)! > 0 ? 'is-up' : 'is-down'"
                     >{{ rankDeltaByTeam.get(row.teamNumber)! > 0 ? `▲${rankDeltaByTeam.get(row.teamNumber)}` : `▼${Math.abs(rankDeltaByTeam.get(row.teamNumber)!)}` }}</span>
-                    <span v-if="recordStore.bannedTeams.includes(row.teamNumber)" class="banned-badge">{{ t('rankings.banned_badge') }}</span>
+                    <span
+                      v-if="getTeamAdvancementBadge(row)"
+                      class="team-advancement-badge"
+                      :class="`variant-${getTeamAdvancementBadge(row)!.variant}`"
+                      :title="getAdvancementTooltip(row)"
+                      data-testid="team-advanced-badge"
+                    >
+                      <span class="material-icons team-adv-icon" aria-hidden="true">{{ getTeamAdvancementBadge(row)!.icon }}</span>
+                      <span>{{ getTeamAdvancementBadge(row)!.label }}</span>
+                    </span>
+                    <span v-if="bannedTeamsSet.has(row.teamNumber)" class="banned-badge">{{ t('rankings.banned_badge') }}</span>
                   </div>
                 </div>
               </td>
@@ -768,7 +869,7 @@ watch(
               </td>
               <td v-if="eventStore.isHost">
                 <button 
-                  v-if="recordStore.bannedTeams.includes(row.teamNumber)" 
+                  v-if="bannedTeamsSet.has(row.teamNumber)" 
                   class="unban-btn" 
                   @click="unbanTeam(row.teamNumber)"
                   :title="t('rankings.unban_team')"
@@ -953,6 +1054,69 @@ tbody td {
   color: var(--muted-foreground);
   background: var(--card);
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+/* Why: Mix onto opaque --card so sticky left columns never turn translucent over scrolled cells. */
+tr.ranking-row.is-advancing-row td {
+  background: color-mix(in srgb, var(--status-success) 6%, var(--card));
+}
+
+tr.ranking-row.is-advancing-row td.advancement-cell {
+  box-shadow: inset 3px 0 0 var(--status-success);
+}
+
+tr.ranking-row.is-already-advancing-row td {
+  background: color-mix(in srgb, var(--status-info) 6%, var(--card));
+}
+
+tr.ranking-row.is-already-advancing-row td.advancement-cell {
+  box-shadow: inset 3px 0 0 var(--status-info);
+}
+
+table.has-advancement th.team-col-th,
+table.has-advancement td.team-cell {
+  min-width: 185px;
+}
+
+.team-advancement-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.team-adv-icon {
+  font-size: 12px;
+}
+
+.team-advancement-badge.variant-confirmed {
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success);
+  color: var(--status-success);
+}
+
+.team-advancement-badge.variant-rolled-down {
+  background: color-mix(in srgb, var(--status-success-bg) 60%, var(--status-info-bg));
+  border: 1px solid color-mix(in srgb, var(--status-success) 55%, var(--status-info));
+  color: var(--s-200);
+}
+
+.team-advancement-badge.variant-projected {
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success);
+}
+
+.team-advancement-badge.variant-already {
+  background: var(--status-info-bg);
+  border: 1px solid var(--status-info-border);
+  color: var(--status-info);
 }
 
 

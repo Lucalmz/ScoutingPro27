@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OfficialMatch, PitScoutingRecord, RankingRow, ScoutingRecord } from '@/types'
 import type {
   BracketSize,
+  OfficialPlayoffMatchSync,
+  OfficialPlayoffScheduleHint,
   PlayoffAlliance,
   PlayoffBracketNode,
   PlayoffWorkerRequest,
@@ -1180,5 +1182,76 @@ describe('playoffAsyncRunner', () => {
     expect(provisional[1].teams).toEqual([201, 202])
     expect(provisional[2].teams).toEqual([301, 302])
     expect(provisional[3].teams).toEqual([401, 402])
+  })
+
+  it('ignores participant-mismatched officialResults in Monte Carlo and officialSchedule in resolveProjectedBracket', () => {
+    const t4 = getPlayoffBracketTemplate(4)
+    const alliances = makeAlliances(4)
+    // Make A4 massively stronger than A1 so M1 normally predicts blue (A4) winning
+    const map = buildTeamStrengthMap(
+      [
+        makeRankingRow({ teamNumber: 101, avgRating: 20 }),
+        makeRankingRow({ teamNumber: 102, avgRating: 20 }),
+        makeRankingRow({ teamNumber: 201, avgRating: 50 }),
+        makeRankingRow({ teamNumber: 202, avgRating: 50 }),
+        makeRankingRow({ teamNumber: 301, avgRating: 50 }),
+        makeRankingRow({ teamNumber: 302, avgRating: 50 }),
+        makeRankingRow({ teamNumber: 401, avgRating: 100 }),
+        makeRankingRow({ teamNumber: 402, avgRating: 100 })
+      ],
+      [],
+      []
+    )
+    // Stale official result on M3 claimed A1 beat A2, but with M1 overridden to blue (A4 wins),
+    // M3 is actually A4 vs A2 so the stale officialResult must NOT lock Monte Carlo outcome.
+    const staleOfficialResults: Record<string, OfficialPlayoffMatchSync> = {
+      M3: {
+        matchId: 'M3',
+        matchNum: 3,
+        series: 1,
+        sidesSwapped: false,
+        redTeams: [101, 102],
+        blueTeams: [201, 202],
+        redScore: 150,
+        blueScore: 100,
+        winner: 'red'
+      }
+    }
+    const staleSchedules: Record<string, OfficialPlayoffScheduleHint> = {
+      M3: {
+        matchId: 'M3',
+        matchNum: 3,
+        series: 1,
+        sidesSwapped: false,
+        redTeams: [101, 102],
+        blueTeams: [201, 202]
+      }
+    }
+
+    const projWithOverride = resolveProjectedBracket(
+      t4,
+      alliances,
+      { M1: 'blue', M2: 'red' },
+      staleOfficialResults,
+      map,
+      staleSchedules
+    )
+    const m3 = projWithOverride.find((p) => p.matchId === 'M3')!
+    expect(m3.redAllianceNumber).toBe(4)
+    expect(m3.officialResult).toBeUndefined()
+    expect(m3.officialSchedule).toBeUndefined()
+
+    const sim = simulatePlayoffMonteCarlo(
+      t4,
+      alliances,
+      { M1: 'blue', M2: 'red' },
+      staleOfficialResults,
+      map,
+      { iterations: 500, seed: 42 }
+    )
+    // Positive control: A4 (strength 100) vs A2 (strength 50) must heavily beat A2 in Monte Carlo,
+    // proving stale M3 (A1 wins red) did not lock M3 to red with 0% blue win rate.
+    expect(sim.allianceOdds[4].titleProb).toBeGreaterThan(0.7)
+    expect(sim.allianceOdds[2].titleProb).toBeLessThan(0.3)
   })
 })

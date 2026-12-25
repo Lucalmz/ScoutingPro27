@@ -70,7 +70,7 @@ public class SplashScreenVisualRenderTest {
                 splash.showFailure("   A very long initialization error message exceeding forty-four characters   ");
                 assertThat(splash.isFailed()).isTrue();
                 assertThat(splash.getStatusText()).startsWith("Startup failed: ");
-                assertThat(splash.getStatusText()).endsWith("...");
+                assertThat(splash.getStatusText()).endsWith("... (click or ESC to exit)");
 
                 String lockedFailureText = splash.getStatusText();
                 splash.updateProgress(99, "Should be ignored");

@@ -4,6 +4,7 @@ import com.bear27570.app.dao.CustomFieldDao;
 import com.bear27570.app.dao.EventDao;
 import com.bear27570.app.model.CustomFieldDefinition;
 import com.bear27570.app.model.ScoutingEvent;
+import com.bear27570.app.util.DbUtil;
 import com.bear27570.app.util.FormulaValidator;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
@@ -156,7 +157,9 @@ public class CustomFieldRoutes {
                 incoming.setOrderSeq(maxSeq + 1);
             }
 
-            jdbi.useExtension(CustomFieldDao.class, dao -> dao.insert(incoming));
+            synchronized (DbUtil.RECORD_WRITE_LOCK) {
+                DbUtil.withDeadlockRetry(() -> jdbi.useExtension(CustomFieldDao.class, dao -> dao.insert(incoming)));
+            }
             ctx.status(201).result(gson.toJson(incoming)).contentType("application/json");
         });
 
@@ -255,7 +258,9 @@ public class CustomFieldRoutes {
                 return;
             }
 
-            jdbi.useExtension(CustomFieldDao.class, dao -> dao.update(existing));
+            synchronized (DbUtil.RECORD_WRITE_LOCK) {
+                DbUtil.withDeadlockRetry(() -> jdbi.useExtension(CustomFieldDao.class, dao -> dao.update(existing)));
+            }
             ctx.result(gson.toJson(existing)).contentType("application/json");
         });
 
@@ -278,7 +283,9 @@ public class CustomFieldRoutes {
                 throw new NotFoundResponse("Custom field not found");
             }
 
-            jdbi.useExtension(CustomFieldDao.class, dao -> dao.delete(id));
+            synchronized (DbUtil.RECORD_WRITE_LOCK) {
+                DbUtil.withDeadlockRetry(() -> jdbi.useExtension(CustomFieldDao.class, dao -> dao.delete(id)));
+            }
             ctx.result(gson.toJson(Map.of("success", true, "id", id))).contentType("application/json");
         });
     }

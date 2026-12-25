@@ -65,7 +65,11 @@ function syncDialogOpenState(open: boolean): void {
     clearClosingProjection()
     if (!el.open) {
       if (typeof el.showModal === 'function') {
-        el.showModal()
+        try {
+          el.showModal()
+        } catch {
+          el.setAttribute('open', '')
+        }
       } else {
         el.setAttribute('open', '')
       }
@@ -79,10 +83,14 @@ function syncDialogOpenState(open: boolean): void {
   }
 }
 
+// Why: Watch matchId instead of the full MatchProjection object so background Monte Carlo
+// refreshes do not re-trigger openDetach/closeDetach transitions while the inspector stays open.
 watch(
-  () => props.projection,
-  async (proj, prevProj) => {
+  () => props.projection?.matchId ?? null,
+  async (matchId, prevMatchId) => {
     const seq = ++inspectorWatchSeq
+    const proj = matchId ? props.projection : null
+    const prevProj = prevMatchId && !proj ? displayProjection.value : null
     if (proj) {
       clearClosingProjection()
       if (!isDialogOpened.value) {

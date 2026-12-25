@@ -6,6 +6,7 @@ import type {
   UnifiedTeamItem
 } from '@/types'
 import { calculateBragIndex } from '@/utils/bragIndex'
+import { parseTimestampMs } from '@/utils/tournament'
 import {
   fetchPitRecords,
   savePitRecord as apiSavePitRecord,
@@ -265,43 +266,52 @@ export const usePitScoutStore = defineStore('pitScout', () => {
     loadFromLocalStorage(eventId, prevEventId !== eventId)
 
     try {
-      const res = await fetchPitRecords(eventId)
+      const res = await fetchPitRecords(eventId, { includeDeleted: true })
       if (reqSeq !== fetchSeq || currentEventId.value !== eventId) return
       if (res) {
         if (Array.isArray(res.records)) {
-          // 3-way merge with local records (strictly scoped to eventId)
-          const localMap = new Map(
-            records.value
-              .filter((r) => !r.eventId || r.eventId === eventId)
-              .map((r) => [r.teamNumber, { ...r, eventId: r.eventId || eventId }])
-          )
+          // 3-way merge with local records (strictly scoped to eventId); drop stale SYNCED rows absent from backend.
+          const serverTeams = new Set<number>()
+          const localMap = new Map<number, PitScoutingRecord>()
+          for (const r of records.value) {
+            if (!r.eventId || r.eventId === eventId) {
+              localMap.set(r.teamNumber, { ...r, eventId: r.eventId || eventId })
+            }
+          }
+          const mergedMap = new Map<number, PitScoutingRecord>()
           for (const rawServerRec of res.records) {
             if (rawServerRec.eventId && rawServerRec.eventId !== eventId) continue
             const serverRec: PitScoutingRecord = { ...rawServerRec, eventId: rawServerRec.eventId || eventId }
+            serverTeams.add(serverRec.teamNumber)
             const local = localMap.get(serverRec.teamNumber)
             if (!local) {
-              localMap.set(serverRec.teamNumber, serverRec)
+              mergedMap.set(serverRec.teamNumber, serverRec)
             } else if (local.syncStatus === 'PENDING') {
               // 本地有离线编辑未提交：保留本地编辑，同时合并服务端照片 Key，防止离线照片丢失
               if (serverRec.photoKeys && serverRec.photoKeys.length > 0) {
                 local.photoKeys = Array.from(new Set([...(local.photoKeys || []), ...serverRec.photoKeys]))
               }
-              localMap.set(serverRec.teamNumber, local)
+              mergedMap.set(serverRec.teamNumber, local)
             } else if ((serverRec.version || 0) >= (local.version || 0)) {
               // 服务端版本更新或相同：采纳服务端数据，合并本地可能缓存的照片
               if (local.photoKeys && local.photoKeys.length > 0) {
                 serverRec.photoKeys = Array.from(new Set([...(serverRec.photoKeys || []), ...local.photoKeys]))
               }
-              localMap.set(serverRec.teamNumber, serverRec)
+              mergedMap.set(serverRec.teamNumber, serverRec)
             } else {
               // 本地版本更高：保留本地并合并照片
               if (serverRec.photoKeys && serverRec.photoKeys.length > 0) {
                 local.photoKeys = Array.from(new Set([...(local.photoKeys || []), ...serverRec.photoKeys]))
               }
-              localMap.set(serverRec.teamNumber, local)
+              mergedMap.set(serverRec.teamNumber, local)
             }
           }
-          records.value = Array.from(localMap.values())
+          for (const [teamNum, local] of localMap.entries()) {
+            if (!serverTeams.has(teamNum) && local.syncStatus === 'PENDING') {
+              mergedMap.set(teamNum, local)
+            }
+          }
+          records.value = Array.from(mergedMap.values())
         }
 
         if (Array.isArray(res.officialTeams)) {
@@ -330,11 +340,23 @@ export const usePitScoutStore = defineStore('pitScout', () => {
     if (currentEventId.value && currentEventId.value !== eventId) return
     const handle = getExistingEventCrdt(eventId)
     if (!handle) return
+    const transportActive = isCrdtTransportActive(eventId)
+    const prevStatusByTeam = new Map<number, PitScoutingRecord['syncStatus']>()
+    for (const r of records.value) {
+      if (!r.eventId || r.eventId === eventId) {
+        prevStatusByTeam.set(r.teamNumber, r.syncStatus)
+      }
+    }
     const crdtRecs = readPitRecordsFromCrdt(handle.store, eventId)
     const activeMap = new Map<number, PitScoutingRecord>()
     for (const r of crdtRecs) {
       if (!r.eventId || r.eventId === eventId) {
-        activeMap.set(r.teamNumber, { ...r, eventId: r.eventId || eventId })
+        const keepPending = !transportActive && prevStatusByTeam.get(r.teamNumber) === 'PENDING'
+        activeMap.set(r.teamNumber, {
+          ...r,
+          eventId: r.eventId || eventId,
+          ...(keepPending ? { syncStatus: 'PENDING' as const } : {})
+        })
       }
     }
     records.value = Array.from(activeMap.values())
@@ -512,7 +534,7 @@ export const usePitScoutStore = defineStore('pitScout', () => {
         }
 
         const shouldAccept = (normalizedRecord.version || 0) > (local.version || 0) ||
-          ((normalizedRecord.version || 0) === (local.version || 0) && (normalizedRecord.updatedAt || '') >= (local.updatedAt || ''))
+          ((normalizedRecord.version || 0) === (local.version || 0) && parseTimestampMs(normalizedRecord.updatedAt) >= parseTimestampMs(local.updatedAt))
         if (shouldAccept) {
           // 合并本地可能拍摄的照片 key，防止覆盖
           if (local.photoKeys && local.photoKeys.length > 0) {
@@ -571,8 +593,8 @@ export const usePitScoutStore = defineStore('pitScout', () => {
         const curIsPending = cur.syncStatus === 'PENDING'
         const incV = inc.version || 0
         const curV = cur.version || 0
-        const incTime = inc.updatedAt || ''
-        const curTime = cur.updatedAt || ''
+        const incTime = parseTimestampMs(inc.updatedAt)
+        const curTime = parseTimestampMs(cur.updatedAt)
 
         if (curIsPending) {
           const shouldAccept = incV > curV || (incV === curV && incTime > curTime)

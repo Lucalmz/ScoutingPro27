@@ -48,8 +48,8 @@ function loadFromStorage<T>(key: string, defaultVal: T): T {
     return defaultVal
   }
 }
-import { getRecordMatchSeries, getRecordTournamentLevel, getTournamentLevelOrder } from '@/utils/tournament'
-export { getRecordMatchSeries, getRecordTournamentLevel, getTournamentLevelOrder }
+import { getRecordMatchSeries, getRecordTournamentLevel, getTournamentLevelOrder, parseTimestampMs } from '@/utils/tournament'
+export { getRecordMatchSeries, getRecordTournamentLevel, getTournamentLevelOrder, parseTimestampMs }
 
 const ACTIVE_RECORDS_EVENT_KEY = 'sp27_records_active_event_id'
 const officialMatchesStorageKey = (eid: string) => `sp27_official_matches_${eid}`
@@ -307,7 +307,7 @@ export const useRecordStore = defineStore('records', () => {
           } else if ((f.version || 0) > (cur.version || 0)) {
             mergedMap.set(f.id, f)
           } else if ((f.version || 0) === (cur.version || 0)) {
-            if (f.updatedAt && cur.updatedAt && new Date(f.updatedAt) >= new Date(cur.updatedAt)) {
+            if (f.updatedAt && cur.updatedAt && parseTimestampMs(f.updatedAt) >= parseTimestampMs(cur.updatedAt)) {
               mergedMap.set(f.id, f)
             } else {
               mergedMap.set(f.id, cur)
@@ -318,10 +318,11 @@ export const useRecordStore = defineStore('records', () => {
         }
       }
 
-      // 保留当前内存中已有但本地 DB 尚未返回的记录（如通过 CRDT 接收且含作者 ECDSA 签名的对端记录）
+      // Retain only locally PENDING records missing from the authoritative backend response;
+      // drop stale SYNCED cache rows so purged tombstones or reset DB records cannot resurrect.
       const unpersistedToSync: ScoutingRecord[] = []
       for (const cur of currentMap.values()) {
-        if (!mergedMap.has(cur.id)) {
+        if (!mergedMap.has(cur.id) && cur.syncStatus === 'PENDING') {
           mergedMap.set(cur.id, cur)
           if (cur.authorPubKey && cur.authorSig) {
             unpersistedToSync.push(cur)
@@ -580,6 +581,9 @@ export const useRecordStore = defineStore('records', () => {
     emitInboxAlertsForConflictCoords(newConflictCoords)
     const recordsToPush: ScoutingRecord[] = [record]
 
+    // Clear prior signature before mutating/re-signing so unsigned edits never retain a stale signature.
+    delete record.authorPubKey
+    delete record.authorSig
     await signScoutingRecordWithDeviceKey(record)
 
     try {
@@ -643,6 +647,9 @@ export const useRecordStore = defineStore('records', () => {
     target.version = (target.version || 0) + 1
     target.syncStatus = 'PENDING'
 
+    // Clear prior signature before re-signing tombstone so HTTP/non-WebCrypto deletes never leave stale sigs.
+    delete target.authorPubKey
+    delete target.authorSig
     await signScoutingRecordWithDeviceKey(target)
     refreshDerivedConflictsLocal(target.eventId)
     const recordsToPush = [target]
@@ -723,7 +730,7 @@ export const useRecordStore = defineStore('records', () => {
           const localV = local.version || 0
 
           const shouldAccept = incV > localV ||
-            (incV === localV && inc.updatedAt > local.updatedAt)
+            (incV === localV && parseTimestampMs(inc.updatedAt) > parseTimestampMs(local.updatedAt))
 
           if (shouldAccept) {
             records.value[idx] = inc
@@ -881,13 +888,18 @@ export const useRecordStore = defineStore('records', () => {
         return { success: false, error: e.message || 'Failed to add tag' }
       }
       const norm = normalizeTagName(tag) || tag.trim()
+      let currentUserId: string | undefined
+      try {
+        currentUserId = useUserStore().userId || undefined
+      } catch {}
       saved = {
         id: `${eventId}_tag_${teamNumber}_${norm}`,
         eventId,
         teamNumber,
         tag: norm,
         color: ((color || 'blue') as TeamTagItem['color']),
-        isPreset: Boolean(isPreset)
+        isPreset: Boolean(isPreset),
+        ...(currentUserId ? { createdBy: currentUserId } : {})
       }
     }
 
@@ -922,11 +934,7 @@ export const useRecordStore = defineStore('records', () => {
       }
     }
 
-    if (crdtHandle) {
-      withLocalCrdtWrite(eventId, () => {
-        setTeamTagActive(crdtHandle.store, eventId, tagItem, false)
-      })
-    }
+    // Write active=false once via setTeamTagActive (applyTagUpdate handles in-memory state).
     applyTagUpdate(tagItem, 'REMOVE')
     if (!isCrdtTransportActive(eventId) && !crdtHandle) {
       import('@/stores/connection').then(({ useConnectionStore }) => {
@@ -967,7 +975,11 @@ export const useRecordStore = defineStore('records', () => {
     const crdtHandle = eid ? getExistingEventCrdt(eid) : undefined
     if (crdtHandle) {
       withLocalCrdtWrite(eid, () => {
-        writeTeamTagToCrdt(crdtHandle.store, { ...normalizedTagItem, eventId: normalizedTagItem.eventId || eid || '' }, action === 'ADD')
+        if (action === 'REMOVE') {
+          setTeamTagActive(crdtHandle.store, eid || '', { ...normalizedTagItem, eventId: normalizedTagItem.eventId || eid || '' }, false)
+        } else {
+          writeTeamTagToCrdt(crdtHandle.store, { ...normalizedTagItem, eventId: normalizedTagItem.eventId || eid || '' }, true)
+        }
       })
     }
   }
@@ -1008,6 +1020,7 @@ export const useRecordStore = defineStore('records', () => {
   function migrateScoutId(oldId: string, newId: string, newScoutName: string) {
     if (!oldId) return
     const effectiveNewId = newId || oldId
+    const idChanged = oldId !== effectiveNewId
     let changed = false
     const migratedRecords: ScoutingRecord[] = []
     records.value = records.value.map(r => {
@@ -1021,6 +1034,10 @@ export const useRecordStore = defineStore('records', () => {
           updatedAt: new Date().toISOString(),
           syncStatus: 'PENDING'
         }
+        if (idChanged) {
+          delete updated.authorPubKey
+          delete updated.authorSig
+        }
         migratedRecords.push(updated)
         return updated
       }
@@ -1032,6 +1049,18 @@ export const useRecordStore = defineStore('records', () => {
     if (changed) {
       flushStorage()
       void (async () => {
+        const [{ useConnectionStore }] = await Promise.all([
+          import('@/stores/connection')
+        ])
+        const currentUserId = useUserStore().userId
+        const eventStore = useEventStore()
+        const connStore = useConnectionStore()
+        const isAuthoritativeHost = Boolean(eventStore.isHost && !connStore.isStandbyHost)
+        // Why: Bystander scouts must never re-sign another scout's migrated records with their own key;
+        // only the new owner or the authoritative Host signs and propagates back to CRDT.
+        const shouldResignAndWrite = Boolean(isAuthoritativeHost || (currentUserId && currentUserId === effectiveNewId))
+        if (!shouldResignAndWrite) return
+
         for (const rec of migratedRecords) {
           await signScoutingRecordWithDeviceKey(rec)
           const crdtHandle = rec.eventId ? getExistingEventCrdt(rec.eventId) : undefined

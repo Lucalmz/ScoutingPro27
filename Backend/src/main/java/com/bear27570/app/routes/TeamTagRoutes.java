@@ -4,6 +4,7 @@ import com.bear27570.app.dao.EventDao;
 import com.bear27570.app.dao.TeamTagDao;
 import com.bear27570.app.model.ScoutingEvent;
 import com.bear27570.app.model.TeamTag;
+import com.bear27570.app.util.DbUtil;
 import com.google.gson.Gson;
 import io.javalin.config.RoutesConfig;
 import org.jdbi.v3.core.Jdbi;
@@ -93,30 +94,40 @@ public class TeamTagRoutes {
             final String finalColor = color;
             final boolean finalIsPreset = false;
 
-            TeamTag savedTag = jdbi.inTransaction(handle -> {
-                EventDao eventDao = handle.attach(EventDao.class);
-                ScoutingEvent event = eventDao.findById(eventId);
-                if (event == null) {
-                    throw new io.javalin.http.NotFoundResponse("Event not found");
-                }
-                if (userId == null || !eventDao.isMember(eventId, userId)) {
-                    throw new io.javalin.http.ForbiddenResponse("Not a member of this event");
-                }
+            TeamTag savedTag;
+            try {
+                synchronized (DbUtil.RECORD_WRITE_LOCK) {
+                    savedTag = DbUtil.withDeadlockRetry(() -> jdbi.inTransaction(handle -> {
+                        EventDao eventDao = handle.attach(EventDao.class);
+                        ScoutingEvent event = eventDao.findById(eventId);
+                        if (event == null) {
+                            throw new io.javalin.http.NotFoundResponse("Event not found");
+                        }
+                        if (userId == null || !eventDao.isMember(eventId, userId)) {
+                            throw new io.javalin.http.ForbiddenResponse("Not a member of this event");
+                        }
 
-                TeamTagDao tagDao = handle.attach(TeamTagDao.class);
+                        TeamTagDao tagDao = handle.attach(TeamTagDao.class);
 
-                // Limit check: <= 15 tags per team (V14)
-                int currentCount = tagDao.countByEventAndTeam(eventId, teamNumber);
-                TeamTag existing = tagDao.findSpecific(eventId, teamNumber, finalTag);
-                if (existing == null && currentCount >= 15) {
-                    throw new io.javalin.http.BadRequestResponse("Maximum 15 tags per team allowed");
+                        // Limit check: <= 15 tags per team (V14)
+                        int currentCount = tagDao.countByEventAndTeam(eventId, teamNumber);
+                        TeamTag existing = tagDao.findSpecific(eventId, teamNumber, finalTag);
+                        if (existing == null && currentCount >= 15) {
+                            throw new io.javalin.http.BadRequestResponse("Maximum 15 tags per team allowed");
+                        }
+
+                        String tagId = existing != null ? existing.getId() : UUID.randomUUID().toString();
+                        TeamTag t = new TeamTag(tagId, eventId, teamNumber, finalTag, finalColor, finalIsPreset, userId);
+                        tagDao.upsert(t);
+                        return tagDao.findSpecific(eventId, teamNumber, finalTag);
+                    }));
                 }
-
-                String tagId = existing != null ? existing.getId() : UUID.randomUUID().toString();
-                TeamTag t = new TeamTag(tagId, eventId, teamNumber, finalTag, finalColor, finalIsPreset, userId);
-                tagDao.upsert(t);
-                return tagDao.findSpecific(eventId, teamNumber, finalTag);
-            });
+            } catch (io.javalin.http.HttpResponseException e) {
+                throw e;
+            } catch (Exception e) {
+                ctx.status(500).result("Failed to save tag: " + e.getMessage());
+                return;
+            }
 
             ctx.status(200).result(gson.toJson(savedTag)).contentType("application/json");
         });
@@ -143,38 +154,47 @@ public class TeamTagRoutes {
             final String rawTag = tagValue;
             String userId = ctx.attribute("userId");
 
-            jdbi.useTransaction(handle -> {
-                EventDao eventDao = handle.attach(EventDao.class);
-                ScoutingEvent event = eventDao.findById(eventId);
-                if (event == null) {
-                    throw new io.javalin.http.NotFoundResponse("Event not found");
-                }
-                if (userId == null || !eventDao.isMember(eventId, userId)) {
-                    throw new io.javalin.http.ForbiddenResponse("Not a member of this event");
-                }
+            try {
+                synchronized (DbUtil.RECORD_WRITE_LOCK) {
+                    DbUtil.withDeadlockRetry(() -> jdbi.useTransaction(handle -> {
+                        EventDao eventDao = handle.attach(EventDao.class);
+                        ScoutingEvent event = eventDao.findById(eventId);
+                        if (event == null) {
+                            throw new io.javalin.http.NotFoundResponse("Event not found");
+                        }
+                        if (userId == null || !eventDao.isMember(eventId, userId)) {
+                            throw new io.javalin.http.ForbiddenResponse("Not a member of this event");
+                        }
 
-                TeamTagDao tagDao = handle.attach(TeamTagDao.class);
-                TeamTag existing = tagDao.findSpecific(eventId, teamNumber, lookupTag);
-                String tagToDelete = lookupTag;
-                if (existing == null && !lookupTag.equals(rawTag)) {
-                    existing = tagDao.findSpecific(eventId, teamNumber, rawTag);
-                    if (existing != null) {
-                        tagToDelete = rawTag;
-                    }
-                }
+                        TeamTagDao tagDao = handle.attach(TeamTagDao.class);
+                        TeamTag existing = tagDao.findSpecific(eventId, teamNumber, lookupTag);
+                        String tagToDelete = lookupTag;
+                        if (existing == null && !lookupTag.equals(rawTag)) {
+                            existing = tagDao.findSpecific(eventId, teamNumber, rawTag);
+                            if (existing != null) {
+                                tagToDelete = rawTag;
+                            }
+                        }
 
-                if (existing != null) {
-                    // Permission check: only tag creator or event host can delete (V30)
-                    boolean isCreator = userId != null && userId.equals(existing.getCreatedBy());
-                    boolean isHost = userId != null && userId.equals(event.getHostId());
-                    if (!isCreator && !isHost) {
-                        throw new io.javalin.http.ForbiddenResponse("Only the tag creator or event host can delete this tag");
-                    }
-                    logger.info("[AUDIT] Tag deleted: eventId={}, teamNumber={}, tag={}, deletedBy={}", eventId, teamNumber, tagToDelete, userId);
-                    tagDao.delete(eventId, teamNumber, tagToDelete);
+                        if (existing != null) {
+                            // Permission check: only tag creator or event host can delete (V30)
+                            boolean isCreator = userId != null && userId.equals(existing.getCreatedBy());
+                            boolean isHost = userId != null && userId.equals(event.getHostId());
+                            if (!isCreator && !isHost) {
+                                throw new io.javalin.http.ForbiddenResponse("Only the tag creator or event host can delete this tag");
+                            }
+                            logger.info("[AUDIT] Tag deleted: eventId={}, teamNumber={}, tag={}, deletedBy={}", eventId, teamNumber, tagToDelete, userId);
+                            tagDao.delete(eventId, teamNumber, tagToDelete);
+                        }
+                        // If tag not found, idempotent success (V23)
+                    }));
                 }
-                // If tag not found, idempotent success (V23)
-            });
+            } catch (io.javalin.http.HttpResponseException e) {
+                throw e;
+            } catch (Exception e) {
+                ctx.status(500).result("Failed to delete tag: " + e.getMessage());
+                return;
+            }
 
             ctx.status(200).result("OK");
         });

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { fetchFtcAlliances, fetchFtcMatches, fetchFtcTeams, isStaticCloudHost } from '@/services/api'
 import { useEventStore } from '@/stores/events'
 import { usePitScoutStore } from '@/stores/pitScout'
@@ -945,7 +945,7 @@ export const usePlayoffStore = defineStore('playoff', () => {
     })
       .then((res) => {
         if (mySeq !== simRequestSeq || currentEventId.value !== targetEid) return
-        if (res) {
+        if (res && !res.error) {
           simulation.value = res.simulation
           swingMatches.value = res.swingMatches
         }
@@ -1568,7 +1568,30 @@ export const usePlayoffStore = defineStore('playoff', () => {
           cachedBundle.alliances.length > 0 ||
           cachedBundle.teamCount !== null)
       ) {
-        applyOfficialBundleAndOverwriteDiagram(eventId, cachedBundle, 'offline_cached', errMsg)
+        const cachedSig = computeOfficialBundleSignature(
+          cachedBundle.matches,
+          cachedBundle.alliances,
+          cachedBundle.teamCount
+        )
+        const activeSig = computeOfficialBundleSignature(
+          lastOfficialSnapshot.value,
+          lastOfficialAlliances.value,
+          lastOfficialTeamCount.value
+        )
+        const hasActiveTeams = alliances.value.some((a) => getRosterTeams(a).length > 0)
+        // Why: On offline recovery, if the cached bundle is identical to what is already active,
+        // keep manual What-If overrides and custom alliances instead of wiping user work.
+        if (cachedSig === activeSig && hasActiveTeams) {
+          officialSyncStatus.value = 'offline_cached'
+          officialSyncError.value = errMsg
+          hasCachedUpdate.value = false
+          if (cachedBundle.matches.length > 0) {
+            mergePlayoffMatchesIntoRecordStore(cachedBundle.matches, eventId)
+          }
+          saveEventState(eventId)
+        } else {
+          applyOfficialBundleAndOverwriteDiagram(eventId, cachedBundle, 'offline_cached', errMsg)
+        }
         return {
           status: 'offline_cached',
           matchesCount: cachedBundle.matches.length,
@@ -2341,6 +2364,27 @@ export const usePlayoffStore = defineStore('playoff', () => {
     isSimulating.value = false
   }
 
+  // Why: Re-run Monte Carlo when incoming scouting/pit/official scores shift team strength
+  // or official playoff outcomes while alliances are populated, using a lightweight string signature.
+  const reactiveSimInputSig = computed<string>(() => {
+    if (!currentEventId.value) return ''
+    if (!alliances.value.some((a) => getRosterTeams(a).length > 0)) return ''
+    const strengthParts: string[] = []
+    for (const [teamNum, s] of teamStrengthMap.value.entries()) {
+      strengthParts.push(`${teamNum}:${s.meanScore.toFixed(1)}:${s.stdDev.toFixed(1)}:${s.brokenRate.toFixed(2)}`)
+    }
+    strengthParts.sort()
+    const officialParts = Object.entries(officialResultsByMatch.value)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([id, r]) => `${id}:${r.winner}:${r.redScore}-${r.blueScore}`)
+    return `${currentEventId.value}|${strengthParts.join(',')}|${officialParts.join(',')}`
+  })
+
+  watch(reactiveSimInputSig, (nextSig, prevSig) => {
+    if (!nextSig || nextSig === prevSig) return
+    scheduleSimulation()
+  })
+
   return {
     // State
     currentEventId,
@@ -2403,6 +2447,7 @@ export const usePlayoffStore = defineStore('playoff', () => {
     setHighlightedAlliance,
     requestPlayoffTabFocus,
     buildAiContextText,
+    scheduleSimulation,
     resetMemoryState
   }
 })
