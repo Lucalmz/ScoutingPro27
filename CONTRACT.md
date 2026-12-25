@@ -25,12 +25,12 @@
 | §8 | `[744, 857]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
 | §9 | `[861, 1019]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
 | §10 | `[1023, 1082]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
-| §11 | `[1086, 1271]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1275, 1701]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1705, 1737]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1741, 1796]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1800, 1962]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[1966, 2106]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
+| §11 | `[1086, 1279]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
+| §12 | `[1283, 1709]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1713, 1745]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1749, 1804]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1808, 1970]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[1974, 2114]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -1198,12 +1198,18 @@ interface FormulaValidationErrorResponse {
 
 ### `GET /api/ftc/{season}/advancement/{eventCode}`
 - **说明**：实时汇算赛事全部战队的 FTC 官方标准晋级分、晋级状态及顺延结果。若 `rankings` 为空但 `teams` 非空，则按队伍顺序构建默认 `rank = 1..N`。
-- **设计取舍（无晋级赛事与 `slots <= 0` 双端判定）**：
-  - 区分“显式官方 `slots: 0`（且 `advancesTo` 为空、`advancement` 数组无有效正整数队号）”与“字段缺失/未发布”。当未显式传入 `?slots=` 时：
-    1. `AdvancementCalculator.isOfficialNonAdvancing` / `advancement.ts#isOfficialNonAdvancing` 命中显式无晋级声明直接返回 `[]`（`fetchOfficialAdvancementSlots` 返回 `0`）；
-    2. 官方 `/advancement/{eventCode}` 缺失 `slots` 时，`FtcApiClient.isNonAdvancingEventType` 经 `/v2.0/{season}/events?eventCode=...`（复用 45 秒缓存）识别无晋级赛事类型码（`0`/`1`/`6`/`7`/`10`–`15`/`17`：Scrimmage、League Meet、FIRST Championship、Other、Kickoff、Workshop、Demo/Exhibition、Volunteer、Practice、OffSeason、Premier）或受保护白名单外的对应 `typeName` 关键词，命中时同样返回 `[]`（绝不排除 Qualifier `2`、LeagueTournament `3`、Regional/State Championship `4`、SuperQualifier `5`）。
-    3. 前端 `RankingsTable` 与 `RankingsTableToolbar` 仅在存在非 `'NONE'` `advancementStatus` 时渲染行高亮、队号旁晋级徽章（区分 `已晋级` / `晋级区` / `往站已晋级` / `顺延晋级`）、汇总胶囊与“仅看已晋级”筛选；无晋级赛事完全保持原样照常显示。
-  - 若调用方显式传入 `?slots=<N>`（`N > 0`），或官方未发布且不属于已知无晋级赛事类型，则按传入 `N` 或默认 `4` 名额计算；负队号双端统一夹紧丢弃；字段同时兼容 FTC API 原始 PascalCase 与前端归一化 camelCase。
+- **设计取舍（真实 API 名额链、往站已晋级合并与无晋级赛事判定）**：
+  - **名额解析优先级**（`FtcApiClient.fetchAdvancement` / `fetchOfficialAdvancementSlots`）：
+    1. 显式 `?slots=<N>`（`N > 0`，`advancementSlotsSource = 'OVERRIDE'`）；
+    2. `/v2.0/{season}/advancement/{eventCode}` 直出 `slots > 0`（`'OFFICIAL'`）；
+    3. `/v2.0/{season}/advancement` 区域锦标赛分配表匹配 `rcmpEventCode` 的 `totalSlots > 0`（`'OFFICIAL'`）；
+    4. 若 `advancesTo` 为单个赛事代码，查询 `/v2.0/{season}/advancement/{advancesTo}/source`（复用 45 秒数组缓存）：本场 `ownSlots > 0`（`'OFFICIAL'`）→ 同赛区其他已公布场次 `slots` 的众数/中位数参考值（`'SIBLING_API'`）；
+    5. 若仍无正数名额：命中 `isOfficialNonAdvancing`（显式 `slots <= 0`、无 `advancesTo`、无晋级队）或缺失 `slots` 且 `isNonAdvancingEventType` 命中无晋级类型码（`0`/`1`/`6`/`7`/`10`–`15`/`17` 或对应关键词，绝不排除 Qualifier `2`、LeagueTournament `3`、Regional/State `4`、SuperQualifier `5`）直接返回 `[]`；否则回退默认 `4`（`'FALLBACK'`）。
+  - **往站已晋级队伍提前合并**：只要 `advancesTo` 为有效单赛事代码，从 `/v2.0/{season}/advancement/{advancesTo}/source` 收集其他来源站（`advancedFrom != currentEventCode`）已获 `FIRST`（非 `declined`）晋级的队伍，深拷贝合并为 `ALREADY_ADVANCING`（`criteria: "Advanced from <eventCode>"`），避免赛前/赛中误把已晋级队伍重复算入本场有效晋级名额。
+  - **未开赛全零 ranking 保护**：当 `officialRankings` 非空且每队显式 `qualMatchesPlayed`/`matchesPlayed == 0`、无联盟/奖项/已完赛淘汰赛时，双端将 `qualPoints` 保持为 `0`（不伪造 `16..2` 分），仍保留 `advancementRank` 与有效名额顺延计数。
+  - 前端 `RankingsTable` 与 `RankingsTableToolbar` 仅在存在非 `'NONE'` `advancementStatus` 时渲染行高亮、队号旁晋级徽章（区分 `已晋级` / `顺延晋级` / `晋级区` / `往站已晋级`）、名额来源汇总胶囊与“仅看已晋级”筛选；无晋级赛事完全保持原样照常显示。
+  - `records.ts#fetchRecords` 在调用方省略 `ftcYear`/`ftcEventCode` 时自动从 `useEventStore()` 补齐，且 `TeamDetailView` 进入已加载赛事详情时不再误清空 `officialMatches`/`officialAdvancement`。
+  - 负队号双端统一夹紧丢弃；字段同时兼容 FTC API 原始 PascalCase 与前端归一化 camelCase。
 - **Request**：`Path: { season: number; eventCode: string }`, `Query: { slots?: number }`（可选覆盖官方晋级名额；**非整数或 `<= 0` 时静默忽略**并回退至官方 `/v2.0/{season}/advancement/{eventCode}` 的 `slots`，再回退默认 `4`）
 - **Response**：
   ```ts
@@ -1228,6 +1234,8 @@ interface FormulaValidationErrorResponse {
     declined?: boolean;             // 仅当 declined === true 时序列化
     officialStatus?: string;        // 原始 FTC API 状态（如 'FIRST'、'ALREADY_ADVANCING'、'INELIGIBLE'；'ALREADY_ADVANCED' 归一化为 'ALREADY_ADVANCING'）
     advancementSlot?: number;       // 仅当 > 0 时序列化
+    advancementSlots?: number;      // 本场解析后的有效晋级名额（> 0 时序列化）
+    advancementSlotsSource?: 'OFFICIAL' | 'SIBLING_API' | 'FALLBACK' | 'OVERRIDE';
     advancementCriteria?: string;   // 仅当非空时序列化
     advancesTo?: string;            // 仅当官方返回非空 advancesTo 时序列化
     breakdown: AdvancementBreakdown;

@@ -517,5 +517,30 @@ describe('FTC Official Advancement Points Calculator', () => {
       expect(overridden[0]?.advancementStatus).toBe('ADVANCING')
       expect(overridden[1]?.advancementStatus).toBe('ADVANCING')
     })
+
+    it('keeps qualPoints=0 on unstarted matchesPlayed=0 rankings and rolls down effective slots past ALREADY_ADVANCING', () => {
+      const rankings: OfficialRanking[] = [
+        { rank: 1, teamNumber: 3001, qualMatchesPlayed: 0 },
+        { rank: 2, teamNumber: 3002, qualMatchesPlayed: 0 },
+        { rank: 3, teamNumber: 3003, qualMatchesPlayed: 0 },
+        { rank: 4, teamNumber: 3004, qualMatchesPlayed: 0 },
+        { rank: 5, teamNumber: 3005, qualMatchesPlayed: 0 }
+      ]
+      const officialAdv: OfficialAdvancementResponse = {
+        advancesTo: 'CNCMP',
+        slots: 0,
+        advancement: [
+          { team: 3001, slot: 0, criteria: 'Advanced from CNSHQ1', declined: false, status: 'ALREADY_ADVANCING' }
+        ]
+      }
+      const adv = calculateAdvancement(rankings, [], [], [], 2, officialAdv, false, 'SIBLING_API')
+      expect(adv.every(t => t.totalAdvancementPoints === 0)).toBe(true)
+      expect(adv.every(t => t.advancementSlots === 2 && t.advancementSlotsSource === 'SIBLING_API')).toBe(true)
+      expect(adv.find(t => t.teamNumber === 3001)?.advancementStatus).toBe('ALREADY_ADVANCING')
+      expect(adv.find(t => t.teamNumber === 3002)?.advancementStatus).toBe('ADVANCING')
+      expect(adv.find(t => t.teamNumber === 3003)?.advancementStatus).toBe('ADVANCING')
+      expect(adv.find(t => t.teamNumber === 3003)?.rolledDown).toBe(true)
+      expect(adv.find(t => t.teamNumber === 3004)?.advancementStatus).toBe('BUBBLE')
+    })
   })
 })

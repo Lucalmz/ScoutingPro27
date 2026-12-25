@@ -21,6 +21,8 @@ defineProps<{
   alreadyAdvancingCount?: number
   advancingConfirmed?: boolean
   advancesTo?: string | null
+  advancementSlots?: number | null
+  advancementSlotsSource?: string | null
   showAdvancingOnly?: boolean
 }>()
 
@@ -96,13 +98,32 @@ function getFieldBadge(f: CustomFieldDefinition): string {
       v-if="hasEventAdvancement && ((advancingCount ?? 0) > 0 || (alreadyAdvancingCount ?? 0) > 0)"
       class="advancement-toolbar-group"
     >
-      <div class="advancement-summary-pill" data-testid="advancement-summary-pill">
+      <div
+        class="advancement-summary-pill"
+        data-testid="advancement-summary-pill"
+        :title="
+          advancementSlots
+            ? (advancementSlotsSource === 'OFFICIAL'
+                ? t('rankings.advancement_slots_source_official', { slots: advancementSlots })
+                : advancementSlotsSource === 'SIBLING_API'
+                  ? t('rankings.advancement_slots_source_sibling', { slots: advancementSlots })
+                  : t('rankings.advancement_slots_source_fallback', { slots: advancementSlots }))
+            : undefined
+        "
+      >
         <span class="material-icons adv-pill-icon" aria-hidden="true">verified</span>
         <span>
           {{
             advancingConfirmed
               ? t('rankings.advancement_summary_confirmed', { count: advancingCount ?? 0 })
               : t('rankings.advancement_summary_projected', { count: advancingCount ?? 0 })
+          }}
+        </span>
+        <span v-if="advancementSlots && advancementSlots > 0" class="adv-pill-slots" data-testid="advancement-slots-meta">
+          · {{
+            advancementSlotsSource === 'SIBLING_API'
+              ? t('rankings.advancement_slots_estimated', { slots: advancementSlots })
+              : t('rankings.advancement_slots_meta', { slots: advancementSlots })
           }}
         </span>
         <span v-if="(alreadyAdvancingCount ?? 0) > 0" class="adv-pill-sub">
@@ -429,6 +450,12 @@ function getFieldBadge(f: CustomFieldDefinition): string {
 
 .adv-pill-sub {
   color: var(--status-info);
+  font-weight: 600;
+}
+
+.adv-pill-slots {
+  color: var(--foreground);
+  opacity: 0.9;
   font-weight: 600;
 }
 

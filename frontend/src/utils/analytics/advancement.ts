@@ -6,6 +6,7 @@ import type {
   OfficialAdvancementResponse,
   OfficialAdvancementSlot,
   AdvancementDetail,
+  AdvancementSlotsSource,
   AdvancementStatus
 } from '@/types'
 
@@ -260,6 +261,8 @@ interface TeamAccumulator {
   declined?: boolean
   rolledDown?: boolean
   advancementSlot?: number
+  advancementSlots?: number
+  advancementSlotsSource?: AdvancementSlotsSource
   advancementCriteria?: string
   advancesTo?: string
   tiebreakerSort1: number
@@ -358,6 +361,43 @@ export function isOfficialNonAdvancing(
   return true
 }
 
+function isEventUnstarted(
+  officialRankings: OfficialRanking[],
+  officialAlliances: OfficialAlliance[],
+  officialAwards: OfficialAward[],
+  officialMatches: OfficialMatch[]
+): boolean {
+  if (officialRankings.length === 0) return false
+  if (officialAlliances.length > 0 || officialAwards.length > 0) return false
+  for (const m of officialMatches) {
+    if (!m) continue
+    const level = String(pickCI(m, 'tournamentLevel', 'TournamentLevel') ?? '').toUpperCase()
+    if (level !== 'PLAYOFF' && level !== 'SEMIFINAL' && level !== 'FINAL') continue
+    const scoresObj = pickCI<Record<string, unknown>>(m, 'scores', 'Scores')
+    if (scoresObj) {
+      const red = pickCI<Record<string, unknown>>(scoresObj, 'red', 'Red')
+      const blue = pickCI<Record<string, unknown>>(scoresObj, 'blue', 'Blue')
+      if (red && blue) {
+        const rs = parseFiniteInt(pickCI(red, 'finalScore', 'FinalScore', 'totalPointsNp', 'TotalPointsNp'), -1)
+        const bs = parseFiniteInt(pickCI(blue, 'finalScore', 'FinalScore', 'totalPointsNp', 'TotalPointsNp'), -1)
+        if (rs >= 0 && bs >= 0) return false
+      }
+    }
+  }
+  let sawValidTeamRow = false
+  for (const r of officialRankings) {
+    if (!r) continue
+    const teamNumber = extractAllianceTeamNumber(pickCI(r, 'teamNumber', 'TeamNumber', 'team', 'Team'))
+    if (teamNumber <= 0) continue
+    sawValidTeamRow = true
+    const rawMp = pickCI(r, 'qualMatchesPlayed', 'QualMatchesPlayed', 'matchesPlayed', 'MatchesPlayed')
+    if (rawMp === undefined || rawMp === null) return false
+    const mp = parseFiniteInt(rawMp, -1)
+    if (mp < 0 || mp > 0) return false
+  }
+  return sawValidTeamRow
+}
+
 /**
  * 严格按照 FTC 官方竞赛规则实时汇算全部战队的晋级分与晋级状态（支持官方晋级列表与顺延）
  */
@@ -368,7 +408,8 @@ export function calculateAdvancement(
   officialMatches: OfficialMatch[] = [],
   advancementSlots?: number,
   officialAdvancement?: OfficialAdvancementResponse | null,
-  explicitSlotsOverride = false
+  explicitSlotsOverride = false,
+  slotsSource?: AdvancementSlotsSource
 ): AdvancementDetail[] {
   const hasPositiveSlotsArg =
     typeof advancementSlots === 'number' && Number.isFinite(advancementSlots) && advancementSlots > 0
@@ -379,11 +420,14 @@ export function calculateAdvancement(
   const slots = hasPositiveSlotsArg
     ? Math.trunc(advancementSlots!)
     : (rawOfficialSlots > 0 ? rawOfficialSlots : DEFAULT_ADVANCEMENT_SLOTS)
+  const resolvedSlotsSource: AdvancementSlotsSource =
+    slotsSource ?? (explicitSlotsOverride ? 'OVERRIDE' : (rawOfficialSlots > 0 ? 'OFFICIAL' : 'FALLBACK'))
+  const eventHasNotStarted = isEventUnstarted(officialRankings, officialAlliances, officialAwards, officialMatches)
   const teamMap = new Map<number, TeamAccumulator>()
 
   const totalTeams = officialRankings.length
 
-  // 1. 资格赛表现分
+  // 1. 资格赛表现分（未开赛全零 ranking 不伪造 16..2 分）
   for (const r of officialRankings) {
     if (!r) continue
     const teamNumber = extractAllianceTeamNumber(pickCI(r, 'teamNumber', 'TeamNumber', 'team', 'Team'))
@@ -393,7 +437,7 @@ export function calculateAdvancement(
       teamNumber,
       qualRank: rank,
       advancementRank: 0,
-      qualPoints: calcQualPoints(rank, totalTeams),
+      qualPoints: eventHasNotStarted ? 0 : calcQualPoints(rank, totalTeams),
       alliancePoints: 0,
       playoffPoints: 0,
       awardPoints: 0,
@@ -702,6 +746,8 @@ export function calculateAdvancement(
   for (const e of entries) {
     rankIdx += 1
     e.advancementRank = rankIdx
+    e.advancementSlots = slots
+    e.advancementSlotsSource = resolvedSlotsSource
     e.rolledDown = false
     if (advancesTo) e.advancesTo = advancesTo
 
@@ -772,6 +818,8 @@ export function calculateAdvancement(
     if (e.declined) detail.declined = true
     if (e.officialStatus) detail.officialStatus = e.officialStatus
     if (e.advancementSlot) detail.advancementSlot = e.advancementSlot
+    if (e.advancementSlots) detail.advancementSlots = e.advancementSlots
+    if (e.advancementSlotsSource) detail.advancementSlotsSource = e.advancementSlotsSource
     if (e.advancementCriteria) detail.advancementCriteria = e.advancementCriteria
     if (e.advancesTo) detail.advancesTo = e.advancesTo
     return detail

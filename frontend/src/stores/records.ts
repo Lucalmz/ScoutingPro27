@@ -277,7 +277,22 @@ export const useRecordStore = defineStore('records', () => {
     if (isSwitchingEvent) {
       hydrateEventScopedCaches(eventId, prevEventId === null)
     }
-    if (!ftcYear || !ftcEventCode) {
+    // Why: Callers like deep-link fetches may omit ftcYear/ftcEventCode; resolve them from eventStore
+    // so an FTC-bound event never accidentally wipes officialMatches or officialAdvancement.
+    let resolvedFtcYear = ftcYear
+    let resolvedFtcEventCode = ftcEventCode
+    if (resolvedFtcYear === undefined && resolvedFtcEventCode === undefined) {
+      const eventStore = useEventStore()
+      const knownEvt =
+        eventStore.currentEvent?.id === eventId
+          ? eventStore.currentEvent
+          : eventStore.events.find(e => e.id === eventId)
+      if (knownEvt) {
+        resolvedFtcYear = knownEvt.ftcYear
+        resolvedFtcEventCode = knownEvt.ftcEventCode
+      }
+    }
+    if (!resolvedFtcYear || !resolvedFtcEventCode) {
       officialMatches.value = []
       officialAdvancement.value = []
     }
@@ -345,9 +360,9 @@ export const useRecordStore = defineStore('records', () => {
 
       if (reqSeq !== fetchSeq || currentEventId.value !== eventId) return
 
-      if (ftcYear && ftcEventCode) {
+      if (resolvedFtcYear && resolvedFtcEventCode) {
         try {
-          const matches = await fetchEventMatches(ftcYear, ftcEventCode)
+          const matches = await fetchEventMatches(resolvedFtcYear, resolvedFtcEventCode)
           if (reqSeq !== fetchSeq || currentEventId.value !== eventId) return
           officialMatches.value = matches
         } catch (err) {
@@ -355,7 +370,7 @@ export const useRecordStore = defineStore('records', () => {
           console.warn('[fetchRecords] Failed to fetch official matches (using cached matches):', err)
         }
         try {
-          const adv = await fetchEventAdvancement(ftcYear, ftcEventCode)
+          const adv = await fetchEventAdvancement(resolvedFtcYear, resolvedFtcEventCode)
           if (reqSeq !== fetchSeq || currentEventId.value !== eventId) return
           officialAdvancement.value = adv
         } catch (err) {

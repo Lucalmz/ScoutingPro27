@@ -142,6 +142,24 @@ const advancesToTarget = computed<string | null>(() => {
   return null
 })
 
+const resolvedAdvancementSlots = computed<number | null>(() => {
+  for (const r of props.rankings) {
+    if (typeof r.advancementSlots === 'number' && r.advancementSlots > 0) {
+      return r.advancementSlots
+    }
+  }
+  return null
+})
+
+const resolvedAdvancementSlotsSource = computed<string | null>(() => {
+  for (const r of props.rankings) {
+    if (r.advancementSlotsSource) {
+      return r.advancementSlotsSource
+    }
+  }
+  return null
+})
+
 watch(activeEventId, () => {
   selectedTagFilter.value = null
   showAdvancingOnly.value = false
@@ -325,10 +343,17 @@ interface TeamAdvancementBadgeInfo {
 function getTeamAdvancementBadge(row: RankingRow): TeamAdvancementBadgeInfo | null {
   if (!hasEventAdvancement.value) return null
   if (row.advancementStatus === 'ADVANCING') {
+    if (row.advancementRolledDown) {
+      return {
+        label: t('rankings.advancement_status_rolled_down'),
+        variant: 'rolled-down',
+        icon: 'verified'
+      }
+    }
     if (row.advancementOfficialStatus === 'FIRST') {
       return {
         label: t('rankings.advancement_team_badge_confirmed'),
-        variant: row.advancementRolledDown ? 'rolled-down' : 'confirmed',
+        variant: 'confirmed',
         icon: 'verified'
       }
     }
@@ -372,6 +397,9 @@ function getAdvancementTooltip(row: RankingRow): string {
     parts.push(t('rankings.advancement_declined_note'))
   } else if (row.advancementStatus === 'INELIGIBLE') {
     parts.push(t('rankings.advancement_ineligible_note'))
+  }
+  if (row.advancementCriteria && row.advancementCriteria.trim()) {
+    parts.push(row.advancementCriteria.trim())
   }
   if (row.advancementAdvancesTo && row.advancementAdvancesTo.trim()) {
     parts.push(t('rankings.advancement_target_note', { target: row.advancementAdvancesTo.trim() }))
@@ -578,6 +606,8 @@ watch(
         :already-advancing-count="alreadyAdvancingCount"
         :advancing-confirmed="advancingConfirmed"
         :advances-to="advancesToTarget"
+        :advancement-slots="resolvedAdvancementSlots"
+        :advancement-slots-source="resolvedAdvancementSlotsSource"
         v-model:show-advancing-only="showAdvancingOnly"
         @toggle-custom-col="toggleCustomCol"
         @select-all-custom-cols="selectAllCustomCols"

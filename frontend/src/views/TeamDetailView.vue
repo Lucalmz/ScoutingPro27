@@ -283,10 +283,24 @@ const teamMatchViewModels = computed<TeamMatchViewModel[]>(() => {
 
 function loadEventData(eventId: string) {
   if (!eventId) return
+  const alreadySameEvent = recordStore.currentEventId === eventId
   recordStore.currentEventId = eventId
   pitStore.currentEventId = eventId
-  if (recordStore.records.length === 0 || !recordStore.records.some(r => r.eventId === eventId)) {
-    recordStore.fetchRecords(eventId)
+  const evt =
+    eventStore.currentEvent?.id === eventId
+      ? eventStore.currentEvent
+      : eventStore.events.find(e => e.id === eventId)
+  const hasEventRecords = recordStore.records.some(r => r.eventId === eventId)
+  const hasEventOfficialData =
+    alreadySameEvent && (recordStore.officialAdvancement.length > 0 || recordStore.officialMatches.length > 0)
+  const isFtcBound = Boolean(evt?.ftcYear && evt?.ftcEventCode)
+  // Why: Skip redundant fetches when records (or official data for an unstarted FTC event) are already loaded,
+  // while still fetching official data whenever an FTC-bound event has not loaded its official snapshot yet.
+  if ((!hasEventRecords && !hasEventOfficialData) || (isFtcBound && !hasEventOfficialData)) {
+    recordStore.fetchRecords(eventId, evt?.ftcYear, evt?.ftcEventCode)
+  } else if (!alreadySameEvent && !isFtcBound) {
+    recordStore.officialMatches = []
+    recordStore.officialAdvancement = []
   }
   if (pitStore.records.length === 0 || !pitStore.records.some(r => r.eventId === eventId)) {
     pitStore.fetchPitData(eventId)

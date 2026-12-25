@@ -853,4 +853,121 @@ class FtcApiClientTest {
         assertThat(client.fetchAdvancement(2026, "WORLDS_EVT")).isEmpty();
         assertThat(client.fetchAdvancement(2026, "REG_EVT")).hasSize(2);
     }
+
+    @Test
+    void testUnstartedQualifierUsesSiblingApiSlotsAndMergesPreQualifiedTeamsAndRegionalUsesTotalSlots() throws Exception {
+        String emptyJson = "{\"matches\":[],\"schedule\":[],\"alliances\":[],\"awards\":[]}";
+        String cnguqRankings = """
+            {"rankings":[
+              {"rank":1,"teamNumber":1001,"matchesPlayed":0,"sortOrder1":0},
+              {"rank":2,"teamNumber":1002,"matchesPlayed":0,"sortOrder1":0},
+              {"rank":3,"teamNumber":1003,"matchesPlayed":0,"sortOrder1":0},
+              {"rank":4,"teamNumber":1004,"matchesPlayed":0,"sortOrder1":0},
+              {"rank":5,"teamNumber":1005,"matchesPlayed":0,"sortOrder1":0},
+              {"rank":6,"teamNumber":1006,"matchesPlayed":0,"sortOrder1":0},
+              {"rank":7,"teamNumber":1007,"matchesPlayed":0,"sortOrder1":0},
+              {"rank":8,"teamNumber":1008,"matchesPlayed":0,"sortOrder1":0}
+            ]}
+            """;
+        for (String code : new String[]{"CNGUQ_SIM", "CNCMP_SIM"}) {
+            mockServer.createContext("/v2.0/2026/rankings/" + code, ex -> {
+                byte[] b = cnguqRankings.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/alliances/" + code, ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/awards/" + code, ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/schedule/" + code + "/qual/hybrid", ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/schedule/" + code + "/playoff/hybrid", ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+            mockServer.createContext("/v2.0/2026/matches/" + code, ex -> {
+                byte[] b = emptyJson.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(200, b.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+            });
+        }
+
+        mockServer.createContext("/v2.0/2026/advancement/CNGUQ_SIM", ex -> {
+            byte[] b = "{\"advancesTo\":\"CNCMP_TARGET\",\"slots\":0,\"fcmpReserved\":0,\"advancement\":null}".getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+        mockServer.createContext("/v2.0/2026/advancement/CNCMP_TARGET/source", ex -> {
+            String src = """
+                [
+                  {"advancedFrom":"CNSHQ1","slots":4,"advancement":[
+                    {"team":1002,"slot":1,"criteria":"Points","declined":false,"status":"FIRST"}
+                  ]},
+                  {"advancedFrom":"CNHAQ1","slots":4,"advancement":[
+                    {"team":1003,"slot":1,"criteria":"Points","declined":false,"status":"FIRST"}
+                  ]},
+                  {"advancedFrom":"CNGUQ_SIM","slots":0,"advancement":null}
+                ]
+                """;
+            byte[] b = src.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+        mockServer.createContext("/v2.0/2026/advancement/CNCMP_SIM", ex -> {
+            byte[] b = "{\"advancesTo\":\"FIRST Championship & Premier Events\",\"slots\":0,\"fcmpReserved\":0,\"advancement\":null}".getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+        mockServer.createContext("/v2.0/2026/advancement", ex -> {
+            byte[] b = "[{\"rcmpEventCode\":\"CNCMP_SIM\",\"regionCode\":\"CN\",\"totalSlots\":6,\"fcmpReserved\":2}]".getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+
+        FtcApiClient client = new FtcApiClient("http://127.0.0.1:" + mockPort, "testuser", "testtoken");
+
+        // 1. Unstarted qualifier: sibling API gives 4 slots, teams 1002 & 1003 marked ALREADY_ADVANCING -> effective roll-down to ranks 5 & 6
+        assertThat(client.fetchOfficialAdvancementSlots(2026, "CNGUQ_SIM")).isEqualTo(4);
+        JsonArray adv = client.fetchAdvancement(2026, "CNGUQ_SIM");
+        assertThat(adv).hasSize(8);
+        assertThat(adv.get(0).getAsJsonObject().get("totalAdvancementPoints").getAsInt()).isZero();
+        assertThat(adv.get(0).getAsJsonObject().get("advancementSlots").getAsInt()).isEqualTo(4);
+        assertThat(adv.get(0).getAsJsonObject().get("advancementSlotsSource").getAsString()).isEqualTo("SIBLING_API");
+        assertThat(adv.get(1).getAsJsonObject().get("advancementStatus").getAsString()).isEqualTo("ALREADY_ADVANCING");
+        assertThat(adv.get(1).getAsJsonObject().get("advancementCriteria").getAsString()).contains("CNSHQ1");
+        assertThat(adv.get(2).getAsJsonObject().get("advancementStatus").getAsString()).isEqualTo("ALREADY_ADVANCING");
+        assertThat(adv.get(2).getAsJsonObject().get("advancementCriteria").getAsString()).contains("CNHAQ1");
+        assertThat(adv.get(4).getAsJsonObject().get("advancementStatus").getAsString()).isEqualTo("ADVANCING");
+        assertThat(adv.get(4).getAsJsonObject().get("rolledDown").getAsBoolean()).isTrue();
+        assertThat(adv.get(5).getAsJsonObject().get("advancementStatus").getAsString()).isEqualTo("ADVANCING");
+        assertThat(adv.get(5).getAsJsonObject().get("rolledDown").getAsBoolean()).isTrue();
+        assertThat(adv.get(6).getAsJsonObject().get("advancementStatus").getAsString()).isEqualTo("BUBBLE");
+
+        // 2. Regional Championship: reads totalSlots=6 directly from /v2.0/2026/advancement with source=OFFICIAL
+        assertThat(client.fetchOfficialAdvancementSlots(2026, "CNCMP_SIM")).isEqualTo(6);
+        JsonArray regAdv = client.fetchAdvancement(2026, "CNCMP_SIM");
+        assertThat(regAdv).hasSize(8);
+        assertThat(regAdv.get(0).getAsJsonObject().get("advancementSlots").getAsInt()).isEqualTo(6);
+        assertThat(regAdv.get(0).getAsJsonObject().get("advancementSlotsSource").getAsString()).isEqualTo("OFFICIAL");
+    }
 }

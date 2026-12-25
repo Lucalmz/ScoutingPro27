@@ -316,6 +316,8 @@ public class AdvancementCalculator {
         public boolean declined;
         public boolean rolledDown;
         public int advancementSlot;
+        public int advancementSlots;
+        public String advancementSlotsSource;
         public String advancementCriteria;
         public String advancesTo;
         public double tiebreakerSort1;   // sortOrder1 (avg match points or RP)
@@ -429,6 +431,34 @@ public class AdvancementCalculator {
             JsonObject rawOfficialAdvancement,
             boolean explicitSlotsOverride
     ) {
+        int officialSlots = rawOfficialAdvancement != null
+                ? extractIntCI(rawOfficialAdvancement, 0, "slots", "Slots")
+                : 0;
+        String fallbackSource = explicitSlotsOverride
+                ? "OVERRIDE"
+                : (officialSlots > 0 ? "OFFICIAL" : "FALLBACK");
+        return calculateAdvancement(
+                officialRankings,
+                officialAlliances,
+                officialAwards,
+                officialMatches,
+                advancementSlots,
+                rawOfficialAdvancement,
+                explicitSlotsOverride,
+                fallbackSource
+        );
+    }
+
+    public static JsonArray calculateAdvancement(
+            JsonArray officialRankings,
+            JsonArray officialAlliances,
+            JsonArray officialAwards,
+            JsonArray officialMatches,
+            int advancementSlots,
+            JsonObject rawOfficialAdvancement,
+            boolean explicitSlotsOverride,
+            String slotsSource
+    ) {
         // Why: Explicit official slots=0 with no advancesTo and no advancing teams signals a non-advancing event;
         // returning [] avoids fabricating 4 fake ADVANCING teams and keeps Rankings in normal performance mode.
         if (!explicitSlotsOverride && advancementSlots <= 0 && isOfficialNonAdvancing(rawOfficialAdvancement)) {
@@ -440,11 +470,15 @@ public class AdvancementCalculator {
         int slots = advancementSlots > 0
                 ? advancementSlots
                 : (officialSlots > 0 ? officialSlots : DEFAULT_ADVANCEMENT_SLOTS);
+        String resolvedSlotsSource = (slotsSource != null && !slotsSource.isBlank())
+                ? slotsSource
+                : (explicitSlotsOverride ? "OVERRIDE" : (officialSlots > 0 ? "OFFICIAL" : "FALLBACK"));
+        boolean eventHasNotStarted = isEventUnstarted(officialRankings, officialAlliances, officialAwards, officialMatches);
         Map<Integer, TeamAdvancementEntry> teamMap = new LinkedHashMap<>();
 
         int totalTeams = (officialRankings != null) ? officialRankings.size() : 0;
 
-        // 1. 资格赛表现分计算
+        // 1. 资格赛表现分计算（未开赛全零 ranking 不伪造 16..2 分）
         if (officialRankings != null) {
             for (JsonElement el : officialRankings) {
                 if (!el.isJsonObject()) continue;
@@ -460,7 +494,7 @@ public class AdvancementCalculator {
                 });
 
                 entry.qualRank = rank;
-                entry.qualPoints = calcQualPoints(rank, totalTeams);
+                entry.qualPoints = eventHasNotStarted ? 0 : calcQualPoints(rank, totalTeams);
                 entry.tiebreakerSort1 = extractDoubleCI(r, entry.tiebreakerSort1, "sortOrder1", "SortOrder1");
                 entry.tiebreakerSort2 = extractDoubleCI(r, entry.tiebreakerSort2, "sortOrder2", "SortOrder2");
             }
@@ -788,7 +822,7 @@ public class AdvancementCalculator {
         });
 
         // 6. 结合 FTC 官方晋级列表与顺延状态确定最终晋级排名和状态，并生成 JSON 数组
-        applyAdvancementStatuses(entries, slots, rawOfficialAdvancement, explicitSlotsOverride);
+        applyAdvancementStatuses(entries, slots, rawOfficialAdvancement, explicitSlotsOverride, resolvedSlotsSource);
 
         JsonArray result = new JsonArray();
         for (TeamAdvancementEntry e : entries) {
@@ -811,6 +845,12 @@ public class AdvancementCalculator {
             }
             if (e.advancementSlot > 0) {
                 obj.addProperty("advancementSlot", e.advancementSlot);
+            }
+            if (e.advancementSlots > 0) {
+                obj.addProperty("advancementSlots", e.advancementSlots);
+            }
+            if (e.advancementSlotsSource != null && !e.advancementSlotsSource.isEmpty()) {
+                obj.addProperty("advancementSlotsSource", e.advancementSlotsSource);
             }
             if (e.advancementCriteria != null && !e.advancementCriteria.isEmpty()) {
                 obj.addProperty("advancementCriteria", e.advancementCriteria);
@@ -886,11 +926,81 @@ public class AdvancementCalculator {
         return false;
     }
 
+    /**
+     * 判断赛事是否明确尚未开赛：必须区分“每队显式 qualMatchesPlayed/matchesPlayed == 0”与字段缺失，
+     * 避免影响省略 matchesPlayed 字段的测试夹具。
+     */
+    private static boolean isEventUnstarted(
+            JsonArray officialRankings,
+            JsonArray officialAlliances,
+            JsonArray officialAwards,
+            JsonArray officialMatches
+    ) {
+        if (officialRankings == null || officialRankings.size() == 0) {
+            return false;
+        }
+        if (officialAlliances != null && officialAlliances.size() > 0) {
+            return false;
+        }
+        if (officialAwards != null && officialAwards.size() > 0) {
+            return false;
+        }
+        if (officialMatches != null) {
+            for (JsonElement el : officialMatches) {
+                if (!el.isJsonObject()) continue;
+                JsonObject m = el.getAsJsonObject();
+                String level = extractString(m, "tournamentLevel", "TournamentLevel").toUpperCase(Locale.ROOT);
+                boolean isPlayoffLevel = "PLAYOFF".equals(level) || "SEMIFINAL".equals(level) || "FINAL".equals(level);
+                if (!isPlayoffLevel) continue;
+                JsonElement scoresEl = getElementCI(m, "scores", "Scores");
+                if (scoresEl != null && scoresEl.isJsonObject()) {
+                    JsonObject scores = scoresEl.getAsJsonObject();
+                    JsonElement redEl = getElementCI(scores, "red", "Red");
+                    JsonElement blueEl = getElementCI(scores, "blue", "Blue");
+                    if (redEl != null && redEl.isJsonObject() && blueEl != null && blueEl.isJsonObject()) {
+                        int redScore = extractIntCI(redEl.getAsJsonObject(),
+                                extractIntCI(redEl.getAsJsonObject(), -1, "totalPointsNp", "TotalPointsNp"),
+                                "finalScore", "FinalScore");
+                        int blueScore = extractIntCI(blueEl.getAsJsonObject(),
+                                extractIntCI(blueEl.getAsJsonObject(), -1, "totalPointsNp", "TotalPointsNp"),
+                                "finalScore", "FinalScore");
+                        if (redScore >= 0 && blueScore >= 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        boolean sawValidTeamRow = false;
+        for (JsonElement el : officialRankings) {
+            if (!el.isJsonObject()) continue;
+            JsonObject r = el.getAsJsonObject();
+            int teamNum = extractTeamNumber(r, "teamNumber", "TeamNumber", "team", "Team");
+            if (teamNum <= 0) continue;
+            sawValidTeamRow = true;
+            JsonElement mpEl = getElementCI(r, "qualMatchesPlayed", "QualMatchesPlayed", "matchesPlayed", "MatchesPlayed");
+            if (mpEl == null || !mpEl.isJsonPrimitive()) {
+                return false;
+            }
+            int mp;
+            try {
+                mp = mpEl.getAsInt();
+            } catch (NumberFormatException ignored) {
+                return false;
+            }
+            if (mp > 0) {
+                return false;
+            }
+        }
+        return sawValidTeamRow;
+    }
+
     private static void applyAdvancementStatuses(
             List<TeamAdvancementEntry> entries,
             int slots,
             JsonObject rawOfficialAdvancement,
-            boolean explicitSlotsOverride
+            boolean explicitSlotsOverride,
+            String resolvedSlotsSource
     ) {
         String advancesTo = extractString(rawOfficialAdvancement, "advancesTo", "AdvancesTo");
         Map<Integer, OfficialSlotInfo> officialSlotMap = new HashMap<>();
@@ -936,6 +1046,8 @@ public class AdvancementCalculator {
         for (int i = 0; i < entries.size(); i++) {
             TeamAdvancementEntry e = entries.get(i);
             e.advancementRank = i + 1;
+            e.advancementSlots = slots;
+            e.advancementSlotsSource = resolvedSlotsSource;
             e.rolledDown = false;
             if (!advancesTo.isEmpty()) {
                 e.advancesTo = advancesTo;

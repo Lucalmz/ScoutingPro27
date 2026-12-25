@@ -526,6 +526,13 @@ public class FtcApiClient {
             copyIntProperty(r, normRank, "losses", "Losses");
             copyIntProperty(r, normRank, "ties", "Ties");
             copyIntProperty(r, normRank, "qualMatchesPlayed", "QualMatchesPlayed");
+            if (!normRank.has("qualMatchesPlayed")) {
+                if (r.has("matchesPlayed") && !r.get("matchesPlayed").isJsonNull()) {
+                    normRank.addProperty("qualMatchesPlayed", r.get("matchesPlayed").getAsInt());
+                } else if (r.has("MatchesPlayed") && !r.get("MatchesPlayed").isJsonNull()) {
+                    normRank.addProperty("qualMatchesPlayed", r.get("MatchesPlayed").getAsInt());
+                }
+            }
             copyIntProperty(r, normRank, "dq", "Dq");
 
             normalizedRankings.add(normRank);
@@ -645,20 +652,187 @@ public class FtcApiClient {
         }
     }
 
+    private static final class SourceAdvancementInfo {
+        final int ownSlots;
+        final int siblingEstimatedSlots;
+        final Map<Integer, String> preQualifiedFromByTeam;
+
+        SourceAdvancementInfo(int ownSlots, int siblingEstimatedSlots, Map<Integer, String> preQualifiedFromByTeam) {
+            this.ownSlots = ownSlots;
+            this.siblingEstimatedSlots = siblingEstimatedSlots;
+            this.preQualifiedFromByTeam = preQualifiedFromByTeam;
+        }
+    }
+
+    private static boolean isSingleEventCode(String code) {
+        return code != null && code.trim().matches("^[A-Za-z0-9_-]{1,32}$");
+    }
+
+    private Integer fetchRegionalChampionshipSlots(int season, String eventCode) {
+        if (eventCode == null || eventCode.isBlank()
+                || "BIOBUZZ_SYNTHETIC".equalsIgnoreCase(eventCode)
+                || "SYNTHETIC".equalsIgnoreCase(eventCode)) {
+            return null;
+        }
+        String normalizedCode = eventCode.trim().toUpperCase(Locale.ROOT);
+        try {
+            JsonArray arr = fetchJsonArrayWithCache("/v2.0/" + season + "/advancement");
+            for (JsonElement el : arr) {
+                if (!el.isJsonObject()) continue;
+                JsonObject obj = el.getAsJsonObject();
+                String rcmp = getStrCI(obj, "", "rcmpEventCode", "RcmpEventCode");
+                if (!normalizedCode.equalsIgnoreCase(rcmp)) continue;
+                int totalSlots = getIntCI(obj, 0, "totalSlots", "TotalSlots");
+                if (totalSlots > 0) {
+                    return totalSlots;
+                }
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return null;
+    }
+
+    private SourceAdvancementInfo fetchTargetAdvancementSources(int season, String currentEventCode, String advancesTo) {
+        if (!isSingleEventCode(advancesTo)) {
+            return new SourceAdvancementInfo(0, 0, Collections.emptyMap());
+        }
+        String normalizedCurrent = currentEventCode == null ? "" : currentEventCode.trim().toUpperCase(Locale.ROOT);
+        String normalizedTarget = advancesTo.trim();
+        int ownSlots = 0;
+        List<Integer> siblingSlots = new ArrayList<>();
+        Map<Integer, String> preQualifiedFromByTeam = new LinkedHashMap<>();
+
+        try {
+            JsonArray sources = fetchJsonArrayWithCache("/v2.0/" + season + "/advancement/" + normalizedTarget + "/source");
+            for (JsonElement el : sources) {
+                if (!el.isJsonObject()) continue;
+                JsonObject src = el.getAsJsonObject();
+                String fromCode = getStrCI(src, "", "advancedFrom", "AdvancedFrom").trim();
+                int srcSlots = getIntCI(src, 0, "slots", "Slots");
+                if (!normalizedCurrent.isEmpty() && normalizedCurrent.equalsIgnoreCase(fromCode)) {
+                    if (srcSlots > 0) ownSlots = srcSlots;
+                    continue;
+                }
+                if (srcSlots > 0) {
+                    siblingSlots.add(srcSlots);
+                }
+                JsonArray advArr = null;
+                if (src.has("advancement") && src.get("advancement").isJsonArray()) {
+                    advArr = src.getAsJsonArray("advancement");
+                } else if (src.has("Advancement") && src.get("Advancement").isJsonArray()) {
+                    advArr = src.getAsJsonArray("Advancement");
+                }
+                if (advArr != null) {
+                    for (JsonElement aEl : advArr) {
+                        if (!aEl.isJsonObject()) continue;
+                        JsonObject item = aEl.getAsJsonObject();
+                        int teamNum = AdvancementCalculator.extractTeamNumber(item, "team", "teamNumber", "displayTeam", "Team", "TeamNumber");
+                        if (teamNum <= 0) continue;
+                        boolean declined = item.has("declined") && !item.get("declined").isJsonNull() && item.get("declined").getAsBoolean();
+                        if (declined) continue;
+                        String st = getStrCI(item, "", "status", "Status").trim().toUpperCase(Locale.ROOT);
+                        int slot = getIntCI(item, 0, "slot", "Slot");
+                        if ("FIRST".equals(st) || (st.isEmpty() && slot > 0)) {
+                            preQualifiedFromByTeam.putIfAbsent(teamNum, fromCode.isEmpty() ? normalizedTarget : fromCode);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            return new SourceAdvancementInfo(0, 0, Collections.emptyMap());
+        }
+
+        return new SourceAdvancementInfo(ownSlots, computeModeOrMedian(siblingSlots), preQualifiedFromByTeam);
+    }
+
+    private static int computeModeOrMedian(List<Integer> values) {
+        if (values == null || values.isEmpty()) return 0;
+        Map<Integer, Integer> freq = new HashMap<>();
+        for (int v : values) {
+            if (v > 0) freq.merge(v, 1, Integer::sum);
+        }
+        if (freq.isEmpty()) return 0;
+        int maxCount = 0;
+        for (int c : freq.values()) {
+            if (c > maxCount) maxCount = c;
+        }
+        List<Integer> modes = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> e : freq.entrySet()) {
+            if (e.getValue() == maxCount) modes.add(e.getKey());
+        }
+        if (modes.size() == 1) {
+            return modes.get(0);
+        }
+        // Tie-break multiple modes using the median of all positive sibling values
+        List<Integer> sorted = new ArrayList<>(values);
+        Collections.sort(sorted);
+        return sorted.get(sorted.size() / 2);
+    }
+
+    private static JsonObject mergePreQualifiedIntoOfficialAdvancement(
+            JsonObject rawOfficialAdv,
+            Map<Integer, String> preQualifiedFromByTeam
+    ) {
+        if (preQualifiedFromByTeam == null || preQualifiedFromByTeam.isEmpty()) {
+            return rawOfficialAdv;
+        }
+        // Deep-copy so we never mutate the cached JsonObject returned by fetchJsonWithCache.
+        JsonObject copy = rawOfficialAdv != null ? rawOfficialAdv.deepCopy() : new JsonObject();
+        JsonArray advArr;
+        if (copy.has("advancement") && copy.get("advancement").isJsonArray()) {
+            advArr = copy.getAsJsonArray("advancement");
+        } else {
+            advArr = new JsonArray();
+            copy.add("advancement", advArr);
+        }
+        Set<Integer> existingTeams = new HashSet<>();
+        for (JsonElement el : advArr) {
+            if (!el.isJsonObject()) continue;
+            int tn = AdvancementCalculator.extractTeamNumber(el.getAsJsonObject(), "team", "teamNumber", "displayTeam", "Team", "TeamNumber");
+            if (tn > 0) existingTeams.add(tn);
+        }
+        for (Map.Entry<Integer, String> entry : preQualifiedFromByTeam.entrySet()) {
+            int teamNum = entry.getKey();
+            if (existingTeams.contains(teamNum)) continue;
+            JsonObject slotObj = new JsonObject();
+            slotObj.addProperty("team", teamNum);
+            slotObj.addProperty("slot", 0);
+            slotObj.addProperty("criteria", "Advanced from " + entry.getValue());
+            slotObj.addProperty("declined", false);
+            slotObj.addProperty("status", "ALREADY_ADVANCING");
+            advArr.add(slotObj);
+        }
+        return copy;
+    }
+
     /**
-     * 查询 FTC 官方 /v2.0/{season}/advancement/{eventCode} 提供的赛事晋级名额 (slots)；
-     * 若官方明确声明无晋级（slots=0 且无 advancesTo / 晋级队伍）返回 0，若未发布或返回 404 则回退默认 4。
+     * 查询 FTC 官方晋级名额 (slots)：
+     * 1) 直接 /advancement/{eventCode} 的 slots > 0；
+     * 2) /v2.0/{season}/advancement 区域赛分配表；
+     * 3) /v2.0/{season}/advancement/{advancesTo}/source 本场或同赛区参考名额；
+     * 4) 若明确无晋级返回 0，否则回退默认 4。
      */
     public int fetchOfficialAdvancementSlots(int season, String eventCode) {
         JsonObject rawAdv = fetchOfficialAdvancementRaw(season, eventCode);
+        if (rawAdv != null) {
+            int directSlots = AdvancementCalculator.extractTeamNumber(rawAdv, "slots", "Slots");
+            if (directSlots > 0) {
+                return directSlots;
+            }
+        }
+        Integer regionalSlots = fetchRegionalChampionshipSlots(season, eventCode);
+        if (regionalSlots != null && regionalSlots > 0) {
+            return regionalSlots;
+        }
+        String advancesTo = rawAdv != null ? getStrCI(rawAdv, "", "advancesTo", "AdvancesTo").trim() : "";
+        if (isSingleEventCode(advancesTo)) {
+            SourceAdvancementInfo srcInfo = fetchTargetAdvancementSources(season, eventCode, advancesTo);
+            if (srcInfo.ownSlots > 0) return srcInfo.ownSlots;
+            if (srcInfo.siblingEstimatedSlots > 0) return srcInfo.siblingEstimatedSlots;
+        }
         if (AdvancementCalculator.isOfficialNonAdvancing(rawAdv)) {
             return 0;
-        }
-        if (rawAdv != null) {
-            int slots = AdvancementCalculator.extractTeamNumber(rawAdv, "slots", "Slots");
-            if (slots > 0) {
-                return slots;
-            }
         }
         return AdvancementCalculator.DEFAULT_ADVANCEMENT_SLOTS;
     }
@@ -740,26 +914,58 @@ public class FtcApiClient {
 
         JsonObject rawOfficialAdv = fetchOfficialAdvancementRaw(season, eventCode);
         boolean hasExplicitSlots = explicitSlots != null && explicitSlots > 0;
-        if (!hasExplicitSlots) {
-            if (AdvancementCalculator.isOfficialNonAdvancing(rawOfficialAdv)) {
-                return new JsonArray();
-            }
-            boolean missingOfficialSlots = rawOfficialAdv == null
-                    || ((!rawOfficialAdv.has("slots") || rawOfficialAdv.get("slots").isJsonNull())
-                    && (!rawOfficialAdv.has("Slots") || rawOfficialAdv.get("Slots").isJsonNull()));
-            if (missingOfficialSlots && isNonAdvancingEventType(season, eventCode)) {
-                return new JsonArray();
-            }
-        }
-        int resolvedSlots;
+        String advancesTo = rawOfficialAdv != null ? getStrCI(rawOfficialAdv, "", "advancesTo", "AdvancesTo").trim() : "";
+        SourceAdvancementInfo sourceInfo = null;
+
+        int resolvedSlots = 0;
+        String slotsSource = "FALLBACK";
         if (hasExplicitSlots) {
             resolvedSlots = explicitSlots;
+            slotsSource = "OVERRIDE";
         } else {
-            int officialSlots = rawOfficialAdv != null
+            int directSlots = rawOfficialAdv != null
                     ? AdvancementCalculator.extractTeamNumber(rawOfficialAdv, "slots", "Slots")
                     : -1;
-            resolvedSlots = officialSlots > 0 ? officialSlots : AdvancementCalculator.DEFAULT_ADVANCEMENT_SLOTS;
+            if (directSlots > 0) {
+                resolvedSlots = directSlots;
+                slotsSource = "OFFICIAL";
+            } else {
+                Integer regionalSlots = fetchRegionalChampionshipSlots(season, eventCode);
+                if (regionalSlots != null && regionalSlots > 0) {
+                    resolvedSlots = regionalSlots;
+                    slotsSource = "OFFICIAL";
+                } else if (isSingleEventCode(advancesTo)) {
+                    sourceInfo = fetchTargetAdvancementSources(season, eventCode, advancesTo);
+                    if (sourceInfo.ownSlots > 0) {
+                        resolvedSlots = sourceInfo.ownSlots;
+                        slotsSource = "OFFICIAL";
+                    } else if (sourceInfo.siblingEstimatedSlots > 0) {
+                        resolvedSlots = sourceInfo.siblingEstimatedSlots;
+                        slotsSource = "SIBLING_API";
+                    }
+                }
+            }
+            if (resolvedSlots <= 0) {
+                if (AdvancementCalculator.isOfficialNonAdvancing(rawOfficialAdv)) {
+                    return new JsonArray();
+                }
+                boolean missingOfficialSlots = rawOfficialAdv == null
+                        || ((!rawOfficialAdv.has("slots") || rawOfficialAdv.get("slots").isJsonNull())
+                        && (!rawOfficialAdv.has("Slots") || rawOfficialAdv.get("Slots").isJsonNull()));
+                if (missingOfficialSlots && isNonAdvancingEventType(season, eventCode)) {
+                    return new JsonArray();
+                }
+                resolvedSlots = AdvancementCalculator.DEFAULT_ADVANCEMENT_SLOTS;
+                slotsSource = "FALLBACK";
+            }
         }
+
+        if (isSingleEventCode(advancesTo) && sourceInfo == null) {
+            sourceInfo = fetchTargetAdvancementSources(season, eventCode, advancesTo);
+        }
+        JsonObject mergedOfficialAdv = sourceInfo != null
+                ? mergePreQualifiedIntoOfficialAdvancement(rawOfficialAdv, sourceInfo.preQualifiedFromByTeam)
+                : rawOfficialAdv;
 
         // 如果官方 rankings 尚未产生，但已有队伍名单，则按队伍名单构建默认 rank
         if (rankings.size() == 0) {
@@ -774,7 +980,7 @@ public class FtcApiClient {
         }
 
         return AdvancementCalculator.calculateAdvancement(
-                rankings, alliances, awards, matches, resolvedSlots, rawOfficialAdv, hasExplicitSlots);
+                rankings, alliances, awards, matches, resolvedSlots, mergedOfficialAdv, hasExplicitSlots, slotsSource);
     }
 
     private static void copyDoubleProperty(JsonObject src, JsonObject dst, String primaryKey, String fallbackKey) {
@@ -824,6 +1030,52 @@ public class FtcApiClient {
             }
         }
         return false;
+    }
+
+    private JsonArray fetchJsonArrayWithCache(String path) throws Exception {
+        CacheEntry cached = cache.get(path);
+        if (cached != null && !cached.isExpired()) {
+            return (cached.data != null && cached.data.isJsonArray()) ? cached.data.getAsJsonArray() : new JsonArray();
+        }
+
+        HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + path))
+                .header("Authorization", basicAuthHeader)
+                .header("Accept", "application/json")
+                .timeout(Duration.ofSeconds(12))
+                .GET();
+
+        if (cached != null) {
+            if (cached.etag != null && !cached.etag.isBlank()) {
+                reqBuilder.header("If-None-Match", cached.etag);
+            }
+            if (cached.lastModified != null && !cached.lastModified.isBlank()) {
+                reqBuilder.header("If-Modified-Since", cached.lastModified);
+            }
+        }
+
+        HttpResponse<String> response = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
+
+        if (response.statusCode() == 304 && cached != null) {
+            putCacheEntry(path, new CacheEntry(clock, cacheTtlMs, cached.lastModified, cached.etag, cached.data));
+            return (cached.data != null && cached.data.isJsonArray()) ? cached.data.getAsJsonArray() : new JsonArray();
+        }
+
+        if (response.statusCode() >= 200 && response.statusCode() < 300) {
+            String body = response.body();
+            JsonElement parsed = JsonParser.parseString(body != null && !body.isBlank() ? body : "[]");
+            String lastModified = response.headers().firstValue("Last-Modified").orElse(null);
+            String etag = response.headers().firstValue("ETag").orElse(null);
+
+            putCacheEntry(path, new CacheEntry(clock, cacheTtlMs, lastModified, etag, parsed));
+            return parsed.isJsonArray() ? parsed.getAsJsonArray() : new JsonArray();
+        }
+
+        if (response.statusCode() == 404) {
+            return new JsonArray();
+        }
+
+        throw new RuntimeException("FTC API request failed [" + response.statusCode() + "]: " + response.body());
     }
 
     private JsonObject fetchJsonWithCache(String path) throws Exception {

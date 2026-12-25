@@ -858,6 +858,45 @@ describe('Records Store', () => {
     expect(row.active).toBe(false)
     expect(row.createdBy).toBe('scout-alice')
   })
+
+  it('auto-resolves ftcYear/ftcEventCode from eventStore when fetchRecords(eventId) omits FTC args so advancement rankings are not wiped', async () => {
+    vi.mocked(api.listRecords).mockResolvedValue([])
+    vi.mocked(ftcApi.fetchEventMatches).mockResolvedValue([])
+    vi.mocked(ftcApi.fetchEventAdvancement).mockResolvedValue([
+      {
+        teamNumber: 27570,
+        advancementRank: 1,
+        totalAdvancementPoints: 0,
+        qualRank: 1,
+        qualPoints: 0,
+        alliancePoints: 0,
+        playoffPoints: 0,
+        awardPoints: 0,
+        advancementStatus: 'ADVANCING',
+        advancementSlots: 6,
+        advancementSlotsSource: 'SIBLING_API',
+        advancesTo: 'CNCMP',
+        breakdown: { qualPoints: 0, alliancePoints: 0, playoffPoints: 0, awardPoints: 0 }
+      }
+    ])
+
+    setActivePinia(createPinia())
+    const eventStore = useEventStore()
+    const recStore = useRecordStore()
+    eventStore.$patch({
+      events: [{ id: 'evt-cnguq1', name: '广州1', inviteCode: 'BASPUU8', hostId: 'host_u', ftcYear: 2026, ftcEventCode: 'CNGUQ1' }],
+      currentEvent: { id: 'evt-cnguq1', name: '广州1', inviteCode: 'BASPUU8', hostId: 'host_u', ftcYear: 2026, ftcEventCode: 'CNGUQ1' }
+    })
+
+    // Simulate TeamDetailView calling fetchRecords(eventId) without passing ftcYear/ftcEventCode
+    await recStore.fetchRecords('evt-cnguq1')
+    expect(ftcApi.fetchEventAdvancement).toHaveBeenCalledWith(2026, 'CNGUQ1')
+    expect(recStore.officialAdvancement).toHaveLength(1)
+    expect(recStore.rankings).toHaveLength(1)
+    expect(recStore.rankings[0]?.teamNumber).toBe(27570)
+    expect(recStore.rankings[0]?.advancementSlots).toBe(6)
+    expect(recStore.rankings[0]?.advancementSlotsSource).toBe('SIBLING_API')
+  })
 })
 
 

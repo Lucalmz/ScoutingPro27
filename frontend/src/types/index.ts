@@ -569,6 +569,8 @@ export interface AdvancementBreakdown {
   awardPoints: number
 }
 
+export type AdvancementSlotsSource = 'OFFICIAL' | 'SIBLING_API' | 'FALLBACK' | 'OVERRIDE'
+
 export interface AdvancementDetail {
   teamNumber: number
   advancementRank: number
@@ -583,6 +585,8 @@ export interface AdvancementDetail {
   declined?: boolean
   rolledDown?: boolean
   advancementSlot?: number
+  advancementSlots?: number
+  advancementSlotsSource?: AdvancementSlotsSource
   advancementCriteria?: string
   advancesTo?: string
   breakdown: AdvancementBreakdown
@@ -604,6 +608,8 @@ export interface RankingRow {
   advancementDeclined?: boolean
   advancementRolledDown?: boolean
   advancementSlot?: number
+  advancementSlots?: number
+  advancementSlotsSource?: AdvancementSlotsSource
   advancementCriteria?: string
   advancementAdvancesTo?: string
   advancementBreakdown?: AdvancementBreakdown // 晋级分明细

@@ -948,4 +948,65 @@ describe('RankingsTable Integration', () => {
     expect(wrapper.find('[data-testid="advancement-summary-pill"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="filter-advancing-only"]').exists()).toBe(false)
   })
+
+  it('shows API slots source metadata and rolled-down badge next to team number for unstarted events', async () => {
+    const i18nInstance = createTestI18n('zh')
+    const rows = [
+      {
+        teamNumber: 19660,
+        matchCount: 0,
+        brokenCount: 0,
+        avgAutoScore: 0,
+        avgTeleopScore: 0,
+        avgEndgameScore: 0,
+        maxScore: 0,
+        avgRating: 0,
+        advancementPoints: 0,
+        advancementRank: 1,
+        advancementStatus: 'ALREADY_ADVANCING' as const,
+        advancementCriteria: 'Advanced from CNSHQ1',
+        advancementSlots: 6,
+        advancementSlotsSource: 'SIBLING_API' as const,
+        advancementAdvancesTo: 'CNCMP',
+        trend: 'new' as const
+      },
+      {
+        teamNumber: 27570,
+        matchCount: 0,
+        brokenCount: 0,
+        avgAutoScore: 0,
+        avgTeleopScore: 0,
+        avgEndgameScore: 0,
+        maxScore: 0,
+        avgRating: 0,
+        advancementPoints: 0,
+        advancementRank: 7,
+        advancementStatus: 'ADVANCING' as const,
+        advancementRolledDown: true,
+        advancementSlots: 6,
+        advancementSlotsSource: 'SIBLING_API' as const,
+        advancementAdvancesTo: 'CNCMP',
+        trend: 'new' as const
+      }
+    ]
+
+    const wrapper = track(
+      mount(RankingsTable, {
+        props: { rankings: rows, loading: false },
+        global: { plugins: [i18nInstance] }
+      })
+    )
+
+    const slotsMeta = wrapper.find('[data-testid="advancement-slots-meta"]')
+    expect(slotsMeta.exists()).toBe(true)
+    expect(slotsMeta.text()).toContain('名额 6 (参考同赛区 API)')
+
+    const rolledBadge = wrapper.find('[data-team-row="27570"] [data-testid="team-advanced-badge"]')
+    expect(rolledBadge.exists()).toBe(true)
+    expect(rolledBadge.text()).toContain('顺延晋级')
+    expect(rolledBadge.classes()).toContain('variant-rolled-down')
+
+    const preQualCell = wrapper.find('[data-team-row="19660"] td.advancement-cell')
+    expect(preQualCell.attributes('title')).toContain('Advanced from CNSHQ1')
+  })
 })

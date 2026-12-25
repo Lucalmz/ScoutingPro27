@@ -735,4 +735,45 @@ public class AdvancementCalculatorTest {
         assertEquals("ADVANCING", overridden.get(0).getAsJsonObject().get("advancementStatus").getAsString());
         assertEquals("ADVANCING", overridden.get(1).getAsJsonObject().get("advancementStatus").getAsString());
     }
+
+    @Test
+    @DisplayName("Unstarted all-zero matchesPlayed event yields 0 qualPoints while rolling down effective slots past ALREADY_ADVANCING teams")
+    void testUnstartedEventZeroQualPointsAndEffectiveSlotRollDown() {
+        JsonArray rankings = new JsonArray();
+        for (int i = 1; i <= 6; i++) {
+            JsonObject r = new JsonObject();
+            r.addProperty("teamNumber", 3000 + i);
+            r.addProperty("rank", i);
+            r.addProperty("qualMatchesPlayed", 0);
+            rankings.add(r);
+        }
+        JsonObject rawOfficial = com.google.gson.JsonParser.parseString("""
+                {
+                  "advancesTo": "CNCMP",
+                  "slots": 0,
+                  "advancement": [
+                    {"team": 3001, "slot": 0, "criteria": "Advanced from CNSHQ1", "declined": false, "status": "ALREADY_ADVANCING"},
+                    {"team": 3003, "slot": 0, "criteria": "Advanced from CNHAQ1", "declined": false, "status": "ALREADY_ADVANCING"}
+                  ]
+                }
+                """).getAsJsonObject();
+
+        JsonArray adv = AdvancementCalculator.calculateAdvancement(
+                rankings, new JsonArray(), new JsonArray(), new JsonArray(), 2, rawOfficial, false, "SIBLING_API");
+        assertEquals(6, adv.size());
+        for (int i = 0; i < adv.size(); i++) {
+            JsonObject row = adv.get(i).getAsJsonObject();
+            assertEquals(0, row.get("totalAdvancementPoints").getAsInt());
+            assertEquals(2, row.get("advancementSlots").getAsInt());
+            assertEquals("SIBLING_API", row.get("advancementSlotsSource").getAsString());
+        }
+        assertEquals("ALREADY_ADVANCING", adv.get(0).getAsJsonObject().get("advancementStatus").getAsString());
+        assertEquals("ADVANCING", adv.get(1).getAsJsonObject().get("advancementStatus").getAsString()); // 3002 (rank 2 <= 2)
+        assertFalse(adv.get(1).getAsJsonObject().get("rolledDown").getAsBoolean());
+        assertEquals("ALREADY_ADVANCING", adv.get(2).getAsJsonObject().get("advancementStatus").getAsString());
+        assertEquals("ADVANCING", adv.get(3).getAsJsonObject().get("advancementStatus").getAsString()); // 3004 (rank 4 > 2 -> rolledDown)
+        assertTrue(adv.get(3).getAsJsonObject().get("rolledDown").getAsBoolean());
+        assertEquals("BUBBLE", adv.get(4).getAsJsonObject().get("advancementStatus").getAsString());
+        assertEquals("BUBBLE", adv.get(5).getAsJsonObject().get("advancementStatus").getAsString());
+    }
 }

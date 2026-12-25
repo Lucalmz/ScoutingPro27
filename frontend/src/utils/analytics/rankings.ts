@@ -470,6 +470,8 @@ export function calculateRankings(
       advancementDeclined: adv?.declined,
       advancementRolledDown: adv?.rolledDown,
       advancementSlot: adv?.advancementSlot,
+      advancementSlots: adv?.advancementSlots,
+      advancementSlotsSource: adv?.advancementSlotsSource,
       advancementCriteria: adv?.advancementCriteria,
       advancementAdvancesTo: adv?.advancesTo,
       advancementBreakdown: adv ? adv.breakdown : undefined,
@@ -542,6 +544,8 @@ export function calculateRankings(
       advancementDeclined: adv?.declined,
       advancementRolledDown: adv?.rolledDown,
       advancementSlot: adv?.advancementSlot,
+      advancementSlots: adv?.advancementSlots,
+      advancementSlotsSource: adv?.advancementSlotsSource,
       advancementCriteria: adv?.advancementCriteria,
       advancementAdvancesTo: adv?.advancesTo,
       advancementBreakdown: adv?.breakdown,
@@ -568,7 +572,9 @@ export function calculateRankings(
     })
   }
 
-  const hasAdvancementData = rows.some(r => (r.advancementPoints ?? 0) > 0)
+  const hasAdvancementData = rows.some(
+    r => (r.advancementPoints ?? 0) > 0 || Boolean(r.advancementStatus && r.advancementStatus !== 'NONE')
+  )
   if (hasAdvancementData) {
     rows.sort((a, b) => {
       const aPts = a.advancementPoints ?? 0
