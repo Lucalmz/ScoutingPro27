@@ -6,11 +6,13 @@ import MotionPresence from '@/components/common/MotionPresence.vue'
 import { ICON_SWAP, LIQUID_BUD } from '@/utils/motion'
 import type { ScoutingEvent, ConnectionTransportInfo, CustomTurnConfig } from '@/types'
 import { useEventStore } from '@/stores/events'
+import { useUserStore } from '@/stores/user'
 import { useRecordStore } from '@/stores/records'
 import { useConnectionStore } from '@/stores/connection'
 import { useInboxStore } from '@/stores/inbox'
 import { useToastStore } from '@/stores/toast'
-import { updateEventFtcConfig, updateEventTurnConfig, fetchEventMembers, removeEventMember, type EventMemberItem } from '@/services/api'
+import { updateEventFtcConfig, updateEventTurnConfig, fetchEventMembers, removeEventMember, isStaticCloudHost, type EventMemberItem } from '@/services/api'
+import { isDesktopHost } from '@/services/photoStorage'
 import { getKnownScouts, removeKnownScout } from '@/services/scoutStorage'
 import { downloadCSV } from '@/utils/csvExport'
 import { sortRecordsChronologically, getRecordTournamentLevel } from '@/utils/tournament'
@@ -29,6 +31,7 @@ const props = defineProps<{
 const { t, locale } = useI18n()
 const isZh = computed(() => (locale?.value || '').startsWith('zh'))
 const eventStore = useEventStore()
+const userStore = useUserStore()
 const recordStore = useRecordStore()
 const connStore = useConnectionStore()
 const inboxStore = useInboxStore()
@@ -61,7 +64,9 @@ async function refreshMembers() {
 
 onMounted(() => {
   refreshMembers()
-  pollTimer = setInterval(refreshMembers, 4000)
+  if (isDesktopHost() && !isStaticCloudHost()) {
+    pollTimer = setInterval(refreshMembers, 4000)
+  }
   window.addEventListener('focus', refreshMembers)
 })
 
@@ -106,6 +111,7 @@ async function saveEventSettings() {
     
     // Update store state
     eventStore.updateFtcConfig(props.event.id, year, code)
+    broadcastUpdatedEventMetadata()
     
     // Re-fetch records/matches
     await recordStore.fetchRecords(props.event.id, year, code)
@@ -460,6 +466,17 @@ const uniqueScouts = computed(() => {
       role: m.host ? 'host' : (m.role || 'scout'),
       recordCount: 0,
       isOnline: false
+    })
+  }
+
+  // 1b. Local Host entry fallback (for Mobile Host / static cloud host where dbMembers is empty)
+  if (eventStore.isHost && userStore.userId && !scouts.has(userStore.userId)) {
+    scouts.set(userStore.userId, {
+      id: userStore.userId,
+      name: userStore.username || userStore.userId,
+      role: 'host',
+      recordCount: 0,
+      isOnline: true
     })
   }
 
@@ -1245,5 +1262,55 @@ function sendDirectMessage(scoutId: string, scoutName?: string, isOnline?: boole
   font-size: 12px;
   color: var(--muted-foreground);
   margin-top: 2px;
+}
+
+@media (max-width: 600px) {
+  .settings-panel {
+    padding: 14px;
+    margin-bottom: 16px;
+  }
+
+  .form-group input,
+  .form-group textarea {
+    min-height: 44px;
+    font-size: 16px;
+    padding: 10px 12px;
+    box-sizing: border-box;
+    width: 100%;
+  }
+
+  .btn-primary,
+  .btn-secondary-outline,
+  .btn-toggle-secret,
+  .btn-refresh-scouts,
+  .btn-msg,
+  .btn-remove-scout {
+    min-height: 44px;
+  }
+
+  .btn-remove-scout {
+    min-width: 44px;
+  }
+
+  .turn-actions-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .scout-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .scout-actions {
+    width: 100%;
+  }
+
+  .scout-actions .btn-msg {
+    flex: 1;
+    justify-content: center;
+  }
 }
 </style>

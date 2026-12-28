@@ -38,6 +38,10 @@
   }
 }
 
+.drawer-grabber {
+  display: none;
+}
+
 /* 移动端：底部 Sheet */
 @media (max-width: 768px) {
   .team-drawer {
@@ -46,11 +50,27 @@
     left: 0;
     right: 0;
     width: 100%;
-    height: 82vh;
+    height: auto;
+    max-height: 88vh;
+    max-height: calc(88dvh - var(--sat, env(safe-area-inset-top, 0px)));
     border-left: none;
     border-top: 1px solid var(--border);
     border-radius: 20px 20px 0 0;
     box-shadow: var(--shadow-3);
+  }
+  .drawer-grabber {
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--g-50) 25%, transparent);
+    margin: 10px auto 2px;
+    flex-shrink: 0;
+  }
+  .stat-row:not(.sub) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
   }
 }
 
@@ -82,7 +102,7 @@
 
 .drawer-actions {
   display: flex;
-  gap: 4px;
+  gap: 8px;
 }
 
 .btn-icon {
@@ -90,17 +110,28 @@
   border: none;
   cursor: pointer;
   color: var(--muted-foreground);
-  padding: 6px;
-  border-radius: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.btn-icon:hover {
-  background: rgba(var(--primary-rgb), 0.1);
-  color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .btn-icon:hover {
+    background: rgba(var(--primary-rgb), 0.1);
+    color: var(--primary);
+  }
+}
+
+.btn-icon:active {
+  transform: scale(0.94);
+  background: var(--surface-hover);
 }
 
 /* ── Loading & Empty ── */
@@ -142,7 +173,9 @@
 .drawer-body {
   flex: 1;
   overflow-y: auto;
-  padding: 14px 16px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px max(16px, var(--sar, env(safe-area-inset-right, 0px))) 16px max(16px, var(--sal, env(safe-area-inset-left, 0px)));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -180,7 +213,7 @@
 }
 
 .stat-label {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--muted-foreground);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -267,10 +300,6 @@
   }
 }
 
-.match-row:active {
-  transform: scale(0.985);
-}
-
 .match-row.is-broken {
   border-color: var(--status-error-border);
   background: var(--status-error-bg);
@@ -291,7 +320,7 @@
 }
 
 .broken-tag {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--destructive);
   display: flex;
   align-items: center;
@@ -313,18 +342,25 @@
 
 .match-scores {
   display: flex;
-  gap: 10px;
-  font-size: 0.75rem;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
   color: var(--muted-foreground);
+}
+
+.match-scores-meta {
+  font-size: 12px;
+  opacity: 0.9;
+  margin-top: 2px;
 }
 
 .match-notes {
   margin: 6px 0 0;
-  font-size: 0.78rem;
+  font-size: 14px;
   color: var(--foreground);
   border-top: 1px solid var(--border);
   padding-top: 6px;
-  line-height: 1.4;
+  line-height: 1.5;
 }
 
 .no-matches {
@@ -336,7 +372,7 @@
 
 /* ── Footer ── */
 .drawer-footer {
-  padding: 12px 16px max(12px, var(--sab, env(safe-area-inset-bottom, 0px)));
+  padding: 12px max(16px, var(--sar, env(safe-area-inset-right, 0px))) calc(12px + var(--sab, env(safe-area-inset-bottom, 0px))) max(16px, var(--sal, env(safe-area-inset-left, 0px)));
   background: var(--popover);
   border-top: 1px solid var(--border);
   flex-shrink: 0;
@@ -344,22 +380,31 @@
 
 .btn-full-detail {
   width: 100%;
+  min-height: 48px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 10px;
+  padding: 12px;
   background: var(--primary);
   color: var(--on-primary);
   border: none;
-  border-radius: 8px;
-  font-size: 0.88rem;
+  border-radius: 12px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.btn-full-detail:hover {
-  background: var(--s-300);
-  transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+  .btn-full-detail:hover {
+    background: var(--s-300);
+    transform: translateY(-1px);
+  }
+}
+
+.btn-full-detail:active {
+  transform: scale(0.98);
 }

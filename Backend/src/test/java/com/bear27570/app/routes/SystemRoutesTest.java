@@ -1,6 +1,7 @@
 package com.bear27570.app.routes;
 
 import com.bear27570.app.db.AppConfig;
+import com.bear27570.app.util.AppUpdateService;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -169,6 +170,79 @@ class SystemRoutesTest {
 
             var batchRes = client.post("/api/system/log-batch", "{\"source\":\"mob\",\"entries\":[\"" + marker + "\"]}");
             assertThat(batchRes.code()).isEqualTo(404);
+        });
+    }
+
+    @Test
+    void testCheckUpdateAndOpenExternalUrlRoutesEnforceLoopbackAndAllowlist() {
+        java.util.List<String> openedUrls = new java.util.ArrayList<>();
+        AppUpdateService stubService = new AppUpdateService(
+                () -> "1.3.4",
+                () -> "windows",
+                url -> new AppUpdateService.FetchResponse(200, """
+                        {
+                          "tag_name": "v1.4.0",
+                          "name": "v1.4.0",
+                          "body": "notes",
+                          "html_url": "https://github.com/Lucalmz/ScoutingPro27/releases/tag/v1.4.0",
+                          "draft": false,
+                          "prerelease": false,
+                          "assets": [
+                            {
+                              "name": "ScoutingPro27-windows-1.4.0.msi",
+                              "size": 123456,
+                              "browser_download_url": "https://github.com/Lucalmz/ScoutingPro27/releases/download/v1.4.0/ScoutingPro27-windows-1.4.0.msi"
+                            }
+                          ]
+                        }
+                        """),
+                () -> 1_000L,
+                AppUpdateService.DEFAULT_LATEST_RELEASE_API_URL,
+                AppUpdateService.DEFAULT_RELEASES_PAGE_URL
+        );
+
+        Javalin loopbackApp = Javalin.create(config ->
+                new SystemRoutes(
+                        new Gson(),
+                        ctx -> "127.0.0.1",
+                        stubService,
+                        url -> {
+                            openedUrls.add(url);
+                            return true;
+                        }
+                ).register(config.routes));
+
+        JavalinTest.test(loopbackApp, (server, client) -> {
+            var checkRes = client.get("/api/system/check-update?force=true");
+            assertThat(checkRes.code()).isEqualTo(200);
+            JsonObject json = JsonParser.parseString(checkRes.body().string()).getAsJsonObject();
+            assertThat(json.get("status").getAsString()).isEqualTo("update_available");
+            assertThat(json.get("hasUpdate").getAsBoolean()).isTrue();
+            assertThat(json.get("latestVersion").getAsString()).isEqualTo("1.4.0");
+            assertThat(json.get("assetName").getAsString()).isEqualTo("ScoutingPro27-windows-1.4.0.msi");
+
+            String allowedUrl = "https://github.com/Lucalmz/ScoutingPro27/releases/tag/v1.4.0";
+            var okOpen = client.post("/api/system/open-external-url", "{\"url\":\"" + allowedUrl + "\"}");
+            assertThat(okOpen.code()).isEqualTo(200);
+            assertThat(openedUrls).containsExactly(allowedUrl);
+
+            var badOpen = client.post("/api/system/open-external-url", "{\"url\":\"https://evil.example/payload\"}");
+            assertThat(badOpen.code()).isEqualTo(400);
+            assertThat(openedUrls).containsExactly(allowedUrl);
+        });
+
+        Javalin lanApp = Javalin.create(config ->
+                new SystemRoutes(new Gson(), ctx -> "192.168.43.88").register(config.routes));
+
+        JavalinTest.test(lanApp, (server, client) -> {
+            var checkBlocked = client.get("/api/system/check-update",
+                    req -> req.header("X-Forwarded-For", "127.0.0.1"));
+            assertThat(checkBlocked.code()).isEqualTo(403);
+
+            var openBlocked = client.post("/api/system/open-external-url",
+                    "{\"url\":\"https://github.com/Lucalmz/ScoutingPro27/releases/latest\"}",
+                    req -> req.header("X-Forwarded-For", "127.0.0.1"));
+            assertThat(openBlocked.code()).isEqualTo(403);
         });
     }
 }

@@ -945,7 +945,7 @@ onUnmounted(() => {
   z-index: 1500;
   background: var(--background);
   padding: 12px;
-  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(12px, var(--sab, env(safe-area-inset-bottom, 0px)));
   min-height: 100vh;
   overflow-y: auto;
 }

@@ -302,4 +302,28 @@ describe('MobileBottomNav.vue', () => {
     expect(document.body.querySelector('.more-sheet-surface')).not.toBeNull()
     expect(animateCalls).toHaveLength(0)
   })
+
+  it('renders profile card as single button with no nested button and closes More sheet on Escape', async () => {
+    const eventStore = useEventStore()
+    eventStore.currentEvent = { id: 'evt_a11y', name: 'A11y Event', hostId: 'u_host' } as any
+
+    track(mount(MobileBottomNav, {
+      props: { activeTab: 'scout', isHost: false }
+    }))
+
+    const buttons = document.body.querySelectorAll('.nav-item-btn')
+    expect(buttons).toHaveLength(5)
+    await (buttons[4] as HTMLButtonElement).click()
+    await nextTick()
+
+    const userCard = document.body.querySelector('.sheet-user-card')
+    expect(userCard).not.toBeNull()
+    expect(userCard!.tagName).toBe('BUTTON')
+    expect(userCard!.querySelector('button')).toBeNull()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(buttons[4]!.getAttribute('aria-expanded')).toBe('false')
+    expect(document.body.querySelector('.more-sheet')).toBeNull()
+  })
 })

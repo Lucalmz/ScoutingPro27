@@ -5,7 +5,8 @@ import {
   fetchEventSchedule,
   saveScheduleBatch,
   clearEventSchedule,
-  saveScoutAssignments
+  saveScoutAssignments,
+  hasLocalHostStorage
 } from '@/services/api'
 import { useConnectionStore } from './connection'
 import {
@@ -328,6 +329,11 @@ export const useScheduleStore = defineStore('schedule', () => {
 
     // 先读本地缓存秒级上屏
     loadFromLocalStorage(eventId, prevEventId !== eventId)
+
+    if (!hasLocalHostStorage()) {
+      loading.value = false
+      return
+    }
 
     try {
       const res = await fetchEventSchedule(eventId)

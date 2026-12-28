@@ -13,11 +13,25 @@
 .copilot-workspace.mobile-mode {
   container-type: inline-size;
   container-name: ai-dock;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid var(--border);
   overflow: hidden;
-  min-height: calc(100vh - 155px);
-  max-height: calc(100dvh - 130px);
+  height: calc(
+    100dvh
+    - var(--sat, env(safe-area-inset-top, 0px))
+    - var(--sab, env(safe-area-inset-bottom, 0px))
+    - var(--mobile-pill-clearance, 58px)
+    - var(--mobile-nav-height, 60px)
+    - 20px
+    - max(0px, var(--ime-inset-bottom, 0px) - var(--mobile-nav-height, 60px) - 20px - var(--sab, env(safe-area-inset-bottom, 0px)))
+  );
+  min-height: 280px;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .copilot-workspace.mobile-mode {
+    min-height: 220px;
+  }
 }
 
 /* Header Toolbar */
@@ -68,9 +82,11 @@
   transform: scale(0.94);
 }
 
-.hdr-icon-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--foreground);
+@media (hover: hover) and (pointer: fine) {
+  .hdr-icon-btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
 }
 
 .hdr-icon-btn.active {
@@ -107,10 +123,19 @@
   flex-direction: column;
 }
 
+.thread-sidebar-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--g-950) 58%, transparent);
+  z-index: 25;
+}
+
 .messages-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -141,7 +166,45 @@
   z-index: 20;
 }
 
-.btn-scroll-bottom:hover {
-  border-color: var(--status-ai);
-  color: var(--status-ai);
+@media (hover: hover) and (pointer: fine) {
+  .btn-scroll-bottom:hover {
+    border-color: var(--status-ai);
+    color: var(--status-ai);
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .workspace-header {
+    padding: 6px 8px;
+    gap: 8px;
+  }
+  .hdr-right {
+    gap: 8px;
+  }
+  .hdr-icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 10px;
+    border-radius: 10px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .hdr-icon-btn .material-icons {
+    font-size: 20px;
+  }
+  .btn-scroll-bottom {
+    width: 44px;
+    height: 44px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-scroll-bottom:active {
+    transform: scale(0.94);
+  }
+}
+
+@container ai-dock (max-width: 430px) {
+  .copilot-workspace.mobile-mode .hdr-export-btn {
+    display: none;
+  }
 }

@@ -2,10 +2,12 @@
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { motion, LayoutGroup } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
-import { EASE_BLOOM, EASE_OUT, LIQUID_MS, SPRING_LIQUID } from '@/utils/motion'
+import { EASE_OUT, SPRING_LIQUID } from '@/utils/motion'
+import { hapticLight } from '@/utils/haptics'
 import type { ScoutingRecord } from '@/types'
 import { useMobileWizardForm } from './useMobileWizardForm'
 import { useScoutAllianceHalo } from '@/composables/useScoutAllianceHalo'
+import { useIsMobile } from '@/composables/useIsMobile'
 import MobileWizardStepPreMatch from './MobileWizardStepPreMatch.vue'
 import MobileWizardStepAuto from './MobileWizardStepAuto.vue'
 import MobileWizardStepTeleop from './MobileWizardStepTeleop.vue'
@@ -90,6 +92,7 @@ const {
 } = useMobileWizardForm(props, emit)
 
 const { setScoutAllianceHalo, clearScoutAllianceHalo } = useScoutAllianceHalo()
+const { isMobile } = useIsMobile()
 const haloOwner = Symbol('mobile-wizard-form')
 
 const stepDirection = ref<1 | -1>(1)
@@ -105,42 +108,42 @@ watch(
   }
 )
 
+function handleCancelEdit() {
+  hapticLight()
+  emit('cancelEdit')
+}
+
 const stepCurtainMotion = computed(() => {
-  const stepCenterPct = ((currentStep.value + 0.5) / steps.length) * 100
-  const leftPct = Math.round(Math.max(0, stepCenterPct - 8))
-  const rightPct = Math.round(Math.max(0, 100 - stepCenterPct - 8))
   const dir = stepDirection.value
 
   return {
     initial: {
-      opacity: 0.4,
+      opacity: 0,
       x: dir * 16,
-      scale: 1,
-      clipPath: `inset(0% ${rightPct}% 100% ${leftPct}% round 28px)`
+      scale: 1
     },
     animate: {
       opacity: 1,
       x: 0,
       scale: 1,
-      clipPath: 'inset(0% 0% 0% 0% round 0px)',
       transition: {
-        duration: LIQUID_MS.tab / 1000,
-        delay: LIQUID_MS.tabContentDelay / 1000,
-        ease: EASE_BLOOM
+        duration: 0.24,
+        delay: 0,
+        ease: EASE_OUT
       }
     },
     exit: {
       opacity: 0,
       x: dir * -12,
-      scale: 0.985,
+      scale: 0.99,
       transition: {
-        duration: 0.28,
+        duration: 0.2,
         ease: EASE_OUT
       }
     },
     transition: {
-      duration: LIQUID_MS.tab / 1000,
-      ease: EASE_BLOOM
+      duration: 0.24,
+      ease: EASE_OUT
     }
   }
 })
@@ -159,22 +162,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mobile-wizard-container" :class="[`color-${allianceColor}`, `step-${currentStep}`]">
+  <div
+    class="mobile-wizard-container"
+    :class="[`color-${allianceColor}`, `step-${currentStep}`, { 'has-mobile-nav': isMobile }]"
+  >
     <!-- Edit Mode Header Banner -->
-    <div v-if="editRecord" class="edit-mode-bar">
+    <div v-if="editRecord" class="edit-mode-bar" role="status">
       <div class="edit-mode-info">
-        <span class="material-icons" style="font-size: 16px; color: var(--status-warning);">edit_note</span>
+        <span class="material-icons" style="font-size: 16px; color: var(--status-warning);" aria-hidden="true">edit_note</span>
         <span>{{ t('history.btn_edit') }} (Match #{{ editRecord.matchNumber }} • #{{ editRecord.teamNumber }})</span>
       </div>
-      <button type="button" class="btn-cancel-edit-chip" @click="emit('cancelEdit')">
-        <span class="material-icons" style="font-size: 14px;">close</span>
+      <button type="button" class="btn-cancel-edit-chip" @click="handleCancelEdit">
+        <span class="material-icons" style="font-size: 14px;" aria-hidden="true">close</span>
         <span>{{ t('wizard.cancel_edit') }}</span>
       </button>
     </div>
 
     <!-- Step Progress Tabs Bar -->
     <LayoutGroup id="mobile-wizard-stepper">
-      <div class="wizard-stepper">
+      <nav class="wizard-stepper" :aria-label="t('wizard.pre_match')">
         <button
           v-for="st in steps"
           :key="st.id"
@@ -185,6 +191,8 @@ onBeforeUnmount(() => {
             'is-completed': currentStep > st.id,
             'is-disabled': st.id > currentStep && currentStep === 0 && !canGoToAuto
           }"
+          :aria-current="currentStep === st.id ? 'step' : undefined"
+          :aria-disabled="st.id > currentStep && currentStep === 0 && !canGoToAuto ? 'true' : undefined"
           @click="goToStep(st.id)"
         >
           <div class="step-num-bubble">
@@ -197,12 +205,12 @@ onBeforeUnmount(() => {
               aria-hidden="true"
               @animationend="ringStretchPhase = 'none'"
             />
-            <span v-if="currentStep > st.id" class="material-icons step-bubble-icon" style="font-size: 13px;">check</span>
+            <span v-if="currentStep > st.id" class="material-icons step-bubble-icon" style="font-size: 13px;" aria-hidden="true">check</span>
             <span v-else class="step-bubble-num">{{ st.id + 1 }}</span>
           </div>
           <span class="step-label-text">{{ te(st.labelKey) ? t(st.labelKey) : st.defaultLabel }}</span>
         </button>
-      </div>
+      </nav>
     </LayoutGroup>
 
     <!-- Wizard Content Body -->
@@ -320,9 +328,9 @@ onBeforeUnmount(() => {
           v-if="editRecord"
           type="button"
           class="btn-wizard-nav btn-wizard-cancel"
-          @click="emit('cancelEdit')"
+          @click="handleCancelEdit"
         >
-          <span class="material-icons" style="margin-right: 4px;">close</span>
+          <span class="material-icons" style="margin-right: 4px;" aria-hidden="true">close</span>
           <span>{{ t('wizard.cancel_edit') }}</span>
         </button>
         <button
@@ -332,19 +340,19 @@ onBeforeUnmount(() => {
           @click="nextStep"
         >
           <span>{{ t('wizard.start_auto') }}</span>
-          <span class="material-icons" style="margin-left: 6px;">arrow_forward</span>
+          <span class="material-icons" style="margin-left: 6px;" aria-hidden="true">arrow_forward</span>
         </button>
       </template>
 
       <!-- Step 1-3 Previous & Next -->
       <template v-else-if="currentStep >= 1 && currentStep <= 3">
         <button type="button" class="btn-wizard-nav btn-wizard-prev" @click="prevStep">
-          <span class="material-icons" style="margin-right: 4px;">arrow_back</span>
+          <span class="material-icons" style="margin-right: 4px;" aria-hidden="true">arrow_back</span>
           <span>{{ t('wizard.prev_step') }}</span>
         </button>
         <button type="button" class="btn-wizard-nav btn-wizard-primary" @click="nextStep">
           <span>{{ currentStep === 3 ? t('wizard.to_summary') : t('wizard.next_step') }}</span>
-          <span class="material-icons" style="margin-left: 4px;">arrow_forward</span>
+          <span class="material-icons" style="margin-left: 4px;" aria-hidden="true">arrow_forward</span>
         </button>
       </template>
 
@@ -354,13 +362,13 @@ onBeforeUnmount(() => {
           v-if="editRecord"
           type="button"
           class="btn-wizard-nav btn-wizard-cancel"
-          @click="emit('cancelEdit')"
+          @click="handleCancelEdit"
         >
-          <span class="material-icons" style="margin-right: 4px;">close</span>
+          <span class="material-icons" style="margin-right: 4px;" aria-hidden="true">close</span>
           <span>{{ t('wizard.cancel_edit') }}</span>
         </button>
         <button v-else type="button" class="btn-wizard-nav btn-wizard-prev" @click="prevStep">
-          <span class="material-icons" style="margin-right: 4px;">arrow_back</span>
+          <span class="material-icons" style="margin-right: 4px;" aria-hidden="true">arrow_back</span>
           <span>{{ t('wizard.modify') }}</span>
         </button>
 
@@ -370,7 +378,7 @@ onBeforeUnmount(() => {
           :disabled="submitting"
           @click="handleSubmit"
         >
-          <span class="material-icons" style="margin-right: 6px;">
+          <span class="material-icons" style="margin-right: 6px;" aria-hidden="true">
             {{ submitting ? 'hourglass_top' : 'check_circle' }}
           </span>
           <span>{{ editRecord ? (t('history.btn_save') || '保存修改') : t('wizard.confirm_submit') }}</span>
@@ -386,10 +394,22 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   min-height: calc(100vh - 120px);
-  padding-bottom: 78px;
+  min-height: calc(100dvh - 120px - var(--sat, env(safe-area-inset-top, 0px)) - var(--sab, env(safe-area-inset-bottom, 0px)));
+  padding-bottom: 88px;
   position: relative;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-wizard-container :deep(button) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+.mobile-wizard-container :deep(button:active:not(:disabled)) {
+  scale: 1;
 }
 
 .mobile-wizard-container.color-red {
@@ -423,29 +443,35 @@ onBeforeUnmount(() => {
 }
 
 .btn-cancel-edit-chip {
+  min-height: 44px;
   background: var(--surface-elevated);
   border: 1px solid var(--border-strong);
   color: var(--foreground);
-  border-radius: 6px;
-  padding: 4px 9px;
-  font-size: 12px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-cancel-edit-chip:active {
+  transform: scale(0.96);
 }
 
 /* Stepper Progress Bar — Pit Wall Flat Dark */
 .wizard-stepper {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
   background: var(--card);
   border: 1px solid var(--border);
   border-top: 2px solid var(--wizard-accent, var(--primary));
   border-radius: 12px;
-  padding: 8px 6px;
+  padding: 6px;
   margin-bottom: 12px;
   box-shadow: var(--shadow-2);
 }
@@ -454,14 +480,20 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  flex: 1;
+  min-height: 48px;
+  min-width: 0;
   background: none;
   border: none;
   cursor: pointer;
-  padding: 4px 2px;
+  padding: 6px 2px;
   border-radius: 8px;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.stepper-step:active:not(.is-disabled) {
+  transform: scale(0.94);
 }
 
 .step-num-bubble {
@@ -518,10 +550,13 @@ onBeforeUnmount(() => {
 }
 
 .step-label-text {
-  font-size: 11.5px;
+  font-size: 12px;
   letter-spacing: -0.01em;
   color: var(--g-200);
   font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -551,39 +586,50 @@ onBeforeUnmount(() => {
 /* Wizard Body Panes */
 .wizard-body {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow-x: clip;
 }
 
 /* Sticky Bottom Wizard Action Bar — Pit Wall Flat Dark */
 .wizard-bottom-bar {
   position: fixed;
-  bottom: calc(56px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  bottom: max(calc(var(--mobile-nav-height, 60px) + var(--sab, env(safe-area-inset-bottom, 0px))), var(--ime-inset-bottom, 0px));
   left: 0;
   right: 0;
-  padding: 8px 12px;
+  padding: 10px max(12px, var(--sar, env(safe-area-inset-right, 0px))) 10px max(12px, var(--sal, env(safe-area-inset-left, 0px)));
   background: var(--card);
   border-top: 1px solid var(--border);
   box-shadow: var(--shadow-2);
   display: flex;
   align-items: center;
   gap: 10px;
-  z-index: 840;
+  z-index: 830;
+}
+
+@media (min-width: 769px) {
+  .mobile-wizard-container:not(.has-mobile-nav) .wizard-bottom-bar {
+    bottom: 0;
+    padding-bottom: calc(10px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  }
 }
 
 .btn-wizard-nav {
-  height: 48px;
-  border-radius: 10px;
-  font-size: 14px;
+  min-height: 50px;
+  border-radius: 12px;
+  font-size: 15px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
   user-select: none;
 }
 
-.btn-wizard-nav:active {
-  transform: scale(0.97);
+.btn-wizard-nav:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .btn-wizard-prev {
@@ -619,11 +665,11 @@ onBeforeUnmount(() => {
 
 .btn-wizard-submit {
   flex: 1;
-  height: 50px;
+  min-height: 52px;
   background: var(--primary);
   border: 1px solid var(--primary);
   color: var(--on-primary);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 900;
   box-shadow: var(--shadow-1);
 }
@@ -634,8 +680,11 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .step-active-ring {
-    animation: none;
+  .mobile-wizard-container *,
+  .mobile-wizard-container *::before,
+  .mobile-wizard-container *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 </style>

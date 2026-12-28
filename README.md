@@ -24,15 +24,19 @@
   &nbsp;|&nbsp;
   <b>Web Entries:</b>
   <a href="https://scoutingpro27.pages.dev/"><b>Official Portal</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs"><b>Tutorials Tab</b></a> ·
   <a href="https://scoutingpro27.pages.dev/#/demo"><b>Live Demo</b></a> ·
   <a href="https://scoutingpro27.pages.dev/#/demo?guide=1"><b>10-Step Guided Tour</b></a> ·
   <a href="https://lucalmz.github.io/ScoutingPro27/"><b>Cloud PWA</b></a>
   <br />
   <b>Documentation:</b>
-  <a href="docs/USER_GUIDE.md"><b>User Guide Hub</b></a> ·
-  <a href="docs/USER_GUIDE.en.md"><b>English Guide</b></a> ·
-  <a href="docs/USER_GUIDE.zh.md"><b>中文教程</b></a> ·
-  <a href="docs/PIT_HUB_GUIDE.md"><b>Pit Hub Guide</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs"><b>All Device Guides</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=windows"><b>Windows</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=macos"><b>macOS</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=android-foss"><b>Android FOSS</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=android-full"><b>Android Full</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=ios-harmony"><b>iOS / HarmonyOS 5+</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?topic=pit-hub"><b>Pit Hub Guide</b></a> ·
   <a href="docs/README.md"><b>Docs Index</b></a> ·
   <a href="CONTRACT.md"><b>CONTRACT.md</b></a> ·
   <a href="https://www.npmjs.com/package/prometheus-sync"><b>prometheus-sync (npm)</b></a>
@@ -42,7 +46,7 @@
 > Right before Alliance Selection under 3,000-device venue Wi-Fi, a spreadsheet stalls or the pit laptop loses power. ScoutingPro27 stores every tap locally, merges peer-to-peer over WebRTC + TinyBase CRDT/HLC without cloud servers, and survives host failures with split-brain-proof `hostEpoch` takeover.
 >
 > **Two tracks, one repository:**
-> - **For Arena Teams (Ready-to-Run)**: Native Windows `.msi` / macOS `.dmg` Host + zero-install bleacher PWA — \$0/yr hosting.
+> - **For Arena Teams (Ready-to-Run)**: Native Windows `.msi` / macOS `.dmg` Host + Android `.apk` (`full` GMS & zero-GMS `foss`) + zero-install bleacher PWA — \$0/yr hosting.
 > - **For Developers (Reusable Kernel)**: Core P2P, HLC clock, and CRDT engine extracted as framework-agnostic [`prometheus-sync@0.3.1`](https://www.npmjs.com/package/prometheus-sync) ([source](https://github.com/Lucalmz/Prometheus-sync-core), `275` kernel tests).
 
 ---
@@ -53,7 +57,8 @@ Feature showcases, interactive capability slices, 4-role arena workflows, and de
 
 | Entry Point | URL | What It Is & When to Use It |
 | :--- | :--- | :--- |
-| **Official Portal Website** | **[scoutingpro27.pages.dev](https://scoutingpro27.pages.dev/)** | Bilingual (`EN` / `中文`, Dark / Light) interactive product site (Cloudflare Pages): dual-stack sync pipeline (`#architecture`), capability slices (`#capabilities`), deployment topology & 4-role playbooks (`#guide`), and release quickstart (`#quickstart`). |
+| **Official Portal Website** | **[scoutingpro27.pages.dev](https://scoutingpro27.pages.dev/)** | Bilingual (`EN` / `中文`, Dark / Light) interactive product site (Cloudflare Pages): dual-stack sync pipeline (`#architecture`), capability slices (`#capabilities`), deployment topology & 4-role playbooks (`#guide`), and environment-aware download quickstart (`#quickstart`). |
+| **Online Tutorial Center Tab** | **[scoutingpro27.pages.dev/#/docs](https://scoutingpro27.pages.dev/#/docs)** | **Single official manual** (replaces retired local Markdown guides): auto-highlights your device (`Windows`, `macOS`, `Android FOSS`, `Android Full`, `iOS / HarmonyOS 5+`) with `Ctrl+K` search and categorized BIOBUZZ, Pit Scout, Pit Hub 3D/Battery/NFC/USB, AI, and 14 FAQ fixes. |
 | **Interactive Live Demo** | **[scoutingpro27.pages.dev/#/demo](https://scoutingpro27.pages.dev/#/demo)** | **Zero-backend browser sandbox** running the real Vue 3 workbench against pre-seeded BIOBUZZ tournament data (`Scout`, `Pit Scout`, `Pit Hub 3D CAD & Battery Lab`, `Schedule`, `Whiteboard`, `Rankings & AST Formulas`, `Playoff Monte Carlo`, `History`, `Manage`). *Sync kernel is omitted and AI/pairing modals show safe feature overviews.* |
 | **10-Step Spotlight Guide** | **[scoutingpro27.pages.dev/#/demo?guide=1](https://scoutingpro27.pages.dev/#/demo?guide=1)** | Interactive spotlight overlay inside the Live Demo that auto-switches tabs, frames active controls, and guides first-time scouts step-by-step from TeleOp cycle logging to Playoff Monte Carlo. |
 | **Bleacher Cloud PWA** | **[lucalmz.github.io/ScoutingPro27/](https://lucalmz.github.io/ScoutingPro27/)** | **Production offline-first Web/PWA** for bleacher scouts on phones & tablets (GitHub Pages, 141 Workbox precached assets, IndexedDB storage, real TinyBase CRDT + WebRTC P2P sync with your Desktop Host). *In completely internet-free venues, scan the Desktop Host's `:8080` LAN/Hotspot QR instead.* |
@@ -95,7 +100,9 @@ Feature showcases, interactive capability slices, 4-role arena workflows, and de
 
 ## 📖 Documentation Map
 
-- **Scouts & Team Leads**: Start with the illustrated manuals 👉 **[Bilingual User Guide Hub](docs/USER_GUIDE.md)** · **[English Guide](docs/USER_GUIDE.en.md)** · **[中文保姆级教程](docs/USER_GUIDE.zh.md)** (run `npm run export:userguide-pdf` in `frontend/` for offline PDFs). For 3D CAD kinematics, Battery False-Charge Lab & Next-Match Auto-Forecast, see **[Pit Hub Guide](docs/PIT_HUB_GUIDE.md)** (**[EN](docs/PIT_HUB_GUIDE.en.md)** · **[中文](docs/PIT_HUB_GUIDE.zh.md)**).
+- **Scouts, Team Leads & Pit Crew**: All step-by-step manuals now live exclusively in the Portal **[Tutorial Center (`#/docs`)](https://scoutingpro27.pages.dev/#/docs)** *(legacy local Markdown guides were retired)*:
+  - By Device: **[Windows `.msi`](https://scoutingpro27.pages.dev/#/docs?device=windows)** · **[macOS `.dmg` Gatekeeper](https://scoutingpro27.pages.dev/#/docs?device=macos)** · **[Android FOSS (No GMS / HarmonyOS 4.x)](https://scoutingpro27.pages.dev/#/docs?device=android-foss)** · **[Android Full (GMS Nearby)](https://scoutingpro27.pages.dev/#/docs?device=android-full)** · **[iOS & Pure HarmonyOS 5+ PWA](https://scoutingpro27.pages.dev/#/docs?device=ios-harmony)**
+  - By Topic: **[Pit Hub 3D CAD, False-Charge Lab & NFC/USB](https://scoutingpro27.pages.dev/#/docs?topic=pit-hub)** · **[BIOBUZZ Scoring](https://scoutingpro27.pages.dev/#/docs?topic=match-scouting)** · **[Rankings, Whiteboard & AI](https://scoutingpro27.pages.dev/#/docs?topic=strategy-ai)** · **[14 Troubleshooting FAQs](https://scoutingpro27.pages.dev/#/docs?topic=troubleshooting)**
 - **Developers & Contributors**: Full HTTP REST routes, WebSocket signaling, TinyBase 10-table CRDT schema, ECDSA verification, and JCEF desktop bridge contracts live in **[CONTRACT.md](CONTRACT.md)**; QA & release docs live in **[docs/README.md](docs/README.md)** and **[frontend/README.md](frontend/README.md)**.
 - **Engineering Deep Dive**: Read the architecture story on DEV.to 👉 **[Building a Local-First, WebRTC P2P + TinyBase CRDT Platform for Offline Robotics Arenas (Zero Cloud Cost)](https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk)**.
 
@@ -193,20 +200,22 @@ sequenceDiagram
 | **CRDT, Sync Kernel & Cryptography (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.3.1** kernel (`275` tests in [`Prometheus-sync-core`](https://github.com/Lucalmz/Prometheus-sync-core)) + `scoutingSync` adapters + **TinyBase 10.1** 10-table `MergeableStore`, `CalibratedMonotonicClock`, `&hp=` Host key-pinning, `60 KiB` keepalive guard, chunked WebRTC sync, Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **Desktop Host & Container (`Backend/`)** | **Java 21 LTS** + **Javalin 7.3** (Jetty 12.1.15 w/ `ServicesResourceTransformer`) + **JCEF Chromium 152** (custom frameless rounded title bar on Windows; native frame on macOS/Linux) |
 | **Storage & NAT Traversal (`Backend/src/main/`)** | **H2 2.6** + **HikariCP 7.1** + **Jdbi3 3.56** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM / `AiUrlGuard`** + **Offbynull PortMapper** |
-| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest 5** (`132` files / `1,093` tests; sync kernel tests in `prometheus-sync`), **JUnit 6** (`55` classes / `315` passing tests, `1` live-API quota-skipped; JaCoCo `82.04%`, gate `>= 76%`), **Puppeteer 26** (`11` E2E suites) |
+| **Android Native Shell (`android/`)** | **Kotlin 2.4 / AGP 9.2 / Room 2.8.5 / OkHttp 5.4 / `androidx.webkit` 1.18** — Dual-flavor **`full`** (GMS Nearby `19.5.1` + AOSP fallback) & **`foss`** (**0** GMS DEX refs), `connectedDevice` FGS + `setAlarmClock` lock-screen alerts, anti-metal NTAG215 NFC (`CRC-16`), pluggable USB Serial (`3.12.0` + `setReadQueue`), SHA-256 + API 26–36 signer-verified in-app updater |
+| **Shared Conformance & QA (`shared/`, `e2e/`)** | `shared/formula-conformance-cases.json`, **Vitest 5** (`132` files / `1,093` tests; sync kernel tests in `prometheus-sync`), **JUnit 6** (`55` classes / `315` passing tests, `1` live-API quota-skipped; JaCoCo `82.04%`, gate `>= 76%`), **Puppeteer 26** (`11` E2E suites), Android JVM + AOSP No-GMS instrumented tests (`31 + 4`) |
 
 ---
 
 ## 4. Download, Build & Automated Tests
 
-### 4.1 Prebuilt Desktop Installers (Windows & macOS)
+### 4.1 Prebuilt Desktop & Android Installers
 
-Download the latest installers from **[GitHub Releases](https://github.com/Lucalmz/ScoutingPro27/releases)** *(bleacher phones/tablets can use the zero-install **[Cloud PWA](https://lucalmz.github.io/ScoutingPro27/)** or scan the Host's `:8080` QR code)*:
+Download the latest installers from **[GitHub Releases](https://github.com/Lucalmz/ScoutingPro27/releases)** or auto-detected links on **[scoutingpro27.pages.dev/#quickstart](https://scoutingpro27.pages.dev/#quickstart)** *(iOS/iPadOS & pure HarmonyOS 5+ use the zero-install **[Cloud PWA](https://lucalmz.github.io/ScoutingPro27/)**)*:
 
-- **Windows (`.msi`)**: If SmartScreen prompts, click **More info → Run anyway**; on first launch, approve the UAC prompt for scoped firewall rules.
-- **macOS Apple Silicon (`.dmg`)**: Drag **ScoutingPro27** into **Applications**. Because open-source builds carry an ad-hoc signature, approve Gatekeeper once via **System Settings → Privacy & Security → Open Anyway** (after attempting one launch) or run `xattr -cr /Applications/ScoutingPro27.app`.
+- **Windows (`.msi`)**: SmartScreen → **More info → Run anyway**; approve the first-launch UAC prompt for scoped firewall rules.
+- **macOS Apple Silicon (`.dmg`)**: Drag into **Applications**; approve Gatekeeper once via **System Settings → Privacy & Security → Open Anyway** or `xattr -cr /Applications/ScoutingPro27.app`.
+- **Android (`.apk`, Dual Flavor)**: **`foss`** (zero GMS, ideal for China-ROM phones & HarmonyOS 2–4) vs **`full`** (Google Nearby `19.5.1` + AOSP fallback). Signed releases include `SHA256SUMS.txt` and in-app certificate-continuity updates.
 
-Full platform walkthroughs are available on **[Portal Quickstart](https://scoutingpro27.pages.dev/#quickstart)** and **[User Guide Chapter 0](docs/USER_GUIDE.en.md#chapter-0-download--install-macos-users-read-this-first)**.
+Full device-specific walkthroughs live in the **[Portal Tutorial Center (`#/docs`)](https://scoutingpro27.pages.dev/#/docs)** (**[Windows](https://scoutingpro27.pages.dev/#/docs?device=windows)** · **[macOS](https://scoutingpro27.pages.dev/#/docs?device=macos)** · **[Android FOSS](https://scoutingpro27.pages.dev/#/docs?device=android-foss)** · **[Android Full](https://scoutingpro27.pages.dev/#/docs?device=android-full)** · **[iOS / HarmonyOS 5+](https://scoutingpro27.pages.dev/#/docs?device=ios-harmony)**).
 
 ### 4.2 Build From Source & Local Run
 

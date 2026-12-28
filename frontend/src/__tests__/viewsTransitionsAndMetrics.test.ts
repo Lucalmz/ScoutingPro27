@@ -43,8 +43,10 @@ vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn()
 }))
 
+const mockIsDesktopHost = vi.hoisted(() => vi.fn(() => true))
 vi.mock('@/services/photoStorage', () => ({
-  isDesktopHost: vi.fn(() => true),
+  isDesktopHost: mockIsDesktopHost,
+  canActAsHost: () => mockIsDesktopHost() || (typeof window !== 'undefined' && window.__SP27_ANDROID_SHELL__ === true),
   getPhotoUrl: vi.fn((k: string) => `/photos/${k}`)
 }))
 

@@ -13,24 +13,25 @@
 
 | 章节 | 行号范围 (`[StartLine, EndLine]`) | 核心域与契约内容 | 主要关联文件 |
 | :--- | :--- | :--- | :--- |
-| 全局约定 | `[62, 86]` | 全局鉴权、JWT 规范、异常映射与前端 API 客户端约定 | `ApiRoutes.java`, `JwtUtil.java`, `services/api.ts`, `prometheus-sync/crdt/crdtApi` |
+| 全局约定 | `[62, 88]` | 全局鉴权、JWT 规范、异常映射与前端 API 客户端约定 | `ApiRoutes.java`, `JwtUtil.java`, `services/api.ts`, `prometheus-sync/crdt/crdtApi` |
 | §0 | `[10, 58]` | 快速导航目录与多 Agent 并行改码分片地图 | `CONTRACT.md` |
-| §1 | `[90, 156]` | 用户与鉴权模块（注册/登录/校验/改名/账号合并） | `UserRoutes.java`, `UserDao.java`, `stores/user.ts` |
-| §2 | `[160, 220]` | 系统与网络模块（网卡探测/防火墙/日志/测试清理） | `SystemRoutes.java`, `NetworkUtil.java` |
-| §3 | `[224, 378]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `prometheus-sync/{sync,webrtc}/*`, `services/scoutingSync/*` |
-| §4 | `[382, 485]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
-| §5 | `[489, 521]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
-| §6 | `[525, 587]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
-| §7 | `[591, 740]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
-| §8 | `[744, 857]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
-| §9 | `[861, 1019]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
-| §10 | `[1023, 1082]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
-| §11 | `[1086, 1279]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1283, 1709]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1713, 1745]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1749, 1804]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1808, 1970]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[1974, 2114]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
+| §1 | `[92, 158]` | 用户与鉴权模块（注册/登录/校验/改名/账号合并） | `UserRoutes.java`, `UserDao.java`, `stores/user.ts` |
+| §2 | `[162, 255]` | 系统与网络模块（网卡探测/防火墙/更新检测/日志/测试清理） | `SystemRoutes.java`, `NetworkUtil.java`, `AppUpdateService.java` |
+| §3 | `[259, 413]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `prometheus-sync/{sync,webrtc}/*`, `services/scoutingSync/*` |
+| §4 | `[417, 520]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
+| §5 | `[524, 556]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
+| §6 | `[560, 622]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
+| §7 | `[626, 775]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
+| §8 | `[779, 892]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
+| §9 | `[896, 1054]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
+| §10 | `[1058, 1117]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
+| §11 | `[1121, 1314]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
+| §12 | `[1318, 1744]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1748, 1780]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1784, 1839]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1843, 2005]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[2009, 2150]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse,AppUpdateModal}.vue`, `composables/useAppUpdater.ts`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
+| §17 | `[2154, 2246]` | Android 原生壳、JS Bridge v1、后台保活、近场、NFC/USB、自动发版与 Room 主机库（M0–M6） | `android/**`, `utils/androidBridge.ts`, `utils/pitbox/{pitAlarmPlanner,batteryNfcCodec,pitBoxHardware}.ts`, `services/scoutingSync/androidNearField.ts`, `services/{api,photoStorage}.ts`, `composables/{useIsMobile,useAppUpdater}.ts`, `components/common/AppUpdateModal.vue`, `components/pitbox/BatteryManagerPanel.vue`, `views/DashboardView.vue`, `.github/workflows/build-installer.yml` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -51,11 +52,12 @@
 | **§12 AI 路由与中继** | `routes/AiRoutes.java`, `routes/ai/{AiProfileRoutes,AiStreamAndProbeRoutes,AiThreadRoutes,AiVoiceRoutes,AiUrlGuard,AiSchemaBootstrap}.java`, `util/AiClient.java`, `util/ai/{AiProxyResolver,AiStreamSupport,AiVoiceRelaySession,AbstractVoiceWsRelay,GeminiLiveRelaySession,GeminiLiveInteractionsRelaySession,OpenAiRealtimeRelaySession,OpenAiProtocolAdapter,GeminiProtocolAdapter,AnthropicProtocolAdapter}.java`, `model/{AiProviderProfile,AiSettings,AiChatThread,AiChatSession}.java`, `dao/{AiProviderProfileDao,AiSettingsDao,AiChatThreadDao,AiChatSessionDao}.java` | `stores/ai.ts`, `stores/aiModules/{aiDockState,aiProfiles,aiThreads,aiStreaming}.ts`, `components/ai/{constants,personas,presets,protocolCatalog,keyMatcher,contextBuilder,useAiChatStream,teamMatcher,exportThread,turboAgent}.ts`, `components/ai/voice/{useAiVoiceSession,voiceCatalog,audioEngine}.ts`, `components/ai/workspace/AiContextRibbon.vue`, `components/ai/**/*.vue`, `types/index.ts` |
 | **§13–§15 桌面/配置/DB** | `Main.java`, `SplashScreen.java`, `db/{AppConfig,JdbiConfig}.java`, `ui/{CustomTitleBar,WindowResizer}.java`, `Backend/src/main/resources/db/V*.sql` | `utils/desktopShell.ts` |
 | **§16 路由/动效/存储/分析/Pit Hub** | — | `router/index.ts`, `i18n.ts`, `locales/{en,zh}.json`, `types/{playoff,pitBox}.ts`, `services/cadAssetStorage.ts`, `stores/{navigation,inbox,toast,playoff,pitBox}.ts`, `components/{playoff,pitbox}/*`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `directives/liquidBloom.ts`, `composables/useLiquidMorph.ts`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation,identityStore,tournament,bragIndex,errorHelper,csvExport,pwaUpdater,offlineSync}.ts`, `utils/cad/{cadParseCore,cadThreeMfParser,cadParseWorker,cadWorkerRunner,cadModelLoader,cadKinematics,cadSceneOptimizer}.ts`, `utils/pitbox/{batteryEngine,nextMatchEngine}.ts`, `utils/analytics/{npOpr,rankings,predictCycleTime,audit,playoffBracketTemplates,playoffEngine,playoffWorker,playoffAsyncRunner}.ts` |
+| **§17 Android 原生壳（M0–M6）** | — (`android/app/src/{main,full,foss}/java/com/bear27570/scoutingpro/{ScoutingProApp,MainActivity,webview/*,keepalive/*,nearby/*,nfc/*,usb/*,update/*,storage/*}.kt`) | `utils/androidBridge.ts`, `utils/pitbox/{pitAlarmPlanner,batteryNfcCodec,pitBoxHardware}.ts`, `services/scoutingSync/{androidNearField,adapters}.ts`, `services/{api,photoStorage}.ts`, `composables/{useIsMobile,useAppUpdater}.ts`, `components/common/{QrScannerModal,AppUpdateModal}.vue`, `components/pitbox/BatteryManagerPanel.vue`, `views/DashboardView.vue`, `utils/{pwaUpdater,offlineSync,csvExport}.ts`, `stores/pitBox.ts`, `main.ts` |
 
 - **测试目录、质量门禁与分工契约**：
   - **后端测试 (`Backend/src/test/java/com/bear27570/app/`)**：按模块对应 `db/`、`routes/`（含 `RouteTestSupport.java` 与 `*RoutesTest.java`）、`service/`、`ui/`、`util/`；JaCoCo 构建期门禁 `LINE COVEREDRATIO >= 0.76`（`Backend/pom.xml`）。
   - **前端单测与类型检查**：Vitest 单测位于 `frontend/src/__tests__/*.test.ts`（覆盖率门禁 `statements >= 77%`, `lines >= 77%`，`@vitest/coverage-v8`；纯同步内核单测已独立迁入 `Prometheus-sync`）。类型检查采用渐进式 `tsconfig.vitest.json`（保留对全部业务源码与非遗留/新增单测的严格校验，显式排除 25 个早期局部 Mock 历史测试文件以避免大面积重写无关旧用例）。
-  - **端到端 E2E 测试 (`frontend/e2e/*.e2e.js`)**：基于 **Puppeteer + Node `assert`**（辅助工具在 `frontend/e2e/helpers/`；`ensureE2eBuildArtifacts()` 在单独运行 `test:e2e:qr` / `inbox` / `interactive` 时自动构建含 `VITE_ENABLE_E2E_BRIDGE=true` 的前端产物；`capture-userguide-screens.js` 使用 `os.tmpdir()` 隔离 `--data-dir` 避免污染仓库根目录数据库）。真实 WebRTC ICE / PeerConnection / MQTT Broker / JCEF 全链路集成由 Puppeteer E2E 兜底，单测专注状态机、安全不变量与协议分支。
+  - **端到端 E2E 测试 (`frontend/e2e/*.e2e.js`)**：基于 **Puppeteer + Node `assert`**（辅助工具在 `frontend/e2e/helpers/`；`ensureE2eBuildArtifacts()` 在单独运行 `test:e2e:qr` / `inbox` / `interactive` 时自动构建含 `VITE_ENABLE_E2E_BRIDGE=true` 的前端产物）。真实 WebRTC ICE / PeerConnection / MQTT Broker / JCEF 全链路集成由 Puppeteer E2E 兜底，单测专注状态机、安全不变量与协议分支。
 
 ---
 
@@ -63,7 +65,7 @@
 > - **默认鉴权**：所有 `/api/*` 请求默认必须携带 `Authorization: Bearer <jwt_token>`；缺失、签名/Claim 无效、或 `scope === "webrtc:handshake"` 返回 `401 Unauthorized`（纯文本 `"Missing or invalid token"` / `"Invalid or expired token"` / `"User does not exist or database was reset; please log in again"`）。`OPTIONS` 预检请求直接放行。
 > - **免鉴权白名单**：
 >   - `GET /api/user/check`、`POST /api/user/verify-token`、`POST /api/user/register`、`POST /api/user/login`（过滤器按路径精确匹配放行）
->   - `GET /api/system/network-info`、`POST /api/system/open-firewall-cmd`（免 JWT 鉴权，但严格限制本机回环地址 `127.0.0.1`/`::1`，局域网远端调用返回 `403`）、`POST /api/system/log`、`POST /api/system/log-batch`（后两者仅 `!AppConfig.isProd()` 开发/测试环境开放，`PROD` 返回 `404`）
+>   - `GET /api/system/network-info`、`POST /api/system/open-firewall-cmd`、`GET /api/system/check-update`、`POST /api/system/open-external-url`（均免 JWT 鉴权；后三者严格限制本机回环地址 `127.0.0.1`/`::1`，局域网远端调用返回 `403`）、`POST /api/system/log`、`POST /api/system/log-batch`（后两者仅 `!AppConfig.isProd()` 开发/测试环境开放，`PROD` 返回 `404`）
 >   - `GET /api/events/{eventId}/pit/photos/{key}`（仅 `GET`，供原生 `<img>` 标签加载）
 >   - `POST /api/test/cleanup`（鉴权过滤器无条件放行；仅在 `ENABLE_TEST_CLEANUP` 环境变量或 `-DENABLE_TEST_CLEANUP` JVM 属性 `trim()` 后忽略大小写等于 `"true"` 时注册路由，未开启时返回 `404`）
 >   - `POST /api/test/shutdown`（仅在 `ENABLE_TEST_CLEANUP=true` 时注册路由并加入免鉴权白名单；未开启时无 Token 返回 `401`，携带有效 Token 返回 `404`）
@@ -197,6 +199,39 @@
   ```
   - 错误码：`403` (`{ error: "Firewall configuration is restricted to local host loopback" }`)
 
+### `GET /api/system/check-update`
+- **说明**：桌面端应用内更新检测（免 JWT 鉴权，但严格校验底层 socket `ctx.req().getRemoteAddr()` 为本机回环地址，忽略 `X-Forwarded-For`）。查询 GitHub Releases API (`https://api.github.com/repos/Lucalmz/ScoutingPro27/releases/latest`)，复用 `AiProxyResolver` 自动探测本机 VPN/系统代理，内置 **10 分钟** 成功/无发布结果缓存（`?force=true` 强刷；`offline` 瞬态失败不缓存以便网络恢复后立即可重试）。当前版本解析优先级：`-Dscouting.app.version`（CI `jpackage` 注入 Tag 版本）→ JAR `MANIFEST.MF` `Implementation-Version` → `pom.properties` → 本地 `pom.xml` 顶层 `<version>` → `"0.0.0"`。SemVer 比较忽略前导 `v`/`+build`，同主版本正式版高于 prerelease，且忽略 `draft`/`prerelease`。
+- **Request**：可选 Query `?force=true`
+- **Response**：
+  ```ts
+  type AppUpdateStatus = 'update_available' | 'up_to_date' | 'no_releases' | 'rate_limited' | 'offline' | 'error';
+
+  interface AppUpdateCheckResult {
+    status: AppUpdateStatus;
+    currentVersion: string;
+    latestVersion: string | null;
+    hasUpdate: boolean;
+    os: string;                    // windows | macos | linux | unknown
+    releaseName: string | null;
+    releaseNotes: string | null;   // 截断至 <= 8,192 字符，前端经 markdown-it(html:false) + DOMPurify 渲染
+    publishedAt: string | null;
+    releaseUrl: string;            // 经 allowlist 校验，默认回退 GitHub releases/latest
+    assetName: string | null;      // 按 OS 优先匹配 .msi/.dmg/.AppImage
+    assetDownloadUrl: string | null;
+    assetSizeBytes: number | null;
+    checkedAt: number;
+    cached: boolean;
+    error: string | null;
+  }
+  ```
+  - 错误码：`403` (`{ error: "Update check is restricted to local host loopback" }`)
+
+### `POST /api/system/open-external-url`
+- **说明**：由桌面宿主通过系统默认浏览器打开 GitHub Releases 链接（免 JWT 鉴权，严格限制本机回环地址，防止 JCEF 主框架离开 `localhost` 或将回环接口滥用为任意 URL/协议启动器）。URL 必须为无 `userInfo` 的 `https://` 地址，且 Host 与路径严格限定于 `github.com/Lucalmz/ScoutingPro27/releases*` 或 `objects.githubusercontent.com`。
+- **Request**：`{ url: string }`
+- **Response**：`200` `{ success: true, url: string }`
+  - 错误码：`400` (`{ error: "Invalid JSON body" }` / `{ error: "URL is not in the allowed GitHub Releases allowlist" }`)、`403` (`{ error: "External browser launch is restricted to local host loopback" }`)、`500` (`{ success: false, url: string, error: "Failed to open system browser" }`)
+
 ### `POST /api/system/log`
 - **说明**：仅 `!AppConfig.isProd()` 开放（免 JWT 鉴权）；将远端客户端文本日志以单行 `[ISO_LOCAL_DATE_TIME] [RemoteClient-<ip>] <escapedBody>` 格式追加写入主机 `<logDir>/scoutingpro_*.log`（单次请求上限 `16,384` 字符，且自动将 `\r\n`/`\r`/`\n` 转义为字面量 `\n` 防止日志伪造与大包刷盘 DoS）。正式打包发行版（`PROD`）直接返回 `404`。
 - **Request**：`Body: string`（纯文本，`<= 16,384` 字符）
@@ -253,10 +288,10 @@
    - **信令白名单 (`ALLOWED_SIGNAL_TYPES`)**：`offer`, `answer`, `candidate`, `host_hello`, `client_hello`, `host_probe`, `host_heartbeat`, `host_takeover`, `HOST_LEAVING`, `key_exchange`, `sas_challenge`, `sas_verified`, `sas_rejected`, `sas_retry`, `host_discovery`, `epoch_witness`, `epoch_superseded`（另允许含 `offer`/`answer`/`candidate`/`encrypted` 载荷的帧）。
    - **保留任期信标 (`EpochBeaconPayload`)**：`{ type: 'epoch_beacon', inviteCode, hostEpoch, hostSessionId, hostDeviceId, hostUserId, authoritativeEventId, eventName, extra?, publishedAt, sender, signature?, hostSigningPubKey?, hostKeyFingerprint?, hostSignature? }`（绕过 15 分钟 Nonce 过期，校验房间 HMAC；**只要携带 `hostSigningPubKey`、`hostKeyFingerprint` 或 `hostSignature` 任一字段，强制要求同时具备 `hostSigningPubKey` 与 `hostSignature`**，并核对指纹一致性与 ECDSA 签名有效性，失败硬丢弃，杜绝去签绕过 QR `&hp=` 钉扎）。
 2. **主备选举、Ports & Adapters、抗劫持与 Epoch Fencing（`hostElection.ts` / `epochStore.ts` / `roomDiscovery.ts` / `SyncHostAdapters`，`prometheus-sync@^0.3.1`）**：
-   - **控制面抗劫持与指纹钉扎 (`v0.3.1`)**：Host 在 `epoch_beacon`、`host_hello`、周期与发现/探测/决胜即时 `host_heartbeat`、`host_takeover`、`epoch_superseded` 上附加基于 `SyncDeviceIdentity` 的 ECDSA P-256 签名与 `hostKeyFingerprint`（SHA-256 前 16 位小写 hex），且 `epoch_witness` 透传活跃 Host 指纹；`hostElection` 拒绝异源 `hostUserId` / 冲突 `authoritativeEventId` 对活跃权威 Host 的抢占降级，**Host 与 Client 双端**均对未验签同主控制帧施加单步跳变上限 `MAX_UNVERIFIED_EPOCH_JUMP = 1000`（防止偷窥邀请码的攻击者一包 `1e9` 封顶踢人 DoS）。仅权威 Host 设备在生成二维码 URL 时附带自身 `&hp=<16-hex>`（手机端/Standby 仅透传已学到的 Host 见证指纹，否则省略）；`discoverRoomWitness` 接受 `expectedHostKeyFingerprint` 并返回 `signalingReachable`、`beaconOnly`、`hostSignatureVerified`、`hostKeyFingerprint`、`hostKeyMatchesPin`：内部完整透传 `_hostSignatureVerified` 与无 WebCrypto HTTP 局域网下的 `_hostAuthorityFieldsPresent` 标记；在携带 `expectedHostKeyFingerprint` 时，**仅当经认证的 Host 帧匹配指纹后才写入本地 witness 缓存**，若收到房间声明或密钥冲突而零认证匹配则 fail-closed 返回 `hostKeyMatchesPin: false` 且清空 `authoritativeEventId: ''`（彻底阻断未验签 `epoch_witness` 省略指纹伪造或去签绕过）。
+   - **控制面抗劫持与指纹钉扎 (`v0.3.1`)**：Host 在 `epoch_beacon`、`host_hello`、周期与发现/探测/决胜即时 `host_heartbeat`、`host_takeover`、`epoch_superseded` 上附加基于 `SyncDeviceIdentity` 的 ECDSA P-256 签名与 `hostKeyFingerprint`（SHA-256 前 16 位小写 hex），且 `epoch_witness` 透传活跃 Host 指纹；`hostElection` 拒绝异源 `hostUserId` / 冲突 `authoritativeEventId` 对活跃权威 Host 的抢占降级，**Host 与 Client 双端**均对未验签同主控制帧施加单步跳变上限 `MAX_UNVERIFIED_EPOCH_JUMP = 1000`（防止偷窥邀请码的攻击者一包 `1e9` 封顶踢人 DoS）。**任何权威活跃 Host（桌面端或手机端）**在生成二维码 URL 时均附带自身 `&hp=<16-hex>`（非 Host 的手机侦察员与备用 Host 仍仅透传已学到的 Host 见证指纹，否则省略）；`discoverRoomWitness` 接受 `expectedHostKeyFingerprint` 并返回 `signalingReachable`、`beaconOnly`、`hostSignatureVerified`、`hostKeyFingerprint`、`hostKeyMatchesPin`：内部完整透传 `_hostSignatureVerified` 与无 WebCrypto HTTP 局域网下的 `_hostAuthorityFieldsPresent` 标记；在携带 `expectedHostKeyFingerprint` 时，**仅当经认证的 Host 帧匹配指纹后才写入本地 witness 缓存**，若收到房间声明或密钥冲突而零认证匹配则 fail-closed 返回 `hostKeyMatchesPin: false` 且清空 `authoritativeEventId: ''`（彻底阻断未验签 `epoch_witness` 省略指纹伪造或去签绕过）。
    - `useScoutingSyncBindings.ts` 业务层权威护盾：`onWitnessDiscovered` 与 `onRoomMetadataReceived` 在本机已持有非占位权威赛事 UUID 时拒绝异源 `authoritativeEventId` 或 `hostUserId` 的覆盖/迁移。
    - `prometheus-sync/{sync,webrtc,crdt,clock}` 通过 `prometheus-sync/sync/adapters`（`SyncHostAdapters`）与外部业务解耦：身份票据（`getIdentity` / `getHandshakeTicket` / `verifyTicket` / `verifyToken` / `authenticateCredentials`）、平台能力（`isMobileDevice` / `isStaticCloudHost` / `getNetworkInfo` / `registerBeforeLogoutHook`）、设备信任（`getOrCreateDeviceIdentity` / `evaluatePeerKeyTrust` / `savePeerTrustRecord`）、CRDT 快照传输（`fetchSnapshot` / `pushSnapshot`）、自定义 DataChannel 消息插件（`WebRtcCustomMessageHandler`）、静默日志消息类型白名单（`webrtc.silentLogMessageTypes`，Scouting 默认注入 `['DEV_LOG_BATCH', 'DEV_LOG_ACK']`）以及 Host 入站授权守卫（`webrtc.isInboundMessageAuthorized`，Scouting 默认在 `isHostMode` 下拦截非 Host 对端发送的 `CUSTOM_FIELD_UPDATE`/`ASSIGNMENT_UPDATE`，并在 `useScoutingSyncBindings` 回调入口双检）均由宿主应用在启动期注入（Scouting 业务侧在 `main.ts` 调用 `installScoutingSyncRuntime()`）。
-   - 仅桌面端可成为 Host（`platform.isMobileDevice()` 强制禁止）。启动时先进入 `1500ms` `host_probe` + `host_discovery` 探测窗口；无人应答则按 `priorMax` / 跨设备升任递增 `hostEpoch` 并发布 `host_hello` + `epoch_beacon`。
+   - **Host 权限三层严格边界与本地库解耦（仅桌面端 + Android 原生壳可作 Host；PWA 严禁）**：仅桌面应用（Java/H2，`isDesktopHost()`）与 Android 原生壳（Room SQLite WAL `sp27_host.db` + 私有磁盘照片库，`isAndroidShell()`）可作为 P2P Host（统一由 `canActAsHost()` 控制：`isDesktopHost() || isAndroidShell()`）。手机浏览器与云端 PWA **严禁**创建赛事、导入 `.event`、进入 Standby Host、接管 Host、嵌入自身 `&hp=` 或执行 Host-only Turbo 工具（`adapters.ts` 向 `prometheus-sync` 注入 `platform.isMobileDevice: () => !canActAsHost()`，`useScoutingSyncBindings.ts` 注入 `canActAsHost: () => canActAsHost()`）。同时保持 `isStaticCloudHost()` 语义不变（Android 未配对 LAN Host 时仍为 `true`），新增 `hasAndroidLocalHostDb()` 与 `hasLocalHostStorage()`（`!isStaticCloudHost() || hasAndroidLocalHostDb()`）区分本地 SQLite WAL 主机存储与远端/PWA 无库客户端；CRDT 持久化在 `hasAndroidLocalHostDb() && !isPlaceholderEventId(eid)` 时显式传 `enableHttp: true` 以解锁 Room 快照水合与刷盘。启动时先进入 `1500ms` `host_probe` + `host_discovery` 探测窗口；无人应答则按 `priorMax` / 跨设备升任递增 `hostEpoch` 并发布 `host_hello` + `epoch_beacon`。
    - **确定性权威比较器 (`compareHostAuthority`)**：先比 `hostEpoch`（大者胜），平局比 `sessionId` 字典序（小者先占胜），再比 `deviceId` 字典序（小者胜）。落败方收到 `epoch_superseded` 或更高权威心跳后立即降级为 Standby/Client。
    - **优雅退场 (`HOST_LEAVING`)**：Host 调用 `disconnect()` 时广播 `{ type: 'HOST_LEAVING', hostSessionId, deviceId }` 并关闭所有 `clients`/`stagedClients` 连接；Client 收到后立即 `hardResetChannels()`、置状态为 `offline` 并触发 `onActiveHostLeft`。
 3. **ECDH + SAS 信任门禁（`sasManager.ts` / `hostTrustVerifier.ts` / `clientTrustHelper.ts`）**：
@@ -273,7 +308,7 @@
    - CRDT 分片与同步超时（`crdtChunker.ts` / `webrtcCrdtSynchronizer.ts`）：`CRDT_MAX_FRAME_BYTES = 16 KiB`、`CRDT_CHUNK_DATA_CHARS = 12 KiB`（按 UTF-8 字节安全切分且不拆断代理对，确保慢速 VPN 下控制帧可平滑插队）；`createWebRtcCrdtSynchronizerHub` 默认请求超时 `requestTimeoutSeconds = 12`（12 秒）。
    - 同步与记录：`REQUEST_SYNC`、`SYNC_DATA`、`ACK_SYNC`（含 `stampedRecords`、`rejectedRecordIds`）、`CRDT_SYNC_MSG`、`CRDT_SYNC_CHUNK`
    - 时钟校准：`CLOCK_SYNC_REQ`、`CLOCK_SYNC_RES`、`FORCE_CLOCK_RESYNC`、`PING`、`PONG`
-   - 照片分片：`PIT_PHOTO_UPLOAD`、`PIT_PHOTO_CHUNK`（接收端上限 `totalChunks <= 500`、5 分钟分片超时清理、`MAX_PHOTO_CHUNK_TRANSFERS = 64` 且按 `${senderId}::${transferId}` 隔离分片缓冲；Host 端统一强制绑定 `ctx.getCurrentEventId()` 防止跨赛事写文件；手机端 `flushOfflinePhotos` 在 `isUsingMqttFallbackOnly() === true` 或本批次首次 HTTP 遇网络/超时错误时短路直走 WebRTC 分片，避免蜂窝网下 `N × 8s` 串行超时；通过 `scoutingPhotoChannelPlugin` 注册于 `services/scoutingSync/photoChannelPlugin.ts`）、`PIT_PHOTO_ACK`
+   - 照片分片：`PIT_PHOTO_UPLOAD`、`PIT_PHOTO_CHUNK`（接收端上限 `totalChunks <= 500`、5 分钟分片超时清理、`MAX_PHOTO_CHUNK_TRANSFERS = 64` 且按 `${senderId}::${transferId}` 隔离分片缓冲；Host 端统一强制绑定 `ctx.getCurrentEventId()` 防止跨赛事写文件；**桌面 Host** 经 `POST /api/events/{id}/pit/photos` 落盘，**Android Host** 经 `hostDb.request` 写入应用私有目录 `filesDir/pit_photos/` 并登记 Room `host_pit_photos` 后回传 `PIT_PHOTO_ACK { success: true }`（无桥接的单测 Android 壳回退 `ScoutingPro_MobileMedia` IndexedDB，非 Host PWA/手机浏览器拒绝落盘）；手机端客户端 `flushOfflinePhotos` 在 `isUsingMqttFallbackOnly() === true` 或本批次首次 HTTP 遇网络/超时错误时短路直走 WebRTC 分片，避免蜂窝网下 `N × 8s` 串行超时；通过 `scoutingPhotoChannelPlugin` 注册于 `services/scoutingSync/photoChannelPlugin.ts`）、`PIT_PHOTO_ACK`
    - **WebRTC `CRDT_SYNC_MSG` 入站表级权限净化（`recordSignature.ts#sanitizeIncomingCrdtSyncBody`）**：除 `member_identities` 与 `scouting_records` 外，Host 模式下对非 Host 对端（`boundSenderUserId !== eventHostId`）额外拦截只读配置表（`custom_fields`、`schedules`、`assignments`）、跨赛事 `eventId` 行、越权软删他人 `pit_records` 及违反创建者/字符/`isPreset`/单队 15 标签上限的 `team_tags` 变更，防止恶意或脏缓存客户端借 Host JWT 洗白落库。
    - 赛程/Pit/标签/自定义字段：`REQUEST_SCHEDULE_SYNC`、`SCHEDULE_FULL_SYNC`、`SCHEDULE_BATCH_SYNC`、`ASSIGNMENT_UPDATE`、`PIT_SCOUT_UPDATE`、`PIT_SCOUT_FULL_SYNC`、`PIT_SCOUT_BATCH_SYNC`、`PIT_SCOUT_ACK`、`REQUEST_PIT_SYNC`、`OFFICIAL_ROSTER_SYNC`、`TEAM_TAGS_UPDATE`、`REQUEST_TAGS_SYNC`、`TAGS_FULL_SYNC`、`CUSTOM_FIELDS_FULL_SYNC`、`CUSTOM_FIELD_UPDATE`、`REQUEST_CUSTOM_FIELDS_SYNC`
    - 身份/会话/消息：`EVENT_METADATA`、`IDENTITY_MIGRATION`、`ACK_MIGRATION`、`SESSION_CONFLICT`、`TAKEOVER_REQUEST`、`TAKEOVER_PROMPT`、`TAKEOVER_DECISION`、`SESSION_KICKED`、`TAKEOVER_SUCCESS`、`MERGE_ACCOUNT_REQUEST`、`MERGE_ACCOUNT_RESPONSE`、`DIRECT_MESSAGE`
@@ -508,7 +543,7 @@ interface TeamTag {
   - 错误码：`403` (`"Not a member of this event"`)
 
 ### `POST /api/events/{id}/teams/{teamNumber}/tags`
-- **说明**：赛事成员为指定战队（`teamNumber > 0`）添加或更新标签（每队最多 15 个标签）。
+- **说明**：赛事成员为指定战队（`teamNumber > 0`）添加或更新标签（每队最多 15 个标签）。更新已有标签时保留原 `created_by`（与 CRDT `sanitizeNonHostTeamTags` 一致，防止非 Host 成员通过 `POST` 改色劫持归属后绕过仅创建者可删限制）。
 - **Request**：`{ tag: string; color?: string }`
   - *前端兼容*：`api.ts` `addTeamTag` 可附带 `isPreset?: boolean`，后端忽略并强制写为 `false`。
 - **Response**：`TeamTag`
@@ -722,7 +757,7 @@ interface ScoutingFormData {
   - 错误码：`400` (`"Invalid JSON body"` / `"Sync failed: ..."`), `403` (`"Not a member of event: ..."` / `"Record belongs to another event"` / `"Cannot sync records belonging to another scout"` / `"Cannot modify another scout's record"` / ECDSA 拒绝原因：`"Invalid ECDSA signature"` / `"Signed record is missing scoutId"` / `"Cannot alter the author of an existing record"` / `"Author public key mismatch for existing record"` / `"Cannot retroactively sign another scout's unsigned record"` / `"Author public key is not bound to scoutId"` / `"Author public key is already bound to another scout"`)
 
 #### `POST /api/records/migrate-scout`
-- **说明**：将指定赛事下 `oldScoutId` 的比赛记录、排班、Pit 记录、标签及成员关系迁移至 `newScoutId`（仅赛事 Host 或该赛事成员本人迁移自身 `callerId === oldScoutId` 可调用，禁止仅凭 `callerId === newScoutId` 接管他人数据；若 `oldScoutId !== newScoutId` 则清空变更记录上绑定的旧 `author_pub_key`/`author_sig` 并同步更新 `event_crdt_state` 快照；若 `newScoutId` 为无密码占位符账号则同步更新其 `username` 为 `newScoutName`，绝不修改已设密账号用户名；仅当 `oldScoutId` 为无密码占位符账号或当前调用者本人自迁移时级联执行 `UserDeterministicIdMigrator.mergeUserInto`，绝不通过赛事 Host 权限全局删除其他已设密注册用户）。
+- **说明**：严格限定在指定 `eventId` 范围内，将 `oldScoutId` 的比赛记录、排班、Pit 记录、标签及成员关系迁移至 `newScoutId`（仅赛事 Host 或该赛事成员本人迁移自身 `callerId === oldScoutId` 可调用，禁止仅凭 `callerId === newScoutId` 接管他人数据；若 `oldScoutId !== newScoutId` 则清空变更记录上绑定的旧 `author_pub_key`/`author_sig` 并同步更新该赛事的 `event_crdt_state` 快照；若 `newScoutId` 为无密码占位符账号则同步更新其 `username` 为 `newScoutName`，绝不修改已设密账号用户名）。**绝不调用全局 `UserDeterministicIdMigrator.mergeUserInto`**（跨赛事账号全局合并与删号须走验证目标密码的 `POST /api/user/merge`）；仅当 `oldScoutId` 为无密码占位符且全库 10 张引用表零残留引用时回收该占位符 `users` 行。
 - **Request**：`{ eventId: string; oldScoutId: string; newScoutId: string; newScoutName: string }`
 - **Response**：`200 ("OK")`
   - 错误码：`400` (`"Invalid JSON body"` / `"eventId, oldScoutId, newScoutId, and newScoutName required"`), `401` (`"Unauthorized"`), `403` (`"Only event host or the migrating scout can migrate records"`), `404` (`"Event not found"`), `500` (`"Migrate scout failed: ..."`)
@@ -815,16 +850,16 @@ interface OfficialTeam { // 前端 types/index.ts 命名为 OfficialTeamInfo（�
   - 错误码：`400` (`"Invalid eventId"`), `403` (`"Not a member of this event"`)
 
 #### `POST /api/events/{eventId}/pit-records`
-- **说明**：赛事成员新增或更新单条 Pit 侦察记录（要求 `teamNumber > 0`，自动生成缺失 `id`、回填 `scoutId`/`scoutName` 并执行 `normalizePitRecord`；禁止跨赛事复用已有 Pit 记录 `id`）。
+- **说明**：赛事成员新增或更新单条 Pit 侦察记录（要求 `teamNumber > 0`，自动生成缺失 `id`、回填 `scoutId`/`scoutName` 并执行 `normalizePitRecord`；禁止跨赛事复用已有 Pit 记录 `id`；当 `isDeleted: true` 且目标队伍已有带作者的 Pit 记录时，仅原作者或赛事 Host 可执行软删除，否则返回 `403`）。
 - **Request**：`Body: PitScoutingRecord`
 - **Response**：`{ success: true; record: PitScoutingRecord }`
-  - 错误码：`400` (`"Invalid PitScoutingRecord payload"` / `"Invalid teamNumber"`), `403` (`"Not a member of this event"` / `"Pit record ID belongs to another event"`), `500` (`"Save pit record failed: ..."`)
+  - 错误码：`400` (`"Invalid PitScoutingRecord payload"` / `"Invalid teamNumber"`), `403` (`"Not a member of this event"` / `"Pit record ID belongs to another event"` / `"Only the pit record author or event host can delete this pit record"`), `500` (`"Save pit record failed: ..."`)
 
 #### `POST /api/events/{eventId}/pit-records/batch`
-- **说明**：赛事成员批量同步 Pit 侦察记录（按 `id` 排序加锁事务写入，校验 `teamNumber > 0` 并拒绝跨赛事 `id` 复用；请求体为 `null` 或空数组 `[]` 时直接返回 `200 { success: true, count: 0 }`）。
+- **说明**：赛事成员批量同步 Pit 侦察记录（按 `id` 排序加锁事务写入，校验 `teamNumber > 0` 并拒绝跨赛事 `id` 复用；同样对 `isDeleted: true` 执行作者/Host 鉴权，事务内任一条越权即整体回滚返回 `403`；请求体为 `null` 或空数组 `[]` 时直接返回 `200 { success: true, count: 0 }`）。
 - **Request**：`Body: PitScoutingRecord[]`
 - **Response**：`{ success: true; count: number }`
-  - 错误码：`400` (`"Invalid teamNumber"`), `403` (`"Not a member of this event"` / `"Pit record ID belongs to another event"`), `500` (`"Batch pit sync failed: ..."`)
+  - 错误码：`400` (`"Invalid teamNumber"`), `403` (`"Not a member of this event"` / `"Pit record ID belongs to another event"` / `"Only the pit record author or event host can delete this pit record"`), `500` (`"Batch pit sync failed: ..."`)
 
 #### `POST /api/events/{eventId}/official-teams/sync`
 - **说明**：赛事成员批量保存或同步官方参赛战队名录底册（空数组直接返回 `{ success: true, count: 0 }`）。
@@ -1977,14 +2012,14 @@ interface AiContextConfig {
 - **`user.ts` (`useUserStore`)**：
   - 监听 `window` 事件 `'auth-unauthorized'` 自动登出；`logout()` 先并发执行 `beforeLogoutHooks`（上限 `2000ms`），同步调用 `useAiStore().resetUserSession()` 清理 AI 用户态，再断连 WebRTC、清除用户态与单赛事内存态缓存（`scoutingpro-user`、`recordStore.clearMemoryOnly()`、`pitStore.clearLocalCache()`、`scheduleStore.clearLocalCache()` 等），**刻意保留**跨账号共享缓存（`sp27_epoch_*`, `sp27_clock_anchor_*`, IndexedDB 密钥与离线照片）。
 - **`events.ts` (`useEventsStore`)**：
-  - `isHost` 强制要求 `!isMobileDevice() && isDesktopHost()`；`sanitizeEventList` 自动剔除与权威 UUID 同 `inviteCode` 的 `evt-*` / `ext_*` 占位符；删除赛事时同步清理 `scoutingpro27_schedule_<id>`、`scoutingpro27_assignments_<id>`、`sp27_playoff_v1_<id>` 及其余 `sp27_*_<id>` 缓存键；切换 `currentEvent` 时同步更新 `connectivity.ts` 的自定义 TURN 配置。
+  - `isHost` 严格限定为桌面端与 Android 原生壳（`if (!canActAsHost()) return false`）；`create()` 同样拦截 PWA/手机浏览器（拒绝建房）。Android 原生壳（`hasAndroidLocalHostDb()`）的所有 `/user/*`、`/events*`、`/records*` 请求直连 Room SQLite WAL `sp27_host.db`（生成真实 RFC4122 UUID 与 7 位 Luhn mod 32 邀请码）；`probeRoom` 中的 `isLocalOwnedAuthoritative` 同样要求 `canActAsHost()`；`sanitizeEventList` 自动剔除与权威 UUID 同 `inviteCode` 的 `evt-*` / `ext_*` 占位符；删除赛事时同步清理 `scoutingpro27_schedule_<id>`、`scoutingpro27_assignments_<id>`、`sp27_playoff_v1_<id>` 及其余 `sp27_*_<id>` 缓存键；切换 `currentEvent` 时同步更新 `connectivity.ts` 的自定义 TURN 配置。
   - **全端前置房间探测（`probeRoom` / `confirmJoinProbedRoom`）与纪元迁移**：`DashboardView` 与 `LoginView`（含扫码）均不再静默进入幽灵房，而是先经 `validateInviteCode`（7 位 Luhn mod 32，精准区分易混字符 `0/1/I/O`、校验位错误与 6 位旧码；`DashboardView` 对未失焦的 `<7` 位输入延后报错并同步 `aria-invalid`/`aria-describedby`）→ 当未携带 `&hp=` 钉扎（或本机即为该赛事权威桌面 Host）时先查本地缓存 / 同源严格 `checkEventExists` + `joinEvent`，**否则（如扫局域网 `:8080` 带 `&hp=` 的二维码）必须先经 `discoverRoomWitness` 校验通过后再调用 `joinEvent`** → 全端 `discoverRoomWitness`（带 `sessionStorage['sp27-pending-host-pin-<CODE>']`），按 `local_hit` / `live_host` / `beacon_only` / `pin_mismatch` / `not_found_online` / `offline_unverified` / `invalid_code` / `legacy_code` 明确分流；打开/扫描不含 `&hp=` 的二维码或在 Dashboard 入房输入框手动输入时自动清理旧 `sp27-pending-host-pin-<CODE>`，防止会话被过期钉扎永久锁死。**`LEGACY_6` 仍执行在线信令探测以兼容仍在赛场运行的 v1.3.2 6 位主机**（不自动补第 7 位、禁止离线建存根）。`syncUpgradedEventEpochWitness` 在 `sanitizeEventList`/`fetchEvents`/`upsertAndSelectEvent` 时将匹配的 `sp27_epoch_<legacy6>` 迁移至 `sp27_epoch_<7位码>`，防止 H2 升级后以 `hostEpoch = 1` 触发 `409 stale_epoch`。`EventView` 对尚未连上主机的 `evt-*`/`ext_*` 存根渲染顶部警示横幅并提供「更换邀请码 / 退出」按钮，离场且零数据时自动清理空存根。
 - **`records.ts` (`useRecordStore`)**：
   - 维护跨赛事严格隔离：`currentRecords` 与 `currentTeamTags` 按 `currentEventId` 过滤，提供 `getTagsForEvent(eventId)` 与 `getTagsForTeam(teamNumber, eventId)`；`officialMatches` 与 `officialAdvancement` 采用 `shallowRef` 避免大数组深度响应式代理；`fetchRecords` 切换赛事前先冲刷上一赛事防抖持久化，并通过单调序号 `fetchSeq` 拦截过期异步返回对 `officialMatches`/`officialAdvancement`/`bannedTeams` 的回写，同时仅在内存中保留当前赛事记录及跨赛事待同步 `PENDING` 记录（通过 `releaseEventMemory()` 在离场时释放大赛事内存并保留 `localStorage` 中其他赛事缓存）；跨 Tab `storage` 监听仅按 `sp27_*_<currentEventId>` 同步当前赛事；`applyTagsFullSync` 严格剔除非目标赛事标签后再落盘与投影至 CRDT。
 - **`pitScout.ts` (`usePitScoutStore`) & `schedule.ts` (`useScheduleStore`)**：
   - 单赛事内存态模型：切换或离开赛事（`fetchPitData` / `loadSchedule` / `EventView` 离开路由）时先清空内存并仅加载目标 `eventId` 缓存，同时对 `localStorage` 反序列化与持久化执行 `eventId` 自愈过滤，严禁将上一赛事数据带入新赛事缓存或后端合并；所有异步拉取均带 `fetchSeq` 过期丢弃守卫，CRDT/WebRTC 同步入口严格校对 `eventId` 并暴露 `clearLocalCache()` 供登出与离场清理；`customFields.ts` 亦暴露 `clearMemoryOnly()` 在离场/登出时清理跨赛事内存缓存。
 - **`connection.ts` (`useConnectionStore`)**：
-  - `isStandbyHost` 在移动端强制为 `false`；`takeoverHost` 受 `3000ms` 互斥冷却保护；`setRtcService(svc)` 在传入实例时挂载 `window.__rtcDisconnect` 与 `window.__rtcSimulateNetworkDrop`，传入 `null`（如登出或清理）时立即删除上述全局闭包引用；`pendingSasQueue` 驱动 `isSasModalOpen`。
+  - `isStandbyHost`（getter/setter）、`setStandbyHost` 与 `takeoverHost` 严格受 `canActAsHost()` 门禁（仅桌面端与 Android 原生壳开放，PWA/手机浏览器恒为 `false` 且拒绝接管）；移动端在 Android 原生壳内通过 `MobileStatusPill` HUD 展示 Host 在线态、已连侦察员人数、邀请二维码按钮与 Standby 接管按钮；`takeoverHost` 受 `3000ms` 互斥冷却保护；`setRtcService(svc)` 在传入实例时挂载 `window.__rtcDisconnect` 与 `window.__rtcSimulateNetworkDrop`，传入 `null`（如登出或清理）时立即删除上述全局闭包引用；`pendingSasQueue` 驱动 `isSasModalOpen`。
 - **`ai.ts` & `stores/aiModules/*` (`useAiStore`)**：
   - `aiProfiles.ts`：`activeProfile` 优先取服务端 `isActive` 标志，其次 `localStorage['sp27_ai_active_profile_id']`，再回退列表首项。
   - `aiDockState.ts`：`sp27_ai_dock_width` 强制夹紧至 `[360, 680]`，默认 `420`。
@@ -2074,6 +2109,7 @@ interface AiContextConfig {
 | `localStorage` | `sp27_ai_dock_open` / `sp27_ai_dock_width` / `sp27_ai_dock_expanded` / `sp27_ai_my_team_by_event` / `sp27_ai_active_profile_id` / `sp27_ai_voice_prefs` / `sp27_ai_mode` / `sp27_ai_thinking_mode` | `stores/aiModules/{aiDockState,aiProfiles}.ts`, `voiceCatalog.ts` | AI 侧边栏布局、我方队号、激活档案 ID、语音偏好、Ask/Turbo 模式与按次思考深度 |
 | `localStorage` | `sp27-cloud-pwa-url` / `sp27-custom-broker` / `sp27-disable-turn` | `MobileQrModal.vue`, `signaling.ts`, `clientSession.ts` | 云端 PWA 地址、自定义 MQTT/WS 信令、禁用 TURN 开关 |
 | `localStorage` | `sp27_device_identity` / `scoutingpro_verified_sas_<inviteCode>_<pubHex>` / `scoutingpro_verified_sas_<inviteCode>_<userId>_<pubHex>` / `sp27_epoch_<INVITE_CODE>` | `crdtStore.ts`, `sasManager.ts`, `epochStore.ts` | 设备标识、已验证 SAS 与 Host Epoch 缓存 |
+| `localStorage` | `sp27_dismissed_update_version` | `composables/useAppUpdater.ts` | 桌面端用户选择「跳过此版本」的 Release 版本号（出现更高版本时自动重新提示） |
 | `localStorage` | `sp27_dev_log_lease` | `services/devLogClient.ts` | 仅开发期由开发机 Host 授权的移动 PWA 临时日志采集租约 `{ inviteCode, hostSessionId?, expiresAt, bootCount? }`（默认 15 分钟 TTL、按 `bootCount * 1_000_000` 递增 `seq` 防止跨刷新主键/去重冲突、重连非开发主机 8 秒自动失效清除，正式环境永不签发） |
 | `sessionStorage` | `sp27_nav_pos_<eventId>` | `stores/navigation.ts` | 页面跳转滚动位置与 Tab 上下文 |
 | `sessionStorage` | `sp27-active-broker` | `LoginView.vue`, `QrScannerModal.vue`, `webrtc/index.ts` | 当前会话激活的信令 Broker 地址 |
@@ -2112,3 +2148,99 @@ interface AiContextConfig {
       - **恒定角速度与帧率无关阻尼**：移除拖拽起止 `syncRendererSize()` 重建缓冲，改由 `computeStaticPixelRatio` 在加载期按面数/网格数静态分档（`>800k` 面或 `>1500` 网格锁定 `1`，`>300k` 面或 `>600` 网格上限 `1.5`）；`renderTick` 向 `controls.update(dt)` 传入夹紧至 `[0.001, 0.1]s` 的真实帧间隔，配合 `autoRotateSpeed = 2.5`（对应 `15°/s`）与基于 `1 - (1 - 0.055)^(dt*60)` 折算的阻尼系数实现跨刷新率一致的惯性手感。
       - **Assemblies 树形折叠与父级连选**：`CadKinematicsPanel.vue` 基于 `parentPath` 重建树索引，默认展开至顶层模块（单包裹根节点多展开一层），保留 `selectedNodePath` 单选模型并在选定大模块时通过子树前缀高亮（`.in-selected-subtree`）与 3D `Box3Helper` 包围盒联动呈现全部子部件，折叠按钮使用原生 `<button>` 与 `aria-expanded`（最小 24×24 CSS 像素）。
   - `pitbox/batteryEngine.ts`、`pitbox/schedulePredictor.ts` & `pitbox/nextMatchEngine.ts`：纯 TS 电池状态机/健康预警/智能选电推荐、双 `IN_ROBOT` 冲突检测、以及自动赛程延误探测与进度预测引擎（基于官方 `startTime` 与 `actualStartTime` 按赛段独立建模，采用 50% 崩溃点 **Median + MAD** 稳健离群检测自动剔除突发故障导致的两场异常大间隔个例与超过 25 分钟的计划中场休赛间隔，对正常内点施加 `0.85^age` 指数衰减近因加权估算运行效率 `efficiencyPct` 与 `paceRatio ∈ [0.65, 2.25]`，结合当前累计延后与 `CalibratedMonotonicClock` 实时底线逐场递推未来开赛时间；无 `actualStartTime` 时自动退化为实时超期延误检测，并在 `NextMatchCountdownCard.vue` 与 `ScheduleManager.vue` 双端展示）。
+
+---
+
+## 17. Android 原生壳、JS Bridge v1 与双 Flavor 架构（M0–M6）
+
+> **阶段边界说明（M0–M6 全部实现）**：已完成工程骨架（M0）、安全上下文 WebView 桥接与前端适配（M1）、`connectedDevice` 前台保活 + `AlarmManager.setAlarmClock` 锁屏提醒（M2）、无网零路由近场信使（M3）、原生 NFC 电池读写与抗虚电触觉告警（M4）、可插拔 USB Serial 骨架与虚拟压降曲线（M5）、签名双风味 CI 自动发版与 App 内 SHA-256 + 证书连续性校验更新（M6）。L4 物理硬件（抗金属 NTAG215 实体贴标、真机充电器串口抓包、实体厂商 ROM Deep Doze）待现场实测验收。
+
+### `17.1 固定安全源、资产加载与双 Flavor 隔离`
+- **固定 WebView Origin**：`WebViewAssetLoader` 将 `android/app/src/main/assets/web/`（由 `npm run build:android` 产出 `frontend/dist-android` 后经 Gradle `syncWebAssets` 同步）托管于 **`https://appassets.androidplatform.net/`**。
+  - `window.isSecureContext === true`，原生解锁 `crypto.subtle`（ECDH/ECDSA P-256）、Web Worker、WASM 与跨重启稳定的 `localStorage` / `IndexedDB`。
+  - **路径穿越与 MIME 校验（`AssetLoaderFactory.kt`）**：拒绝 `..`、`\`、`%2e`、`%2f`、`%5c`、`%00` 与控制字符（含解码后复检）；显式映射 `.html`/`.js`/`.mjs`/`.css`/`.wasm`/`.json`/`.webmanifest`/`.svg`/`.woff2`/`.woff`/`.ttf`/`.png`/`.jpg`/`.jpeg`/`.webp`/`.ico`/`.glb`/`.gltf`/`.3mf`/`.stl`/`.obj` MIME。
+  - **构建安全剥离**：`frontend/package.json` 的 `build:android` 强制注入 `VITE_DISABLE_HOST_DEV_LOG=true` 与 `VITE_ANDROID_SHELL=true`；`vite.config.ts` 在 `VITE_ANDROID_SHELL === 'true'` 时跳过 `VitePWA` 插件，避免打包无用的 `sw.js` / `workbox-*.js`。
+- **双 Flavor 物理隔离（`android/app/build.gradle.kts`）**：
+  - `full`（`HAS_GMS_NEARBY = true`, `DIST_FLAVOR = "full"`）：引入 `play-services-nearby:19.5.1` 与 `play-services-base:18.11.1`，运行期探测 GMS 可用性。
+  - `foss`（`HAS_GMS_NEARBY = false`, `DIST_FLAVOR = "foss"`）：`src/foss/.../GmsNearbyProvider.kt` 为纯 Kotlin 桩，**DEX 字节码零 `com.google.android.gms` 引用**。
+  - **AGP 9.2.1 + Kotlin 2.4.21 + KSP 2.3.16 工具链取舍**：AGP 9 内置 Kotlin 由 `org.jetbrains.kotlin.plugin.serialization:2.4.21` 对齐至 `2.4.21`（原生兼容 `play-services-nearby:19.5.1` 与 `kotlinx-serialization-json:1.13.0` 的 Kotlin `2.4.0` metadata），严禁应用 `org.jetbrains.kotlin.android` 与 `kapt`；`compileSdk = 36` 搭配 `core-ktx:1.18.0` 与 `okhttp:5.4.0`；Room 刻意锁定 `2.8.5`（不升 `androidx.room3` 3.0.x 以保持纯 Android 生态稳定性）。
+
+### `17.2 Sp27AndroidBridge v1 协议与安全校验`
+- **预注入（`WebViewCompat.addDocumentStartJavaScript`）**：仅限 `https://appassets.androidplatform.net`，在任何 Vite ESM 脚本执行前注入：
+  - `window.__SP27_ANDROID_SHELL__ = true`、`window.__SP27_ANDROID_FLAVOR__ = "full" | "foss"`；
+  - 窄作用域 `window.WebSocket` Shim：仅拦截 `ws(s)://appassets.androidplatform.net/ws/signal/*` 与 `ws://<RFC1918>/ws/signal/*`（转发给原生 OkHttp WebSocket），外部 `wss://` MQTT Broker / Gemini Live 等连接 100% 原样交回浏览器原生 `WebSocket`。
+- **双向信道（`WebViewCompat.addWebMessageListener` `"sp27AndroidHost"`）**：
+  - 严格校验 `isMainFrame && sourceOrigin == "https://appassets.androidplatform.net"`；非主框架或非白名单源直接丢弃。
+  - JSON-RPC v1 信封：
+    ```ts
+    interface BridgeRequest  { id: string; method: string; params?: Record<string, unknown> }
+    interface BridgeResponse { id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } }
+    interface BridgeEvent    { event: string; payload: unknown }
+    ```
+  - 二进制快车道：`TYPE_ARRAY_BUFFER` 帧头为 `[4B magic "SP2B"][4B big-endian jsonHeaderLen][UTF-8 json header][raw payload]`；不支持时自动回退 Base64 JSON。
+- **桥接方法与推送事件表**：
+  | 域 | 方法名 | 推送事件 | 职责与状态 |
+  | :--- | :--- | :--- | :--- |
+  | `system` | `getInfo`, `getInsets`, `haptic`, `openAppSettings`, `getReadinessStatus`, `requestPermissions` | `system.insetsChanged`, `system.lifecycle` | 设备/Flavor/GMS 状态、Edge-to-Edge CSS 安全区（`SystemBarStyle.dark` + 向上取整 + `onPageFinished` 复推）、原生 `VibrationEffect` 触觉反馈（`NativeHaptics`）、权限体检与跳转（已交付） |
+  | `net` | `setPairedLanHost`, `clearPairedLanHost`, `httpRequest`, `wsOpen`, `wsSend`, `wsClose` | `net.wsEvent` | OkHttp 5.4.0 局域网 HTTP/WS 中继与配对 Host 管理（已交付） |
+  | `hostDb` | `request`, `getStats` | — | Android-as-Host 本地 Room SQLite WAL (`sp27_host.db`) 全业务路由与磁盘照片库（已交付） |
+  | `file` | `saveOrShare` | — | SAF `ACTION_CREATE_DOCUMENT` 保存或 `FileProvider` 系统分享（已交付） |
+  | `alarm` | `syncSchedule`, `cancelById`, `listActive`, `testFireAlert` | `alarm.actionTapped` | Room 持久化 + `AlarmManager.setAlarmClock` 精准唤醒与锁屏告警（已交付） |
+  | `keepalive` | `start`, `stop`, `updateNotification`, `getState` | `keepalive.stateChanged` | `connectedDevice` FGS 启停、通知更新与超时降级通知（已交付） |
+  | `nearby` | `setMode`, `start`, `stop`, `sendBytes`, `sendFile`, `acceptPeer`, `rejectPeer` | `nearby.peerFound`, `nearby.peerLost`, `nearby.connected`, `nearby.payloadReceived`, `nearby.transferProgress`, `nearby.error` | Google Nearby 19.5.1 + AOSP BLE/Wi-Fi Direct 统一近场信使（已交付） |
+  | `nfc` | `getStatus`, `setEnabled`, `armWrite`, `cancelWrite`, `unbindTagUid` | `nfc.tagRead`, `nfc.writeResult`, `nfc.error` | 前台 `enableReaderMode`（禁用 `FLAG_READER_SKIP_NDEF_CHECK`）、CRC-16/UID 防误覆写与写后回读（M4 已交付） |
+  | `usb` | `listDevices`, `connect`, `disconnect`, `setParser`, `startRecording`, `stopRecording`, `exportRecording`, `injectVirtualProfile`（仅 Debug） | `usb.attached`, `usb.detached`, `usb.permission`, `usb.samples`, `usb.rawFrame`, `usb.error` | 可插拔串口传输（`usb-serial-for-android:3.12.0` + `setReadQueue(16)`）、5Hz 节流、断线草稿落盘与透明代理防刷新（M5 已交付） |
+  | `update` | `check`, `downloadAndInstall`, `openReleasesPage`, `getInstallPermissionStatus`, `openInstallPermissionSettings` | `update.downloadProgress` | 零成本 GitHub Release 检测、SHA-256 与 API 26–36 证书指纹一致性校验（fail-closed）后拉起系统安装器（M6 已交付） |
+
+### `17.3 LanRelayClient SSRF 防护与 Cleartext 设计取舍`
+- **为什么 `network_security_config.xml` 不能对 RFC1918 写 XML `<domain>` 白名单**：Android `network_security_config` 仅支持域名/精确 IP，不支持 CIDR 网段；而 OkHttp 5 的 `Android10Platform` 会检查 `NetworkSecurityPolicy.isCleartextTrafficPermitted(hostname)`，若全局设 `false` 将拦截 `192.168.x.x`/`10.x.x.x` 局域网直连。
+- **补偿安全边界（双层硬防护）**：
+  1. `LanRelayClient.kt` 在应用层强制仅允许精确匹配的 `pairedLanHost` 且必须是严格十进制 RFC1918 IPv4（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`，拒绝 `169.254.169.254`、`127.0.0.1`、公网 IP、八进制/十六进制变形、域名及 URL `@` 权威覆盖），HTTP 路径仅限 `/api/*`，WS 路径仅限 `/ws/signal/*`，并强制 `followRedirects(false)`、`followSslRedirects(false)`。
+  2. `ShellWebClients.kt` 强制 `MIXED_CONTENT_NEVER_ALLOW`，拦截非 `appassets.androidplatform.net` 的页面跳转（`https://` 交系统外部浏览器，`http://`/`file:`/`javascript:` 直接拒绝）。
+- **坑照片流代理与本地磁盘流式读取**：当已配对 LAN Host 时，`AssetLoaderFactory` 对 `GET /api/events/{eventId}/pit/photos/{key}` 透传 OkHttp 局域网请求以保障原生 `<img>` 标签无 Mixed Content；未配对时直接从应用私有目录 `filesDir/pit_photos/`（`AndroidHostPhotoStore`）同步流式返回（`Cache-Control: public, max-age=31536000, immutable`）。
+
+### `17.4 后台保活、闹钟持久化与锁屏告警`
+- **`PitKeepAliveService`（`LifecycleService`）**：固定使用 `FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE`（规避 Android 15 `dataSync` 6h 硬帽），同时重写 `onTimeout(startId)` 与 `onTimeout(startId, fgsType)`，触发时立即停止近场射频、发送降级通知、推送 `keepalive.stateChanged` 并 `stopSelf(startId)`。
+- **双接收器安全隔离**：`PitAlarmFireReceiver`（`exported="false"`）仅接收内部 `ACTION_PIT_ALARM_FIRE` PendingIntent（禁止冷启 FGS，仅发 `CATEGORY_ALARM` 通知 + API 34+ 按 `canUseFullScreenIntent()` 附带全屏意图或降级 Heads-up）；`PitAlarmBootReceiver`（`exported="true"`）仅处理 `BOOT_COMPLETED` / `TIME_SET` / `TIMEZONE_CHANGED` / `MY_PACKAGE_REPLACED` 并从 Room 恢复未过期闹钟（过期 `> 2min` 自动剔除）。
+- **`LockScreenAlertActivity`**：纯原生 View（零 WebView 瞬启），`setShowWhenLocked(true)` + `setTurnScreenOn(true)` + `FLAG_KEEP_SCREEN_ON`，`USAGE_ALARM` 响铃 60s 自动停止；点击「打开 Pit Hub」带 `EXTRA_DEEP_LINK_ROUTE` 拉起 `MainActivity` 并推送 `alarm.actionTapped`。
+- **Room 2.8.5 `PitAlertDatabase`（v2，`MIGRATION_1_2`）**：`scheduled_alarms(id PK, eventId, kind, title, body, triggerEpochMs, deepLinkRoute, severity, matchBadge, batteryId, createdAtMs)`、`nfc_tag_bindings(tagUidHex PK, batteryId, eventId, boundAtMs)` 与 `usb_curve_drafts(id PK, batteryId, profileOrDevice, samplesJson, createdAtMs, updatedAtMs)`（保障 M0–M3 存量无损升级）。
+
+### `17.5 无网近场信使（`NearFieldRouter`）`
+- **二进制帧格式（`NearFieldFrameCodec`）**：`[6B magic "SP27NF"][1B version=1][1B payloadType][8B roomHashPrefix][16B packetId][4B payloadLen][payloadBytes]`（上限 `8 MiB`，`NearFieldDedupeCache` 1024 条 / 15min LRU+TTL）。
+- **双引擎与无线电仲裁**：
+  - `full` 默认 `AUTO`（探测 GMS 可用走 `GoogleNearbyEngine`：`Strategy.P2P_CLUSTER` + `ConnectionType.NON_DISRUPTIVE` / `BALANCED`（禁用已废弃 `setDisruptiveUpgrade`）+ `ConnectionInfo.authenticationDigits` 4 位校验码；无 GMS 自动降级 `AospWifiDirectBleEngine`）。
+  - `AOSP_COMPAT` 强制使用 `AospWifiDirectBleEngine`（18B ≤ 24B BLE 广播 + `WifiP2pManager` + ECDH P-256 / HKDF-SHA256 / AES-256-GCM 加密 TCP + 4 位 SAS 指纹），实现国行无 GMS 机型跨品牌互通。
+  - 在线保护：已连桌面 LAN Host 时切至 `NON_DISRUPTIVE` 防止抢占 Wi-Fi；无新连接 15 分钟自动停播停扫。
+- **前端验签闭环（`services/scoutingSync/androidNearField.ts`）**：入站 `SYNC_PACKAGE` 经 `parseSyncPackage` + `validateSyncPackageSecurity` + 逐条 `verifyScoutingRecordSignature` 验签；入站 `CRDT_DELTA` 经 `sanitizeIncomingCrdtSyncBody` 净化后再合入 TinyBase。
+
+### `17.6 前端最小适配边界`
+- `useIsMobile.ts`：`isAndroidShell()` 时 `isMobileDevice()` 恒为 `true`（防平板横屏误判桌面）。
+- `haptics.ts`：`isAndroidShell()` 时优先经 `androidBridge.system.haptic(style)` 调原生 `VibrationEffect`（绕过部分厂商 WebView 屏蔽 `navigator.vibrate()`），否则回退 W3C Vibration API 与 iOS Safari `<input switch>` 触发。
+- `androidBridge.ts` & `MobileStatusPill.vue` / `EventView.css` / `InboxWidget.vue` / `TacticalWhiteboardView.vue` / `ToastProvider.vue`：初始化时主动调用 `system.getInsets()` 写入 `--sat`/`--sab`/`--sal`/`--sar`/`--ime-inset-bottom`，移动端顶部状态胶囊、内容区、底部悬浮组件统一读取 `var(--sat, env(safe-area-inset-top, 0px))` / `var(--sab, env(safe-area-inset-bottom, 0px))`，避免 Android WebView 中 `env()` 返回 `0px` 导致与状态栏/挖孔重叠；`utils/mobileToastAnchor.ts` 按优先级动态测量并写入 `--mobile-toast-top`（`MobileStatusPill` 优先级 `20` > `DashboardView` 折叠顶栏 `10`，间距 `10px`），确保移动端 `ToastProvider` 严格位于状态胶囊/顶栏下方且不遮挡交互控件；`App.vue` 通过 `toast-layer` View Transition 隔离与 `::view-transition, ::view-transition-group(*) { pointer-events: none; }` 防止路由转场期间吞掉快速点击。Android 自适应桌面图标、`monochrome` 主题图标与状态栏通知图标均直接由 `frontend/public/favicon.svg` 的 `SP>> 27` 矢量路径导出。
+- `photoStorage.ts`：`isAndroidShell()` 时 `isDesktopHost()` 恒为 `false`（仅表示无桌面本地 Java/H2 后端）；新增 `canActAsHost()`（`isDesktopHost() || isAndroidShell()`）作为唯一 Host 权限门禁，严禁手机浏览器与云端 PWA 作 Host。活跃 Android Host 在 `hasAndroidLocalHostDb()` 为 `true` 时经 `uploadPitPhoto`（`hostDb.request`）写入原生 `filesDir/pit_photos/` + Room 索引（无桥接单测环境回退 `ScoutingPro_MobileMedia` IndexedDB）。
+- `pwaUpdater.ts`：`isAndroidShell()` 时跳过 `./sw.js` 注册并主动注销历史残留 SW。
+- `api.ts` & `adapters.ts`（`crdtApi`）：保持 `isStaticCloudHost()` 语义不变（未配对 LAN Host 的 Android Shell 仍为 `true`）；新增 `hasLocalHostStorage()` 与 `hasAndroidLocalHostDb()`，使未配对且已挂载 `window.sp27AndroidHost` 的 Android Shell 将 `/user/*`、`/events*`、`/records*` 与 CRDT 快照请求路由至 `androidBridge.hostDb.request`；已配对 LAN Host 时走 `androidBridge.net.httpRequest`；`system.lifecycle === 'paused'` 时在 Android Host 下主动调用 `flushAllCrdtToH2({ keepalive: false })`。`checkAppUpdate()` 经 `androidBridge.update.check(force)` 调用原生更新检测。
+- `offlineSync.ts` & `csvExport.ts`：`triggerFileDownload` / `downloadCSV` 转调 `file.saveOrShare`。
+- `QrScannerModal.vue`：扫到含 RFC1918 IPv4 的桌面局域网 URL 时自动 `setPairedLanHost`，扫到公网 Broker 时自动 `clearPairedLanHost`。
+- `pitBox.ts`、`pitAlarmPlanner.ts`、`batteryNfcCodec.ts` & `pitBoxHardware.ts`：状态/电池/赛程变更时 500ms 防抖同步原生闹钟；NFC 合并强制 `cycleCount = max(crdt, tag)`；USB 采样经 `settleUsbCurveSamples` 结算 DCIR / 虚电诊断后写入 CRDT。
+- `useAppUpdater.ts`、`AppUpdateModal.vue` & `DashboardView.vue`：在桌面 Host 或 Android Shell 下展示更新入口；Android 端展示下载进度条、未知来源安装权限跳转按钮及 SHA-256/签名失败提示。
+- **存储键新增**：`sessionStorage['sp27-paired-lan-host']`（保存配对桌面 RFC1918 Host 配置，支持冷启动/刷新恢复）。
+
+### `17.7 NFC 二进制契约、USB Serial 骨架与零成本 CI 发版（M4–M6）`
+- **NFC `application/vnd.sp27.bat`（大端序，上限 96B，Kotlin/TS 双端逐字节一致）**：`[0..1] "SP"`、`[2] schemaVer=1`、`[3..4] flagsBitmask`（13 位 `FalseChargeFlag` 位图，顺序对齐 `types/pitBox.ts`）、`[5] chemAndStatus`、`[6] verdictAndGrade`、`[7] falseChargeScore`、`[8..9] cycleCount`、`[10..11] voltageMv`、`[12..13] irTenthsMOhm`、`[14..15] baselineIrTenthsMOhm`（`0xFFFF` 为未测）、`[16..19] lastChargedEpochSec`、`[20..21] lastChargedMah`、`[22..23] lastChargeDurMin`、`[24..27] updatedAtSec`、`1B+N batteryId`（UTF-8 ≤ 16B）、`1B+M label`（UTF-8 ≤ 16B）、末尾 `2B CRC-16/CCITT-FALSE`。
+  - **关键 API 陷阱规避**：`enableReaderMode` **严禁传入 `FLAG_READER_SKIP_NDEF_CHECK`**（否则 `Ndef.get(tag)` 稳定返回 `null`）；写入禁止 `makeReadOnly()`，遇 `TagLostException`/`IOException` 最多重试 3 次，写后必做回读校验并核对 Room `nfc_tag_bindings` 防串写。
+- **USB Serial 可插拔骨架（M5）**：`UsbAttachProxyActivity` 透明分发 `USB_DEVICE_ATTACHED` 避免重建 `MainActivity`；权限 `PendingIntent` 强制 `setPackage` + `FLAG_MUTABLE`（API 31+）；内置 `RawStreamParser`（HEX/ASCII `.jsonl` 抓包录制）与仅 Debug 开放的 `VirtualCurveTransport`（健康 18A / 高内阻虚电 / `-ΔV` 假峰 3 条合成曲线），按 `200ms`（5Hz）批量推流，异常断线自动将采样草稿持久化至 Room v2 `usb_curve_drafts`。
+- **签名发版与 `AndroidUpdateManager`（M6）**：
+  - `.github/workflows/build-installer.yml` 并行 job `build-android` 产出 `ScoutingPro27-android-full-<ver>.apk`、`ScoutingPro27-android-foss-<ver>.apk`、`ScoutingPro27-android-full-<ver>.aab`；`versionCode = major*1_000_000 + minor*1_000 + patch*10 + (full=1|foss=0)`。
+  - CI 门禁校验 `apksigner verify`、`assets/web/index.html` 存在且零 `__sp27E2eBridge`/`devLogHost` 残留、`foss` DEX 零 `com/google/android/gms/` 引用；R8 `mapping.txt` 仅传私有 artifact；`release` job 汇总生成统一 `SHA256SUMS.txt` 并原子发布。
+  - App 内安装强门禁（fail-closed）：校验 `canRequestPackageInstalls()`、GitHub HTTPS 白名单、`SHA256SUMS.txt` 逐字节匹配，以及 API 26–36 跨版本签名证书交集（API 28–32 `signingInfo == null` 回退 `GET_SIGNATURES`）。
+
+### `17.8 Android 主机本地数据库（Room SQLite WAL `sp27_host.db`）与照片磁盘库`
+- **为什么选择 AndroidX Room 2.8.5 + SQLite WAL（并严格禁用 PWA Host）**：
+  - **独立于 `PitAlertDatabase`（`sp27_pit_alerts.db` v2）**：零新增 Gradle 依赖、兼容 `full` 与 `foss` 双风味及既有 R8 `-keep class com.bear27570.scoutingpro.storage.** { *; }` 规则，绝不触碰存量闹钟/NFC/USB 表结构。
+  - **SQLite WAL 模式（`JournalMode.WRITE_AHEAD_LOGGING`）**：崩溃安全、读写并发无锁阻塞，且脱离 WebView 缓存生命周期（清理 WebView 缓存或系统 OOM 强杀不丢主机数据）；而浏览器/PWA 缺乏稳定原生数据库与后台保活能力，故在产品边界上严格禁止 PWA/手机浏览器作 Host。
+- **13 张主机表 (`AndroidHostDatabase` v1)**：`host_users`（加盐 PBKDF2-HMAC-SHA256 密码哈希 + 不可变 `userId`，严禁明文）、`host_events`（RFC4122 UUID + `InviteCodeUtil` 7 位 Luhn mod 32 邀请码唯一索引）、`host_event_members`、`host_crdt_state`（支持 `409 stale_epoch` / `409 stale_revision` 及 `isDelta` TinyBase 快照合并）、`host_scouting_records`（`version > updatedAt` LWW 守卫）、`host_pit_records`、`host_official_teams`、`host_schedules`、`host_assignments`、`host_custom_fields`、`host_team_tags`（单队 15 标签上限与字符校验）、`host_banned_teams`、`host_pit_photos`。
+- **事务级联删除**：`DELETE /api/events/{id}` 对 Host 执行 Room 事务级联清理全部子表，并同步删除应用私有目录 `filesDir/pit_photos/{eventId}/`。
+- **应用私有照片磁盘库（`AndroidHostPhotoStore`）**：路径 `{filesDir}/pit_photos/{safeEventId}/{safeKey}.{ext}`，严格校验 `^[A-Za-z0-9._-]{1,128}$` 与 canonical path 包含关系（防路径穿越）、10 MB 解码上限、临时文件原子重命名落盘；通过 `AssetLoaderFactory` 在未配对 LAN Host 时直接同步流式响应 `GET /api/events/{eventId}/pit/photos/{key}`。
+- **`AndroidHostDbService` 路由覆盖**：进程内处理 `/api/user/{check,verify-token,register,login,rename}`、`/api/events{,/check,/join,/external-sync,/{id},/{id}/ftc-config,/{id}/turn-config,/{id}/members*,/{id}/banned-teams*,/{id}/tags*,/{id}/schedule*,/{id}/assignments,/{id}/pit-records*,/{id}/official-teams*,/{id}/pit/photos*,/{id}/custom-fields*,/{id}/crdt-state}` 与 `/api/records{,/pending,/sync,/mark-synced,/migrate-scout}`，并通过 `hostDb.getStats` 返回表行数与照片磁盘占用。
+- **架构取舍**：`EventScoutsPanel` 的 4s 成员轮询在 `!isDesktopHost()` 时关闭以节省手机电量；`devLogHost` 仍严格仅在桌面端开放。

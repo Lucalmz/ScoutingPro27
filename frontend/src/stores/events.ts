@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import { listEvents, createEvent, checkEventExists, joinEvent, syncExternalEvent, isStaticCloudHost } from '@/services/api'
-import { isDesktopHost } from '@/services/photoStorage'
+import { listEvents, createEvent, checkEventExists, joinEvent, syncExternalEvent, hasLocalHostStorage } from '@/services/api'
+import { canActAsHost, isDesktopHost } from '@/services/photoStorage'
 import { isMobileDevice } from '@/composables/useIsMobile'
 import { useUserStore } from '@/stores/user'
 import { useConnectionStore } from '@/stores/connection'
@@ -248,10 +248,7 @@ export const useEventStore = defineStore('events', () => {
   )
 
   const isHost = computed(() => {
-    // 手机端坚决不可作为主机（无例外）
-    if (isMobileDevice() || !isDesktopHost()) {
-      return false
-    }
+    if (!canActAsHost()) return false
     const conn = useConnectionStore()
     if (conn.rtcService && typeof conn.rtcService.isHostMode === 'function' && conn.rtcService.isHostMode()) {
       return true
@@ -261,7 +258,7 @@ export const useEventStore = defineStore('events', () => {
 
   async function fetchEvents(userId: string) {
     restoreFromCache()
-    if (isStaticCloudHost()) {
+    if (!hasLocalHostStorage()) {
       error.value = null
       return
     }
@@ -293,6 +290,10 @@ export const useEventStore = defineStore('events', () => {
   }
 
   async function create(name: string): Promise<ScoutingEvent | null> {
+    if (!canActAsHost()) {
+      error.value = 'Only desktop and Android apps can host events'
+      return null
+    }
     loading.value = true
     error.value = null
     try {
@@ -310,6 +311,8 @@ export const useEventStore = defineStore('events', () => {
         events.value.push(evt)
       }
       currentEvent.value = evt
+      persistEventsNow()
+      persistCurrentEventNow()
       return evt
     } catch (e: any) {
       error.value = e.message ?? 'Failed to create event'
@@ -345,7 +348,7 @@ export const useEventStore = defineStore('events', () => {
     const cleanCode = validation.normalizedCode
     const expectedPin =
       (options?.expectedHostKeyFingerprint || '').trim().toLowerCase() || getPendingHostPin(cleanCode)
-    const staticHost = typeof isStaticCloudHost === 'function' ? isStaticCloudHost() : false
+    const hasLocalDb = typeof hasLocalHostStorage === 'function' ? hasLocalHostStorage() : true
 
     if (
       validation.status !== 'VALID_V2' &&
@@ -368,9 +371,8 @@ export const useEventStore = defineStore('events', () => {
       (e) => e.inviteCode?.trim().toUpperCase() === cleanCode && !isPlaceholderEventId(e.id)
     )
     const isLocalOwnedAuthoritative = Boolean(
+      canActAsHost() &&
       existingLocal &&
-      isDesktopHost() &&
-      !isMobileDevice() &&
       existingLocal.hostId &&
       existingLocal.hostId === userStore.userId
     )
@@ -386,7 +388,7 @@ export const useEventStore = defineStore('events', () => {
 
     // 2. Ask local/same-origin backend cleanly via GET /api/events/check before POST /api/events/join
     // so discovering a remote room from a clean Standby Host never logs a noisy red 404 in browser devtools.
-    if (!staticHost && (!expectedPin || isLocalOwnedAuthoritative)) {
+    if (hasLocalDb && (!expectedPin || isLocalOwnedAuthoritative)) {
       let shouldCallJoin = true
       try {
         const checkRes = await checkEventExists(cleanCode)
@@ -468,7 +470,7 @@ export const useEventStore = defineStore('events', () => {
 
     // Why: After a pinned LAN QR passes Host-key verification, register membership against the
     // same-origin backend so `/api/*` reads and writes work with the verified room.
-    if (expectedPin && !isLocalOwnedAuthoritative && !staticHost && discovery?.hostKeyMatchesPin === true) {
+    if (expectedPin && !isLocalOwnedAuthoritative && hasLocalDb && discovery?.hostKeyMatchesPin === true) {
       try {
         const checkRes = await checkEventExists(cleanCode)
         if (checkRes?.exists) {
@@ -563,14 +565,14 @@ export const useEventStore = defineStore('events', () => {
     loading.value = true
     error.value = null
     try {
-      const staticHost = typeof isStaticCloudHost === 'function' ? isStaticCloudHost() : false
+      const hasLocalDb = typeof hasLocalHostStorage === 'function' ? hasLocalHostStorage() : true
 
       if (probe.status === 'local_hit' && probe.event) {
         return upsertAndSelectEvent(probe.event)
       }
 
       if ((probe.status === 'live_host' || probe.status === 'beacon_only') && probe.event && !options?.forceOfflineStub) {
-        if (isDesktopHost() && !isMobileDevice() && !staticHost) {
+        if (isDesktopHost() && !isMobileDevice() && hasLocalDb) {
           try {
             const synced = await syncExternalEvent(probe.event)
             if (synced && synced.id) {
@@ -588,7 +590,7 @@ export const useEventStore = defineStore('events', () => {
           error.value = 'Invalid inviteCode checksum for offline stub'
           return null
         }
-        if (isDesktopHost() && !isMobileDevice() && !staticHost) {
+        if (isDesktopHost() && !isMobileDevice() && hasLocalDb) {
           const stubEvt = await joinEvent(probe.normalizedCode, { allowOfflineStub: true })
           return upsertAndSelectEvent(stubEvt)
         }

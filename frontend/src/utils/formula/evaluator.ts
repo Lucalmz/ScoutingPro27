@@ -195,6 +195,13 @@ export function evaluateFormulaAst(
         if (!fn) {
           throw new EvalAbortError('DISALLOWED_FUNCTION')
         }
+        // Why: short-circuit IF so untaken branches (e.g. IF(x == 0, 0, a / x)) do not abort with DIV_BY_ZERO.
+        if (node.name.toUpperCase() === 'IF' && node.args.length === 3) {
+          const cond = toBoolean(evalNode(node.args[0]!))
+          const chosen = evalNode(cond ? node.args[1]! : node.args[2]!)
+          if (typeof chosen === 'boolean') return chosen
+          return toNumeric(chosen)
+        }
         const args = node.args.map((arg) => evalNode(arg))
         const res = fn(...args)
         if (typeof res === 'number' && !Number.isFinite(res)) {

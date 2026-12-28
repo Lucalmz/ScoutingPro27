@@ -1,5 +1,7 @@
 .event-view {
   min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: clip;
   /* transparent so the ambient halo (body::before) shows through behind the whole panel */
   background-color: transparent;
   background-image: radial-gradient(var(--border-subtle) 1px, transparent 1px);
@@ -674,6 +676,78 @@
   background: color-mix(in srgb, var(--status-warning) 18%, var(--surface-recessed));
 }
 
+.event-view.is-mobile-layout .topbar,
+.event-view.is-mobile-layout .tab-bar,
+.event-view.is-mobile-layout .congestion-banner,
+.event-view.is-mobile-layout .standby-host-banner {
+  display: none !important;
+}
+
+.event-view.is-mobile-layout .unverified-stub-banner {
+  margin: calc(var(--sat, env(safe-area-inset-top, 0px)) + var(--mobile-pill-clearance, 58px)) max(var(--mobile-stage-px, 12px), var(--sar, env(safe-area-inset-right, 0px))) 0 max(var(--mobile-stage-px, 12px), var(--sal, env(safe-area-inset-left, 0px)));
+  border: 1px solid var(--status-warning-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.event-view.is-mobile-layout .btn-change-invite-code {
+  min-height: 44px;
+  justify-content: center;
+  font-size: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+
+.event-view.is-mobile-layout .tab-content {
+  contain: style;
+  padding:
+    calc(var(--sat, env(safe-area-inset-top, 0px)) + var(--mobile-pill-clearance, 58px))
+    max(var(--mobile-stage-px, 12px), var(--sar, env(safe-area-inset-right, 0px)))
+    calc(var(--mobile-nav-height, 60px) + 20px + var(--sab, env(safe-area-inset-bottom, 0px)))
+    max(var(--mobile-stage-px, 12px), var(--sal, env(safe-area-inset-left, 0px)));
+}
+
+.event-view.is-mobile-layout .tab-content.has-mobile-banner {
+  padding-top: 12px;
+}
+
+.event-view.is-mobile-layout.is-ai-mobile-tab {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.event-view.is-mobile-layout.is-ai-mobile-tab .event-stage-shell,
+.event-view.is-mobile-layout.is-ai-mobile-tab .event-workspace,
+.event-view.is-mobile-layout.is-ai-mobile-tab .event-main-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.event-view.is-mobile-layout.is-ai-mobile-tab .tab-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: max(
+    calc(var(--mobile-nav-height, 60px) + 12px + var(--sab, env(safe-area-inset-bottom, 0px))),
+    calc(var(--ime-inset-bottom, 0px) + 8px)
+  );
+}
+
+.event-view.is-mobile-layout.is-ai-mobile-tab :deep(.ai-chat-view-mobile-wrap),
+.event-view.is-mobile-layout.is-ai-mobile-tab :deep(.copilot-workspace.mobile-mode) {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+}
+
 @media (max-width: 768px) {
   .topbar {
     display: none !important;
@@ -685,61 +759,33 @@
   .standby-host-banner {
     display: none !important;
   }
+  .unverified-stub-banner {
+    margin: calc(var(--sat, env(safe-area-inset-top, 0px)) + var(--mobile-pill-clearance, 58px)) max(var(--mobile-stage-px, 12px), var(--sar, env(safe-area-inset-right, 0px))) 0 max(var(--mobile-stage-px, 12px), var(--sal, env(safe-area-inset-left, 0px)));
+    border: 1px solid var(--status-warning-border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    font-size: 14px;
+  }
+  .btn-change-invite-code {
+    min-height: 44px;
+    justify-content: center;
+    font-size: 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+  }
   .tab-content {
-    padding: max(40px, calc(env(safe-area-inset-top, 0px) + 36px)) 10px calc(72px + var(--sab));
+    contain: style;
+    padding:
+      calc(var(--sat, env(safe-area-inset-top, 0px)) + var(--mobile-pill-clearance, 58px))
+      max(var(--mobile-stage-px, 12px), var(--sar, env(safe-area-inset-right, 0px)))
+      calc(var(--mobile-nav-height, 60px) + 20px + var(--sab, env(safe-area-inset-bottom, 0px)))
+      max(var(--mobile-stage-px, 12px), var(--sal, env(safe-area-inset-left, 0px)));
   }
-}
-
-@media (max-width: 600px) {
-  .topbar {
-    padding: max(8px, var(--sat)) max(10px, var(--sar)) 8px max(10px, var(--sal));
-    gap: 6px;
-  }
-  .topbar-left {
-    gap: 8px;
-  }
-  .topbar-right {
-    gap: 6px;
-  }
-  .topbar-btn .topbar-btn-text {
-    display: none;
-  }
-  .topbar-btn .material-icons {
-    margin-right: 0 !important;
-  }
-  .btn-back {
-    padding: 6px 8px;
-  }
-}
-
-@media (max-width: 480px) {
-  .user-tag-btn {
-    padding: 6px 8px;
-  }
-  .user-tag-btn .material-icons {
-    margin-left: 0 !important;
-    margin-right: 0 !important;
-  }
-  .user-tag-btn .username-text {
-    display: none;
-  }
-  .topbar-right {
-    gap: 4px;
-  }
-}
-
-@media (max-width: 360px) {
-  .event-brand-logo {
-    display: none;
-  }
-  .btn-back {
-    padding: 6px 8px;
-  }
-  .event-name {
-    font-size: 1rem;
-  }
-  .topbar-btn {
-    padding: 5px 6px;
+  .tab-content.has-mobile-banner {
+    padding-top: 12px;
   }
 }
 
@@ -803,12 +849,12 @@
 .tab-mob-back-leave-active,
 .tab-mob-rise-leave-active {
   position: absolute;
-  top: max(40px, calc(env(safe-area-inset-top, 0px) + 36px));
-  left: 10px;
-  right: 10px;
+  top: calc(var(--sat, env(safe-area-inset-top, 0px)) + var(--mobile-pill-clearance, 58px));
+  left: max(var(--mobile-stage-px, 12px), var(--sal, env(safe-area-inset-left, 0px)));
+  right: max(var(--mobile-stage-px, 12px), var(--sar, env(safe-area-inset-right, 0px)));
   z-index: 1;
   pointer-events: none;
-  contain: layout style;
+  contain: style;
   transition:
     transform 580ms var(--motion-ease-spring-smooth),
     opacity 440ms var(--motion-ease-out);
@@ -860,6 +906,7 @@
 
 .stage-flight-placeholder {
   min-height: 60vh;
+  min-height: 60dvh;
   width: 100%;
   pointer-events: none;
 }

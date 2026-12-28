@@ -11,42 +11,48 @@ export default defineConfig({
   plugins: [
     vue(),
     vueDevTools(),
-    VitePWA({
-      injectRegister: null,
-      registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
-      manifest: {
-        name: 'ScoutingPro 27',
-        short_name: 'ScoutingPro',
-        description: 'FTC Robotics Scouting System - WebRTC Offline PWA',
-        theme_color: '#0B0E10',
-        background_color: '#0B0E10',
-        display: 'standalone',
-        orientation: 'portrait',
-        icons: [
-          {
-            src: 'pwa-192x192.png',
-            sizes: '192x192',
-            type: 'image/png'
-          },
-          {
-            src: 'pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png'
-          },
-          {
-            src: 'pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any maskable'
-          }
-        ]
-      },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm}'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024
-      }
-    }),
+    // Why: The Android shell serves bundled assets from https://appassets.androidplatform.net/
+    // and updates via signed APK releases; omitting VitePWA avoids shipping unused sw.js/workbox files.
+    ...(process.env.VITE_ANDROID_SHELL === 'true'
+      ? []
+      : [
+          VitePWA({
+            injectRegister: null,
+            registerType: 'autoUpdate',
+            includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+            manifest: {
+              name: 'ScoutingPro 27',
+              short_name: 'ScoutingPro',
+              description: 'FTC Robotics Scouting System - WebRTC Offline PWA',
+              theme_color: '#0B0E10',
+              background_color: '#0B0E10',
+              display: 'standalone',
+              orientation: 'portrait',
+              icons: [
+                {
+                  src: 'pwa-192x192.png',
+                  sizes: '192x192',
+                  type: 'image/png'
+                },
+                {
+                  src: 'pwa-512x512.png',
+                  sizes: '512x512',
+                  type: 'image/png'
+                },
+                {
+                  src: 'pwa-512x512.png',
+                  sizes: '512x512',
+                  type: 'image/png',
+                  purpose: 'any maskable'
+                }
+              ]
+            },
+            workbox: {
+              globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm}'],
+              maximumFileSizeToCacheInBytes: 5 * 1024 * 1024
+            }
+          })
+        ]),
   ],
   resolve: {
     alias: {

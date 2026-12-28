@@ -116,6 +116,10 @@
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   flex-shrink: 0;
+  max-height: 46dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .voice-setting-row {
@@ -395,7 +399,6 @@
   animation: voice-pulse 2.2s ease-in-out infinite;
   transition:
     border-color var(--motion-duration-fast) var(--motion-ease-out),
-    background var(--motion-duration-fast) var(--motion-ease-out),
     opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -437,7 +440,6 @@
   justify-content: center;
   transition:
     border-color var(--motion-duration-fast) var(--motion-ease-out),
-    background var(--motion-duration-fast) var(--motion-ease-out),
     color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -497,6 +499,8 @@
   min-height: 78px;
   max-height: 220px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: var(--surface);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
@@ -807,11 +811,98 @@
   font-size: 16px;
 }
 
-@media (pointer: coarse) {
+:global(.copilot-workspace.mobile-mode) .voice-controls-footer {
+  padding-bottom: 12px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .voice-hdr-actions,
+  .mini-actions {
+    gap: 8px;
+  }
   .voice-hdr-btn,
-  .mini-btn {
-    min-width: 40px;
-    min-height: 40px;
+  .mini-btn,
+  .btn-voice-send-text {
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .voice-engine-badge,
+  .voice-setting-hint,
+  .voice-sub-hint,
+  .cap-tag,
+  .mini-title,
+  .mini-sub {
+    font-size: 12px;
+  }
+  .voice-select-trigger,
+  .voice-select-option,
+  .voice-setting-toggle,
+  .btn-voice-apply,
+  .btn-resume-inline,
+  .btn-retry-inline {
+    min-height: 44px;
+    font-size: 14px;
+    touch-action: manipulation;
+  }
+  .voice-custom-model-row input,
+  .voice-text-inject input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .voice-status-text {
+    font-size: 16px;
+  }
+  .caption-line {
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .mode-pill {
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 13px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .voice-action-dock {
+    gap: 16px;
+  }
+  .voice-ctrl-btn {
+    min-width: 56px;
+    min-height: 56px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .voice-ctrl-btn .material-icons {
+    font-size: 26px;
+  }
+  .btn-ptt-hold {
+    min-height: 56px;
+    font-size: 15px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mini-left {
+    min-height: 44px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .voice-orb-shell {
+    width: 64px;
+    height: 64px;
+  }
+  .voice-orb-core {
+    width: 48px;
+    height: 48px;
+  }
+  .voice-sub-hint {
+    display: none;
+  }
+  .voice-stage-center {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
   }
 }
 

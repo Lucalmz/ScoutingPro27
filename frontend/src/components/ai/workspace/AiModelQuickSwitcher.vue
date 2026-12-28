@@ -324,4 +324,35 @@ onUnmounted(() => {
 .model-quick-popover {
   transform-origin: top left;
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .model-switcher-pill {
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 13px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .pill-proto-badge,
+  .pill-model-text,
+  .quick-sec-title,
+  .qp-model {
+    font-size: 12px;
+  }
+  .model-quick-popover {
+    width: min(310px, calc(100cqi - 24px));
+    max-height: min(360px, 50dvh);
+    overscroll-behavior: contain;
+  }
+  .quick-profile-btn,
+  .quick-model-chip,
+  .quick-manage-btn {
+    min-height: 44px;
+    font-size: 12px;
+    touch-action: manipulation;
+  }
+  .quick-models-grid {
+    gap: 8px;
+  }
+}
 </style>

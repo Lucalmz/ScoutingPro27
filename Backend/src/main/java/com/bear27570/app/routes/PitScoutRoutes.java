@@ -101,7 +101,11 @@ public class PitScoutRoutes {
             try {
                 synchronized (DbUtil.RECORD_WRITE_LOCK) {
                     DbUtil.withDeadlockRetry(() -> {
-                        jdbi.useExtension(PitScoutDao.class, dao -> {
+                        jdbi.useTransaction(handle -> {
+                            PitScoutDao dao = handle.attach(PitScoutDao.class);
+                            EventDao eventDao = handle.attach(EventDao.class);
+                            boolean isHost = eventDao.isHost(eventId, userId);
+                            enforcePitDeletePermission(dao, isHost, eventId, userId, record);
                             String existingEventId = dao.findEventIdByRecordId(record.getId());
                             if (existingEventId != null && !existingEventId.equals(eventId)) {
                                 throw new ForbiddenResponse("Pit record ID belongs to another event");
@@ -154,6 +158,8 @@ public class PitScoutRoutes {
                     DbUtil.withDeadlockRetry(() -> {
                         jdbi.useTransaction(handle -> {
                             PitScoutDao dao = handle.attach(PitScoutDao.class);
+                            EventDao eventDao = handle.attach(EventDao.class);
+                            boolean isHost = eventDao.isHost(eventId, userId);
                             for (PitScoutingRecord r : records) {
                                 if (r.getId() == null || r.getId().isBlank()) {
                                     r.setId(UUID.randomUUID().toString());
@@ -164,6 +170,7 @@ public class PitScoutRoutes {
                                 if (r.getScoutName() == null || r.getScoutName().isBlank()) {
                                     r.setScoutName(r.getScoutId() != null ? r.getScoutId() : userId);
                                 }
+                                enforcePitDeletePermission(dao, isHost, eventId, userId, r);
                                 String existingEventId = dao.findEventIdByRecordId(r.getId());
                                 if (existingEventId != null && !existingEventId.equals(eventId)) {
                                     throw new ForbiddenResponse("Pit record ID belongs to another event");
@@ -491,6 +498,27 @@ public class PitScoutRoutes {
             record.setClaimedTotalScore(componentSum);
         } else if (originalTotal < 0) {
             record.setClaimedTotalScore(0);
+        }
+    }
+
+    // Why: mirrors CrdtProjectionService.sanitizeNonHostPitDeletes and recordSignature.ts so REST
+    // single/batch upserts cannot bypass author/Host soft-delete protection.
+    private static void enforcePitDeletePermission(
+            PitScoutDao dao,
+            boolean isHost,
+            String eventId,
+            String userId,
+            PitScoutingRecord incoming
+    ) {
+        if (!incoming.isDeleted() || isHost) {
+            return;
+        }
+        PitScoutingRecord existingByTeam = dao.findPitRecordByTeam(eventId, incoming.getTeamNumber());
+        if (existingByTeam != null
+                && existingByTeam.getScoutId() != null
+                && !existingByTeam.getScoutId().isBlank()
+                && !existingByTeam.getScoutId().equals(userId)) {
+            throw new ForbiddenResponse("Only the pit record author or event host can delete this pit record");
         }
     }
 }

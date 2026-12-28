@@ -15,13 +15,41 @@ import type {
   ScoutAssignment,
 } from '@/types'
 import { ApiError } from '@/utils/errorHelper'
+import {
+  androidBridge,
+  hasAndroidLocalHostDb,
+  hasPairedLanHost,
+  isAndroidShell
+} from '@/utils/androidBridge'
+import { generateInviteCodeV2 } from '@/utils/inviteCode'
 
 export { ApiError }
 
 const BASE = '/api'
 
+function generateLocalUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  const bytes = new Uint8Array(16)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < 16; i++) {
+      bytes[i] = Math.floor(Math.random() * 256)
+    }
+  }
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 export function isStaticCloudHost(): boolean {
   if (typeof window === 'undefined') return false
+  if (isAndroidShell()) {
+    return !hasPairedLanHost()
+  }
   const host = window.location.hostname.toLowerCase()
   return (
     host.endsWith('github.io') ||
@@ -29,6 +57,21 @@ export function isStaticCloudHost(): boolean {
     host.endsWith('vercel.app') ||
     host.endsWith('netlify.app') ||
     host.includes('gitlab.io')
+  )
+}
+
+export function hasLocalHostStorage(): boolean {
+  return !isStaticCloudHost() || hasAndroidLocalHostDb()
+}
+
+export function isAndroidHostDbPath(path: string): boolean {
+  const clean = path.split('?')[0] || ''
+  return (
+    clean.startsWith('/user/') ||
+    clean === '/events' ||
+    clean.startsWith('/events/') ||
+    clean === '/records' ||
+    clean.startsWith('/records/')
   )
 }
 
@@ -107,16 +150,14 @@ function handleStaticHostFallback<T>(method: string, path: string, body?: unknow
   }
   // 7. Create event
   if ((path === '/events' || path.startsWith('/events?')) && method === 'POST') {
-    const b = (body || {}) as { name?: string }
-    const code = 'SP' + Math.random().toString(36).slice(2, 6).toUpperCase()
     const pwaEvt: CreateEventResponse = {
-      id: 'evt-' + code,
-      inviteCode: code
+      id: generateLocalUuid(),
+      inviteCode: generateInviteCodeV2()
     }
     return Promise.resolve(pwaEvt as unknown as T)
   }
   // 7b. Delete event
-  if (path.startsWith('/events/') && method === 'DELETE') {
+  if (path.startsWith('/events/') && method === 'DELETE' && !path.includes('/custom-fields') && !path.includes('/schedule')) {
     return Promise.resolve(undefined as unknown as T)
   }
   // 7c. Update event custom TURN config
@@ -127,6 +168,10 @@ function handleStaticHostFallback<T>(method: string, path: string, body?: unknow
       hasCustomTurn: hasUrls,
       customTurnConfig: hasUrls ? { urls: b.urls, username: b.username, credential: b.credential } : null
     } as unknown as T)
+  }
+  // 7d. Update event FTC config
+  if (path.includes('/ftc-config') && method === 'PUT') {
+    return Promise.resolve(undefined as unknown as T)
   }
   // 8. Records & Pit records write -> reject on static cloud host to prevent silent fake persistence
   if (
@@ -143,17 +188,62 @@ function handleStaticHostFallback<T>(method: string, path: string, body?: unknow
   if (path.startsWith('/records') && method === 'GET') {
     return Promise.resolve([] as unknown as T)
   }
-  // 9. Schedule
+  // 9. Schedule & Assignments
+  if (path.includes('/schedule/batch') && method === 'POST') {
+    const b = (body || {}) as { items?: unknown[] }
+    return Promise.resolve({ success: true, count: Array.isArray(b.items) ? b.items.length : 0 } as unknown as T)
+  }
+  if (path.includes('/schedule') && method === 'DELETE') {
+    return Promise.resolve({ success: true } as unknown as T)
+  }
   if (path.includes('/schedule')) {
     return Promise.resolve({ schedules: [], assignments: [] } as unknown as T)
+  }
+  if (path.includes('/assignments') && method === 'PUT') {
+    const b = (body || {}) as { assignments?: unknown[] }
+    return Promise.resolve({ success: true, count: Array.isArray(b.assignments) ? b.assignments.length : 0 } as unknown as T)
   }
   // 10. Pit records & Custom fields & Tags & Members
   if (path.includes('/pit-records') && method === 'GET') {
     return Promise.resolve({ records: [], officialTeams: [] } as unknown as T)
   }
+  // 10b. Custom fields Host CRUD (must precede generic GET fallback)
+  const cfMatch = path.match(/^\/events\/([^/?]+)\/custom-fields(?:\/([^/?]+))?/)
+  if (cfMatch) {
+    const pathEventId = decodeURIComponent(cfMatch[1] || '')
+    const pathFieldId = cfMatch[2] ? decodeURIComponent(cfMatch[2]) : ''
+    if (method === 'POST') {
+      const def = (body || {}) as Partial<import('@/types').CustomFieldDefinition>
+      const synthesized: import('@/types').CustomFieldDefinition = {
+        ...def,
+        id: def.id || generateLocalUuid(),
+        eventId: def.eventId || pathEventId,
+        target: def.target || 'MATCH',
+        phase: def.phase || 'overall',
+        name: def.name || '',
+        fieldKey: def.fieldKey || '',
+        fieldType: def.fieldType || 'number',
+        required: Boolean(def.required),
+        orderSeq: typeof def.orderSeq === 'number' ? def.orderSeq : 0,
+        isActive: def.isActive !== false
+      }
+      return Promise.resolve(synthesized as unknown as T)
+    }
+    if (method === 'PUT' && pathFieldId) {
+      const def = (body || {}) as Partial<import('@/types').CustomFieldDefinition>
+      return Promise.resolve({
+        ...def,
+        id: def.id || pathFieldId,
+        eventId: def.eventId || pathEventId
+      } as unknown as T)
+    }
+    if (method === 'DELETE' && pathFieldId) {
+      return Promise.resolve({ success: true, id: pathFieldId } as unknown as T)
+    }
+    return Promise.resolve([] as unknown as T)
+  }
   if (
     path.includes('/pit/records') ||
-    path.includes('/custom-fields') ||
     path.includes('/tags') ||
     path.includes('/members') ||
     path.includes('/banned-teams')
@@ -184,9 +274,10 @@ async function request<T>(
   body?: unknown,
   timeoutMs = 8000
 ): Promise<T> {
-  // On static cloud hosts (e.g. GitHub Pages), there is no local backend HTTP API.
+  const useAndroidLocalDb = hasAndroidLocalHostDb() && isAndroidHostDbPath(path)
+  // On static cloud hosts (e.g. GitHub Pages) without Android Room local DB, there is no backend HTTP API.
   // Directly provide zero-latency synthetic responses to avoid 404 network spam.
-  if (isStaticCloudHost() || staticHostDetected) {
+  if (!useAndroidLocalDb && (isStaticCloudHost() || staticHostDetected)) {
     return handleStaticHostFallback<T>(method, path, body)
   }
 
@@ -216,17 +307,66 @@ async function request<T>(
     opts.body = JSON.stringify(body)
   }
 
+  const useAndroidRelay = !useAndroidLocalDb && isAndroidShell() && hasPairedLanHost()
   let res: Response
-  try {
-    res = await fetch(`${BASE}${path}`, opts)
-  } catch (err: any) {
-    clearTimeout(timeoutId)
-    if (err && (err.name === 'AbortError' || err.code === 20)) {
-      throw new LocalApiTimeoutError(path, timeoutMs)
+  if (useAndroidLocalDb) {
+    try {
+      const dbRes = await androidBridge.hostDb.request({
+        method,
+        path: `${BASE}${path}`,
+        headers: opts.headers as Record<string, string>,
+        body: typeof opts.body === 'string' ? opts.body : undefined,
+        timeoutMs
+      })
+      res = new Response(dbRes.status === 204 ? null : dbRes.body, {
+        status: dbRes.status,
+        statusText: dbRes.statusText || '',
+        headers: dbRes.headers || {}
+      })
+    } catch (err: any) {
+      clearTimeout(timeoutId)
+      if (err && (err.code === 'timeout' || err.name === 'AbortError' || err.code === 20)) {
+        throw new LocalApiTimeoutError(path, timeoutMs)
+      }
+      throw err
+    } finally {
+      clearTimeout(timeoutId)
     }
-    throw err
-  } finally {
-    clearTimeout(timeoutId)
+  } else if (useAndroidRelay) {
+    try {
+      const relayRes = await androidBridge.net.httpRequest({
+        method,
+        path: `${BASE}${path}`,
+        headers: opts.headers as Record<string, string>,
+        body: typeof opts.body === 'string' ? opts.body : undefined,
+        timeoutMs
+      })
+      res = new Response(relayRes.status === 204 ? null : relayRes.body, {
+        status: relayRes.status,
+        statusText: relayRes.statusText || '',
+        headers: relayRes.headers || {}
+      })
+    } catch (err: any) {
+      clearTimeout(timeoutId)
+      if (err && (err.code === 'timeout' || err.name === 'AbortError' || err.code === 20)) {
+        throw new LocalApiTimeoutError(path, timeoutMs)
+      }
+      throw err
+    } finally {
+      clearTimeout(timeoutId)
+    }
+  } else {
+    try {
+      res = await fetch(`${BASE}${path}`, opts)
+    } catch (err: any) {
+      clearTimeout(timeoutId)
+      if (err && (err.name === 'AbortError' || err.code === 20)) {
+        throw new LocalApiTimeoutError(path, timeoutMs)
+      }
+      throw err
+    } finally {
+      clearTimeout(timeoutId)
+    }
   }
 
   // Transparent token refresh for migrated accounts
@@ -665,6 +805,67 @@ export async function uploadDevLogBatch(
     source,
     entries
   })
+}
+
+export type AppUpdateStatus =
+  | 'update_available'
+  | 'up_to_date'
+  | 'no_releases'
+  | 'rate_limited'
+  | 'offline'
+  | 'error'
+
+export interface AppUpdateCheckResult {
+  status: AppUpdateStatus
+  currentVersion: string
+  latestVersion: string | null
+  hasUpdate: boolean
+  os: string
+  releaseName: string | null
+  releaseNotes: string | null
+  publishedAt: string | null
+  releaseUrl: string
+  assetName: string | null
+  assetDownloadUrl: string | null
+  assetSizeBytes: number | null
+  checkedAt: number
+  cached: boolean
+  error: string | null
+}
+
+export async function checkAppUpdate(force = false): Promise<AppUpdateCheckResult | null> {
+  if (isAndroidShell()) {
+    try {
+      return await androidBridge.update.check<AppUpdateCheckResult>(force)
+    } catch {
+      return null
+    }
+  }
+  if (isStaticCloudHost()) return null
+  const qs = force ? '?force=true' : ''
+  return await request<AppUpdateCheckResult>('GET', `/system/check-update${qs}`, undefined, 12000)
+}
+
+export async function openExternalUrl(url: string): Promise<boolean> {
+  if (!url) return false
+  if (!isAndroidShell() && !isStaticCloudHost()) {
+    try {
+      const resp = await request<{ success: boolean; url: string }>(
+        'POST',
+        '/system/open-external-url',
+        { url },
+        8000
+      )
+      return Boolean(resp?.success)
+    } catch {
+      // Fallback to window.open if loopback helper is unavailable
+    }
+  }
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(url, '_blank', 'noopener,noreferrer')
+    return true
+  }
+  return false
 }
 
 

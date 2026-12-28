@@ -504,4 +504,82 @@ describe('OfflineSyncModal.vue (CRDT-native without hostSeq)', () => {
       HTMLElement.prototype.animate = origAnimate
     }
   })
+
+  it('imports Scout CLIENT_PUSH .info package cleanly on Mobile Host without calling static syncRecords HTTP API', async () => {
+    const origShell = window.__SP27_ANDROID_SHELL__
+    window.__SP27_ANDROID_SHELL__ = true
+    try {
+      vi.spyOn(photoStorage, 'isDesktopHost').mockReturnValue(false)
+      vi.spyOn(isMobileMod, 'isMobileDevice').mockReturnValue(true)
+      const syncRecordsMock = vi.mocked(api.syncRecords)
+      syncRecordsMock.mockClear()
+
+      const userStore = useUserStore()
+      const eventStore = useEventStore()
+      const recordStore = useRecordStore()
+      const toastStore = useToastStore()
+      const errorSpy = vi.spyOn(toastStore, 'showError')
+
+      userStore.user = { id: 'host-phone-1', username: 'PhoneHost', token: 'pwa-tok' }
+      const mobileEvent: ScoutingEvent = {
+        id: '11111111-2222-4333-8444-555555555555',
+        name: 'Mobile Host Arena',
+        inviteCode: 'MHOST23',
+        hostId: 'host-phone-1'
+      }
+      eventStore.events = [mobileEvent]
+      eventStore.currentEvent = mobileEvent
+      expect(eventStore.isHost).toBe(true)
+      expect(api.isStaticCloudHost()).toBe(true)
+
+      const wrapper = track(mount(OfflineSyncModal, {
+        props: { visible: true, eventId: mobileEvent.id }
+      }))
+
+      // Switch to Import tab
+      const tabs = wrapper.findAll('.tab-btn')
+      await tabs[1]!.trigger('click')
+
+      const scoutPkgJson = offlineSync.createSyncPackage({
+        packetType: 'CLIENT_PUSH',
+        eventId: mobileEvent.id,
+        eventName: mobileEvent.name,
+        sender: { userId: 'scout-alice', username: 'Alice', role: 'SCOUT' },
+        target: { recipientType: 'HOST' },
+        records: [
+          makeRecord({
+            id: 'rec-from-scout-mobile',
+            eventId: mobileEvent.id,
+            scoutId: 'scout-alice',
+            scoutName: 'Alice',
+            syncStatus: 'PENDING'
+          })
+        ]
+      })
+
+      const file = new File([scoutPkgJson], 'alice_push.info', { type: 'application/json' })
+      const fileInput = wrapper.find('input[type="file"][accept=".info,.event,.json"]')
+      Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true })
+      await fileInput.trigger('change')
+
+      await vi.waitFor(() => {
+        expect(wrapper.find('.preview-card').exists()).toBe(true)
+        expect(wrapper.find('.matched-file-name').text()).toBe('alice_push.info')
+      }, { timeout: 1000 })
+
+      await wrapper.find('.apply-btn').trigger('click')
+
+      await vi.waitFor(() => {
+        const imported = recordStore.records.find((r) => r.id === 'rec-from-scout-mobile')
+        expect(imported).toBeDefined()
+        expect(imported!.syncStatus).toBe('SYNCED')
+      }, { timeout: 1000 })
+
+      expect(syncRecordsMock).not.toHaveBeenCalled()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      if (origShell !== undefined) window.__SP27_ANDROID_SHELL__ = origShell
+      else delete window.__SP27_ANDROID_SHELL__
+    }
+  })
 })

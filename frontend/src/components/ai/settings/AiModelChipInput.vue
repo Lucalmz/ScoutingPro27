@@ -117,6 +117,7 @@ function onTriggerFetch() {
             type="button"
             class="model-chip-remove"
             :title="t('ai.remove_custom_model')"
+            :aria-label="t('ai.remove_custom_model')"
             @click="emit('remove-chip', m)"
           >
             ×
@@ -130,8 +131,13 @@ function onTriggerFetch() {
       <div class="fetched-models-drawer" :style="{ transformOrigin: 'top center' }">
         <div class="fetched-header">
           <input v-model="modelFilter" type="text" :placeholder="t('ai.filter_models_placeholder')" />
-          <button type="button" class="btn-close-picker" @click="emit('update:showPicker', false)">
-            <span class="material-icons">close</span>
+          <button
+            type="button"
+            class="btn-close-picker"
+            :aria-label="t('common.close') || 'Close'"
+            @click="emit('update:showPicker', false)"
+          >
+            <span class="material-icons" aria-hidden="true">close</span>
           </button>
         </div>
         <div class="fetched-list">
@@ -143,6 +149,7 @@ function onTriggerFetch() {
               type="button"
               class="fetched-pin"
               :title="t('ai.pin_custom_model')"
+              :aria-label="t('ai.pin_custom_model')"
               @click="emit('select-fetched', fm, true)"
             >
               +
@@ -353,5 +360,62 @@ function onTriggerFetch() {
   padding: 6px 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .form-field label {
+    font-size: 13px;
+  }
+  .form-field input[type='text'] {
+    font-size: 16px;
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+  .free-input-pill {
+    font-size: 12px;
+  }
+  .field-label-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .btn-mini-action {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12px;
+    touch-action: manipulation;
+  }
+  .model-chips-list {
+    gap: 8px;
+  }
+  .model-chip-select {
+    min-height: 40px;
+    padding: 6px 10px;
+    font-size: 12px;
+    touch-action: manipulation;
+  }
+  .model-chip-remove {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    border-left: 1px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    touch-action: manipulation;
+  }
+  .fetched-header input {
+    font-size: 16px;
+    min-height: 40px;
+  }
+  .btn-close-picker,
+  .fetched-select,
+  .fetched-pin {
+    min-height: 44px;
+    min-width: 44px;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
 }
 </style>

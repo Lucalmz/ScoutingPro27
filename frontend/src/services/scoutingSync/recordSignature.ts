@@ -559,18 +559,27 @@ export async function sanitizeIncomingCrdtSyncBody(
       const scoutId = typeof merged.scoutId === 'string' ? merged.scoutId : ''
       const authorPubKey = typeof merged.authorPubKey === 'string' ? merged.authorPubKey : ''
       const authorSig = typeof merged.authorSig === 'string' ? merged.authorSig : ''
+      const incomingEventId = typeof merged.eventId === 'string' ? merged.eventId.trim() : ''
+      const existingScoutId = typeof existingRow.scoutId === 'string' ? existingRow.scoutId.trim() : ''
 
       let rejectReason: string | null = null
-      if (!authorPubKey || !authorSig) {
+      // Why: enforce cross-event isolation on scouting_records directly (it is excluded from
+      // EVENT_SCOPED_COLLAB_TABLES because it has ECDSA row checks in Step B).
+      if (incomingEventId && incomingEventId !== eventId && !isPlaceholderLikeEventId(incomingEventId)) {
+        rejectReason = 'cross_event_row'
+      } else if (!authorPubKey || !authorSig) {
         // Why allow unsigned self-authored rows on Host when boundSenderUserId === scoutId:
         // Mobile scouts opening plain-HTTP LAN URLs (`http://<lan-ip>:8080`) lack `crypto.subtle`
         // and cannot sign ECDSA payloads locally. After checking transport-authenticated author
         // identity and immutability, Host signs the row with its own key in Step C before merging
         // so all HTTPS peers and backend EcdsaRecordVerifier accept it.
-        const existingScoutId = typeof existingRow.scoutId === 'string' ? existingRow.scoutId.trim() : ''
         if (isHostMode && boundSenderUserId && scoutId === boundSenderUserId) {
           if (existingScoutId && existingScoutId !== boundSenderUserId) {
             rejectReason = 'cannot_alter_author'
+          } else if (!(Number(merged.matchNumber || 0) > 0 && Number(merged.teamNumber || 0) > 0)) {
+            // Why: validate required numeric coordinates here so malformed unsigned rows are stripped
+            // and reported instead of hitting `continue` in Step C.2 and leaking into the store.
+            rejectReason = 'invalid_record_fields'
           } else {
             const rawDataStr =
               typeof merged.rawDataJson === 'string' && merged.rawDataJson
@@ -618,6 +627,11 @@ export async function sanitizeIncomingCrdtSyncBody(
           const isBoundToHost = Boolean(hostKeys?.has(authorPubKey))
           if (!isBoundToScout && !isBoundToHost) {
             rejectReason = 'unbound_author_pubkey'
+          } else if (existingScoutId && scoutId && existingScoutId !== scoutId && !isBoundToHost) {
+            // Why: without this check, Scout B can reuse Scout A's existing record.id, set
+            // scoutId='scoutB' + isDeleted=true, sign with Scout B's own valid key, and overwrite
+            // Scout A's record on Host (mirroring backend RecordRoutes author-immutability gate).
+            rejectReason = 'cannot_alter_author'
           }
         }
       }
@@ -837,17 +851,23 @@ export async function sanitizeIncomingCrdtSyncBody(
         if (signedRecords.length > 0) {
           store.transaction(() => {
             for (const item of signedRecords) {
+              // Why: never let a stale unsigned plain-HTTP retry downgrade a strictly newer local version.
+              const existingRow = store.getRow(CRDT_TABLES.SCOUTING_RECORDS, item.rowId)
+              if (Number(existingRow.version || 0) > Number(item.record.version || 0)) {
+                continue
+              }
               writeScoutingRecordToCrdt(store, item.record)
             }
           })
-          if (recRowsMapRef && recTableStamp) {
-            for (const item of signedRecords) {
-              delete recRowsMapRef[item.rowId]
-            }
-            recTableMutated = true
-            clonedTablesMap[CRDT_TABLES.SCOUTING_RECORDS] = recTableStamp.slice(0, 2)
-            mutatedTables = true
+        }
+        // Always strip all queued unsigned rows from the inbound payload so skipped rows never leak unsigned
+        if (recRowsMapRef && recTableStamp) {
+          for (const item of acceptedUnsignedHttpRecords) {
+            delete recRowsMapRef[item.rowId]
           }
+          recTableMutated = true
+          clonedTablesMap[CRDT_TABLES.SCOUTING_RECORDS] = recTableStamp.slice(0, 2)
+          mutatedTables = true
         }
       }
     } catch {

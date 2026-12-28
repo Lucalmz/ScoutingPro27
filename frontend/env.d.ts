@@ -3,6 +3,7 @@
 interface ImportMetaEnv {
   readonly VITE_ENABLE_E2E_BRIDGE?: string
   readonly VITE_DISABLE_HOST_DEV_LOG?: string
+  readonly VITE_ANDROID_SHELL?: string
 }
 
 interface ImportMeta {

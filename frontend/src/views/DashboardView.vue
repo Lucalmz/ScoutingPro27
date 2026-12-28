@@ -11,10 +11,10 @@ import { parseEventPackage } from '@/utils/offlineSync'
 import { useToastStore } from '@/stores/toast'
 import { useInboxStore } from '@/stores/inbox'
 import { useConfirm } from '@/composables/useConfirm'
-import { isDesktopHost } from '@/services/photoStorage'
+import { canActAsHost, isDesktopHost } from '@/services/photoStorage'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useUserProfileTransition } from '@/composables/useUserProfileTransition'
-import { hapticLight } from '@/utils/haptics'
+import { hapticLight, hapticSuccess, hapticWarning } from '@/utils/haptics'
 import { transitionState } from '@/utils/transitionState'
 import { hasDesktopTitleBar } from '@/utils/desktopShell'
 import { motion } from 'motion-v'
@@ -30,6 +30,22 @@ import LiquidModal from '@/components/common/LiquidModal.vue'
 import RenameModal from '@/components/common/RenameModal.vue'
 import QrScannerModal from '@/components/common/QrScannerModal.vue'
 import MobileQrModal from '@/components/common/MobileQrModal.vue'
+import AppUpdateModal from '@/components/common/AppUpdateModal.vue'
+import { useAppUpdater } from '@/composables/useAppUpdater'
+import { isAndroidShell } from '@/utils/androidBridge'
+import { setMobileToastAnchor, clearMobileToastAnchor } from '@/utils/mobileToastAnchor'
+
+const topbarRef = ref<HTMLElement | null>(null)
+let topbarResizeObserver: ResizeObserver | null = null
+
+function updateDashboardToastAnchor() {
+  const el = topbarRef.value
+  if (!el || typeof el.getBoundingClientRect !== 'function') return
+  const rect = el.getBoundingClientRect()
+  if (rect.bottom > 0) {
+    setMobileToastAnchor('dashboard-topbar', rect.bottom, 10)
+  }
+}
 
 const { t, locale } = useI18n()
 
@@ -54,6 +70,11 @@ const { isMobile } = useIsMobile()
 const { openProfileModal, isProfileTransitioning } = useUserProfileTransition()
 const inDesktopShell = hasDesktopTitleBar()
 const isMobileClient = computed(() => isMobile.value && !isDesktopHost())
+const {
+  hasUnreadUpdate,
+  openUpdateModal,
+  checkForUpdates: checkDesktopUpdates
+} = useAppUpdater()
 
 const showCreateModal = ref(false)
 const showJoinModal = ref(false)
@@ -138,6 +159,7 @@ async function handleQrScanned(code: string) {
 }
 
 async function onEventFileSelected(e: Event) {
+  if (!canActAsHost()) return
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
   try {
@@ -177,6 +199,7 @@ async function onEventFileSelected(e: Event) {
 }
 
 async function handleDeleteEvent(evt: { id: string; name?: string; inviteCode?: string }) {
+  hapticLight()
   const name = evt.name || evt.inviteCode || 'Event'
   const confirmed = await showConfirm({
     title: t('dashboard.delete_event_title') || '删除比赛',
@@ -206,6 +229,7 @@ async function handleClearAllCache() {
 }
 
 let prewarmCleanup: (() => void) | null = null
+let updateCheckTimer: ReturnType<typeof setTimeout> | null = null
 
 onMounted(async () => {
   if (!userStore.isLoggedIn) {
@@ -219,6 +243,15 @@ onMounted(async () => {
     router.replace({ path: '/dashboard', query: {} })
   }
   eventStore.restoreFromCache()
+  updateDashboardToastAnchor()
+  void nextTick(() => updateDashboardToastAnchor())
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', updateDashboardToastAnchor, { passive: true })
+  }
+  if (typeof ResizeObserver !== 'undefined' && topbarRef.value) {
+    topbarResizeObserver = new ResizeObserver(() => updateDashboardToastAnchor())
+    topbarResizeObserver.observe(topbarRef.value)
+  }
   await eventStore.fetchEvents(userStore.userId)
   if (pendingJoin) {
     inviteCode.value = pendingJoin
@@ -229,6 +262,20 @@ onMounted(async () => {
   }
 
   if (import.meta.env.MODE !== 'test' && typeof window !== 'undefined') {
+    if (isDesktopHost()) {
+      updateCheckTimer = setTimeout(() => {
+        updateCheckTimer = null
+        void checkDesktopUpdates({ force: false, silent: true }).then((res) => {
+          if (res?.hasUpdate && res.latestVersion && hasUnreadUpdate.value) {
+            toastStore.showToast(
+              t('app_update.toast_available', { version: res.latestVersion }),
+              'info'
+            )
+          }
+        })
+      }, 1500)
+    }
+
     // Why: 在 Dashboard 空闲期提前把轻量化 EventView 壳层 chunk 预热进内存，
     // 让点击赛事卡片触发 startViewTransition 时跳过模块拉取等待。
     const prewarm = () => {
@@ -250,16 +297,27 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', updateDashboardToastAnchor)
+  }
+  topbarResizeObserver?.disconnect()
+  topbarResizeObserver = null
+  clearMobileToastAnchor('dashboard-topbar')
   prewarmCleanup?.()
   prewarmCleanup = null
+  if (updateCheckTimer !== null) {
+    clearTimeout(updateCheckTimer)
+    updateCheckTimer = null
+  }
 })
 
 async function handleCreate() {
-  if (!newEventName.value.trim() || creating.value) return
+  if (!canActAsHost() || !newEventName.value.trim() || creating.value) return
   creating.value = true
   const evt = await eventStore.create(newEventName.value.trim())
   creating.value = false
   if (evt) {
+    hapticSuccess()
     newlyCreatedEventIds.add(evt.id)
     showCreateModal.value = false
     newEventName.value = ''
@@ -278,6 +336,7 @@ async function handleJoin() {
     if (res.status === 'local_hit' || res.status === 'live_host') {
       const evt = await eventStore.confirmJoinProbedRoom(res)
       if (evt) {
+        hapticSuccess()
         showJoinModal.value = false
         inviteCode.value = ''
         probeResult.value = null
@@ -286,6 +345,9 @@ async function handleJoin() {
       }
     }
     probeResult.value = res
+    if (res.status === 'pin_mismatch' || res.status === 'not_found_online' || res.status === 'offline_unverified') {
+      hapticWarning()
+    }
     showJoinModal.value = true
   } finally {
     joining.value = false
@@ -449,7 +511,7 @@ function handleOpenRenameModal(e?: MouseEvent) {
 
 <template>
   <div class="dashboard">
-    <header class="topbar" :class="{ 'is-desktop-shell': inDesktopShell }">
+    <header ref="topbarRef" class="topbar" :class="{ 'is-desktop-shell': inDesktopShell }">
       <div class="topbar-left">
         <span v-if="inDesktopShell" class="page-heading">
           <svg class="page-heading-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
@@ -467,47 +529,71 @@ function handleOpenRenameModal(e?: MouseEvent) {
         </span>
       </div>
       <div class="topbar-right">
-        <button
-          class="topbar-btn lang-topbar-btn"
-          type="button"
-          @click="toggleLang"
-          :title="t('dashboard.lang_btn_title')"
-        >
-          <span class="material-icons" style="font-size: 18px; margin-right: 4px;">language</span>
-          <span class="topbar-btn-text">{{ isZh ? t('login.lang_en') : t('login.lang_zh') }}</span>
-        </button>
-        <button
-          class="topbar-btn inbox-topbar-btn"
-          @click="inboxStore.toggleOpen()"
-          :title="t('inbox.title')"
-        >
-          <span class="material-icons" style="font-size: 18px; margin-right: 4px;">inbox</span>
-          <span class="topbar-btn-text">{{ t('inbox.title') }}</span>
-          <span v-if="inboxStore.unreadCount > 0" class="topbar-unread-badge">{{ inboxStore.unreadCount }}</span>
-        </button>
-        <button
-          class="user-tag-btn user-profile-btn"
-          @click="handleOpenRenameModal"
-          :title="t('user.edit_nickname')"
-          :style="{ viewTransitionName: isProfileTransitioning && !showRenameModal ? 'user-profile-box' : 'none' }"
-        >
-          <span class="material-icons" style="font-size: 18px; margin-right: 4px;">account_circle</span>
-          <span
-            class="username-text"
-            :style="{ viewTransitionName: isProfileTransitioning && !showRenameModal ? 'user-profile-text' : 'none' }"
-          >{{ userStore.username }}</span>
-          <span class="material-icons edit-icon" style="font-size: 14px; margin-left: 4px;">edit</span>
-        </button>
-        <button
-          v-if="!isDesktopHost()"
-          class="topbar-btn clear-cache-btn"
-          @click="handleClearAllCache"
-          :title="t('dashboard.clear_cache_title')"
-        >
-          <span class="material-icons" style="font-size: 16px; margin-right: 4px;">cleaning_services</span>
-          <span class="topbar-btn-text">{{ t('dashboard.clear_cache_btn') }}</span>
-        </button>
-        <button class="btn-logout" @click="handleLogout">{{ t('dashboard.logout') }}</button>
+        <div class="topbar-primary-actions">
+          <button
+            class="topbar-btn lang-topbar-btn"
+            type="button"
+            @click="toggleLang"
+            :title="t('dashboard.lang_btn_title')"
+            :aria-label="t('dashboard.lang_btn_title')"
+          >
+            <span class="material-icons" style="font-size: 18px; margin-right: 4px;" aria-hidden="true">language</span>
+            <span class="topbar-btn-text">{{ isZh ? t('login.lang_en') : t('login.lang_zh') }}</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-btn inbox-topbar-btn"
+            @click="inboxStore.toggleOpen()"
+            :title="t('inbox.title')"
+            :aria-label="t('inbox.title')"
+          >
+            <span class="material-icons" style="font-size: 18px; margin-right: 4px;" aria-hidden="true">inbox</span>
+            <span class="topbar-btn-text">{{ t('inbox.title') }}</span>
+            <span v-if="inboxStore.unreadCount > 0" class="topbar-unread-badge">{{ inboxStore.unreadCount }}</span>
+          </button>
+          <button
+            type="button"
+            class="user-tag-btn user-profile-btn"
+            @click="handleOpenRenameModal"
+            :title="t('user.edit_nickname')"
+            :aria-label="t('user.edit_nickname')"
+            :style="{ viewTransitionName: isProfileTransitioning && !showRenameModal ? 'user-profile-box' : 'none' }"
+          >
+            <span class="material-icons" style="font-size: 18px; margin-right: 4px;" aria-hidden="true">account_circle</span>
+            <span
+              class="username-text"
+              :style="{ viewTransitionName: isProfileTransitioning && !showRenameModal ? 'user-profile-text' : 'none' }"
+            >{{ userStore.username }}</span>
+            <span class="material-icons edit-icon" style="font-size: 14px; margin-left: 4px;" aria-hidden="true">edit</span>
+          </button>
+        </div>
+        <div class="topbar-secondary-actions">
+          <button
+            v-if="isDesktopHost() || isAndroidShell()"
+            type="button"
+            class="topbar-btn update-topbar-btn"
+            data-testid="check-update-btn"
+            @click="openUpdateModal"
+            :title="t('app_update.btn_title')"
+            :aria-label="t('app_update.btn_title')"
+          >
+            <span class="material-icons" style="font-size: 17px; margin-right: 4px;" aria-hidden="true">system_update_alt</span>
+            <span class="topbar-btn-text">{{ t('app_update.btn_label') }}</span>
+            <span v-if="hasUnreadUpdate" class="update-unread-dot" data-testid="update-unread-dot" />
+          </button>
+          <button
+            v-if="!isDesktopHost()"
+            type="button"
+            class="topbar-btn clear-cache-btn"
+            @click="handleClearAllCache"
+            :title="t('dashboard.clear_cache_title')"
+            :aria-label="t('dashboard.clear_cache_title')"
+          >
+            <span class="material-icons" style="font-size: 16px; margin-right: 4px;" aria-hidden="true">cleaning_services</span>
+            <span class="topbar-btn-text">{{ t('dashboard.clear_cache_btn') }}</span>
+          </button>
+          <button type="button" class="btn-logout" @click="handleLogout">{{ t('dashboard.logout') }}</button>
+        </div>
       </div>
     </header>
 
@@ -515,19 +601,19 @@ function handleOpenRenameModal(e?: MouseEvent) {
       <h2>{{ t('dashboard.welcome') }} {{ userStore.username }}</h2>
 
       <div class="action-buttons">
-        <button v-if="isDesktopHost()" class="action-btn primary" @click="showCreateModal = true">
-          {{ t('dashboard.create_event') }}
+        <button v-if="canActAsHost()" class="action-btn primary" @click="showCreateModal = true">
+          <span class="action-btn-label">{{ t('dashboard.create_event') }}</span>
         </button>
-        <button class="action-btn" :class="{ primary: !isDesktopHost(), secondary: isDesktopHost() }" @click="showJoinModal = true">
-          {{ t('dashboard.join_event') }}
+        <button class="action-btn" :class="canActAsHost() ? 'secondary' : 'primary'" @click="showJoinModal = true">
+          <span class="action-btn-label">{{ t('dashboard.join_event') }}</span>
         </button>
-        <button v-if="isMobileClient" class="action-btn scan-btn" :class="{ primary: !isDesktopHost(), secondary: isDesktopHost() }" @click="showQrScannerModal = true">
-          <span class="material-icons" style="font-size: 18px; margin-right: 4px; vertical-align: text-bottom;">qr_code_scanner</span>
-          {{ t('dashboard.scan_to_join') }}
+        <button v-if="isMobileClient" class="action-btn scan-btn secondary" @click="showQrScannerModal = true">
+          <span class="material-icons" style="font-size: 18px;" aria-hidden="true">qr_code_scanner</span>
+          <span class="action-btn-label">{{ t('dashboard.scan_to_join') }}</span>
         </button>
-        <button v-if="isDesktopHost()" class="action-btn secondary" @click="eventFileInputRef?.click()">
-          <span class="material-icons" style="font-size: 18px; margin-right: 4px; vertical-align: text-bottom;">file_download</span>
-          {{ t('offline_sync.import_event_btn') }}
+        <button v-if="canActAsHost()" class="action-btn secondary" @click="eventFileInputRef?.click()">
+          <span class="material-icons" style="font-size: 18px;" aria-hidden="true">file_download</span>
+          <span class="action-btn-label">{{ t('offline_sync.import_event_btn') }}</span>
         </button>
         <input
           ref="eventFileInputRef"
@@ -560,7 +646,7 @@ function handleOpenRenameModal(e?: MouseEvent) {
         >
           <p>{{ t('dashboard.no_events') }}</p>
           <p v-if="!isDesktopHost()" class="mobile-tip">
-            {{ t('dashboard.mobile_no_events_tip') }}
+            {{ isAndroidShell() ? t('dashboard.android_no_events_tip') : t('dashboard.mobile_no_events_tip') }}
           </p>
         </motion.div>
         <transition-group
@@ -583,35 +669,41 @@ function handleOpenRenameModal(e?: MouseEvent) {
             class="event-card"
             :class="{ 'slide-out-right': enteringEventId === evt.id }"
             :style="{ viewTransitionName: transitionState.sharedElementId === `event-card-${evt.id}` ? 'event-card-shell' : 'none' }"
+            tabindex="0"
             @click="enterEvent(evt)"
+            @keydown.enter.self="enterEvent(evt)"
           >
           <div class="event-info">
             <span class="event-name" :style="{ viewTransitionName: transitionState.sharedElementId === `event-card-${evt.id}` ? 'event-card-title' : 'none' }">{{ evt.name }}</span>
             <span class="event-meta">
-              {{ t('event.code') }}: <strong>{{ evt.inviteCode }}</strong>
-              <button
-                type="button"
-                class="btn-card-qr"
-                @click.stop="openCardQr(evt)"
-                :title="t('dashboard.view_qr_code')"
-              >
-                <span class="material-icons" style="font-size: 15px; vertical-align: middle;">qr_code_2</span>
-              </button>
-              <button
-                type="button"
-                class="btn-card-delete"
-                @click.stop="handleDeleteEvent(evt)"
-                :title="t('dashboard.delete_event_title')"
-              >
-                <span class="material-icons" style="font-size: 15px; vertical-align: middle;">delete_outline</span>
-              </button>
-              - {{ evt.hostId === userStore.userId ? t('event.host') : t('event.client') }}
+              {{ t('event.code') }} <strong>{{ evt.inviteCode }}</strong>
+              <span class="event-meta-sep">- {{ evt.hostId === userStore.userId ? t('event.host') : t('event.client') }}</span>
               <span v-if="evt.ftcEventCode" style="margin-left: 8px; color: var(--primary); font-weight: 500;">
                 • FTC: {{ evt.ftcEventCode }}
               </span>
             </span>
           </div>
-          <span class="event-arrow material-icons" style="font-size: 20px;">arrow_forward</span>
+          <div class="event-card-actions">
+            <button
+              type="button"
+              class="btn-card-qr"
+              @click.stop="hapticLight(); openCardQr(evt)"
+              :title="t('dashboard.view_qr_code')"
+              :aria-label="t('dashboard.view_qr_code')"
+            >
+              <span class="material-icons" style="font-size: 18px;" aria-hidden="true">qr_code_2</span>
+            </button>
+            <button
+              type="button"
+              class="btn-card-delete"
+              @click.stop="handleDeleteEvent(evt)"
+              :title="t('dashboard.delete_event_title')"
+              :aria-label="t('dashboard.delete_event_title')"
+            >
+              <span class="material-icons" style="font-size: 18px;" aria-hidden="true">delete_outline</span>
+            </button>
+            <span class="event-arrow material-icons" style="font-size: 20px;" aria-hidden="true">arrow_forward</span>
+          </div>
         </div>
         </transition-group>
       </MotionPresence>
@@ -625,15 +717,17 @@ function handleOpenRenameModal(e?: MouseEvent) {
       :z-index="1100"
       padding="28px"
       border-radius="18px"
+      aria-labelledby="create-event-modal-title"
       :teleport="true"
       :disable-teleport-in-test="true"
       @close="showCreateModal = false"
     >
       <div class="dashboard-modal-body">
-        <h3 data-bloom-item>{{ t('dashboard.modal_create_title') }}</h3>
+        <h3 id="create-event-modal-title" data-bloom-item>{{ t('dashboard.modal_create_title') }}</h3>
         <div class="modal-field" data-bloom-item>
-          <label>{{ t('dashboard.modal_create_name') }}</label>
+          <label for="create-event-name-input">{{ t('dashboard.modal_create_name') }}</label>
           <input
+            id="create-event-name-input"
             v-model="newEventName"
             type="text"
             :placeholder="t('dashboard.modal_create_placeholder')"
@@ -658,16 +752,18 @@ function handleOpenRenameModal(e?: MouseEvent) {
       :z-index="1100"
       padding="28px"
       border-radius="18px"
+      aria-labelledby="join-event-modal-title"
       :teleport="true"
       :disable-teleport-in-test="true"
       @close="showJoinModal = false"
     >
       <div class="dashboard-modal-body">
-        <h3 data-bloom-item>{{ t('dashboard.modal_join_title') }}</h3>
+        <h3 id="join-event-modal-title" data-bloom-item>{{ t('dashboard.modal_join_title') }}</h3>
         <div class="modal-field" data-bloom-item>
-          <label>{{ t('dashboard.modal_join_code') }}</label>
+          <label for="join-invite-code-input">{{ t('dashboard.modal_join_code') }}</label>
           <div class="join-input-group">
             <input
+              id="join-invite-code-input"
               v-model="inviteCode"
               type="text"
               maxlength="12"
@@ -680,8 +776,8 @@ function handleOpenRenameModal(e?: MouseEvent) {
               @keyup.enter="canSubmitJoinProbe && handleJoin()"
               style="text-transform: uppercase;"
             />
-            <button v-if="isMobileClient" type="button" class="btn-scan-input" @click="showQrScannerModal = true" :title="t('dashboard.scan_qr_btn')">
-              <span class="material-icons">qr_code_scanner</span>
+            <button v-if="isMobileClient" type="button" class="btn-scan-input" @click="hapticLight(); showQrScannerModal = true" :title="t('dashboard.scan_qr_btn')" :aria-label="t('dashboard.scan_qr_btn')">
+              <span class="material-icons" aria-hidden="true">qr_code_scanner</span>
             </button>
           </div>
           <p v-if="liveInviteHint" id="join-invite-hint" class="join-inline-hint" :class="`is-${liveInviteHint.level}`">
@@ -758,6 +854,9 @@ function handleOpenRenameModal(e?: MouseEvent) {
 
     <!-- Provide Event QR Modal for Mobile to Scan -->
     <MobileQrModal v-model="showEventQrModal" :invite-code="selectedQrInviteCode" />
+
+    <!-- Desktop & Android App Update Modal -->
+    <AppUpdateModal v-if="isDesktopHost() || isAndroidShell()" />
   </div>
 </template>
 

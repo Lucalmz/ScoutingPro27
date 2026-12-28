@@ -11,7 +11,8 @@ import {
   fetchCustomFields as apiFetchCustomFields,
   createCustomField as apiCreateCustomField,
   updateCustomField as apiUpdateCustomField,
-  deleteCustomField as apiDeleteCustomField
+  deleteCustomField as apiDeleteCustomField,
+  hasLocalHostStorage
 } from '@/services/api'
 import { useConnectionStore } from './connection'
 import { useEventStore } from './events'
@@ -116,6 +117,9 @@ export const useCustomFieldsStore = defineStore('customFields', () => {
   async function fetchFields(eventId: string): Promise<CustomFieldDefinition[]> {
     if (!eventId) return []
     loadFromLocalStorage(eventId)
+    if (!hasLocalHostStorage()) {
+      return fieldsByEvent.value[eventId] || []
+    }
     loading.value = true
     error.value = null
 

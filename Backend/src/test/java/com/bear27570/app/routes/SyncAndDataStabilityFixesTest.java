@@ -420,6 +420,9 @@ class SyncAndDataStabilityFixesTest {
                     gson.toJson(Map.of("targetUsername", "alice_renamed", "targetPassword", "Pass123!")),
                     r -> r.header("Authorization", "Bearer " + altToken));
             assertThat(mergeRes.code()).isEqualTo(200);
+            // Real global account merge (/api/user/merge) deletes source user so altToken is invalidated (401)
+            assertThat(client.get("/api/events/" + eventId + "/crdt-state",
+                    r -> r.header("Authorization", "Bearer " + altToken)).code()).isEqualTo(401);
 
             var afterMerge = JsonParser.parseString(client.get("/api/events/" + eventId + "/crdt-state",
                     r -> r.header("Authorization", "Bearer " + renamedToken)).body().string()).getAsJsonObject();
@@ -436,8 +439,8 @@ class SyncAndDataStabilityFixesTest {
                 assertThat(row.get("author_sig")).isNull();
             });
 
-            // 3. Migrate-scout updates CRDT snapshot & clears stale signature when scoutId changes;
-            //    self-migration deletes old user row so old token is immediately invalidated (401).
+            // 3. Migrate-scout is strictly event-scoped: updates event CRDT snapshot & clears stale signature
+            //    when scoutId changes, WITHOUT globally deleting registered user alice (401 belongs to /api/user/merge).
             var migrateRes = client.post("/api/records/migrate-scout", gson.toJson(Map.of(
                     "eventId", eventId,
                     "oldScoutId", aliceId,
@@ -445,8 +448,9 @@ class SyncAndDataStabilityFixesTest {
                     "newScoutName", "TargetScout"
             )), r -> r.header("Authorization", "Bearer " + renamedToken));
             assertThat(migrateRes.code()).isEqualTo(200);
-            assertThat(client.get("/api/events/" + eventId + "/crdt-state",
-                    r -> r.header("Authorization", "Bearer " + renamedToken)).code()).isEqualTo(401);
+            int aliceUserCount = jdbi.withHandle(h -> h.createQuery("SELECT COUNT(*) FROM users WHERE id = ?")
+                    .bind(0, aliceId).mapTo(Integer.class).one());
+            assertThat(aliceUserCount).isEqualTo(1);
 
             String migratedSnapJson = jdbi.withHandle(h -> h.createQuery(
                     "SELECT crdt_snapshot_json FROM event_crdt_state WHERE event_id = ?")
@@ -642,6 +646,81 @@ class SyncAndDataStabilityFixesTest {
                 assertThat(m2Id).isEqualTo(evtB + "_QUALIFICATION_2");
                 assertThat(h.createQuery("SELECT team_number FROM scout_assignments WHERE event_id = ? AND match_number = 1").bind(0, evtB).mapTo(Integer.class).one()).isEqualTo(27570);
             });
+        });
+    }
+
+    @Test
+    void reparentCrdtStateDoesNotOverwriteAuthoritativeSignedRecordWithUnsignedStubCopy() {
+        String stubId = "ext_SIGTEST";
+        String authId = "evt_auth_sigtest";
+        long now = System.currentTimeMillis();
+        String hlcStubOld = encodeHlc(now - 7_200_000L, 1, "stb01");
+        String hlcAuthNewer = encodeHlc(now - 3_600_000L, 1, "aut01");
+
+        Map<String, Map<String, Map<String, JsonArray>>> authTables = new LinkedHashMap<>();
+        authTables.put("scouting_records", Map.of(
+                "rec-shared", Map.ofEntries(
+                        Map.entry("id", stampedCell("rec-shared", hlcAuthNewer)),
+                        Map.entry("eventId", stampedCell(authId, hlcAuthNewer)),
+                        Map.entry("scoutId", stampedCell("scoutA", hlcAuthNewer)),
+                        Map.entry("matchNumber", stampedCell(1, hlcAuthNewer)),
+                        Map.entry("teamNumber", stampedCell(27570, hlcAuthNewer)),
+                        Map.entry("autoScore", stampedCell(42, hlcAuthNewer)),
+                        Map.entry("version", stampedCell(1, hlcAuthNewer)),
+                        Map.entry("authorPubKey", stampedCell("pubKeyA", hlcAuthNewer)),
+                        Map.entry("authorSig", stampedCell("sigA", hlcAuthNewer))
+                )
+        ));
+
+        Map<String, Map<String, Map<String, JsonArray>>> stubTables = new LinkedHashMap<>();
+        stubTables.put("scouting_records", Map.of(
+                "rec-shared", Map.ofEntries(
+                        Map.entry("id", stampedCell("rec-shared", hlcStubOld)),
+                        Map.entry("eventId", stampedCell(stubId, hlcStubOld)),
+                        Map.entry("scoutId", stampedCell("scoutA", hlcStubOld)),
+                        Map.entry("matchNumber", stampedCell(1, hlcStubOld)),
+                        Map.entry("teamNumber", stampedCell(27570, hlcStubOld)),
+                        Map.entry("autoScore", stampedCell(10, hlcStubOld)),
+                        Map.entry("version", stampedCell(1, hlcStubOld)),
+                        Map.entry("authorPubKey", stampedCell("pubOld", hlcStubOld)),
+                        Map.entry("authorSig", stampedCell("sigOld", hlcStubOld))
+                ),
+                "rec-stub-only", Map.ofEntries(
+                        Map.entry("id", stampedCell("rec-stub-only", hlcStubOld)),
+                        Map.entry("eventId", stampedCell(stubId, hlcStubOld)),
+                        Map.entry("scoutId", stampedCell("scoutB", hlcStubOld)),
+                        Map.entry("matchNumber", stampedCell(2, hlcStubOld)),
+                        Map.entry("teamNumber", stampedCell(118, hlcStubOld)),
+                        Map.entry("autoScore", stampedCell(15, hlcStubOld)),
+                        Map.entry("version", stampedCell(1, hlcStubOld))
+                )
+        ));
+
+        jdbi.useTransaction(h -> {
+            h.execute("INSERT INTO users (id, username, password) VALUES ('host_sig', 'HostSig', '')");
+            h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES (?, 'Stub', 'SIGTST', 'host_sig')", stubId);
+            h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES (?, 'Auth', 'AUTHSG', 'host_sig')", authId);
+            h.execute("INSERT INTO event_crdt_state (event_id, host_epoch, snapshot_revision, crdt_snapshot_json) VALUES (?, 1, 1, ?)",
+                    stubId, gson.toJson(buildSnapshotWithCellHlcs(stubTables)));
+            h.execute("INSERT INTO event_crdt_state (event_id, host_epoch, snapshot_revision, crdt_snapshot_json) VALUES (?, 1, 2, ?)",
+                    authId, gson.toJson(buildSnapshotWithCellHlcs(authTables)));
+
+            CrdtProjectionService.reparentCrdtState(h, stubId, authId);
+
+            String mergedJson = h.createQuery("SELECT crdt_snapshot_json FROM event_crdt_state WHERE event_id = ?")
+                    .bind(0, authId).mapTo(String.class).one();
+            Map<String, JsonObject> recs = CrdtProjectionService.extractTableRows(
+                    JsonParser.parseString(mergedJson), "scouting_records");
+
+            // Positive control: unique stub record IS reparented with rewritten eventId
+            assertThat(recs).containsKey("rec-stub-only");
+            assertThat(recs.get("rec-stub-only").get("eventId").getAsString()).isEqualTo(authId);
+
+            // Authoritative signed row MUST NOT be overwritten by older unsigned/stripped stub copy
+            JsonObject shared = recs.get("rec-shared");
+            assertThat(shared.get("autoScore").getAsInt()).isEqualTo(42);
+            assertThat(shared.get("authorPubKey").getAsString()).isEqualTo("pubKeyA");
+            assertThat(shared.get("authorSig").getAsString()).isEqualTo("sigA");
         });
     }
 }

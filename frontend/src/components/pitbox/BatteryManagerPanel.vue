@@ -27,6 +27,22 @@ import type {
   BatteryTelemetrySample
 } from '@/types/pitBox'
 
+import {
+  androidBridge,
+  isAndroidShell,
+  type NfcTagReadEvent,
+  type NfcWriteResultEvent,
+  type UsbSamplesEvent
+} from '@/utils/androidBridge'
+import {
+  base64ToBytes,
+  buildNfcPayloadFromBattery,
+  bytesToBase64,
+  decodeBatteryNfcPayload,
+  encodeBatteryNfcPayload
+} from '@/utils/pitbox/batteryNfcCodec'
+import type { UsbInstrumentSample } from '@/utils/androidBridge'
+
 const props = defineProps<{
   eventId: string
 }>()
@@ -34,6 +50,97 @@ const props = defineProps<{
 const { t } = useI18n()
 const pitBoxStore = usePitBoxStore()
 const recordStore = useRecordStore()
+
+const showAndroidHwBar = computed(() => isAndroidShell())
+const nfcArmedBatteryId = ref<string | null>(null)
+const hwStatusMessage = ref<string>('')
+const hwStatusTone = ref<'neutral' | 'ok' | 'warn' | 'error'>('neutral')
+const usbBuffer = ref<UsbInstrumentSample[]>([])
+const usbProfile = ref<'HEALTHY_18A_LOAD' | 'HIGH_IR_FALSE_CHARGE_SAG' | 'FALSE_PEAK_EARLY_CUTOFF'>('HIGH_IR_FALSE_CHARGE_SAG')
+const hwUnsubs: Array<() => void> = []
+
+async function armNfcWriteForBattery(battery: BatteryAsset) {
+  if (!isAndroidShell()) return
+  try {
+    const payload = buildNfcPayloadFromBattery(battery, nowMs.value)
+    const encoded = encodeBatteryNfcPayload(payload)
+    await androidBridge.nfc.armWrite({
+      batteryId: battery.id,
+      eventId: props.eventId,
+      payloadBase64: bytesToBase64(encoded)
+    })
+    nfcArmedBatteryId.value = battery.id
+    hwStatusTone.value = 'ok'
+    hwStatusMessage.value = `NFC write armed: ${battery.label}`
+  } catch (err: any) {
+    hwStatusTone.value = 'error'
+    hwStatusMessage.value = err?.message || 'NFC arm write failed'
+  }
+}
+
+async function cancelNfcWrite() {
+  nfcArmedBatteryId.value = null
+  if (!isAndroidShell()) return
+  await androidBridge.nfc.cancelWrite().catch(() => {})
+  hwStatusTone.value = 'neutral'
+  hwStatusMessage.value = 'NFC write cancelled'
+}
+
+async function connectFirstUsbDevice() {
+  if (!isAndroidShell()) return
+  try {
+    const devices = await androidBridge.usb.listDevices()
+    if (!devices.length) {
+      hwStatusTone.value = 'warn'
+      hwStatusMessage.value = 'No USB OTG serial device detected'
+      return
+    }
+    const targetId = inspectorBatteryId.value ?? pitBoxStore.activeBatteries[0]?.id
+    const res = await androidBridge.usb.connect({
+      deviceId: devices[0]!.deviceId,
+      batteryId: targetId
+    })
+    hwStatusTone.value = 'ok'
+    hwStatusMessage.value = `USB ${res.state}: ${devices[0]!.deviceName}`
+  } catch (err: any) {
+    hwStatusTone.value = 'error'
+    hwStatusMessage.value = err?.message || 'USB connect failed'
+  }
+}
+
+async function runVirtualUsbTest() {
+  if (!isAndroidShell()) return
+  const targetId = inspectorBatteryId.value ?? pitBoxStore.activeBatteries[0]?.id
+  if (!targetId) {
+    hwStatusTone.value = 'warn'
+    hwStatusMessage.value = 'Create or select a battery first'
+    return
+  }
+  usbBuffer.value = []
+  try {
+    await androidBridge.usb.injectVirtualProfile({
+      profileId: usbProfile.value,
+      intervalMs: 40,
+      batteryId: targetId
+    })
+    hwStatusTone.value = 'ok'
+    hwStatusMessage.value = `Streaming ${usbProfile.value}...`
+  } catch (err: any) {
+    hwStatusTone.value = 'error'
+    hwStatusMessage.value = err?.message || 'Virtual curve unavailable in release build'
+  }
+}
+
+function settleBufferedUsbCurve() {
+  const targetId = inspectorBatteryId.value ?? pitBoxStore.activeBatteries[0]?.id
+  if (!targetId || usbBuffer.value.length === 0) return
+  const diag = pitBoxStore.applyUsbLoadCurve(targetId, usbBuffer.value)
+  if (diag) {
+    hwStatusTone.value = diag.verdict === 'FALSE_CHARGE' ? 'error' : 'ok'
+    hwStatusMessage.value = `USB curve settled (${usbBuffer.value.length} pts): ${diag.verdict} (${diag.effectiveIrMOhm ?? '--'} mΩ)`
+    usbBuffer.value = []
+  }
+}
 
 const nowMs = ref(Date.now())
 const activeFilter = ref<'ALL' | 'READY' | 'IN_ROBOT' | 'ALERT'>('ALL')
@@ -118,12 +225,50 @@ onMounted(() => {
   }
   refresh()
   timer = setInterval(refresh, 1000)
+
+  if (isAndroidShell()) {
+    hwUnsubs.push(
+      androidBridge.on<NfcTagReadEvent>('nfc.tagRead', (ev) => {
+        if (!ev?.payloadBase64) return
+        try {
+          const decoded = decodeBatteryNfcPayload(base64ToBytes(ev.payloadBase64))
+          const merged = pitBoxStore.applyNfcTagSnapshot(decoded)
+          hwStatusTone.value =
+            ev.feedbackTier === 'danger' ? 'error' : ev.feedbackTier === 'warning' ? 'warn' : 'ok'
+          hwStatusMessage.value = merged
+            ? `NFC read ${merged.label}: ${ev.verdict}`
+            : `NFC read: ${ev.label}`
+        } catch (err: any) {
+          hwStatusTone.value = 'error'
+          hwStatusMessage.value = err?.message || 'Invalid NFC payload'
+        }
+      }),
+      androidBridge.on<NfcWriteResultEvent>('nfc.writeResult', (ev) => {
+        if (!ev) return
+        if (ev.ok) {
+          nfcArmedBatteryId.value = null
+          hwStatusTone.value = 'ok'
+          hwStatusMessage.value = `NFC verified write (${ev.attempts ?? 1} try)`
+        } else {
+          hwStatusTone.value = ev.errorCode === 'UID_MISMATCH' ? 'error' : 'warn'
+          hwStatusMessage.value = ev.message || ev.errorCode || 'NFC write failed'
+        }
+      }),
+      androidBridge.on<UsbSamplesEvent>('usb.samples', (ev) => {
+        if (!ev?.samples?.length) return
+        usbBuffer.value = [...usbBuffer.value, ...ev.samples].slice(-500)
+      })
+    )
+  }
 })
 
 onBeforeUnmount(() => {
   if (timer) {
     clearInterval(timer)
     timer = null
+  }
+  while (hwUnsubs.length > 0) {
+    hwUnsubs.pop()!()
   }
 })
 
@@ -421,6 +566,67 @@ function buildSparklinePoints(samples: BatteryTelemetrySample[]): string {
     </MotionCollapse>
 
     <!-- Smart Recommendation Card -->
+    <div v-if="showAndroidHwBar" class="android-hw-bar" data-testid="android-hw-bar">
+      <div class="android-hw-row">
+        <button
+          v-if="nfcArmedBatteryId"
+          type="button"
+          class="btn-xs danger"
+          data-testid="nfc-cancel-write-btn"
+          @click="cancelNfcWrite"
+        >
+          Cancel NFC Write
+        </button>
+        <button
+          v-else-if="pitBoxStore.activeBatteries.length > 0"
+          type="button"
+          class="btn-xs accent"
+          data-testid="nfc-arm-write-btn"
+          @click="armNfcWriteForBattery(pitBoxStore.activeBatteries[0]!)"
+        >
+          Write NFC ({{ pitBoxStore.activeBatteries[0]!.label }})
+        </button>
+        <button
+          type="button"
+          class="btn-xs"
+          data-testid="usb-connect-btn"
+          @click="connectFirstUsbDevice"
+        >
+          USB OTG
+        </button>
+        <select v-model="usbProfile" class="hw-profile-select" aria-label="Virtual USB curve profile">
+          <option value="HEALTHY_18A_LOAD">Healthy 18A</option>
+          <option value="HIGH_IR_FALSE_CHARGE_SAG">High-IR Sag</option>
+          <option value="FALSE_PEAK_EARLY_CUTOFF">False Peak</option>
+        </select>
+        <button
+          type="button"
+          class="btn-xs"
+          data-testid="usb-virtual-btn"
+          @click="runVirtualUsbTest"
+        >
+          Sim Curve
+        </button>
+        <button
+          v-if="usbBuffer.length > 0"
+          type="button"
+          class="btn-xs accent"
+          data-testid="usb-settle-btn"
+          @click="settleBufferedUsbCurve"
+        >
+          Settle ({{ usbBuffer.length }})
+        </button>
+      </div>
+      <div
+        v-if="hwStatusMessage"
+        class="android-hw-status"
+        :class="`is-${hwStatusTone}`"
+        data-testid="android-hw-status"
+      >
+        {{ hwStatusMessage }}
+      </div>
+    </div>
+
     <div class="rec-card" data-testid="battery-recommendation-card">
       <div class="rec-info">
         <span class="material-icons rec-icon">bolt</span>
@@ -1818,5 +2024,51 @@ function buildSparklinePoints(samples: BatteryTelemetrySample[]): string {
   text-align: center;
   font-size: 12px;
   color: var(--muted-foreground);
+}
+
+.android-hw-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-recessed);
+}
+
+.android-hw-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-profile-select {
+  min-block-size: 32px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--g-800);
+  color: var(--foreground);
+  font-size: 11px;
+}
+
+.android-hw-status {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+  transition: color 220ms var(--motion-ease-out);
+}
+
+.android-hw-status.is-ok {
+  color: var(--primary);
+}
+
+.android-hw-status.is-warn {
+  color: var(--status-warning);
+}
+
+.android-hw-status.is-error {
+  color: var(--status-error-text);
 }
 </style>

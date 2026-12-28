@@ -158,8 +158,10 @@ async function runQrMobileE2ETest() {
     await hostPage.waitForSelector('.qr-modal-dialog', { visible: true, timeout: 8000 });
 
     await hostPage.waitForFunction(
-      () => /&hp=[0-9a-f]{16}/.test(document.querySelector('.url-copy-box .url-input')?.value || ''),
-      { timeout: 5000 }
+      () =>
+        /&hp=[0-9a-f]{16}/.test(document.querySelector('.url-copy-box .url-input')?.value || '') &&
+        Boolean(document.querySelector('.channel-pill-bar')),
+      { timeout: 10000 }
     );
     const modalDetails = await hostPage.evaluate(() => {
       const codeVal = document.querySelector('.code-badge-bar .code-value')?.textContent?.trim() || '';

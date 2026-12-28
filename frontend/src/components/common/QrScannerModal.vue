@@ -5,6 +5,12 @@ import { useToastStore } from '@/stores/toast'
 import { useI18n } from 'vue-i18n'
 import { hapticSuccess, hapticWarning, hapticLight } from '@/utils/haptics'
 import { setPendingHostPin, clearPendingHostPin } from '@/stores/events'
+import {
+  clearPairedLanHost,
+  isAndroidShell,
+  isStrictRfc1918Ipv4,
+  setPairedLanHost
+} from '@/utils/androidBridge'
 import { motion } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
 import LiquidModal from '@/components/common/LiquidModal.vue'
@@ -50,6 +56,21 @@ function extractInviteCode(raw: string): string {
     const joinParam = url.searchParams.get('join') || url.searchParams.get('code')
     const hpParam = url.searchParams.get('hp')
     const brokerParam = url.searchParams.get('b') || url.searchParams.get('broker')
+    if (isAndroidShell() && (url.protocol === 'http:' || url.protocol === 'https:')) {
+      if (isStrictRfc1918Ipv4(url.hostname)) {
+        const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80)
+        void setPairedLanHost({
+          host: url.hostname,
+          port,
+          scheme: url.protocol === 'https:' ? 'https' : 'http'
+        }).catch(() => {})
+      } else if (
+        brokerParam &&
+        ['emqx', 'hivemq', 'mosquitto', 'fallback'].includes(brokerParam.trim().toLowerCase())
+      ) {
+        void clearPairedLanHost()
+      }
+    }
     if (brokerParam && typeof sessionStorage !== 'undefined') {
       sessionStorage.setItem('sp27-active-broker', brokerParam)
     }

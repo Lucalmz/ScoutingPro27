@@ -114,4 +114,71 @@ class ScheduleAndPitAccessRoutesTest {
             assertThat(missingAssign.code()).isEqualTo(404);
         });
     }
+
+    @Test
+    void testNonHostCannotSoftDeleteAnotherScoutsPitRecordViaSingleOrBatchPost() {
+        JavalinTest.test(support.app, (server, client) -> {
+            RoomFixture f = RouteTestSupport.setupRoomFixture(client);
+
+            // ScoutA creates Pit record for team 12345
+            String createPayload = """
+                {
+                    "id": "pit-12345-a",
+                    "teamNumber": 12345,
+                    "scoutId": "%s",
+                    "scoutName": "Scout Alice",
+                    "robotName": "Atlas",
+                    "version": 1,
+                    "isDeleted": false
+                }
+            """.formatted(f.scoutAId);
+            var createRes = client.post("/api/events/" + f.eventId + "/pit-records", createPayload,
+                    b -> b.header("Authorization", "Bearer " + f.scoutAToken));
+            assertThat(createRes.code()).isEqualTo(200);
+
+            // Positive control: ScoutB can read active pit record for team 12345
+            var listBefore = client.get("/api/events/" + f.eventId + "/pit-records",
+                    b -> b.header("Authorization", "Bearer " + f.scoutBToken));
+            assertThat(listBefore.code()).isEqualTo(200);
+            assertThat(listBefore.body().string()).contains("12345").contains("Atlas");
+
+            // ScoutB attempts soft-delete via single POST -> MUST return 403
+            String singleDeleteAttempt = """
+                {
+                    "id": "pit-12345-a",
+                    "teamNumber": 12345,
+                    "scoutId": "%s",
+                    "scoutName": "Scout Bob",
+                    "version": 2,
+                    "isDeleted": true
+                }
+            """.formatted(f.scoutBId);
+            var singleDelRes = client.post("/api/events/" + f.eventId + "/pit-records", singleDeleteAttempt,
+                    b -> b.header("Authorization", "Bearer " + f.scoutBToken));
+            assertThat(singleDelRes.code()).isEqualTo(403);
+
+            // ScoutB attempts soft-delete via batch POST -> MUST return 403
+            String batchDeleteAttempt = "[" + singleDeleteAttempt + "]";
+            var batchDelRes = client.post("/api/events/" + f.eventId + "/pit-records/batch", batchDeleteAttempt,
+                    b -> b.header("Authorization", "Bearer " + f.scoutBToken));
+            assertThat(batchDelRes.code()).isEqualTo(403);
+
+            // Record MUST remain active (is_deleted = false)
+            support.jdbi.useHandle(h -> {
+                boolean deleted = h.createQuery("SELECT is_deleted FROM pit_scouting_records WHERE event_id = ? AND team_number = 12345")
+                        .bind(0, f.eventId).mapTo(Boolean.class).one();
+                assertThat(deleted).isFalse();
+            });
+
+            // Host CAN soft-delete ScoutA's pit record -> 200 OK
+            var hostDelRes = client.post("/api/events/" + f.eventId + "/pit-records", singleDeleteAttempt,
+                    b -> b.header("Authorization", "Bearer " + f.hostToken));
+            assertThat(hostDelRes.code()).isEqualTo(200);
+            support.jdbi.useHandle(h -> {
+                boolean deleted = h.createQuery("SELECT is_deleted FROM pit_scouting_records WHERE event_id = ? AND team_number = 12345")
+                        .bind(0, f.eventId).mapTo(Boolean.class).one();
+                assertThat(deleted).isTrue();
+            });
+        });
+    }
 }

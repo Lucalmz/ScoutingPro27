@@ -2,6 +2,7 @@ import type { ScoutingEvent, ScoutingRecord, TeamTagItem } from '@/types'
 import { scanMergeableContent } from 'prometheus-sync/crdt'
 import { verifyScoutingRecordSignature } from '@/services/scoutingSync'
 import { hasSubtleCrypto } from 'prometheus-sync/utils/crypto'
+import { androidBridge, isAndroidShell } from '@/utils/androidBridge'
 
 export interface EventPackageFile {
   format: 'SCOUTING_PRO_27_EVENT'
@@ -112,6 +113,11 @@ export function generateSyncFileName(params: {
  * 触发浏览器文件下载
  */
 export function triggerFileDownload(filename: string, content: string, mimeType = 'application/json'): void {
+  // Why: Android WebView silently drops blob: <a download> links; route through native SAF/FileProvider.
+  if (isAndroidShell()) {
+    void androidBridge.file.saveOrShare({ filename, content, mimeType, mode: 'share' })
+    return
+  }
   const blob = new Blob([content], { type: mimeType })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -493,7 +499,7 @@ export function validateSyncPackageSecurity(
       pushDropped(badId)
     }
   } else {
-    // Client 导入 Host 广播包
+    // Client 导入 Host 广播包：仍须校验 CRDT 快照结构与跨赛事行，防止跨赛事数据污染本地 Store
     for (const r of pkg.payload.records) {
       if (!r || typeof r !== 'object' || !r.id) continue
       if (r.eventId && r.eventId !== currentEventId) {
@@ -501,6 +507,9 @@ export function validateSyncPackageSecurity(
       } else {
         legitimateRecords.push(r)
       }
+    }
+    for (const badId of findMalformedOrCrossEventCrdtRows(pkg.payload?.crdtSnapshot, currentEventId)) {
+      pushDropped(badId)
     }
   }
 
@@ -798,6 +807,9 @@ export async function executeBatchSyncImport(ctx: BatchImportContext): Promise<B
       if (accepted.length > 0 && ctx.persistRecordsToDb) {
         try {
           await ctx.persistRecordsToDb(accepted)
+          if (ctx.markSynced) {
+            ctx.markSynced(accepted.map((r) => r.id))
+          }
         } catch (e) {
           console.warn('[OfflineSync] Host failed to persist imported records to DB:', e)
         }
@@ -809,7 +821,7 @@ export async function executeBatchSyncImport(ctx: BatchImportContext): Promise<B
           ctx.applyCrdtSnapshot,
           eventId,
           ctx.sanitizeClientCrdtSnapshot,
-          true
+          false
         )
       }
     } else {
@@ -851,7 +863,7 @@ export async function executeBatchSyncImport(ctx: BatchImportContext): Promise<B
           ctx.applyCrdtSnapshot,
           eventId,
           ctx.sanitizeClientCrdtSnapshot,
-          true
+          false
         )
       }
     }

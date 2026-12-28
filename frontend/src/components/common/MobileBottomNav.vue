@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventStore } from '@/stores/events'
 import { useUserStore } from '@/stores/user'
 import { useInboxStore } from '@/stores/inbox'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { hapticLight, hapticMedium } from '@/utils/haptics'
 import { motion } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
@@ -32,6 +33,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { isMobile } = useIsMobile()
 const eventStore = useEventStore()
 const userStore = useUserStore()
 const inboxStore = useInboxStore()
@@ -57,7 +59,23 @@ function cancelSheetAnims() {
   activeSheetAnims = []
 }
 
+function onGlobalKeyDown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && showMoreSheet.value) {
+    hapticLight()
+    showMoreSheet.value = false
+  }
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onGlobalKeyDown)
+  }
+})
+
 onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onGlobalKeyDown)
+  }
   cancelDotAnim()
   cancelSheetAnims()
 })
@@ -297,26 +315,27 @@ function handleExit() {
         class="more-sheet"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="more-sheet-title"
       >
         <div ref="moreSheetSurfaceRef" class="more-sheet-surface">
         <div class="sheet-header">
-          <div class="sheet-handle"></div>
-          <span class="sheet-title">{{ t('bottom_nav.more') }}</span>
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <span id="more-sheet-title" class="sheet-title">{{ t('bottom_nav.more') }}</span>
         </div>
 
         <!-- User Profile Card in Drawer -->
-        <div class="sheet-user-card" @click="handleOpenRename">
+        <button type="button" class="sheet-user-card" @click="handleOpenRename" :aria-label="t('user.edit_nickname')">
           <div class="sheet-user-left">
-            <span class="material-icons sheet-user-avatar">account_circle</span>
+            <span class="material-icons sheet-user-avatar" aria-hidden="true">account_circle</span>
             <div class="sheet-user-info">
               <span class="sheet-user-name">{{ userStore.username }}</span>
               <span class="sheet-user-role">{{ (isHost || eventStore.isHost) ? t('event.host') : t('event.client') }}</span>
             </div>
           </div>
-          <button type="button" class="btn-sheet-edit-profile" :title="t('user.edit_nickname')">
+          <span class="btn-sheet-edit-profile" aria-hidden="true">
             <span class="material-icons" style="font-size: 16px;">edit</span>
-          </button>
-        </div>
+          </span>
+        </button>
 
         <!-- Secondary Navigation Views -->
         <div class="sheet-section-title">{{ t('bottom_nav.views') || 'Views' }}</div>
@@ -324,11 +343,13 @@ function handleExit() {
           <button
             v-for="item in moreItems"
             :key="item.key"
+            type="button"
             class="sheet-item-btn"
             :class="{ 'is-active': activeTab === item.key }"
+            :aria-current="activeTab === item.key ? 'page' : undefined"
             @click="handleSelectMore(item.key as EventTab)"
           >
-            <span class="material-icons sheet-icon">{{ item.icon }}</span>
+            <span class="material-icons sheet-icon" aria-hidden="true">{{ item.icon }}</span>
             <span class="sheet-label">{{ item.label }}</span>
           </button>
         </div>
@@ -338,7 +359,7 @@ function handleExit() {
         <div class="sheet-tools-list">
           <button type="button" class="sheet-tool-row" @click="handleOpenInbox">
             <div class="sheet-tool-left">
-              <span class="material-icons sheet-tool-icon">inbox</span>
+              <span class="material-icons sheet-tool-icon" aria-hidden="true">inbox</span>
               <span>{{ t('inbox.title') }}</span>
             </div>
             <span v-if="inboxStore.unreadCount > 0" class="sheet-tool-badge">{{ inboxStore.unreadCount }}</span>
@@ -346,25 +367,25 @@ function handleExit() {
 
           <button v-if="isHost || eventStore.isHost" type="button" class="sheet-tool-row" @click="handleOpenQr">
             <div class="sheet-tool-left">
-              <span class="material-icons sheet-tool-icon">qr_code_2</span>
+              <span class="material-icons sheet-tool-icon" aria-hidden="true">qr_code_2</span>
               <span>{{ t('event.mobile_qr_btn') }}</span>
             </div>
-            <span class="material-icons sheet-tool-chevron">chevron_right</span>
+            <span class="material-icons sheet-tool-chevron" aria-hidden="true">chevron_right</span>
           </button>
 
           <button type="button" class="sheet-tool-row" @click="handleOpenOfflineSync">
             <div class="sheet-tool-left">
-              <span class="material-icons sheet-tool-icon">usb</span>
+              <span class="material-icons sheet-tool-icon" aria-hidden="true">usb</span>
               <span>{{ t('offline_sync.open_modal') }}</span>
             </div>
-            <span class="material-icons sheet-tool-chevron">chevron_right</span>
+            <span class="material-icons sheet-tool-chevron" aria-hidden="true">chevron_right</span>
           </button>
         </div>
 
         <!-- Exit Event / Back to Dashboard -->
         <div class="sheet-exit-wrap">
           <button type="button" class="btn-sheet-exit" @click="handleExit">
-            <span class="material-icons" style="font-size: 18px; margin-right: 6px;">arrow_back</span>
+            <span class="material-icons" style="font-size: 18px; margin-right: 6px;" aria-hidden="true">arrow_back</span>
             <span>{{ t('event.back') }} / {{ t('dashboard.title') || 'Dashboard' }}</span>
           </button>
         </div>
@@ -373,7 +394,12 @@ function handleExit() {
     </MotionPresence>
 
     <!-- Bottom Navigation Bar (Native Floating Dock Pill) -->
-    <nav ref="navElRef" class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <nav
+      ref="navElRef"
+      class="mobile-bottom-nav"
+      :class="{ 'is-mobile-active': isMobile }"
+      aria-label="Mobile Navigation"
+    >
       <div class="mobile-bottom-nav-inner">
         <div
           class="nav-dock-pill"
@@ -386,18 +412,22 @@ function handleExit() {
         <button
           v-for="(item, idx) in navItems"
           :key="item.key + '-' + idx"
+          type="button"
           class="nav-item-btn"
           :class="{
             'is-active': idx === 4 ? isFifthActive : activeTab === item.key,
             'is-more-opened': idx === 4 && showMoreSheet
           }"
+          :aria-current="(idx === 4 ? isFifthActive : activeTab === item.key) && !showMoreSheet ? 'page' : undefined"
+          :aria-expanded="idx === 4 ? showMoreSheet : undefined"
           @click="handleSelect(item.key)"
         >
           <div class="nav-icon-wrap">
-            <span class="material-icons nav-icon">{{ item.icon }}</span>
+            <span class="material-icons nav-icon" aria-hidden="true">{{ item.icon }}</span>
             <span
               v-if="(idx === 4 ? isFifthActive : activeTab === item.key) && !showMoreSheet"
               class="nav-active-dot"
+              aria-hidden="true"
             >
               <span class="nav-active-dot-core" />
             </span>
@@ -416,14 +446,18 @@ function handleExit() {
   bottom: 0;
   left: 0;
   right: 0;
-  height: calc(56px + var(--sab, env(safe-area-inset-bottom, 0px)));
-  padding-bottom: var(--sab, env(safe-area-inset-bottom, 0px));
+  height: calc(var(--mobile-nav-height, 60px) + var(--sab, env(safe-area-inset-bottom, 0px)));
+  padding: 0 var(--sar, env(safe-area-inset-right, 0px)) var(--sab, env(safe-area-inset-bottom, 0px)) var(--sal, env(safe-area-inset-left, 0px));
   box-sizing: border-box;
   background: var(--card);
   border-top: 1px solid var(--border);
-  z-index: 850;
+  z-index: 865;
   box-shadow: 0 -6px 24px color-mix(in srgb, var(--g-950) 65%, transparent);
   user-select: none;
+}
+
+.mobile-bottom-nav.is-mobile-active {
+  display: block;
 }
 
 @media (max-width: 768px) {
@@ -434,7 +468,7 @@ function handleExit() {
 
 .mobile-bottom-nav-inner {
   position: relative;
-  height: 56px;
+  height: var(--mobile-nav-height, 60px);
   display: flex;
   align-items: center;
   justify-content: space-around;
@@ -477,11 +511,13 @@ function handleExit() {
   border: none;
   color: var(--muted-foreground);
   cursor: pointer;
-  padding: 4px 0;
+  padding: 4px 2px;
+  min-width: 0;
   transition: color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  min-height: 44px;
+  touch-action: manipulation;
+  min-height: 48px;
 }
 
 .nav-item-btn:active {
@@ -540,8 +576,12 @@ function handleExit() {
 }
 
 .nav-label {
-  font-size: 11px;
-  line-height: 1;
+  font-size: 12px;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* More Sheet Backdrop */
@@ -549,18 +589,19 @@ function handleExit() {
   position: fixed;
   inset: 0;
   background: color-mix(in srgb, var(--g-950) 76%, transparent);
-  z-index: 840;
+  z-index: 855;
 }
 
 /* More Actions Bottom Sheet */
 .more-sheet {
   position: fixed;
-  bottom: calc(56px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  bottom: calc(var(--mobile-nav-height, 60px) + var(--sab, env(safe-area-inset-bottom, 0px)));
   left: 0;
   right: 0;
   margin: 0 auto;
   max-width: 540px;
-  z-index: 845;
+  padding: 0 var(--sar, env(safe-area-inset-right, 0px)) 0 var(--sal, env(safe-area-inset-left, 0px));
+  z-index: 860;
 }
 
 .more-sheet-surface {
@@ -570,6 +611,10 @@ function handleExit() {
   border: 1px solid var(--border-strong);
   border-bottom: none;
   padding: 12px 16px 20px;
+  max-height: calc(100dvh - var(--sat, env(safe-area-inset-top, 0px)) - var(--mobile-nav-height, 60px) - var(--sab, env(safe-area-inset-bottom, 0px)) - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
   box-shadow: 0 -12px 36px color-mix(in srgb, var(--g-950) 78%, transparent);
   transform-origin: bottom;
@@ -616,8 +661,9 @@ function handleExit() {
   color: var(--foreground);
   cursor: pointer;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
-  min-height: 48px;
+  min-height: 64px;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 .sheet-item-btn:active {
@@ -645,15 +691,21 @@ function handleExit() {
 
 /* User Profile Card in Drawer */
 .sheet-user-card {
+  width: 100%;
+  min-height: 58px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  text-align: left;
   padding: 12px 14px;
   background: color-mix(in srgb, var(--g-50) 5%, transparent);
   border: 1px solid var(--border);
   border-radius: 12px;
   margin-bottom: 14px;
+  color: var(--foreground);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -728,10 +780,12 @@ function handleExit() {
   border-radius: 10px;
   color: var(--foreground);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
-  min-height: 46px;
+  min-height: 48px;
 }
 
 .sheet-tool-row:active {
@@ -758,10 +812,12 @@ function handleExit() {
 .sheet-tool-badge {
   background: var(--status-error);
   color: var(--destructive-foreground);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  padding: 1px 6px;
+  padding: 2px 7px;
+  min-width: 22px;
+  text-align: center;
   border-radius: 9999px;
 }
 
@@ -774,7 +830,9 @@ function handleExit() {
 
 .btn-sheet-exit {
   width: 100%;
-  height: 44px;
+  min-height: 48px;
+  height: auto;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -782,9 +840,11 @@ function handleExit() {
   border: 1px solid var(--status-error-border);
   color: var(--status-error);
   border-radius: 10px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 

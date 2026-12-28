@@ -6,7 +6,7 @@ import { usePitScoutStore } from '@/stores/pitScout'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { useScreenWakeLock } from '@/utils/wakeLock'
 import {
-  hapticFeedback,
+  hapticHeavy,
   hapticLight,
   hapticMedium,
   hapticSelection,
@@ -576,7 +576,7 @@ export function useMobileWizardForm(
     team.value.autoMissedCycles.push(0)
     autoCycleHistory.value = []
     clearPulsingGlow('auto')
-    hapticMedium()
+    hapticHeavy()
   }
 
   function undoAuto() {
@@ -733,7 +733,7 @@ export function useMobileWizardForm(
     team.value.teleopMissedCycles.push(0)
     teleopCycleHistory.value = []
     clearPulsingGlow('teleop')
-    hapticMedium()
+    hapticHeavy()
   }
 
   function undoTeleop() {
@@ -881,7 +881,7 @@ export function useMobileWizardForm(
     currentTournamentLevel.value = normalizeTournamentLevel(task.tournamentLevel)
     matchSeries.value = String(normalizeMatchSeries(task.series, currentTournamentLevel.value))
     team.value.teamNumber = String(task.teamNumber)
-    hapticFeedback(20)
+    hapticMedium()
   }
 
   watch(() => props.assignedTask, (task) => {

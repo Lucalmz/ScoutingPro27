@@ -140,6 +140,7 @@ jobs:
           --main-class com.bear27570.app.Main
           --dest dist
           --icon src/main/resources/icon.ico
+          --java-options "-Dscouting.app.version=${{ env.APP_VERSION }}"
           --java-options "--add-opens=java.desktop/sun.awt=ALL-UNNAMED"
           --java-options "-Xms64m"
           --java-options "-Xmx512m"
@@ -181,6 +182,7 @@ jobs:
             --main-class com.bear27570.app.Main \
             --dest dist-app \
             --icon src/main/resources/icon.icns \
+            --java-options "-Dscouting.app.version=${{ env.APP_VERSION }}" \
             --java-options "--add-opens=java.desktop/java.awt.peer=ALL-UNNAMED" \
             --java-options "--add-opens=java.desktop/sun.awt=ALL-UNNAMED" \
             --java-options "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED" \
@@ -261,34 +263,171 @@ jobs:
           name: installer-${{ matrix.os-name }}
           path: Backend/dist/*
 
-      # ---------- 生成中英双语 User Guide PDF（Windows 端自带中文字体与 Chrome）并随 Release 发布 ----------
-      - name: Generate bilingual User Guide PDFs
-        if: runner.os == 'Windows'
+  # ---------- 构建双风味 Android APK/AAB (full + foss) 并执行安全/DEX/签名门禁 ----------
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      - name: Test and build Android frontend assets
         working-directory: frontend
         run: |
-          npm run capture:userguide
-          npm run export:userguide-pdf
+          npm ci
+          npm run type-check
+          npm test
+          npm run build:android
 
-      - name: Upload User Guide PDFs
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+      - name: Determine Android version and versionCode
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RAW_VER="${GITHUB_REF_NAME#v}"
+          else
+            RAW_VER=$(sed -n 's:.*<version>\([0-9][0-9.]*\)</version>.*:\1:p' Backend/pom.xml | head -n 1 || true)
+            if [[ -z "$RAW_VER" ]]; then
+              RAW_VER="1.0.0"
+            fi
+          fi
+          CLEAN_VER=$(echo "$RAW_VER" | grep -oE '^[0-9]+(\.[0-9]+)*' || echo "1.0.0")
+          IFS='.' read -r V_MAJ V_MIN V_PAT _ <<< "$CLEAN_VER"
+          V_MAJ=${V_MAJ:-1}
+          V_MIN=${V_MIN:-0}
+          V_PAT=${V_PAT:-0}
+          CLEAN_VER="${V_MAJ}.${V_MIN}.${V_PAT}"
+          BASE_CODE=$(( V_MAJ * 1000000 + V_MIN * 1000 + V_PAT * 10 ))
+          echo "APP_VERSION=$CLEAN_VER" >> $GITHUB_ENV
+          echo "BASE_VERSION_CODE=$BASE_CODE" >> $GITHUB_ENV
+
+      - name: Run Android unit tests and lint (full + foss)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew syncWebAssets :app:testFullDebugUnitTest :app:testFossDebugUnitTest :app:lintFullDebug :app:lintFossDebug --no-daemon
+
+      - name: Decode Android release keystore
+        shell: bash
+        env:
+          ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
+        run: |
+          if [[ -n "$ANDROID_SIGNING_KEY_BASE64" ]]; then
+            printf '%s' "$ANDROID_SIGNING_KEY_BASE64" | tr -d '\r\n' | base64 -d > android/release.jks
+            echo "HAS_RELEASE_KEYSTORE=true" >> $GITHUB_ENV
+          else
+            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+              echo "::error::ANDROID_SIGNING_KEY_BASE64 secret is required for tagged releases."
+              exit 1
+            fi
+            echo "::warning::ANDROID_SIGNING_KEY_BASE64 not set; building unsigned release APKs for non-tag dispatch."
+            echo "HAS_RELEASE_KEYSTORE=false" >> $GITHUB_ENV
+          fi
+
+      - name: Build Android release APKs and AAB
+        working-directory: android
+        env:
+          SP27_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SP27_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SP27_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          EXTRA_ARGS=("-Psp27VersionName=${{ env.APP_VERSION }}" "-Psp27BaseVersionCode=${{ env.BASE_VERSION_CODE }}")
+          if [[ "${{ env.HAS_RELEASE_KEYSTORE }}" == "true" ]]; then
+            EXTRA_ARGS+=("-PSP27_KEYSTORE_PATH=${PWD}/release.jks")
+          fi
+          ./gradlew :app:assembleFullRelease :app:assembleFossRelease :app:bundleFullRelease "${EXTRA_ARGS[@]}" --no-daemon
+
+      - name: Verify APK signatures, web asset hygiene, and zero-GMS foss DEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_BT=$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools/"* | sort -V | tail -n 1)
+          FULL_APK=$(ls android/app/build/outputs/apk/full/release/*.apk | head -n 1)
+          FOSS_APK=$(ls android/app/build/outputs/apk/foss/release/*.apk | head -n 1)
+          FULL_AAB=$(ls android/app/build/outputs/bundle/fullRelease/*.aab | head -n 1)
+
+          if [[ "${{ env.HAS_RELEASE_KEYSTORE }}" == "true" ]]; then
+            "$SDK_BT/apksigner" verify --verbose --print-certs "$FULL_APK"
+            "$SDK_BT/apksigner" verify --verbose --print-certs "$FOSS_APK"
+          fi
+
+          # Verify bundled web assets contain index.html and zero dev/E2E bridge leaks
+          for apk in "$FULL_APK" "$FOSS_APK"; do
+            TMP_WEB=$(mktemp -d)
+            unzip -q "$apk" "assets/web/*" -d "$TMP_WEB"
+            test -f "$TMP_WEB/assets/web/index.html"
+            if grep -rnE "__sp27E2eBridge|devLogHost" "$TMP_WEB/assets/web"; then
+              echo "::error::Dev/E2E bridge symbol leaked into $apk"
+              exit 1
+            fi
+            rm -rf "$TMP_WEB"
+          done
+
+          # Verify zero GMS bytecode references inside foss DEX files
+          TMP_DEX=$(mktemp -d)
+          unzip -q "$FOSS_APK" "classes*.dex" -d "$TMP_DEX"
+          for dex in "$TMP_DEX"/classes*.dex; do
+            if "$SDK_BT/dexdump" "$dex" | grep -q "com/google/android/gms/"; then
+              echo "::error::GMS bytecode reference found in foss APK ($dex)"
+              exit 1
+            fi
+          done
+          rm -rf "$TMP_DEX"
+
+          # Stage renamed release assets (keep R8 mappings out of public release)
+          rm -rf android-release android-r8-mappings
+          mkdir -p android-release android-r8-mappings
+          cp "$FULL_APK" "android-release/ScoutingPro27-android-full-${{ env.APP_VERSION }}.apk"
+          cp "$FOSS_APK" "android-release/ScoutingPro27-android-foss-${{ env.APP_VERSION }}.apk"
+          cp "$FULL_AAB" "android-release/ScoutingPro27-android-full-${{ env.APP_VERSION }}.aab"
+          cp android/app/build/outputs/mapping/fullRelease/mapping.txt "android-r8-mappings/full-mapping.txt"
+          cp android/app/build/outputs/mapping/fossRelease/mapping.txt "android-r8-mappings/foss-mapping.txt"
+
+      - name: Cleanup release keystore
+        if: always()
+        shell: bash
+        run: rm -f android/release.jks
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: userguide-pdfs
-          path: docs/ScoutingPro27_UserGuide_*.pdf
+          name: android-release
+          path: android-release/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-r8-mappings
+          path: android-r8-mappings/*
 
   # ---------- 自动发布并挂载产物到 GitHub Release (Official Release) ----------
   release:
-    needs: build
-    if: needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, build-android]
+    if: needs.build.result == 'success' && needs.build-android.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download all build artifacts
+      - name: Download installer and Android release artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: '*'
           merge-multiple: true
+
+      - name: Remove private R8 mappings and generate SHA256SUMS.txt
+        shell: bash
+        working-directory: artifacts
+        run: |
+          rm -f full-mapping.txt foss-mapping.txt SHA256SUMS.txt
+          sha256sum ScoutingPro27-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Create Release and Upload Assets
         uses: softprops/action-gh-release@v2

@@ -1,4 +1,5 @@
 import { isDesktopHost } from '@/services/photoStorage'
+import { isAndroidShell } from '@/utils/androidBridge'
 
 export const PWA_SW_URL = './sw.js'
 export const PWA_RELOAD_GUARD_KEY = 'sp27_sw_reloaded_at'
@@ -9,10 +10,13 @@ export const PWA_RELOAD_GUARD_MS = 5_000
 export interface PwaUpdaterOptions {
   swUrl?: string
   isDesktop?: () => boolean
+  isAndroidShell?: () => boolean
   serviceWorker?: Pick<
     ServiceWorkerContainer,
     'controller' | 'register' | 'addEventListener' | 'removeEventListener'
-  >
+  > & {
+    getRegistrations?: () => Promise<readonly ServiceWorkerRegistration[]>
+  }
   win?: Pick<Window, 'addEventListener' | 'removeEventListener' | 'setInterval' | 'clearInterval'>
   doc?: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null
@@ -59,13 +63,27 @@ export function registerPwaServiceWorker(options: PwaUpdaterOptions = {}): PwaUp
   const isDesktop = options.isDesktop ?? isDesktopHost
   if (isDesktop()) return null
 
-  const win = options.win ?? (typeof window !== 'undefined' ? window : undefined)
-  const doc = options.doc ?? (typeof document !== 'undefined' ? document : undefined)
   const serviceWorker =
     options.serviceWorker ??
     (typeof navigator !== 'undefined' && 'serviceWorker' in navigator
       ? navigator.serviceWorker
       : undefined)
+
+  // Why: The Android shell loads bundled assets from WebViewAssetLoader; registering sw.js
+  // would pin stale web assets across APK upgrades, so unregister any lingering SW instead.
+  const checkAndroid = options.isAndroidShell ?? isAndroidShell
+  if (checkAndroid()) {
+    if (serviceWorker && typeof serviceWorker.getRegistrations === 'function') {
+      void serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {})
+    }
+    return null
+  }
+
+  const win = options.win ?? (typeof window !== 'undefined' ? window : undefined)
+  const doc = options.doc ?? (typeof document !== 'undefined' ? document : undefined)
 
   if (!win || !doc || !serviceWorker) return null
 

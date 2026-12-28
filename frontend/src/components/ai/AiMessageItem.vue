@@ -11,6 +11,7 @@ import { StreamingSpeechSynthesizer } from '@/components/ai/voice/audioEngine'
 import MotionPresence from '@/components/common/MotionPresence.vue'
 import MotionCollapse from '@/components/common/MotionCollapse.vue'
 import { BLUR_CROSSFADE, ICON_SWAP, INLINE_REVEAL } from '@/utils/motion'
+import { hapticLight, hapticMedium, hapticWarning } from '@/utils/haptics'
 
 const props = defineProps<{
   message: AiChatMessage
@@ -454,9 +455,10 @@ const durationText = computed(() => {
           type="button"
           class="btn-msg-act"
           :title="t('ai.btn_edit_prompt')"
-          @click="startEditing"
+          :aria-label="t('ai.btn_edit_prompt')"
+          @click="hapticLight(); startEditing()"
         >
-          <span class="material-icons">edit</span>
+          <span class="material-icons" aria-hidden="true">edit</span>
         </button>
         <button
           v-if="hasDisplayContent"
@@ -464,13 +466,15 @@ const durationText = computed(() => {
           class="btn-msg-act"
           :class="{ copied }"
           :title="t('ai.btn_copy')"
-          @click="copyWholeMessage"
+          :aria-label="t('ai.btn_copy')"
+          @click="hapticLight(); copyWholeMessage()"
         >
           <span class="icon-swap-slot">
             <MotionPresence mode="popLayout">
               <motion.span
                 :key="copied ? 'check' : 'copy'"
                 class="material-icons"
+                aria-hidden="true"
                 v-bind="ICON_SWAP"
               >
                 {{ copied ? 'check' : 'content_copy' }}
@@ -486,7 +490,7 @@ const durationText = computed(() => {
           :aria-pressed="isSpeakingAloud"
           :aria-label="isSpeakingAloud ? t('ai.voice.read_aloud_stop') : t('ai.voice.read_aloud')"
           :title="isSpeakingAloud ? t('ai.voice.read_aloud_stop') : t('ai.voice.read_aloud')"
-          @click="toggleReadAloud"
+          @click="hapticLight(); toggleReadAloud()"
         >
           <span class="material-icons" aria-hidden="true">{{ isSpeakingAloud ? 'stop_circle' : 'volume_up' }}</span>
         </button>
@@ -495,17 +499,19 @@ const durationText = computed(() => {
           type="button"
           class="btn-msg-act"
           :title="t('ai.btn_regenerate')"
-          @click="emit('regenerate', message.id)"
+          :aria-label="t('ai.btn_regenerate')"
+          @click="hapticMedium(); emit('regenerate', message.id)"
         >
-          <span class="material-icons">refresh</span>
+          <span class="material-icons" aria-hidden="true">refresh</span>
         </button>
         <button
           type="button"
           class="btn-msg-act"
           :title="t('ai.btn_delete')"
-          @click="emit('deleteMessage', message.id)"
+          :aria-label="t('ai.btn_delete')"
+          @click="hapticWarning(); emit('deleteMessage', message.id)"
         >
-          <span class="material-icons">delete_outline</span>
+          <span class="material-icons" aria-hidden="true">delete_outline</span>
         </button>
       </div>
     </div>
@@ -523,9 +529,9 @@ const durationText = computed(() => {
           :key="s.label"
           type="button"
           class="followup-chip"
-          @click="emit('sendFollowUp', s.prompt)"
+          @click="hapticLight(); emit('sendFollowUp', s.prompt)"
         >
-          <span class="material-icons">subdirectory_arrow_right</span>
+          <span class="material-icons" aria-hidden="true">subdirectory_arrow_right</span>
           <span>{{ s.label }}</span>
         </button>
       </motion.div>

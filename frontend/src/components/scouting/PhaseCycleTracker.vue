@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { motion, LayoutGroup } from 'motion-v'
 import { SPRING_SNAPPY } from '@/utils/motion'
@@ -33,6 +34,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const historyListRef = ref<InstanceType<typeof PhaseCycleHistoryList> | null>(null)
 
 const {
   bump,
@@ -87,8 +89,13 @@ const {
   }
 })
 
+function forwardScrollToBottom(smooth = true) {
+  historyListRef.value?.scrollToBottom(smooth)
+  scrollToBottom(smooth)
+}
+
 defineExpose({
-  scrollToBottom,
+  scrollToBottom: forwardScrollToBottom,
   handleNewCycle,
   recordHit,
   recordMiss,
@@ -105,7 +112,7 @@ defineExpose({
     <!-- 头部标题与积分胶囊 -->
     <div class="tracker-header">
       <div class="header-left">
-        <span class="material-icons tracker-icon">{{ props.icon }}</span>
+        <span class="material-icons tracker-icon" aria-hidden="true">{{ props.icon }}</span>
         <h4 class="tracker-title">{{ props.title }}</h4>
         <span class="rate-capsule">{{ props.rateText }}</span>
       </div>
@@ -114,9 +121,10 @@ defineExpose({
         <button
           type="button"
           class="btn-toggle-expand"
+          :aria-expanded="isExpanded"
           @click="toggleExpand"
         >
-          <span class="material-icons icon-toggle" :class="{ rotated: isExpanded }">expand_more</span>
+          <span class="material-icons icon-toggle" :class="{ rotated: isExpanded }" aria-hidden="true">expand_more</span>
           <span>{{ isExpanded ? t('scouting.collapse_cycles') : t('scouting.expand_cycles', { count: cycles.length }) }}</span>
         </button>
       </div>
@@ -178,7 +186,7 @@ defineExpose({
             {{ t('scouting.current_cycle_accuracy') }}: {{ currentCycleAccuracy }}
           </span>
           <span v-if="currentCycleAttempts >= 4" class="cap-badge">
-            <span class="material-icons icon-alert">lock</span>
+            <span class="material-icons icon-alert" aria-hidden="true">lock</span>
             {{ t('scouting.cap_reached_hint') }}
           </span>
         </div>
@@ -192,6 +200,7 @@ defineExpose({
               type="button"
               class="chip-ball-btn quick-ball-btn"
               :class="{ 'is-selected': cycles.length > 0 && currentCycleBalls === val }"
+              :aria-pressed="cycles.length > 0 && currentCycleBalls === val"
               @click="setPresetBalls(val)"
             >
               <motion.span
@@ -218,7 +227,7 @@ defineExpose({
         >
           <div class="pad-main-info">
             <div class="pad-icon-row">
-              <span class="material-icons pad-icon">gps_fixed</span>
+              <span class="material-icons pad-icon" aria-hidden="true">gps_fixed</span>
               <span class="pad-title">{{ t('scouting.hit_ball') }}</span>
               <span class="pad-step-badge">+1</span>
             </div>
@@ -236,7 +245,7 @@ defineExpose({
         >
           <div class="pad-main-info">
             <div class="pad-icon-row">
-              <span class="material-icons pad-icon">close</span>
+              <span class="material-icons pad-icon" aria-hidden="true">close</span>
               <span class="pad-title">{{ t('scouting.miss_ball') }}</span>
               <span class="pad-step-badge">+1</span>
             </div>
@@ -254,6 +263,7 @@ defineExpose({
             <button
               type="button"
               class="counter-btn"
+              :aria-label="`${t('scouting.hit_ball')} -1`"
               :disabled="cycles.length === 0 || currentCycleBalls <= 0"
               @click="decrementCurrentCycle"
             >-</button>
@@ -265,6 +275,7 @@ defineExpose({
             <button
               type="button"
               class="counter-btn"
+              :aria-label="`${t('scouting.hit_ball')} +1`"
               :disabled="currentCycleAttempts >= 4"
               @click="incrementCurrentCycle"
               :title="currentCycleAttempts >= 4 ? t('scouting.cap_reached_hint') : ''"
@@ -279,7 +290,7 @@ defineExpose({
           @click="undoLastAction"
           :title="t('scouting.undo_last_shot')"
         >
-          <span class="material-icons">undo</span>
+          <span class="material-icons" aria-hidden="true">undo</span>
           <span>{{ t('scouting.undo_last_shot') }}</span>
         </button>
 
@@ -295,7 +306,7 @@ defineExpose({
             :title="!canStartNewCycle ? t('scouting.cannot_start_empty_cycle') : ''"
             @click="handleNewCycle"
           >
-            <span class="material-icons">skip_next</span>
+            <span class="material-icons" aria-hidden="true">skip_next</span>
             <span>{{ t('scouting.btn_new_cycle') }}</span>
           </button>
           <span v-if="!canStartNewCycle && cycles.length > 0" class="empty-block-hint">
@@ -307,6 +318,7 @@ defineExpose({
 
     <!-- 轮次瀑布历史 (折叠/展开与视口滚动) -->
     <PhaseCycleHistoryList
+      ref="historyListRef"
       :phase="props.phase"
       :cycles="cycles"
       :missed-cycles="missedCycles"
@@ -374,7 +386,7 @@ defineExpose({
 }
 
 .rate-capsule {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   padding: 2px 8px;
@@ -395,12 +407,20 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transition: color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.btn-toggle-expand:hover {
-  color: var(--foreground);
-  border-color: var(--phase-color);
+.btn-toggle-expand:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-toggle-expand:hover {
+    color: var(--foreground);
+    border-color: var(--phase-color);
+  }
 }
 
 .icon-toggle {
@@ -466,13 +486,14 @@ defineExpose({
 }
 
 .kpi-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   margin-top: 2px;
 }
 
 /* 当前操作卡片 — Pit Wall Flat Dark Tactical Deck */
 .active-cycle-card {
+  container-type: inline-size;
   background: var(--surface-recessed);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -569,7 +590,7 @@ defineExpose({
 
 .cycle-acc-pill {
   font-family: var(--font-numeric);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 6px;
@@ -662,10 +683,12 @@ defineExpose({
   background: var(--primary);
 }
 
-.pad-hit-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--s-800) 65%, var(--s-900));
-  border-color: var(--primary);
-  box-shadow: var(--shadow-2);
+@media (hover: hover) and (pointer: fine) {
+  .pad-hit-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--s-800) 65%, var(--s-900));
+    border-color: var(--primary);
+    box-shadow: var(--shadow-2);
+  }
 }
 
 .pad-hit-btn:active:not(:disabled) {
@@ -684,11 +707,13 @@ defineExpose({
   background: var(--status-error);
 }
 
-.pad-miss-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--status-error) 14%, var(--status-error-bg));
-  border-color: var(--status-error);
-  color: var(--status-error);
-  box-shadow: var(--shadow-2);
+@media (hover: hover) and (pointer: fine) {
+  .pad-miss-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--status-error) 14%, var(--status-error-bg));
+    border-color: var(--status-error);
+    color: var(--status-error);
+    box-shadow: var(--shadow-2);
+  }
 }
 
 .pad-miss-btn:active:not(:disabled) {
@@ -730,7 +755,7 @@ defineExpose({
 .pad-step-badge {
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   padding: 2px 6px;
   border-radius: 4px;
@@ -767,7 +792,7 @@ defineExpose({
 }
 
 .cap-badge {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 3px 8px;
   border-radius: 6px;
@@ -837,10 +862,12 @@ defineExpose({
   -webkit-tap-highlight-color: transparent;
 }
 
-.counter-btn:hover:not(:disabled) {
-  background: var(--g-700);
-  border-color: var(--primary);
-  color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .counter-btn:hover:not(:disabled) {
+    background: var(--g-700);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
 }
 
 .counter-btn:active:not(:disabled) {
@@ -935,11 +962,15 @@ defineExpose({
     border-color var(--motion-duration-fast) var(--motion-ease-out),
     color var(--motion-duration-fast) var(--motion-ease-out);
   user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.chip-ball-btn:hover {
-  border-color: var(--primary);
-  color: var(--foreground);
+@media (hover: hover) and (pointer: fine) {
+  .chip-ball-btn:hover {
+    border-color: var(--primary);
+    color: var(--foreground);
+  }
 }
 
 .chip-ball-btn:active {
@@ -996,11 +1027,13 @@ defineExpose({
   -webkit-tap-highlight-color: transparent;
 }
 
-.btn-new-cycle:hover:not(:disabled) {
-  background: var(--primary);
-  color: var(--on-primary);
-  box-shadow: var(--shadow-2);
-  transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+  .btn-new-cycle:hover:not(:disabled) {
+    background: var(--primary);
+    color: var(--on-primary);
+    box-shadow: var(--shadow-2);
+    transform: translateY(-1px);
+  }
 }
 
 .btn-new-cycle:active:not(:disabled) {
@@ -1063,7 +1096,7 @@ defineExpose({
 }
 
 .empty-block-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--status-warning);
   font-weight: 600;
 }
@@ -1071,6 +1104,7 @@ defineExpose({
 .btn-undo-cycle {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: 40px;
   padding: 6px 14px;
@@ -1081,14 +1115,29 @@ defineExpose({
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .btn-undo-cycle .material-icons {
   font-size: 16px;
 }
 
-.btn-undo-cycle:not(:disabled):hover {
+@media (hover: hover) and (pointer: fine) {
+  .btn-undo-cycle:not(:disabled):hover {
+    background: var(--status-warning-bg);
+    color: var(--status-warning);
+    border-color: var(--status-warning-border);
+  }
+}
+
+.btn-undo-cycle:active:not(:disabled) {
+  transform: scale(0.96);
   background: var(--status-warning-bg);
   color: var(--status-warning);
   border-color: var(--status-warning-border);
@@ -1097,5 +1146,89 @@ defineExpose({
 .btn-undo-cycle:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+
+@media (max-width: 520px), (pointer: coarse) {
+  .btn-toggle-expand { min-height: 44px; padding: 8px 12px; }
+  .counter-controls { gap: 8px; }
+  .counter-btn { width: 44px; height: 44px; font-size: 18px; }
+  .chips-group {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .chip-ball-btn { min-width: 0; width: 100%; height: 44px; font-size: 15px; }
+  .btn-undo-cycle { min-height: 48px; font-size: 14px; }
+  .btn-new-cycle { min-height: 48px; font-size: 14px; }
+}
+
+@media (max-width: 480px) {
+  .cycle-kpis-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .kpi-card { padding: 8px 4px; }
+  .kpi-num { font-size: 16px; }
+  .active-cycle-card { padding: 12px; gap: 12px; }
+  .active-cycle-header-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .blind-touchpad-container { grid-template-columns: 1.25fr 1fr; gap: 10px; }
+  .pad-action-btn {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: space-between;
+    min-height: 96px;
+    padding: 12px 12px 12px 16px;
+    gap: 8px;
+  }
+  .pad-big-readout { align-self: flex-end; min-width: 44px; font-size: 24px; padding: 6px 10px; }
+  .tactical-control-bar {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .active-counter-group {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    padding: 6px 10px;
+  }
+  .new-cycle-action-wrap {
+    margin-left: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .btn-new-cycle { width: 100%; }
+}
+
+@container (max-width: 400px) {
+  .active-cycle-header-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .blind-touchpad-container { grid-template-columns: 1.25fr 1fr; gap: 10px; }
+  .pad-action-btn {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: space-between;
+    min-height: 96px;
+    padding: 12px 12px 12px 16px;
+    gap: 8px;
+  }
+  .pad-big-readout { align-self: flex-end; min-width: 44px; font-size: 24px; padding: 6px 10px; }
+  .tactical-control-bar {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .active-counter-group {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    padding: 6px 10px;
+  }
+  .new-cycle-action-wrap {
+    margin-left: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .btn-new-cycle { width: 100%; }
 }
 </style>

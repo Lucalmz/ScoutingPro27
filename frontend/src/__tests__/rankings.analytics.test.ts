@@ -607,5 +607,79 @@ describe('rankings analytics', () => {
     expect(row.spNpOprConfidence).toBe('scout_only')
     expect(row.spNpOpr).toBeCloseTo(50, 0)
   })
+
+  it('deduplicates empty-timestamp records without NaN shadowing valid newer updatedAt in rankings and scout reliability', () => {
+    const officialMatches: OfficialMatch[] = [
+      {
+        matchNum: 1,
+        tournamentLevel: 'QUALIFICATION',
+        scores: {
+          red: { totalPointsNp: 100, penaltyPointsCommitted: 0 },
+          blue: { totalPointsNp: 80, penaltyPointsCommitted: 0 }
+        },
+        teams: [
+          { teamNumber: 27570, alliance: 'red' },
+          { teamNumber: 118, alliance: 'red' }
+        ]
+      }
+    ]
+    const records: ScoutingRecord[] = [
+      {
+        id: 'empty-ts-stale',
+        eventId: 'e1',
+        matchNumber: 1,
+        teamNumber: 27570,
+        scoutId: 's_stale',
+        scoutName: 'Stale',
+        totalScore: 5,
+        autoScore: 5,
+        teleopScore: 0,
+        endgameScore: 0,
+        rawData: '{}',
+        syncStatus: 'SYNCED',
+        createdAt: '',
+        updatedAt: ''
+      },
+      {
+        id: 'valid-ts-newer',
+        eventId: 'e1',
+        matchNumber: 1,
+        teamNumber: 27570,
+        scoutId: 's_new',
+        scoutName: 'Newer',
+        totalScore: 50,
+        autoScore: 20,
+        teleopScore: 20,
+        endgameScore: 10,
+        rawData: '{}',
+        syncStatus: 'SYNCED',
+        createdAt: '2026-04-01T10:00:00Z',
+        updatedAt: '2026-04-01T10:00:00Z'
+      },
+      {
+        id: 'partner-rec',
+        eventId: 'e1',
+        matchNumber: 1,
+        teamNumber: 118,
+        scoutId: 's_partner',
+        scoutName: 'Partner',
+        totalScore: 50,
+        autoScore: 20,
+        teleopScore: 20,
+        endgameScore: 10,
+        rawData: '{}',
+        syncStatus: 'SYNCED',
+        createdAt: '2026-04-01T10:00:00Z',
+        updatedAt: '2026-04-01T10:00:00Z'
+      }
+    ]
+
+    const rankings = calculateRankings(records, officialMatches, {})
+    expect(rankings.find((r) => r.teamNumber === 27570)?.avgRating).toBe(50)
+
+    const reliability = calculateScoutReliability(records, officialMatches)
+    expect(reliability['s_new']).toBe('high')
+    expect(reliability['s_stale']).toBeUndefined()
+  })
 })
 

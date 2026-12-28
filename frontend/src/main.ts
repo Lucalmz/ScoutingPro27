@@ -11,6 +11,7 @@ import { initDevLogClientIfLeased } from './services/devLogClient'
 import { registerPwaServiceWorker } from './utils/pwaUpdater'
 import { installLiquidOriginTracker } from './utils/liquidOrigin'
 import { vLiquidBloom } from './directives/liquidBloom'
+import { initAndroidShellIntegration } from './utils/androidBridge'
 
 installLiquidOriginTracker()
 
@@ -28,4 +29,5 @@ app.directive('liquid-bloom', vLiquidBloom)
 
 app.mount('#app')
 
+initAndroidShellIntegration(router)
 registerPwaServiceWorker()

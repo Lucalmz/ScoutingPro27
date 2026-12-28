@@ -447,4 +447,92 @@ class RecordRoutesTest {
             });
         });
     }
+
+    @Test
+    void testHostMigrateScoutDoesNotAffectOtherEventsOrHostId() {
+        JavalinTest.test(support.app, (server, client) -> {
+            var hostAReg = client.post("/api/user/register", "{\"username\":\"HostA_Mig\", \"password\":\"PassA\"}");
+            String hostAToken = hostAReg.body().string().split("\"token\":\"")[1].split("\"")[0];
+            var eventARes = client.post("/api/events", "{\"name\":\"Event A\"}", b -> b.header("Authorization", "Bearer " + hostAToken));
+            String eventAId = eventARes.body().string().split("\"id\":\"")[1].split("\"")[0];
+
+            String placeholderId = "placeholder_shared_scout";
+            String targetScoutId = "target_real_scout";
+            String eventBId = "event_b_hosted_by_placeholder";
+
+            support.jdbi.useHandle(h -> {
+                h.execute("INSERT INTO users (id, username, password) VALUES (?, 'SharedPlaceholder', '')", placeholderId);
+                h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES (?, 'Event B', 'EVTB99', ?)", eventBId, placeholderId);
+                h.execute("INSERT INTO event_users (event_id, user_id) VALUES (?, ?)", eventBId, placeholderId);
+                h.execute("INSERT INTO event_users (event_id, user_id) VALUES (?, ?)", eventAId, placeholderId);
+                h.execute("INSERT INTO scouting_records (id, event_id, scout_id, scout_name, match_number, team_number, total_score, version) "
+                        + "VALUES ('rec_evt_a', ?, ?, 'SharedPlaceholder', 1, 27570, 80, 1)", eventAId, placeholderId);
+                h.execute("INSERT INTO scouting_records (id, event_id, scout_id, scout_name, match_number, team_number, total_score, version) "
+                        + "VALUES ('rec_evt_b', ?, ?, 'SharedPlaceholder', 1, 118, 95, 1)", eventBId, placeholderId);
+            });
+
+            String migratePayload = "{\"eventId\":\"" + eventAId + "\",\"oldScoutId\":\"" + placeholderId
+                    + "\",\"newScoutId\":\"" + targetScoutId + "\",\"newScoutName\":\"RealScout\"}";
+            var res = client.post("/api/records/migrate-scout", migratePayload, b -> b.header("Authorization", "Bearer " + hostAToken));
+            assertThat(res.code()).isEqualTo(200);
+
+            support.jdbi.useHandle(h -> {
+                // Positive control: Event A record IS migrated
+                String evtAScout = h.createQuery("SELECT scout_id FROM scouting_records WHERE id = 'rec_evt_a'").mapTo(String.class).one();
+                assertThat(evtAScout).isEqualTo(targetScoutId);
+
+                // Event B host_id and record MUST remain untouched
+                String evtBHost = h.createQuery("SELECT host_id FROM events WHERE id = ?").bind(0, eventBId).mapTo(String.class).one();
+                assertThat(evtBHost).isEqualTo(placeholderId);
+                String evtBScout = h.createQuery("SELECT scout_id FROM scouting_records WHERE id = 'rec_evt_b'").mapTo(String.class).one();
+                assertThat(evtBScout).isEqualTo(placeholderId);
+                int userCount = h.createQuery("SELECT COUNT(*) FROM users WHERE id = ?").bind(0, placeholderId).mapTo(Integer.class).one();
+                assertThat(userCount).isEqualTo(1);
+            });
+        });
+    }
+
+    @Test
+    void testSelfMigrateScoutWithPasswordDoesNotGloballyMergeOtherEventsOrDeleteUser() {
+        JavalinTest.test(support.app, (server, client) -> {
+            var hostReg = client.post("/api/user/register", "{\"username\":\"HostOwner\", \"password\":\"PassH\"}");
+            String hostToken = hostReg.body().string().split("\"token\":\"")[1].split("\"")[0];
+            var eventARes = client.post("/api/events", "{\"name\":\"Event A Self\"}", b -> b.header("Authorization", "Bearer " + hostToken));
+            String eventAId = eventARes.body().string().split("\"id\":\"")[1].split("\"")[0];
+            String eventBId = "event_b_alice_owned";
+
+            var aliceReg = client.post("/api/user/register", "{\"username\":\"AliceSelfMig\", \"password\":\"AlicePass\"}");
+            String aliceBody = aliceReg.body().string();
+            String aliceId = aliceBody.split("\"id\":\"")[1].split("\"")[0];
+            String aliceToken = aliceBody.split("\"token\":\"")[1].split("\"")[0];
+
+            var bobReg = client.post("/api/user/register", "{\"username\":\"BobVictim\", \"password\":\"BobSecretPass\"}");
+            String bobId = bobReg.body().string().split("\"id\":\"")[1].split("\"")[0];
+
+            support.jdbi.useHandle(h -> {
+                h.execute("INSERT INTO event_users (event_id, user_id) VALUES (?, ?)", eventAId, aliceId);
+                h.execute("INSERT INTO events (id, name, invite_code, host_id) VALUES (?, 'Event B Alice', 'ALICEB', ?)", eventBId, aliceId);
+                h.execute("INSERT INTO event_users (event_id, user_id) VALUES (?, ?)", eventBId, aliceId);
+                h.execute("INSERT INTO scouting_records (id, event_id, scout_id, scout_name, match_number, team_number, total_score, version) "
+                        + "VALUES ('rec_alice_a', ?, ?, 'AliceSelfMig', 1, 27570, 70, 1)", eventAId, aliceId);
+                h.execute("INSERT INTO scouting_records (id, event_id, scout_id, scout_name, match_number, team_number, total_score, version) "
+                        + "VALUES ('rec_alice_b', ?, ?, 'AliceSelfMig', 2, 118, 88, 1)", eventBId, aliceId);
+            });
+
+            // Alice calls migrate-scout on Event A targeting Bob WITHOUT Bob's password
+            String migratePayload = "{\"eventId\":\"" + eventAId + "\",\"oldScoutId\":\"" + aliceId
+                    + "\",\"newScoutId\":\"" + bobId + "\",\"newScoutName\":\"BobVictim\"}";
+            var res = client.post("/api/records/migrate-scout", migratePayload, b -> b.header("Authorization", "Bearer " + aliceToken));
+            assertThat(res.code()).isEqualTo(200);
+
+            support.jdbi.useHandle(h -> {
+                // Positive control: Event A record migrated
+                assertThat(h.createQuery("SELECT scout_id FROM scouting_records WHERE id = 'rec_alice_a'").mapTo(String.class).one()).isEqualTo(bobId);
+                // Event B record, host_id, and Alice's user account MUST NOT be merged into Bob or deleted
+                assertThat(h.createQuery("SELECT scout_id FROM scouting_records WHERE id = 'rec_alice_b'").mapTo(String.class).one()).isEqualTo(aliceId);
+                assertThat(h.createQuery("SELECT host_id FROM events WHERE id = ?").bind(0, eventBId).mapTo(String.class).one()).isEqualTo(aliceId);
+                assertThat(h.createQuery("SELECT COUNT(*) FROM users WHERE id = ?").bind(0, aliceId).mapTo(Integer.class).one()).isEqualTo(1);
+            });
+        });
+    }
 }

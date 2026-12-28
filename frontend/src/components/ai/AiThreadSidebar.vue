@@ -188,14 +188,32 @@ async function confirmDelete(tr: AiThreadSummary) {
               {{ tr.lastMessagePreview }}
             </div>
             <div class="thread-hover-actions" @click.stop>
-              <button type="button" class="btn-thr-act" @click="emit('togglePin', tr.id)" :title="tr.pinned ? t('ai.unpin_thread') : t('ai.pin_thread')">
-                <span class="material-icons">{{ tr.pinned ? 'keep_off' : 'push_pin' }}</span>
+              <button
+                type="button"
+                class="btn-thr-act"
+                @click="emit('togglePin', tr.id)"
+                :title="tr.pinned ? t('ai.unpin_thread') : t('ai.pin_thread')"
+                :aria-label="tr.pinned ? t('ai.unpin_thread') : t('ai.pin_thread')"
+              >
+                <span class="material-icons" aria-hidden="true">{{ tr.pinned ? 'keep_off' : 'push_pin' }}</span>
               </button>
-              <button type="button" class="btn-thr-act" @click="startRename(tr)" :title="t('ai.rename_thread')">
-                <span class="material-icons">edit</span>
+              <button
+                type="button"
+                class="btn-thr-act"
+                @click="startRename(tr)"
+                :title="t('ai.rename_thread')"
+                :aria-label="t('ai.rename_thread')"
+              >
+                <span class="material-icons" aria-hidden="true">edit</span>
               </button>
-              <button type="button" class="btn-thr-act danger" @click="confirmDelete(tr)" :title="t('ai.delete_thread')">
-                <span class="material-icons">delete_outline</span>
+              <button
+                type="button"
+                class="btn-thr-act danger"
+                @click="confirmDelete(tr)"
+                :title="t('ai.delete_thread')"
+                :aria-label="t('ai.delete_thread')"
+              >
+                <span class="material-icons" aria-hidden="true">delete_outline</span>
               </button>
             </div>
           </template>
@@ -489,5 +507,52 @@ async function confirmDelete(tr: AiThreadSummary) {
 
 .btn-export-md .material-icons {
   font-size: 15px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .btn-new-thread,
+  .btn-export-md {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .btn-close-sidebar {
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+  .sidebar-search input,
+  .rename-row input {
+    font-size: 16px;
+    min-height: 40px;
+  }
+  .thread-count,
+  .thread-preview {
+    font-size: 12px;
+  }
+  .thread-hover-actions {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    margin-top: 6px;
+    justify-content: flex-end;
+    gap: 8px;
+    background: transparent;
+    border: none;
+    padding: 0;
+  }
+  .btn-thr-act {
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border);
+  }
+  .btn-thr-act .material-icons {
+    font-size: 18px;
+  }
 }
 </style>

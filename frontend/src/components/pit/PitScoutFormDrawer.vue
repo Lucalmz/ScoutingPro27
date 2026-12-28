@@ -21,7 +21,7 @@ import { useCustomFieldsStore } from '@/stores/customFields'
 import DynamicFieldsRenderer from '@/components/customFields/DynamicFieldsRenderer.vue'
 import ImagePreviewModal from '@/components/common/ImagePreviewModal.vue'
 import { savePhoto, getPhotoUrl, deletePhoto, flushOfflinePhotos } from '@/services/photoStorage'
-import { hapticLight, hapticMedium, hapticSuccess } from '@/utils/haptics'
+import { hapticLight, hapticMedium, hapticSelection, hapticSuccess } from '@/utils/haptics'
 import { useBumpAnimation } from '@/composables/useBumpAnimation'
 import { useConfirm } from '@/composables/useConfirm'
 import type { PitScoutingRecord } from '@/types'
@@ -123,6 +123,7 @@ function isLauncherActive(preset: PresetOption): boolean {
 }
 
 function selectLauncherPreset(preset: PresetOption) {
+  hapticSelection()
   launcherType.value = formatPreset(preset)
 }
 
@@ -131,6 +132,7 @@ function isFlowerActive(preset: PresetOption): boolean {
 }
 
 function selectFlowerPreset(preset: PresetOption) {
+  hapticSelection()
   flowerMechanism.value = formatPreset(preset)
 }
 
@@ -139,6 +141,7 @@ function isChassisSizeActive(preset: PresetOption): boolean {
 }
 
 function selectChassisSizePreset(preset: PresetOption) {
+  hapticSelection()
   chassisSize.value = formatPreset(preset)
 }
 
@@ -372,6 +375,7 @@ const isDirty = computed(() => {
 const { showConfirm } = useConfirm()
 
 function requestClose() {
+  hapticLight()
   if (isDirty.value) {
     if (typeof window !== 'undefined' && typeof window.confirm === 'function' && (window.confirm as any).mock) {
       if (!window.confirm(t('pit_scout.drawer.unsaved_confirm') || '您有未保存的侦查内容，确定要退出并丢弃更改吗？')) {
@@ -485,6 +489,7 @@ async function handleFileSelected(e: Event) {
 }
 
 function removePhoto(key: string) {
+  hapticLight()
   deletePhoto(key, pitStore.currentEventId || '')
   photoKeys.value = photoKeys.value.filter((k) => k !== key)
   photoPreviews.value = photoPreviews.value.filter((p) => p.key !== key)
@@ -765,14 +770,20 @@ onUnmounted(() => {
         <div
           ref="drawerPanelRef"
           class="drawer-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pit-drawer-title"
         >
+      <div class="sheet-grabber-bar" aria-hidden="true">
+        <div class="sheet-grabber-pill"></div>
+      </div>
       <!-- 头部 -->
       <div class="drawer-header">
         <div class="header-title-box">
-          <h3 class="drawer-title">{{ t('pit_scout.drawer.title', { teamNumber }) }}</h3>
+          <h3 id="pit-drawer-title" class="drawer-title">{{ t('pit_scout.drawer.title', { teamNumber }) }}</h3>
           <span v-if="team" class="team-name-badge">{{ team.name }}</span>
         </div>
-        <button class="close-btn" type="button" @click="requestClose">×</button>
+        <button class="close-btn" type="button" :aria-label="t('common.close') || 'Close'" @click="requestClose">×</button>
       </div>
 
       <!-- 表单主体 -->
@@ -789,7 +800,8 @@ onUnmounted(() => {
                   type="button"
                   class="radio-btn"
                   :class="{ 'is-active': drivetrainType === 'mecanum' }"
-                  @click="drivetrainType = 'mecanum'"
+                  :aria-pressed="drivetrainType === 'mecanum'"
+                  @click="drivetrainType = 'mecanum'; hapticSelection()"
                 >
                   <motion.span
                     v-if="drivetrainType === 'mecanum'"
@@ -804,7 +816,8 @@ onUnmounted(() => {
                   type="button"
                   class="radio-btn"
                   :class="{ 'is-active': drivetrainType === 'tank' }"
-                  @click="drivetrainType = 'tank'"
+                  :aria-pressed="drivetrainType === 'tank'"
+                  @click="drivetrainType = 'tank'; hapticSelection()"
                 >
                   <motion.span
                     v-if="drivetrainType === 'tank'"
@@ -819,7 +832,8 @@ onUnmounted(() => {
                   type="button"
                   class="radio-btn"
                   :class="{ 'is-active': drivetrainType === 'swerve' }"
-                  @click="drivetrainType = 'swerve'"
+                  :aria-pressed="drivetrainType === 'swerve'"
+                  @click="drivetrainType = 'swerve'; hapticSelection()"
                 >
                   <motion.span
                     v-if="drivetrainType === 'swerve'"
@@ -834,7 +848,8 @@ onUnmounted(() => {
                   type="button"
                   class="radio-btn"
                   :class="{ 'is-active': drivetrainType === 'other' }"
-                  @click="drivetrainType = 'other'"
+                  :aria-pressed="drivetrainType === 'other'"
+                  @click="drivetrainType = 'other'; hapticSelection()"
                 >
                   <motion.span
                     v-if="drivetrainType === 'other'"
@@ -855,6 +870,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`${t('pit_scout.drawer.weight_label')} -0.5`"
                 :disabled="weightLbs <= 0"
                 @click="adjust('weight', -0.5, 0, 50)"
               >-</button>
@@ -866,6 +882,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`${t('pit_scout.drawer.weight_label')} +0.5`"
                 :disabled="weightLbs >= 50"
                 @click="adjust('weight', 0.5, 0, 50)"
               >+</button>
@@ -874,8 +891,9 @@ onUnmounted(() => {
           </div>
 
           <div class="form-group">
-            <label>{{ t('pit_scout.drawer.chassis_size_label') }}</label>
+            <label for="pit-chassis-size">{{ t('pit_scout.drawer.chassis_size_label') }}</label>
             <input
+              id="pit-chassis-size"
               v-model="chassisSize"
               type="text"
               maxlength="64"
@@ -890,6 +908,7 @@ onUnmounted(() => {
                 type="button"
                 class="quick-chip-btn"
                 :class="{ 'is-active': isChassisSizeActive(chip) }"
+                :aria-pressed="isChassisSizeActive(chip)"
                 @click="selectChassisSizePreset(chip)"
               >
                 {{ t('pit_scout.chassis_size_presets.' + chip.key) }}
@@ -905,7 +924,8 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': ballCompatibility === 'universal' }"
-                @click="ballCompatibility = 'universal'"
+                :aria-pressed="ballCompatibility === 'universal'"
+                @click="ballCompatibility = 'universal'; hapticSelection()"
               >
                 {{ t('pit_scout.drawer.ball_compat_universal') }}
               </button>
@@ -913,7 +933,8 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': ballCompatibility === 'sorting' }"
-                @click="ballCompatibility = 'sorting'"
+                :aria-pressed="ballCompatibility === 'sorting'"
+                @click="ballCompatibility = 'sorting'; hapticSelection()"
               >
                 {{ t('pit_scout.drawer.ball_compat_sorting') }}
               </button>
@@ -921,7 +942,8 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': ballCompatibility === 'pollen_only' }"
-                @click="ballCompatibility = 'pollen_only'"
+                :aria-pressed="ballCompatibility === 'pollen_only'"
+                @click="ballCompatibility = 'pollen_only'; hapticSelection()"
               >
                 {{ t('pit_scout.drawer.ball_compat_pollen_only') }}
               </button>
@@ -936,18 +958,20 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': hasColorSensor }"
-                @click="hasColorSensor = true"
+                :aria-pressed="hasColorSensor"
+                @click="hasColorSensor = true; hapticSelection()"
               >
-                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;">check_circle</span>
+                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;" aria-hidden="true">check_circle</span>
                 {{ t('pit_scout.drawer.color_sensor_equipped') }}
               </button>
               <button
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': !hasColorSensor }"
-                @click="hasColorSensor = false"
+                :aria-pressed="!hasColorSensor"
+                @click="hasColorSensor = false; hapticSelection()"
               >
-                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;">cancel</span>
+                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;" aria-hidden="true">cancel</span>
                 {{ t('pit_scout.drawer.color_sensor_none') }}
               </button>
             </div>
@@ -961,18 +985,20 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': hasDescoreMech }"
-                @click="hasDescoreMech = true"
+                :aria-pressed="hasDescoreMech"
+                @click="hasDescoreMech = true; hapticSelection()"
               >
-                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;">check_circle</span>
+                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;" aria-hidden="true">check_circle</span>
                 {{ t('pit_scout.drawer.trait_equipped') }}
               </button>
               <button
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': !hasDescoreMech }"
-                @click="hasDescoreMech = false"
+                :aria-pressed="!hasDescoreMech"
+                @click="hasDescoreMech = false; hapticSelection()"
               >
-                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;">cancel</span>
+                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;" aria-hidden="true">cancel</span>
                 {{ t('pit_scout.drawer.trait_none') }}
               </button>
             </div>
@@ -986,26 +1012,29 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': hasApriltagVision }"
-                @click="hasApriltagVision = true"
+                :aria-pressed="hasApriltagVision"
+                @click="hasApriltagVision = true; hapticSelection()"
               >
-                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;">check_circle</span>
+                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;" aria-hidden="true">check_circle</span>
                 {{ t('pit_scout.drawer.trait_equipped') }}
               </button>
               <button
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': !hasApriltagVision }"
-                @click="hasApriltagVision = false"
+                :aria-pressed="!hasApriltagVision"
+                @click="hasApriltagVision = false; hapticSelection()"
               >
-                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;">cancel</span>
+                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;" aria-hidden="true">cancel</span>
                 {{ t('pit_scout.drawer.trait_none') }}
               </button>
             </div>
           </div>
 
           <div class="form-group">
-            <label>{{ t('pit_scout.drawer.launcher_type_label') }}</label>
+            <label for="pit-launcher-type">{{ t('pit_scout.drawer.launcher_type_label') }}</label>
             <input
+              id="pit-launcher-type"
               v-model="launcherType"
               type="text"
               class="input-field"
@@ -1018,6 +1047,7 @@ onUnmounted(() => {
                 type="button"
                 class="quick-chip-btn"
                 :class="{ 'is-active': isLauncherActive(chip) }"
+                :aria-pressed="isLauncherActive(chip)"
                 @click="selectLauncherPreset(chip)"
               >
                 {{ t('pit_scout.launcher_presets.' + chip.key) }}
@@ -1026,8 +1056,9 @@ onUnmounted(() => {
           </div>
 
           <div class="form-group">
-            <label>{{ t('pit_scout.drawer.flower_mechanism_label') }}</label>
+            <label for="pit-flower-mech">{{ t('pit_scout.drawer.flower_mechanism_label') }}</label>
             <input
+              id="pit-flower-mech"
               v-model="flowerMechanism"
               type="text"
               class="input-field"
@@ -1040,6 +1071,7 @@ onUnmounted(() => {
                 type="button"
                 class="quick-chip-btn"
                 :class="{ 'is-active': isFlowerActive(chip) }"
+                :aria-pressed="isFlowerActive(chip)"
                 @click="selectFlowerPreset(chip)"
               >
                 {{ t('pit_scout.flower_presets.' + chip.key) }}
@@ -1054,7 +1086,8 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': odometryType === 'none' }"
-                @click="odometryType = 'none'"
+                :aria-pressed="odometryType === 'none'"
+                @click="odometryType = 'none'; hapticSelection()"
               >
                 {{ t('pit_scout.odometry.none') }}
               </button>
@@ -1062,7 +1095,8 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': odometryType === 'two_wheel' }"
-                @click="odometryType = 'two_wheel'"
+                :aria-pressed="odometryType === 'two_wheel'"
+                @click="odometryType = 'two_wheel'; hapticSelection()"
               >
                 {{ t('pit_scout.odometry.two_wheel') }}
               </button>
@@ -1070,7 +1104,8 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': odometryType === 'three_wheel' }"
-                @click="odometryType = 'three_wheel'"
+                :aria-pressed="odometryType === 'three_wheel'"
+                @click="odometryType = 'three_wheel'; hapticSelection()"
               >
                 {{ t('pit_scout.odometry.three_wheel') }}
               </button>
@@ -1078,7 +1113,8 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': odometryType === 'pinpoint' }"
-                @click="odometryType = 'pinpoint'"
+                :aria-pressed="odometryType === 'pinpoint'"
+                @click="odometryType = 'pinpoint'; hapticSelection()"
               >
                 {{ t('pit_scout.odometry.pinpoint') }}
               </button>
@@ -1086,7 +1122,8 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': odometryType === 'sparkfun_otos' || odometryType === 'otos' }"
-                @click="odometryType = 'sparkfun_otos'"
+                :aria-pressed="odometryType === 'sparkfun_otos' || odometryType === 'otos'"
+                @click="odometryType = 'sparkfun_otos'; hapticSelection()"
               >
                 {{ t('pit_scout.odometry.sparkfun_otos') }}
               </button>
@@ -1107,8 +1144,9 @@ onUnmounted(() => {
           <h4 class="section-title">{{ t('pit_scout.drawer.sec_claimed') }}</h4>
 
           <div class="form-group">
-            <label>{{ t('pit_scout.drawer.auto_strategy_label') }}</label>
+            <label for="pit-auto-strategy">{{ t('pit_scout.drawer.auto_strategy_label') }}</label>
             <textarea
+              id="pit-auto-strategy"
               v-model="claimedAutoStrategy"
               class="input-field"
               :placeholder="t('pit_scout.drawer.auto_strategy_placeholder')"
@@ -1123,6 +1161,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`${t('pit_scout.drawer.auto_score_label')} -5`"
                 :disabled="claimedAutoScore <= 0"
                 @click="adjust('autoScore', -5, 0, 150)"
               >-</button>
@@ -1134,6 +1173,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`${t('pit_scout.drawer.auto_score_label')} +5`"
                 :disabled="claimedAutoScore >= 150"
                 @click="adjust('autoScore', 5, 0, 150)"
               >+</button>
@@ -1147,6 +1187,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`${t('pit_scout.drawer.teleop_cycles_label')} -1`"
                 :disabled="claimedTeleopCycles <= 0"
                 @click="adjust('teleopCycles', -1, 0, 30)"
               >-</button>
@@ -1158,6 +1199,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`${t('pit_scout.drawer.teleop_cycles_label')} +1`"
                 :disabled="claimedTeleopCycles >= 30"
                 @click="adjust('teleopCycles', 1, 0, 30)"
               >+</button>
@@ -1171,6 +1213,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`${t('pit_scout.drawer.teleop_score_label')} -5`"
                 :disabled="claimedTeleopScore <= 0"
                 @click="adjust('teleopScore', -5, 0, 200)"
               >-</button>
@@ -1182,6 +1225,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="step-btn"
+                :aria-label="`${t('pit_scout.drawer.teleop_score_label')} +5`"
                 :disabled="claimedTeleopScore >= 200"
                 @click="adjust('teleopScore', 5, 0, 200)"
               >+</button>
@@ -1197,18 +1241,20 @@ onUnmounted(() => {
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': claimedTeleopPark }"
-                @click="setClaimedTeleopPark(true)"
+                :aria-pressed="claimedTeleopPark"
+                @click="setClaimedTeleopPark(true); hapticSelection()"
               >
-                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;">check_circle</span>
+                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;" aria-hidden="true">check_circle</span>
                 {{ t('pit_scout.drawer.trait_equipped') }}
               </button>
               <button
                 type="button"
                 class="radio-btn"
                 :class="{ 'is-active': !claimedTeleopPark }"
-                @click="setClaimedTeleopPark(false)"
+                :aria-pressed="!claimedTeleopPark"
+                @click="setClaimedTeleopPark(false); hapticSelection()"
               >
-                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;">cancel</span>
+                <span class="material-icons" style="font-size: 16px; margin-right: 4px; vertical-align: text-bottom;" aria-hidden="true">cancel</span>
                 {{ t('pit_scout.drawer.trait_none') }}
               </button>
             </div>
@@ -1221,6 +1267,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="step-btn"
+                  :aria-label="`${t('pit_scout.drawer.claimed_flower_nectars_label')} -1`"
                   :disabled="claimedFlowerNectars <= 0"
                   @click="adjust('flowerNectars', -1, 0, 8)"
                 >-</button>
@@ -1232,6 +1279,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="step-btn"
+                  :aria-label="`${t('pit_scout.drawer.claimed_flower_nectars_label')} +1`"
                   :disabled="claimedFlowerNectars >= 8"
                   @click="adjust('flowerNectars', 1, 0, 8)"
                 >+</button>
@@ -1244,6 +1292,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="step-btn"
+                  :aria-label="`${t('pit_scout.drawer.claimed_flower_bottom_bonus_label')} -1`"
                   :disabled="claimedFlowerBottomBonus <= 0"
                   @click="adjust('flowerBottomBonus', -1, 0, Math.min(4, claimedFlowerNectars))"
                 >-</button>
@@ -1255,6 +1304,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="step-btn"
+                  :aria-label="`${t('pit_scout.drawer.claimed_flower_bottom_bonus_label')} +1`"
                   :disabled="claimedFlowerBottomBonus >= Math.min(4, claimedFlowerNectars)"
                   @click="adjust('flowerBottomBonus', 1, 0, Math.min(4, claimedFlowerNectars))"
                 >+</button>
@@ -1267,6 +1317,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="step-btn"
+                  :aria-label="`${t('pit_scout.drawer.claimed_flower_pollens_label')} -1`"
                   :disabled="claimedFlowerPollens <= 0"
                   @click="adjust('flowerPollens', -1, 0, 12)"
                 >-</button>
@@ -1278,6 +1329,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="step-btn"
+                  :aria-label="`${t('pit_scout.drawer.claimed_flower_pollens_label')} +1`"
                   :disabled="claimedFlowerPollens >= 12"
                   @click="adjust('flowerPollens', 1, 0, 12)"
                 >+</button>
@@ -1290,6 +1342,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="step-btn"
+                  :aria-label="`${t('pit_scout.drawer.claimed_garden_balls_label')} -1`"
                   :disabled="claimedGardenBalls <= 0"
                   @click="adjust('gardenBalls', -1, 0, 12)"
                 >-</button>
@@ -1301,6 +1354,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="step-btn"
+                  :aria-label="`${t('pit_scout.drawer.claimed_garden_balls_label')} +1`"
                   :disabled="claimedGardenBalls >= 12"
                   @click="adjust('gardenBalls', 1, 0, 12)"
                 >+</button>
@@ -1345,6 +1399,7 @@ onUnmounted(() => {
                 class="photo-del-btn"
                 @click.stop="removePhoto(p.key)"
                 :title="t('pit_scout.drawer.delete_photo')"
+                :aria-label="t('pit_scout.drawer.delete_photo')"
               >×</button>
             </div>
             <label class="photo-upload-box">
@@ -1353,7 +1408,6 @@ onUnmounted(() => {
                 ref="fileInput"
                 type="file"
                 accept="image/*"
-                capture="environment"
                 multiple
                 class="file-hidden"
                 @change="handleFileSelected"

@@ -6,6 +6,12 @@
   display: flex;
   justify-content: flex-end;
   pointer-events: auto;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.sheet-grabber-bar {
+  display: none;
 }
 
 @media (min-width: 1120px) {
@@ -69,19 +75,38 @@
   font-size: 24px;
   color: var(--muted-foreground);
   cursor: pointer;
-  padding: 4px 8px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
   line-height: 1;
-  transition: color var(--motion-duration-fast) var(--motion-ease-out);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--motion-duration-fast) var(--motion-ease-out),
+              background-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.close-btn:hover {
-  color: var(--foreground);
+@media (hover: hover) and (pointer: fine) {
+  .close-btn:hover {
+    color: var(--foreground);
+    background: var(--surface-hover);
+  }
+}
+
+.close-btn:active {
+  transform: scale(0.94);
+  background: var(--surface-hover);
 }
 
 .drawer-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   padding: 20px;
   display: flex;
@@ -135,13 +160,22 @@
   font-size: 12px;
   color: var(--muted-foreground);
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.radio-btn:hover {
-  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
-  color: var(--foreground);
+@media (hover: hover) and (pointer: fine) {
+  .radio-btn:hover {
+    border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+    color: var(--foreground);
+  }
+}
+
+.radio-btn:active {
+  transform: scale(0.96);
 }
 
 .radio-btn.is-active {
@@ -191,9 +225,11 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.step-btn:hover:not(:disabled) {
-  border-color: var(--primary);
-  color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .step-btn:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
 }
 
 .step-btn:active:not(:disabled) {
@@ -289,7 +325,7 @@
 }
 
 .field-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   line-height: 1.4;
 }
@@ -313,26 +349,36 @@
 .quick-chips-wrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin-top: 4px;
 }
 
 .quick-chip-btn {
-  padding: 4px 10px;
+  min-height: 36px;
+  padding: 6px 12px;
   border-radius: 6px;
   background: var(--surface-elevated);
   border: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.quick-chip-btn:hover {
-  border-color: var(--primary);
-  color: var(--foreground);
+@media (hover: hover) and (pointer: fine) {
+  .quick-chip-btn:hover {
+    border-color: var(--primary);
+    color: var(--foreground);
+  }
+}
+
+.quick-chip-btn:active {
+  transform: scale(0.95);
 }
 
 .quick-chip-btn.is-active {
@@ -360,9 +406,11 @@
               border-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.photo-item:hover {
-  transform: translateY(-2px);
-  border-color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .photo-item:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+  }
 }
 
 .photo-item img {
@@ -375,15 +423,26 @@
   position: absolute;
   top: 4px;
   right: 4px;
-  background: color-mix(in srgb, var(--g-950) 75%, transparent);
+  background: color-mix(in srgb, var(--g-950) 80%, transparent);
   color: var(--g-50);
   border: none;
   border-radius: 50%;
-  width: 20px;
-  height: 20px;
-  font-size: 14px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
   cursor: pointer;
   line-height: 1;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.photo-del-btn::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
 }
 
 .photo-upload-box {
@@ -397,12 +456,25 @@
   justify-content: center;
   cursor: pointer;
   font-size: 12px;
+  text-align: center;
+  padding: 6px;
   color: var(--muted-foreground);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.photo-upload-box:hover {
+@media (hover: hover) and (pointer: fine) {
+  .photo-upload-box:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+}
+
+.photo-upload-box:active {
+  transform: scale(0.97);
   border-color: var(--primary);
   color: var(--primary);
 }
@@ -428,13 +500,22 @@
   border: 1px solid var(--border);
   color: var(--muted-foreground);
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.btn-cancel:hover {
-  color: var(--foreground);
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .btn-cancel:hover {
+    color: var(--foreground);
+    border-color: var(--border-strong);
+  }
+}
+
+.btn-cancel:active {
+  transform: scale(0.97);
 }
 
 .btn-primary {
@@ -445,14 +526,23 @@
   color: var(--primary-foreground);
   font-weight: 600;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.btn-primary:hover {
-  background: var(--s-300);
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover {
+    background: var(--s-300);
+  }
 }
 
-@media (max-width: 768px) {
+.btn-primary:active {
+  transform: scale(0.97);
+}
+
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
   .drawer-overlay {
     align-items: flex-end;
     justify-content: center;
@@ -460,9 +550,9 @@
   .drawer-motion-host {
     max-width: 100%;
     width: 100%;
-    height: 90vh;
-    height: 90dvh;
-    max-height: 90dvh;
+    height: 92vh;
+    height: min(92dvh, calc(100dvh - max(12px, var(--sat, env(safe-area-inset-top, 0px)))));
+    max-height: calc(100dvh - max(12px, var(--sat, env(safe-area-inset-top, 0px))));
   }
   .drawer-panel {
     max-width: 100%;
@@ -475,17 +565,98 @@
     border-bottom-left-radius: 0;
     box-shadow: var(--shadow-3);
   }
+  .sheet-grabber-bar {
+    display: flex;
+    justify-content: center;
+    padding: 10px 0 4px;
+    flex-shrink: 0;
+  }
+  .sheet-grabber-pill {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--g-50) 25%, transparent);
+  }
+  .drawer-header {
+    padding: 8px max(16px, var(--sar, env(safe-area-inset-right, 0px))) 12px max(16px, var(--sal, env(safe-area-inset-left, 0px)));
+    gap: 10px;
+  }
+  .header-title-box {
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .drawer-title {
+    font-size: 17px;
+  }
+  .team-name-badge {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .drawer-body {
-    padding: 16px 16px 20px;
-    gap: 18px;
+    padding: 16px max(16px, var(--sar, env(safe-area-inset-right, 0px))) 24px max(16px, var(--sal, env(safe-area-inset-left, 0px)));
+    gap: 20px;
+  }
+  .form-group label {
+    font-size: 14px;
+  }
+  .input-field,
+  .drawer-body input[type="text"],
+  .drawer-body input[type="number"],
+  .drawer-body textarea,
+  .drawer-body select {
+    font-size: 16px;
+    min-height: 46px;
+    padding: 10px 12px;
+  }
+  .radio-btn {
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 14px;
+    justify-content: center;
+  }
+  .radio-group[data-field="hasColorSensor"],
+  .radio-group[data-field="hasDescoreMech"],
+  .radio-group[data-field="hasApriltagVision"],
+  .radio-group[data-field="claimedTeleopPark"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .quick-chip-btn {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 13px;
   }
   .step-btn {
-    width: 44px;
-    height: 44px;
-    font-size: 20px;
+    width: 48px;
+    height: 48px;
+    font-size: 22px;
+  }
+  .stepper-control {
+    gap: 12px;
+  }
+  .stepper-val {
+    font-size: 18px;
+    min-width: 54px;
+  }
+  .photos-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .photo-item,
+  .photo-upload-box {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
   }
   .drawer-footer {
-    padding: 12px 16px calc(12px + var(--sab, env(safe-area-inset-bottom, 0px)));
+    padding: 12px max(16px, var(--sar, env(safe-area-inset-right, 0px))) calc(12px + max(var(--sab, env(safe-area-inset-bottom, 0px)), var(--ime-inset-bottom, 0px))) max(16px, var(--sal, env(safe-area-inset-left, 0px)));
     background: var(--card);
     border-top: 1px solid var(--border);
     display: flex;
@@ -494,20 +665,31 @@
   }
   .btn-cancel {
     flex: 1;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-  }
-  .btn-primary {
-    flex: 2;
-    min-height: 44px;
+    min-height: 48px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-size: 15px;
+  }
+  .btn-primary {
+    flex: 2;
+    min-height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
     font-weight: 700;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stepper-val.bump-up,
+  .stepper-val.bump-up-a,
+  .stepper-val.bump-up-b,
+  .stepper-val.bump-down,
+  .stepper-val.bump-down-a,
+  .stepper-val.bump-down-b {
+    animation: none;
   }
 }
 

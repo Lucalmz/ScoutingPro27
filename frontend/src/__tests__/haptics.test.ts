@@ -1,131 +1,98 @@
-﻿import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+﻿import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { androidBridge } from '@/utils/androidBridge'
 import {
   hapticFeedback,
+  hapticHeavy,
   hapticLight,
   hapticMedium,
-  hapticHeavy,
   hapticSelection,
   hapticSuccess,
   hapticWarning
-} from '../utils/haptics'
+} from '@/utils/haptics'
 
-describe('Progressive Haptics Engine', () => {
-  const origVibrateDesc = Object.getOwnPropertyDescriptor(navigator, 'vibrate')
-  const origUaDesc = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
-  const origTouchPointsDesc = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints')
+describe('haptics', () => {
+  const origFlag = window.__SP27_ANDROID_SHELL__
+  const origHost = window.sp27AndroidHost
+  const origVibrate = navigator.vibrate
 
   beforeEach(() => {
-    vi.useFakeTimers()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-    document.getElementById('__sp27_haptic_switch__')?.remove()
-    document.querySelectorAll('label[for="__sp27_haptic_switch__"]').forEach((el) => el.remove())
-    if (origVibrateDesc) {
-      Object.defineProperty(navigator, 'vibrate', origVibrateDesc)
-    } else {
-      delete (navigator as any).vibrate
-    }
-    if (origUaDesc) {
-      Object.defineProperty(navigator, 'userAgent', origUaDesc)
-    }
-    if (origTouchPointsDesc) {
-      Object.defineProperty(navigator, 'maxTouchPoints', origTouchPointsDesc)
-    }
+    delete window.__SP27_ANDROID_SHELL__
+    delete window.sp27AndroidHost
     vi.restoreAllMocks()
   })
 
-  it('calls navigator.vibrate on platforms that support it', () => {
-    const vibrateMock = vi.fn()
+  afterEach(() => {
+    if (origFlag !== undefined) window.__SP27_ANDROID_SHELL__ = origFlag
+    else delete window.__SP27_ANDROID_SHELL__
+    if (origHost !== undefined) window.sp27AndroidHost = origHost
+    else delete window.sp27AndroidHost
     Object.defineProperty(navigator, 'vibrate', {
-      value: vibrateMock,
       configurable: true,
-      writable: true
+      writable: true,
+      value: origVibrate
+    })
+  })
+
+  it('routes haptic helpers to native Android system.haptic bridge when running in Android Shell', () => {
+    const hapticSpy = vi.spyOn(androidBridge.system, 'haptic').mockResolvedValue({ fired: true, style: 'medium' })
+    const vibrateSpy = vi.fn(() => true)
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: vibrateSpy
     })
 
-    hapticFeedback(15)
-    expect(vibrateMock).toHaveBeenCalledWith(15)
+    window.__SP27_ANDROID_SHELL__ = true
+    window.sp27AndroidHost = { postMessage: vi.fn(), onmessage: null }
 
     hapticLight()
-    expect(vibrateMock).toHaveBeenCalledWith(10)
-
     hapticMedium()
-    expect(vibrateMock).toHaveBeenCalledWith(18)
-
     hapticHeavy()
-    expect(vibrateMock).toHaveBeenCalledWith(28)
-
     hapticSelection()
-    expect(vibrateMock).toHaveBeenCalledWith(12)
-
     hapticSuccess()
-    expect(vibrateMock).toHaveBeenCalledWith([18, 45, 18])
-
     hapticWarning()
-    expect(vibrateMock).toHaveBeenCalledWith([35, 45, 35])
+    hapticFeedback(28)
+    hapticFeedback([35, 45, 35])
+    hapticFeedback([18, 45, 18])
+
+    expect(hapticSpy.mock.calls.map((c) => c[0])).toEqual([
+      'light',
+      'medium',
+      'heavy',
+      'selection',
+      'success',
+      'warning',
+      'heavy',
+      'warning',
+      'success'
+    ])
+    expect(vibrateSpy).not.toHaveBeenCalled()
   })
 
-  it('triggers iOS Safari switch fallback for iPhone and iPadOS Macintosh touch devices', () => {
+  it('falls back to navigator.vibrate on standard web / PWA outside Android Shell', () => {
+    const hapticSpy = vi.spyOn(androidBridge.system, 'haptic').mockResolvedValue({ fired: true, style: 'light' })
+    const vibrateSpy = vi.fn(() => true)
     Object.defineProperty(navigator, 'vibrate', {
-      value: undefined,
       configurable: true,
-      writable: true
-    })
-    Object.defineProperty(navigator, 'userAgent', {
-      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)',
-      configurable: true
+      writable: true,
+      value: vibrateSpy
     })
 
-    hapticFeedback()
-    const sw = document.getElementById('__sp27_haptic_switch__') as HTMLInputElement | null
-    expect(sw).not.toBeNull()
-    expect(sw?.type).toBe('checkbox')
-    expect(sw?.hasAttribute('switch')).toBe(true)
-
-    const label = document.querySelector('label[for="__sp27_haptic_switch__"]') as HTMLLabelElement | null
-    expect(label).not.toBeNull()
-    const labelClickSpy = vi.spyOn(label!, 'click')
-
-    // Double pulse for hapticSuccess (initial + 60ms)
+    hapticLight()
+    hapticMedium()
+    hapticHeavy()
+    hapticSelection()
     hapticSuccess()
-    expect(labelClickSpy).toHaveBeenCalledTimes(1)
-    vi.advanceTimersByTime(60)
-    expect(labelClickSpy).toHaveBeenCalledTimes(2)
-
-    // Double pulse for hapticWarning (initial + 50ms) on iPadOS Macintosh with touch points
-    Object.defineProperty(navigator, 'userAgent', {
-      value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
-      configurable: true
-    })
-    Object.defineProperty(navigator, 'maxTouchPoints', {
-      value: 5,
-      configurable: true
-    })
     hapticWarning()
-    expect(labelClickSpy).toHaveBeenCalledTimes(3)
-    vi.advanceTimersByTime(50)
-    expect(labelClickSpy).toHaveBeenCalledTimes(4)
-  })
 
-  it('falls back gracefully when navigator.vibrate throws or is missing on non-iOS', () => {
-    Object.defineProperty(navigator, 'vibrate', {
-      value: () => {
-        throw new Error('Blocked')
-      },
-      configurable: true,
-      writable: true
-    })
-    Object.defineProperty(navigator, 'userAgent', {
-      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-      configurable: true
-    })
-
-    expect(() => {
-      hapticLight()
-      hapticMedium()
-      hapticSuccess()
-      hapticWarning()
-    }).not.toThrow()
+    expect(hapticSpy).not.toHaveBeenCalled()
+    expect(vibrateSpy.mock.calls).toEqual([
+      [10],
+      [18],
+      [28],
+      [12],
+      [[18, 45, 18]],
+      [[35, 45, 35]]
+    ])
   })
 })

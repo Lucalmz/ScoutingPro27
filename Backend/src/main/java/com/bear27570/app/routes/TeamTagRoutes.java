@@ -117,7 +117,12 @@ public class TeamTagRoutes {
                         }
 
                         String tagId = existing != null ? existing.getId() : UUID.randomUUID().toString();
-                        TeamTag t = new TeamTag(tagId, eventId, teamNumber, finalTag, finalColor, finalIsPreset, userId);
+                        // Why: preserve original creator on tag updates (matching CRDT sanitizeNonHostTeamTags)
+                        // so a non-Host member cannot overwrite created_by via POST and then bypass creator-only DELETE.
+                        String effectiveCreatedBy = (existing != null && existing.getCreatedBy() != null && !existing.getCreatedBy().isBlank())
+                                ? existing.getCreatedBy()
+                                : userId;
+                        TeamTag t = new TeamTag(tagId, eventId, teamNumber, finalTag, finalColor, finalIsPreset, effectiveCreatedBy);
                         tagDao.upsert(t);
                         return tagDao.findSpecific(eventId, teamNumber, finalTag);
                     }));

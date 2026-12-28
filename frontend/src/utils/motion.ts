@@ -114,7 +114,7 @@ export const MODAL_CARD = {
   initial: false as const,
   animate: { opacity: 1, scale: 1 },
   exit: { opacity: 0, scale: 0.94, transition: { duration: 0.34, ease: EASE_LIQUID } },
-  transition: { type: 'spring' as const, visualDuration: 0.64, bounce: 0.12 }
+  transition: { type: 'spring' as const, visualDuration: 0.64, bounce: 0.04 }
 }
 
 export type LiquidPopoverAnchor =

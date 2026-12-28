@@ -24,6 +24,7 @@ async function waitUntil(predicate: () => boolean, maxAttempts = 80): Promise<vo
   }
 }
 
+const mockIsStaticCloudHost = vi.hoisted(() => vi.fn(() => false))
 vi.mock('@/services/api', () => ({
   listEvents: vi.fn().mockResolvedValue([]),
   createEvent: vi.fn(),
@@ -31,7 +32,8 @@ vi.mock('@/services/api', () => ({
   joinEvent: vi.fn(),
   syncExternalEvent: vi.fn(),
   deleteEvent: vi.fn().mockResolvedValue(undefined),
-  isStaticCloudHost: vi.fn().mockReturnValue(false),
+  isStaticCloudHost: mockIsStaticCloudHost,
+  hasLocalHostStorage: () => !mockIsStaticCloudHost(),
   getNetworkInfo: vi.fn().mockResolvedValue(null),
   createWebRtcTicket: vi.fn().mockResolvedValue({ ticket: 'test_ticket', expiresIn: 180 })
 }))

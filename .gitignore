@@ -49,3 +49,16 @@ docs/promo/*.mp4
 .env
 .env.local
 .env.*.local
+
+# Android build outputs & staged web assets
+frontend/dist-android/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/web/
+android/app/schemas/
+*.jks
+*.keystore
+android/.idea/
+docs/promo/studio/

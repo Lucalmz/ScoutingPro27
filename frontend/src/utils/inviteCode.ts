@@ -121,3 +121,20 @@ export function isValidInviteCodeV2(raw?: string | null): boolean {
 export function isLegacyInviteCode6(raw?: string | null): boolean {
   return validateInviteCode(raw).status === 'LEGACY_6'
 }
+
+export function generateInviteCodeV2(): string {
+  const bytes = new Uint8Array(INVITE_CODE_PAYLOAD_LENGTH)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < INVITE_CODE_PAYLOAD_LENGTH; i++) {
+      bytes[i] = Math.floor(Math.random() * 256)
+    }
+  }
+  let payload6 = ''
+  for (let i = 0; i < INVITE_CODE_PAYLOAD_LENGTH; i++) {
+    // INVITE_CODE_ALPHABET length is 32 (power of 2), so & 31 has zero modulo bias.
+    payload6 += INVITE_CODE_ALPHABET[bytes[i]! & 31]!
+  }
+  return payload6 + computeInviteCodeCheckChar(payload6)
+}

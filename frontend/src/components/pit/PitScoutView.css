@@ -252,8 +252,39 @@
     padding: 12px 14px;
     gap: 10px;
   }
+  .btn-sync {
+    min-height: 44px;
+  }
+  .pit-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
   .search-box {
-    min-width: 140px;
+    width: 100%;
+    min-width: 0;
+  }
+  .search-input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .filter-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .filter-controls > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .filter-select {
+    min-height: 44px;
+    min-width: 0;
+    font-size: 14px;
+  }
+  .btn-create-pit-record {
+    min-height: 48px;
+    width: 100%;
+    justify-content: center;
   }
   .roster-grid {
     gap: 10px;

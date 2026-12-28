@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { hapticSelection, hapticWarning } from '@/utils/haptics'
+import { hapticLight, hapticMedium, hapticSelection, hapticWarning } from '@/utils/haptics'
+import { useBumpAnimation } from '@/composables/useBumpAnimation'
 import DynamicFieldsRenderer from '@/components/customFields/DynamicFieldsRenderer.vue'
 import TagPicker from '@/components/common/TagPicker.vue'
 import type { CustomFieldDefinition } from '@/types'
@@ -23,6 +24,16 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { bump, getBumpClass } = useBumpAnimation()
+
+watch(
+  () => props.endgameScore,
+  (next, prev) => {
+    if (prev !== undefined && next !== prev) {
+      bump('score', next > prev ? 'up' : 'down')
+    }
+  }
+)
 
 let customFieldsStore: ReturnType<typeof useCustomFieldsStore> | null = null
 try {
@@ -60,7 +71,8 @@ type EndgameCounterField =
   | 'flowerPollens'
   | 'gardenBalls'
 
-function setCounter(field: EndgameCounterField, rawValue: number) {
+function setCounter(field: EndgameCounterField, rawValue: number, source: 'step' | 'chip' = 'chip') {
+  const prev = props.team[field] || 0
   const num = Number.isFinite(rawValue) ? Math.round(rawValue) : 0
   if (field === 'flowerNectars') {
     const clamped = Math.max(0, Math.min(8, num))
@@ -78,11 +90,23 @@ function setCounter(field: EndgameCounterField, rawValue: number) {
   } else if (field === 'gardenBalls') {
     props.team.gardenBalls = Math.max(0, Math.min(12, num))
   }
-  hapticSelection()
+  const next = props.team[field] || 0
+  if (next !== prev) {
+    bump(field, next > prev ? 'up' : 'down')
+    if (source === 'chip') {
+      hapticSelection()
+    } else if (next > prev) {
+      hapticMedium()
+    } else {
+      hapticLight()
+    }
+  } else {
+    hapticWarning()
+  }
 }
 
 function adjustCounter(field: EndgameCounterField, delta: number) {
-  setCounter(field, (props.team[field] || 0) + delta)
+  setCounter(field, (props.team[field] || 0) + delta, 'step')
 }
 </script>
 
@@ -92,13 +116,13 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
       <div class="pane-header-row">
         <div>
           <h2 class="pane-title">
-            <span class="material-icons phase-title-icon">flag</span>
+            <span class="material-icons phase-title-icon" aria-hidden="true">flag</span>
             <span>{{ t('scouting.endgame') }}</span>
           </h2>
           <span class="pane-subtitle">{{ t('wizard.endgame_header_tag') }}</span>
         </div>
         <div class="phase-score-badge">
-          <span class="score-val">{{ endgameScore }}</span>
+          <span class="score-val" :class="getBumpClass('score')">{{ endgameScore }}</span>
           <span class="score-unit">{{ t('wizard.pts_unit') }}</span>
         </div>
       </div>
@@ -110,16 +134,16 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
       <div class="mobile-stepper-card">
         <div class="stepper-header">
           <div class="stepper-title-wrap">
-            <span class="material-icons toggle-icon icon-nectar">local_florist</span>
+            <span class="material-icons toggle-icon icon-nectar" aria-hidden="true">local_florist</span>
             <div>
               <div class="toggle-title">{{ t('scouting.flower_nectars') }}</div>
               <div class="toggle-pts">{{ t('wizard.nectar_pts') }}</div>
             </div>
           </div>
           <div class="stepper-ctrl">
-            <button type="button" class="btn-step" :disabled="team.flowerNectars <= 0" @click="adjustCounter('flowerNectars', -1)">-</button>
-            <span class="step-val">{{ team.flowerNectars }}</span>
-            <button type="button" class="btn-step" :disabled="team.flowerNectars >= 8" @click="adjustCounter('flowerNectars', 1)">+</button>
+            <button type="button" class="btn-step" :aria-label="`${t('scouting.flower_nectars')} -1`" :disabled="team.flowerNectars <= 0" @click="adjustCounter('flowerNectars', -1)">-</button>
+            <span class="step-val" :class="getBumpClass('flowerNectars')">{{ team.flowerNectars }}</span>
+            <button type="button" class="btn-step" :aria-label="`${t('scouting.flower_nectars')} +1`" :disabled="team.flowerNectars >= 8" @click="adjustCounter('flowerNectars', 1)">+</button>
           </div>
         </div>
         <div class="chip-row">
@@ -129,7 +153,8 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
             type="button"
             class="chip-btn"
             :class="{ 'is-active': team.flowerNectars === chip }"
-            @click="setCounter('flowerNectars', chip)"
+            :aria-pressed="team.flowerNectars === chip"
+            @click="setCounter('flowerNectars', chip, 'chip')"
           >{{ chip }}</button>
         </div>
       </div>
@@ -138,16 +163,16 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
       <div class="mobile-stepper-card">
         <div class="stepper-header">
           <div class="stepper-title-wrap">
-            <span class="material-icons toggle-icon icon-bonus">spa</span>
+            <span class="material-icons toggle-icon icon-bonus" aria-hidden="true">spa</span>
             <div>
               <div class="toggle-title">{{ t('scouting.flower_bottom_bonus_count') }}</div>
               <div class="toggle-pts">{{ t('wizard.bottom_bonus_pts') }}</div>
             </div>
           </div>
           <div class="stepper-ctrl">
-            <button type="button" class="btn-step" :disabled="team.flowerBottomBonusCount <= 0" @click="adjustCounter('flowerBottomBonusCount', -1)">-</button>
-            <span class="step-val">{{ team.flowerBottomBonusCount }}</span>
-            <button type="button" class="btn-step" :disabled="team.flowerBottomBonusCount >= Math.min(4, team.flowerNectars)" @click="adjustCounter('flowerBottomBonusCount', 1)">+</button>
+            <button type="button" class="btn-step" :aria-label="`${t('scouting.flower_bottom_bonus_count')} -1`" :disabled="team.flowerBottomBonusCount <= 0" @click="adjustCounter('flowerBottomBonusCount', -1)">-</button>
+            <span class="step-val" :class="getBumpClass('flowerBottomBonusCount')">{{ team.flowerBottomBonusCount }}</span>
+            <button type="button" class="btn-step" :aria-label="`${t('scouting.flower_bottom_bonus_count')} +1`" :disabled="team.flowerBottomBonusCount >= Math.min(4, team.flowerNectars)" @click="adjustCounter('flowerBottomBonusCount', 1)">+</button>
           </div>
         </div>
         <div class="chip-row">
@@ -157,8 +182,9 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
             type="button"
             class="chip-btn"
             :class="{ 'is-active': team.flowerBottomBonusCount === chip }"
+            :aria-pressed="team.flowerBottomBonusCount === chip"
             :disabled="chip > team.flowerNectars"
-            @click="setCounter('flowerBottomBonusCount', chip)"
+            @click="setCounter('flowerBottomBonusCount', chip, 'chip')"
           >{{ chip }}</button>
         </div>
       </div>
@@ -167,16 +193,16 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
       <div class="mobile-stepper-card">
         <div class="stepper-header">
           <div class="stepper-title-wrap">
-            <span class="material-icons toggle-icon icon-pollen">grain</span>
+            <span class="material-icons toggle-icon icon-pollen" aria-hidden="true">grain</span>
             <div>
               <div class="toggle-title">{{ t('scouting.flower_pollens') }}</div>
               <div class="toggle-pts">{{ t('wizard.pollen_pts') }}</div>
             </div>
           </div>
           <div class="stepper-ctrl">
-            <button type="button" class="btn-step" :disabled="team.flowerPollens <= 0" @click="adjustCounter('flowerPollens', -1)">-</button>
-            <span class="step-val">{{ team.flowerPollens }}</span>
-            <button type="button" class="btn-step" :disabled="team.flowerPollens >= 12" @click="adjustCounter('flowerPollens', 1)">+</button>
+            <button type="button" class="btn-step" :aria-label="`${t('scouting.flower_pollens')} -1`" :disabled="team.flowerPollens <= 0" @click="adjustCounter('flowerPollens', -1)">-</button>
+            <span class="step-val" :class="getBumpClass('flowerPollens')">{{ team.flowerPollens }}</span>
+            <button type="button" class="btn-step" :aria-label="`${t('scouting.flower_pollens')} +1`" :disabled="team.flowerPollens >= 12" @click="adjustCounter('flowerPollens', 1)">+</button>
           </div>
         </div>
         <div class="chip-row">
@@ -186,11 +212,12 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
             type="button"
             class="chip-btn"
             :class="{ 'is-active': team.flowerPollens === chip }"
-            @click="setCounter('flowerPollens', chip)"
+            :aria-pressed="team.flowerPollens === chip"
+            @click="setCounter('flowerPollens', chip, 'chip')"
           >{{ chip }}</button>
         </div>
-        <div v-if="team.flowerPollens > 0 && team.flowerNectars === 0" class="mobile-unowned-hint">
-          <span class="material-icons" style="font-size: 14px;">info</span>
+        <div v-if="team.flowerPollens > 0 && team.flowerNectars === 0" class="mobile-unowned-hint" role="status">
+          <span class="material-icons" style="font-size: 16px;" aria-hidden="true">info</span>
           <span>{{ t('scouting.flower_pollen_unowned_hint') }}</span>
         </div>
       </div>
@@ -199,16 +226,16 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
       <div class="mobile-stepper-card">
         <div class="stepper-header">
           <div class="stepper-title-wrap">
-            <span class="material-icons toggle-icon icon-garden">yard</span>
+            <span class="material-icons toggle-icon icon-garden" aria-hidden="true">yard</span>
             <div>
               <div class="toggle-title">{{ t('scouting.garden_balls') }}</div>
               <div class="toggle-pts">{{ t('wizard.garden_pts') }}</div>
             </div>
           </div>
           <div class="stepper-ctrl">
-            <button type="button" class="btn-step" :disabled="team.gardenBalls <= 0" @click="adjustCounter('gardenBalls', -1)">-</button>
-            <span class="step-val">{{ team.gardenBalls }}</span>
-            <button type="button" class="btn-step" :disabled="team.gardenBalls >= 12" @click="adjustCounter('gardenBalls', 1)">+</button>
+            <button type="button" class="btn-step" :aria-label="`${t('scouting.garden_balls')} -1`" :disabled="team.gardenBalls <= 0" @click="adjustCounter('gardenBalls', -1)">-</button>
+            <span class="step-val" :class="getBumpClass('gardenBalls')">{{ team.gardenBalls }}</span>
+            <button type="button" class="btn-step" :aria-label="`${t('scouting.garden_balls')} +1`" :disabled="team.gardenBalls >= 12" @click="adjustCounter('gardenBalls', 1)">+</button>
           </div>
         </div>
         <div class="chip-row">
@@ -218,7 +245,8 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
             type="button"
             class="chip-btn"
             :class="{ 'is-active': team.gardenBalls === chip }"
-            @click="setCounter('gardenBalls', chip)"
+            :aria-pressed="team.gardenBalls === chip"
+            @click="setCounter('gardenBalls', chip, 'chip')"
           >{{ chip }}</button>
         </div>
       </div>
@@ -230,16 +258,17 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
         type="button"
         class="toggle-card"
         :class="{ 'is-checked': team.teleopPark }"
+        :aria-pressed="team.teleopPark"
         @click="team.teleopPark = !team.teleopPark; hapticSelection()"
       >
         <div class="toggle-card-left">
-          <span class="material-icons toggle-icon icon-park">local_parking</span>
+          <span class="material-icons toggle-icon icon-park" aria-hidden="true">local_parking</span>
           <div class="toggle-text-wrap">
             <span class="toggle-title">{{ t('scouting.teleop_park') }}</span>
             <span class="toggle-pts">{{ t('wizard.park_pts') }}</span>
           </div>
         </div>
-        <div class="toggle-check-box">
+        <div class="toggle-check-box" aria-hidden="true">
           <span v-if="team.teleopPark" class="material-icons">check</span>
         </div>
       </button>
@@ -248,16 +277,17 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
         type="button"
         class="toggle-card"
         :class="{ 'is-checked': team.flowerDescore }"
+        :aria-pressed="team.flowerDescore"
         @click="team.flowerDescore = !team.flowerDescore; hapticSelection()"
       >
         <div class="toggle-card-left">
-          <span class="material-icons toggle-icon icon-descore">cleaning_services</span>
+          <span class="material-icons toggle-icon icon-descore" aria-hidden="true">cleaning_services</span>
           <div class="toggle-text-wrap">
             <span class="toggle-title">{{ t('scouting.flower_descore') }}</span>
             <span class="toggle-pts">{{ t('scouting.flower_descore_desc') }}</span>
           </div>
         </div>
-        <div class="toggle-check-box">
+        <div class="toggle-check-box" aria-hidden="true">
           <span v-if="team.flowerDescore" class="material-icons">check</span>
         </div>
       </button>
@@ -266,16 +296,17 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
         type="button"
         class="toggle-card g410-toggle-card"
         :class="{ 'is-g410-checked': team.g410EarlyFlowerFoul }"
+        :aria-pressed="team.g410EarlyFlowerFoul"
         @click="team.g410EarlyFlowerFoul = !team.g410EarlyFlowerFoul; hapticWarning()"
       >
         <div class="toggle-card-left">
-          <span class="material-icons toggle-icon">gavel</span>
+          <span class="material-icons toggle-icon" aria-hidden="true">gavel</span>
           <div class="toggle-text-wrap">
             <span class="toggle-title">{{ t('scouting.g410_early_flower_foul') }}</span>
             <span class="toggle-pts">{{ t('scouting.g410_early_flower_foul_desc') }}</span>
           </div>
         </div>
-        <div class="toggle-check-box g410-check">
+        <div class="toggle-check-box g410-check" aria-hidden="true">
           <span v-if="team.g410EarlyFlowerFoul" class="material-icons">warning</span>
         </div>
       </button>
@@ -285,16 +316,17 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
         type="button"
         class="toggle-card broken-toggle-card"
         :class="{ 'is-broken-checked': team.isBroken }"
+        :aria-pressed="team.isBroken"
         @click="team.isBroken = !team.isBroken; hapticWarning()"
       >
         <div class="toggle-card-left">
-          <span class="material-icons toggle-icon">healing</span>
+          <span class="material-icons toggle-icon" aria-hidden="true">healing</span>
           <div class="toggle-text-wrap">
             <span class="toggle-title">{{ t('scouting.is_broken') }}</span>
             <span class="toggle-pts">{{ t('wizard.broken_sub') }}</span>
           </div>
         </div>
-        <div class="toggle-check-box broken-check">
+        <div class="toggle-check-box broken-check" aria-hidden="true">
           <span v-if="team.isBroken" class="material-icons">warning</span>
         </div>
       </button>
@@ -302,7 +334,7 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 
     <!-- Quick Notes Chips -->
     <div class="notes-section">
-      <label class="field-label">{{ t('wizard.quick_notes') }}</label>
+      <label class="field-label" for="wizard-endgame-notes">{{ t('wizard.quick_notes') }}</label>
       <div class="quick-notes-grid">
         <button
           v-for="chip in quickNotesPresets"
@@ -310,6 +342,7 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
           type="button"
           class="quick-note-chip"
           :class="{ 'is-active': team.notes.includes(chip.label) }"
+          :aria-pressed="team.notes.includes(chip.label)"
           @click="emit('toggleQuickNote', chip.label)"
         >
           {{ chip.label }}
@@ -318,6 +351,7 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 
       <div class="textarea-wrap" style="margin-top: 10px;">
         <textarea
+          id="wizard-endgame-notes"
           v-model="team.notes"
           class="notes-textarea"
           rows="3"
@@ -371,6 +405,15 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+}
+
+.pane-header-row > div:first-child {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .pane-title {
@@ -386,16 +429,20 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 .phase-title-icon {
   font-size: 18px;
   color: var(--phase-color);
+  flex-shrink: 0;
 }
 
 .pane-subtitle {
-  font-size: 11px;
+  display: block;
+  font-size: 13px;
+  line-height: 1.3;
   color: var(--muted-foreground);
 }
 
 .phase-score-badge {
   display: flex;
   align-items: baseline;
+  flex-shrink: 0;
   gap: 3px;
   background: var(--surface-recessed);
   border: 1px solid color-mix(in srgb, var(--phase-color) 35%, var(--border));
@@ -412,7 +459,7 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 }
 
 .score-unit {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 
@@ -433,28 +480,38 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 
 .toggle-card {
   width: 100%;
-  height: 56px;
+  min-height: 60px;
+  height: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
+  gap: 10px;
+  padding: 12px 14px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 12px;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
+  text-align: left;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
   box-sizing: border-box;
+}
+
+.toggle-card:active {
+  transform: scale(0.975);
 }
 
 .toggle-card-left {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
+  min-width: 0;
 }
 
 .toggle-icon {
   font-size: 24px;
   color: var(--muted-foreground);
+  flex-shrink: 0;
 }
 
 .icon-nectar { color: var(--phase-endgame); }
@@ -468,22 +525,26 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
 }
 
 .toggle-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
+  line-height: 1.3;
   color: var(--foreground);
 }
 
 .toggle-pts {
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.35;
   color: var(--muted-foreground);
 }
 
 .toggle-check-box {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
   border-radius: 6px;
   border: 1.5px solid var(--border-strong);
   background: var(--surface-recessed);
@@ -491,7 +552,6 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
   align-items: center;
   justify-content: center;
   color: var(--on-primary);
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .toggle-card.is-checked {
@@ -539,18 +599,23 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 .quick-notes-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .quick-note-chip {
+  min-height: 44px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 5px 12px;
-  font-size: 12px;
+  padding: 8px 14px;
+  font-size: 14px;
   color: var(--foreground);
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.quick-note-chip:active {
+  transform: scale(0.94);
 }
 
 .quick-note-chip.is-active {
@@ -563,14 +628,16 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 .notes-textarea {
   width: 100%;
   box-sizing: border-box;
+  min-height: 96px;
   background: var(--surface-recessed);
   border: 1px solid var(--border);
   border-radius: 12px;
   color: var(--foreground);
-  padding: 10px 12px;
-  font-size: 13px;
+  padding: 12px 14px;
+  font-size: 16px;
+  line-height: 1.5;
   resize: vertical;
-  transition: border-color var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+  transition: border-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .notes-textarea:focus {
@@ -608,6 +675,7 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: nowrap;
 }
 
 .stepper-title-wrap {
@@ -615,25 +683,32 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 1;
 }
 
 .stepper-ctrl {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-shrink: 0;
 }
 
 .btn-step {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
   border: 1px solid var(--border-strong);
   background: var(--surface-hover);
   color: var(--foreground);
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 700;
   cursor: pointer;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-step:active:not(:disabled) {
+  transform: scale(0.92);
+  border-color: var(--primary);
 }
 
 .btn-step:disabled {
@@ -642,9 +717,9 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 }
 
 .step-val {
-  min-width: 22px;
+  min-width: 28px;
   text-align: center;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 800;
   color: var(--foreground);
   font-family: var(--font-numeric);
@@ -652,24 +727,29 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 }
 
 .chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  gap: 8px;
 }
 
 .chip-btn {
-  flex: 1;
-  min-width: 38px;
-  padding: 5px 8px;
-  border-radius: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-recessed);
   color: var(--muted-foreground);
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.chip-btn:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .chip-btn.is-active {
@@ -687,13 +767,47 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--status-warning-bg);
   border: 1px solid var(--status-warning-border);
   color: var(--status-warning);
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.team-tags-container :deep(input),
+.team-tags-container :deep(textarea),
+.team-tags-container :deep(select),
+.custom-fields-box :deep(input),
+.custom-fields-box :deep(textarea),
+.custom-fields-box :deep(select) {
+  font-size: 16px;
+  min-height: 44px;
+}
+
+.team-tags-container :deep(.btn-add-tag),
+.team-tags-container :deep(.preset-chip),
+.team-tags-container :deep(.sugg-chip),
+.team-tags-container :deep(.btn-confirm-add),
+.team-tags-container :deep(.btn-cancel-add),
+.custom-fields-box :deep(.timer-btn),
+.custom-fields-box :deep(.quick-step-btn),
+.custom-fields-box :deep(.capsule-chip),
+.custom-fields-box :deep(.tag-flow-badge) {
+  min-height: 44px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 13px;
+}
+
+.team-tags-container :deep(.color-picker) {
+  gap: 10px;
+}
+
+.team-tags-container :deep(.color-dot) {
+  width: 28px;
+  height: 28px;
 }
 
 .g410-toggle-card .toggle-icon,
@@ -714,5 +828,54 @@ function adjustCounter(field: EndgameCounterField, delta: number) {
 .g410-toggle-card.is-g410-checked .g410-check {
   background: var(--status-warning);
   color: var(--on-primary);
+}
+
+.bump-up-a {
+  animation: endgame-bump-up-a 220ms var(--motion-ease-out);
+}
+
+.bump-up-b {
+  animation: endgame-bump-up-b 220ms var(--motion-ease-out);
+}
+
+.bump-down-a {
+  animation: endgame-bump-down-a 220ms var(--motion-ease-out);
+}
+
+.bump-down-b {
+  animation: endgame-bump-down-b 220ms var(--motion-ease-out);
+}
+
+@keyframes endgame-bump-up-a {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes endgame-bump-up-b {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes endgame-bump-down-a {
+  0% { transform: scale(1); }
+  35% { transform: scale(0.88); }
+  100% { transform: scale(1); }
+}
+
+@keyframes endgame-bump-down-b {
+  0% { transform: scale(1); }
+  35% { transform: scale(0.88); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bump-up-a,
+  .bump-up-b,
+  .bump-down-a,
+  .bump-down-b {
+    animation: none;
+  }
 }
 </style>

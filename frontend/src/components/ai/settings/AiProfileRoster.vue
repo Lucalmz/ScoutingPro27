@@ -4,6 +4,7 @@ import { motion, LayoutGroup } from 'motion-v'
 import type { AiProtocol, AiProviderProfile } from '@/types'
 import { PROTOCOL_META } from '@/components/ai/presets'
 import { SPRING_SNAPPY } from '@/utils/motion'
+import { hapticLight, hapticWarning } from '@/utils/haptics'
 
 defineProps<{
   profiles: AiProviderProfile[]
@@ -25,8 +26,8 @@ const { t } = useI18n()
   <aside class="profiles-sidebar">
     <div class="profiles-sidebar-header">
       <span>{{ t('ai.saved_profiles') }}</span>
-      <button type="button" class="btn-new-profile" @click="emit('create', activeProtocol)">
-        <span class="material-icons">add</span>
+      <button type="button" class="btn-new-profile" @click="hapticLight(); emit('create', activeProtocol)">
+        <span class="material-icons" aria-hidden="true">add</span>
         <span>{{ t('ai.new_profile') }}</span>
       </button>
     </div>
@@ -39,9 +40,13 @@ const { t } = useI18n()
         <div
           v-for="p in profiles"
           :key="p.id"
+          role="button"
+          tabindex="0"
+          :aria-current="!isCreatingNew && editingProfileId === p.id ? 'true' : undefined"
           class="profile-item"
           :class="{ active: !isCreatingNew && editingProfileId === p.id, current: p.isActive }"
-          @click="emit('select', p)"
+          @click="hapticLight(); emit('select', p)"
+          @keydown.enter.self="hapticLight(); emit('select', p)"
         >
           <motion.span
             v-if="!isCreatingNew && editingProfileId === p.id"
@@ -61,9 +66,10 @@ const { t } = useI18n()
               type="button"
               class="btn-delete-profile"
               :title="t('ai.delete_profile')"
-              @click.stop="emit('delete', p.id)"
+              :aria-label="t('ai.delete_profile')"
+              @click.stop="hapticWarning(); emit('delete', p.id)"
             >
-              <span class="material-icons">delete_outline</span>
+              <span class="material-icons" aria-hidden="true">delete_outline</span>
             </button>
           </div>
         </div>
@@ -255,19 +261,56 @@ const { t } = useI18n()
 @media (max-width: 768px) {
   .profiles-sidebar {
     width: 100%;
-    max-height: 140px;
+    max-height: 164px;
     border-right: none;
     border-bottom: 1px solid var(--border);
+  }
+
+  .btn-new-profile {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12px;
+    touch-action: manipulation;
   }
 
   .profiles-list {
     flex-direction: row;
     overflow-x: auto;
     overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    gap: 10px;
+    padding: 10px 16px;
   }
 
   .profile-item {
-    min-width: 160px;
+    min-width: 184px;
+    flex-shrink: 0;
+    scroll-snap-align: start;
+    padding: 10px 12px;
+    touch-action: manipulation;
+  }
+
+  .profile-item:active {
+    transform: scale(0.97);
+  }
+
+  .profile-item-model,
+  .proto-tag {
+    font-size: 12px;
+  }
+
+  .btn-delete-profile {
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.9;
+    touch-action: manipulation;
+  }
+
+  .btn-delete-profile .material-icons {
+    font-size: 18px;
   }
 }
 </style>

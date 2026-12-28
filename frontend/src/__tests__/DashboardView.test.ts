@@ -48,8 +48,10 @@ vi.mock('vue-i18n', () => ({
   })
 }))
 
+const mockIsDesktopHost = vi.hoisted(() => vi.fn(() => true))
 vi.mock('@/services/photoStorage', () => ({
-  isDesktopHost: vi.fn(() => true)
+  isDesktopHost: mockIsDesktopHost,
+  canActAsHost: () => mockIsDesktopHost() || (typeof window !== 'undefined' && window.__SP27_ANDROID_SHELL__ === true)
 }))
 
 import { transitionState } from '@/utils/transitionState'
@@ -79,6 +81,7 @@ describe('DashboardView.vue & desktopShell', () => {
       wrappers.pop()!.unmount()
     }
     vi.restoreAllMocks()
+    localStorage.clear()
     window.history.replaceState({}, '', '/')
   })
 
@@ -572,6 +575,64 @@ describe('DashboardView.vue & desktopShell', () => {
     await joinBtn!.trigger('click')
     expect(wrapper.find('.modal-card .join-input-group input').exists()).toBe(true)
     expect(wrapper.find('.btn-scan-input').exists()).toBe(true)
+  })
+
+  it('hides Create/Import on mobile browser/PWA (client-only) and shows them on Android App', async () => {
+    localStorage.clear()
+    vi.mocked(isDesktopHost).mockReturnValue(false)
+    vi.spyOn(isMobileComposable, 'useIsMobile').mockReturnValue({ isMobile: ref(true) } as any)
+    delete window.__SP27_ANDROID_SHELL__
+
+    const userStore = useUserStore()
+    userStore.user = { id: 'u-pwa-scout', username: 'PwaScout', token: 'token' }
+    const eventStore = useEventStore()
+    eventStore.events = []
+    vi.spyOn(eventStore, 'fetchEvents').mockResolvedValue(undefined)
+
+    try {
+      // 1. Mobile browser / PWA: strictly client-only (only Join Event primary + Scan to Join)
+      const pwaWrapper = track(mount(DashboardView))
+      await flushPromises()
+      const pwaBtns = pwaWrapper.findAll('.action-btn')
+      expect(pwaBtns.some((b) => b.text().includes('dashboard.create_event'))).toBe(false)
+      expect(pwaBtns.some((b) => b.text().includes('offline_sync.import_event_btn'))).toBe(false)
+      const pwaJoin = pwaBtns.find((b) => b.text().includes('dashboard.join_event'))!
+      expect(pwaJoin.classes()).toContain('primary')
+      expect(pwaBtns.some((b) => b.text().includes('dashboard.scan_to_join'))).toBe(true)
+      expect(pwaWrapper.find('.mobile-tip').text()).toBe('dashboard.mobile_no_events_tip')
+      pwaWrapper.unmount()
+
+      // 2. Android App (__SP27_ANDROID_SHELL__ = true): Create/Import unlocked + android tip
+      localStorage.clear()
+      eventStore.events = []
+      window.__SP27_ANDROID_SHELL__ = true
+      const createSpy = vi.spyOn(eventStore, 'create').mockResolvedValue({
+        id: '11111111-2222-4333-8444-555555555555',
+        name: 'Android Arena',
+        inviteCode: 'ABCDEFJ',
+        hostId: 'u-pwa-scout'
+      })
+
+      const androidWrapper = track(mount(DashboardView))
+      await flushPromises()
+      const actionBtns = androidWrapper.findAll('.action-btn')
+      expect(actionBtns.some((b) => b.text().includes('dashboard.create_event'))).toBe(true)
+      expect(actionBtns.some((b) => b.text().includes('dashboard.join_event'))).toBe(true)
+      expect(actionBtns.some((b) => b.text().includes('dashboard.scan_to_join'))).toBe(true)
+      expect(actionBtns.some((b) => b.text().includes('offline_sync.import_event_btn'))).toBe(true)
+      expect(androidWrapper.find('.mobile-tip').text()).toBe('dashboard.android_no_events_tip')
+
+      const createBtn = actionBtns.find((b) => b.text().includes('dashboard.create_event'))!
+      await createBtn.trigger('click')
+      await androidWrapper.find('#create-event-name-input').setValue('Android Arena')
+      await androidWrapper.find('.modal-actions .btn-confirm').trigger('click')
+      await flushPromises()
+
+      expect(createSpy).toHaveBeenCalledWith('Android Arena')
+      expect(mockPush).toHaveBeenCalledWith('/event/11111111-2222-4333-8444-555555555555')
+    } finally {
+      delete window.__SP27_ANDROID_SHELL__
+    }
   })
 
   it('renders language toggle button and toggles language on click', async () => {

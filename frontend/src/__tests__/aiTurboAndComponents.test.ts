@@ -812,4 +812,25 @@ describe('Turbo Agent branches, AiChatComposer, AiVoiceCallOverlay & AiCopilotWo
     expect(thinkingPopEl.exists()).toBe(true)
     expect((thinkingPopEl.element as HTMLElement).style.transformOrigin).toBe('bottom left')
   })
+
+  it('ignores Enter keydown during Safari IME fallback (keyCode 229) without emitting send', async () => {
+    const composer = track(mount(AiChatComposer, {
+      props: {
+        modelValue: '你好',
+        isStreaming: false,
+        knownTeams: [],
+        aiMode: 'ask',
+        thinkingMode: 'off'
+      },
+      global: { plugins: [i18n] }
+    }))
+
+    const textarea = composer.find('textarea')
+    expect(textarea.exists()).toBe(true)
+    await textarea.trigger('keydown', { key: 'Enter', shiftKey: false, keyCode: 229 })
+    expect(composer.emitted('send')).toBeUndefined()
+
+    await textarea.trigger('keydown', { key: 'Enter', shiftKey: false, keyCode: 13 })
+    expect(composer.emitted('send')).toHaveLength(1)
+  })
 })

@@ -16,9 +16,9 @@
 
 .ai-copilot-dock {
   position: fixed;
-  top: var(--ai-dock-top-offset, 64px);
-  right: 0;
-  bottom: 0;
+  top: max(var(--ai-dock-top-offset, 64px), var(--sat, env(safe-area-inset-top, 0px)));
+  right: var(--sar, env(safe-area-inset-right, 0px));
+  bottom: var(--sab, env(safe-area-inset-bottom, 0px));
   display: flex;
   width: var(--ai-dock-width, 420px);
   min-height: 0;
@@ -45,10 +45,10 @@
 }
 
 .ai-copilot-dock.is-expanded {
-  top: 12px;
-  right: 12px;
-  bottom: 12px;
-  width: min(940px, calc(100vw - 24px));
+  top: max(12px, var(--sat, env(safe-area-inset-top, 0px)));
+  right: max(12px, var(--sar, env(safe-area-inset-right, 0px)));
+  bottom: max(12px, var(--sab, env(safe-area-inset-bottom, 0px)));
+  width: min(940px, calc(100vw - 24px - var(--sal, 0px) - var(--sar, 0px)));
   border-radius: 14px;
   border-color: color-mix(in srgb, var(--status-ai) 38%, var(--border-strong));
   z-index: 950;

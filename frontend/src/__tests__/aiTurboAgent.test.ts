@@ -992,4 +992,108 @@ describe('Turbo Agent Native Tools, Risk Tiers, Atomicity, Undo & Navigation', (
     expect(tagRollback).toEqual({ ok: true })
     expect(recordStore.teamTags.find(t => t.tag === 'fast')?.color).toBe('red')
   })
+
+  it('rejects ambiguous fieldKey across targets on update/delete custom field and targets exact match when target is specified', async () => {
+    const userStore = useUserStore()
+    userStore.$patch({ user: { id: 'u-host', username: 'captain', token: 'jwt-ambig' } })
+    const customFieldsStore = useCustomFieldsStore()
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = (init?.method || 'GET').toUpperCase()
+      const cfItemMatch = url.match(/\/custom-fields\/([^/]+)$/)
+      if (cfItemMatch && method === 'PUT') {
+        return new Response(JSON.stringify(JSON.parse(String(init?.body || '{}'))), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (cfItemMatch && method === 'DELETE') {
+        return new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+
+    customFieldsStore.fieldsByEvent['evt-ambig'] = [
+      {
+        id: 'cf-match-eff',
+        eventId: 'evt-ambig',
+        name: 'Match Eff',
+        target: 'MATCH',
+        phase: 'overall',
+        fieldKey: 'eff',
+        fieldType: 'number',
+        required: false,
+        orderSeq: 0,
+        isActive: true
+      },
+      {
+        id: 'cf-team-eff',
+        eventId: 'evt-ambig',
+        name: 'Team Eff',
+        target: 'TEAM',
+        phase: 'overall',
+        fieldKey: 'eff',
+        fieldType: 'formula',
+        formulaExpr: 'match.avgRating',
+        required: false,
+        orderSeq: 1,
+        isActive: true
+      }
+    ]
+
+    // Tool schemas expose optional `target` for disambiguation
+    const tools = getToolsForMode('turbo', true, 'en')
+    const updSchema = tools.find(t => t.name === 'update_custom_field')!.parameters as any
+    const delSchema = tools.find(t => t.name === 'delete_custom_field')!.parameters as any
+    expect(updSchema.properties.target).toBeDefined()
+    expect(delSchema.properties.target).toBeDefined()
+
+    // Ambiguous update omitting target/id must fail without mutating either field
+    const ambigUpd = await executeAtomicToolBatch({
+      eventId: 'evt-ambig',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [{ type: 'update_custom_field', fieldKey: 'eff', patch: { name: 'Should Not Apply' } }]
+    })
+    expect(ambigUpd.allSucceeded).toBe(false)
+    expect(ambigUpd.results[0]?.error).toMatch(/ambiguous|multiple/i)
+    expect(customFieldsStore.getFields('evt-ambig').map(f => f.name)).toEqual(['Match Eff', 'Team Eff'])
+
+    // Ambiguous delete omitting target/id must fail without deleting either field
+    const ambigDel = await executeAtomicToolBatch({
+      eventId: 'evt-ambig',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [{ type: 'delete_custom_field', fieldKey: 'eff' }]
+    })
+    expect(ambigDel.allSucceeded).toBe(false)
+    expect(ambigDel.results[0]?.error).toMatch(/ambiguous|multiple/i)
+    expect(customFieldsStore.getFields('evt-ambig')).toHaveLength(2)
+
+    // Disambiguated update with target='TEAM' (and case-insensitive fieldKey) updates ONLY cf-team-eff
+    const targetedUpd = await executeAtomicToolBatch({
+      eventId: 'evt-ambig',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [{ type: 'update_custom_field', fieldKey: 'EFF', target: 'TEAM', patch: { name: 'Team Eff V2' } }]
+    })
+    expect(targetedUpd.allSucceeded).toBe(true)
+    expect(customFieldsStore.getFields('evt-ambig').find(f => f.id === 'cf-match-eff')?.name).toBe('Match Eff')
+    expect(customFieldsStore.getFields('evt-ambig').find(f => f.id === 'cf-team-eff')?.name).toBe('Team Eff V2')
+
+    // Disambiguated delete with target='TEAM' deletes ONLY cf-team-eff
+    const targetedDel = await executeAtomicToolBatch({
+      eventId: 'evt-ambig',
+      userId: 'u-host',
+      username: 'captain',
+      isHost: true,
+      locale: 'en',
+      actions: [{ type: 'delete_custom_field', fieldKey: 'eff', target: 'TEAM' }]
+    })
+    expect(targetedDel.allSucceeded).toBe(true)
+    expect(customFieldsStore.getFields('evt-ambig').map(f => f.id)).toEqual(['cf-match-eff'])
+  })
 })

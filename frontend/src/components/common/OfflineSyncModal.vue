@@ -17,7 +17,7 @@ import { useRecordStore } from '@/stores/records'
 import { useConnectionStore } from '@/stores/connection'
 import { useToastStore } from '@/stores/toast'
 import { useScheduleStore } from '@/stores/schedule'
-import { syncRecords } from '@/services/api'
+import { syncRecords, hasLocalHostStorage } from '@/services/api'
 import type { ScoutingEvent, ScoutingRecord } from '@/types'
 import { disposeEventCrdt, getExistingEventCrdt, getOrCreateEventCrdt } from 'prometheus-sync/crdt'
 import {
@@ -351,6 +351,7 @@ async function applyImport() {
         bulkSync: recordStore.bulkSync,
         persistRecordsToDb: async (recs) => {
           importProgress.value = 0.7
+          if (!hasLocalHostStorage()) return
           await syncRecords(recs)
         },
         markSynced: recordStore.markSynced,

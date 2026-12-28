@@ -804,6 +804,65 @@ describe('offlineSync Utility', () => {
 
     session.unbind()
   })
+
+  it('rejects cross-event CRDT rows during non-Host validation and does not run Host sanitizer on Client import', async () => {
+    // 1. validateSyncPackageSecurity with isCurrentHost=false must flag cross-event rows in crdtSnapshot
+    const mixedStore = createMergeableStore('dev-host-mixed')
+    writeTeamTagToCrdt(
+      mixedStore,
+      { id: 'tag-ok', eventId: dummyEvent.id, teamNumber: 27570, tag: 'valid_tag', color: 'green', isPreset: false },
+      true
+    )
+    writeTeamTagToCrdt(
+      mixedStore,
+      { id: 'tag-cross', eventId: 'evt_other_999', teamNumber: 118, tag: 'foreign_tag', color: 'red', isPreset: false },
+      true
+    )
+    const broadcastPkg = JSON.parse(
+      createSyncPackage({
+        packetType: 'HOST_BROADCAST',
+        eventId: dummyEvent.id,
+        eventName: dummyEvent.name,
+        sender: { userId: 'usr_host', username: 'Host', role: 'HOST' },
+        target: { recipientType: 'ALL_SCOUTS' },
+        records: [dummyRecord1],
+        crdtSnapshot: mixedStore.getMergeableContent()
+      })
+    )
+    const secClient = validateSyncPackageSecurity(broadcastPkg, dummyEvent.id, false)
+    expect(secClient.valid).toBe(true)
+    expect(secClient.legitimateRecords.map((r) => r.id)).toEqual(['rec_1']) // positive control
+    expect(secClient.droppedRecordIds.some((id) => id.includes('team_tags') && id.includes('118::foreign_tag'))).toBe(true)
+
+    // 2. executeBatchSyncImport with isHost=false MUST pass isHost=false so Host-only sanitizeClientCrdtSnapshot is never invoked
+    const clientPushStore = createMergeableStore('dev-alice-push')
+    writeScoutingRecordToCrdt(clientPushStore, dummyRecord1)
+    const clientPushPkg = createSyncPackage({
+      packetType: 'CLIENT_PUSH',
+      eventId: dummyEvent.id,
+      eventName: dummyEvent.name,
+      sender: { userId: 'usr_alice', username: 'Alice', role: 'SCOUT' },
+      target: { recipientType: 'HOST' },
+      records: [dummyRecord1],
+      crdtSnapshot: clientPushStore.getMergeableContent()
+    })
+    const scanRes = await scanFilesAndFolders([new File([clientPushPkg], 'alice_push.info')], dummyEvent.id)
+    const hostSanitizerSpy = vi.fn(async (snap: unknown) => snap)
+    const applySpy = vi.fn(() => true)
+
+    await executeBatchSyncImport({
+      scanResult: scanRes,
+      targetEventId: dummyEvent.id,
+      isHost: false,
+      events: [],
+      bulkSync: async (recs) => recs,
+      sanitizeClientCrdtSnapshot: hostSanitizerSpy,
+      applyCrdtSnapshot: applySpy
+    })
+
+    expect(applySpy).toHaveBeenCalledTimes(1)
+    expect(hostSanitizerSpy).not.toHaveBeenCalled()
+  })
 })
 
 

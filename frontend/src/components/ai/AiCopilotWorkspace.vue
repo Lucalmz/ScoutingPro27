@@ -12,6 +12,7 @@ import { useUserStore } from '@/stores/user'
 import { VALID_EVENT_TABS, useNavigationStore, type EventTab } from '@/stores/navigation'
 import { usePlayoffStore } from '@/stores/playoff'
 import { useConfirm } from '@/composables/useConfirm'
+import { hapticLight, hapticHeavy } from '@/utils/haptics'
 import type { AiContextSections, AiChatMessage } from '@/types'
 import { AI_LAYOUT, DEFAULT_DOCK_WIDTH, isZhLocale } from '@/components/ai/constants'
 import { PROTOCOL_META } from '@/components/ai/presets'
@@ -485,6 +486,7 @@ function exportActiveThreadMarkdown() {
 }
 
 async function handleClearThread() {
+  hapticHeavy()
   const ok = await showConfirm({
     title: t('confirm_dialog.title'),
     message: t('ai.clear_confirm'),
@@ -525,6 +527,13 @@ function handleTeamClick(teamNum: number) {
 }
 
 function handleTeamHover(payload: { teamNumber: number; anchorRect: DOMRect }) {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    !window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  ) {
+    return
+  }
   const tn = payload.teamNumber
   const rankIdx = scopedRankings.value.findIndex(r => r.teamNumber === tn)
   const row = rankIdx >= 0 ? scopedRankings.value[rankIdx] : undefined
@@ -693,9 +702,11 @@ const activeProfileLabel = computed(() => {
           class="hdr-icon-btn"
           :class="{ active: aiStore.threadSidebarOpen }"
           :title="t('ai.toggle_threads')"
-          @click="aiStore.threadSidebarOpen = !aiStore.threadSidebarOpen"
+          :aria-label="t('ai.toggle_threads')"
+          :aria-expanded="aiStore.threadSidebarOpen"
+          @click="hapticLight(); aiStore.threadSidebarOpen = !aiStore.threadSidebarOpen"
         >
-          <span class="material-icons">forum</span>
+          <span class="material-icons" aria-hidden="true">forum</span>
         </button>
 
         <AiModelQuickSwitcher
@@ -712,18 +723,20 @@ const activeProfileLabel = computed(() => {
           type="button"
           class="hdr-icon-btn"
           :title="t('ai.new_thread')"
-          @click="aiStore.createThread(eventId)"
+          :aria-label="t('ai.new_thread')"
+          @click="hapticLight(); aiStore.createThread(eventId)"
         >
-          <span class="material-icons">add_comment</span>
+          <span class="material-icons" aria-hidden="true">add_comment</span>
         </button>
         <button
           type="button"
-          class="hdr-icon-btn"
+          class="hdr-icon-btn hdr-export-btn"
           :disabled="!activeThread || messages.length === 0"
           :title="t('ai.export_markdown')"
-          @click="exportActiveThreadMarkdown"
+          :aria-label="t('ai.export_markdown')"
+          @click="hapticLight(); exportActiveThreadMarkdown()"
         >
-          <span class="material-icons">download</span>
+          <span class="material-icons" aria-hidden="true">download</span>
         </button>
         <button
           v-if="mode === 'dock'"
@@ -731,35 +744,39 @@ const activeProfileLabel = computed(() => {
           class="hdr-icon-btn"
           :class="{ active: aiStore.isDockExpanded }"
           :title="aiStore.isDockExpanded ? t('ai.collapse_focus') : t('ai.expand_focus')"
+          :aria-label="aiStore.isDockExpanded ? t('ai.collapse_focus') : t('ai.expand_focus')"
           @click="aiStore.setDockExpanded(!aiStore.isDockExpanded)"
         >
-          <span class="material-icons">{{ aiStore.isDockExpanded ? 'close_fullscreen' : 'open_in_full' }}</span>
+          <span class="material-icons" aria-hidden="true">{{ aiStore.isDockExpanded ? 'close_fullscreen' : 'open_in_full' }}</span>
         </button>
         <button
           type="button"
           class="hdr-icon-btn"
           :title="t('ai.tab_settings')"
-          @click="aiStore.openSettingsModal()"
+          :aria-label="t('ai.tab_settings')"
+          @click="hapticLight(); aiStore.openSettingsModal()"
         >
-          <span class="material-icons">settings</span>
+          <span class="material-icons" aria-hidden="true">settings</span>
         </button>
         <button
           v-if="messages.length > 0"
           type="button"
           class="hdr-icon-btn"
           :title="t('ai.btn_clear')"
+          :aria-label="t('ai.btn_clear')"
           @click="handleClearThread"
         >
-          <span class="material-icons">delete_sweep</span>
+          <span class="material-icons" aria-hidden="true">delete_sweep</span>
         </button>
         <button
           v-if="mode === 'dock'"
           type="button"
           class="hdr-icon-btn"
           :title="t('team_drawer.close')"
+          :aria-label="t('team_drawer.close')"
           @click="aiStore.setDockOpen(false)"
         >
-          <span class="material-icons">close</span>
+          <span class="material-icons" aria-hidden="true">close</span>
         </button>
       </div>
     </header>
@@ -778,6 +795,12 @@ const activeProfileLabel = computed(() => {
 
     <!-- Main Body: Sidebar + Message Timeline -->
     <div class="workspace-body">
+      <div
+        v-if="!isWideContainer && showSidebar"
+        class="thread-sidebar-scrim"
+        aria-hidden="true"
+        @click="aiStore.threadSidebarOpen = false"
+      />
       <MotionPresence>
         <AiThreadSidebar
           v-if="showSidebar"
@@ -843,13 +866,14 @@ const activeProfileLabel = computed(() => {
             type="button"
             class="btn-scroll-bottom"
             :title="t('ai.scroll_to_bottom')"
+            :aria-label="t('ai.scroll_to_bottom')"
             :initial="{ opacity: 0, y: 8, scale: 0.88 }"
             :animate="{ opacity: 1, y: 0, scale: 1 }"
             :exit="{ opacity: 0, y: 6, scale: 0.9 }"
             :transition="SPRING_CRISP"
-            @click="scrollToBottom(true)"
+            @click="hapticLight(); scrollToBottom(true)"
           >
-            <span class="material-icons">arrow_downward</span>
+            <span class="material-icons" aria-hidden="true">arrow_downward</span>
           </motion.button>
         </MotionPresence>
       </div>

@@ -1,4 +1,5 @@
-import { uploadPitPhoto, deletePitPhoto } from './api'
+import { getActivePinia } from 'pinia'
+import { uploadPitPhoto, deletePitPhoto, isStaticCloudHost } from './api'
 import {
   saveMobileCachedPhoto,
   getMobileCachedPhoto,
@@ -8,18 +9,44 @@ import {
 } from './mobilePhotoCache'
 
 import { isMobileDevice } from '@/composables/useIsMobile'
+import { hasAndroidLocalHostDb, isAndroidShell } from '@/utils/androidBridge'
 
 /**
- * 严格判定当前运行环境是否为电脑端 Host 节点。
- * 手机端 (Mobile Device) 无论通过何种地址访问，绝对不可作为 Host。
- * 电脑端 (PC Host / JCEF) 访问源必定为 localhost / 127.0.0.1 / ::1。
- * 手机端 (Mobile Client) 访问源为局域网 IP (192.168.x.x / 10.x.x.x)。
+ * 判定当前运行环境是否拥有桌面端本地 Java/H2 后端。
+ * 注意：这仅表示桌面端 H2/磁盘服务存在性；Android 原生壳拥有独立 Room SQLite WAL 主机库。
  */
 export function isDesktopHost(): boolean {
   if (typeof window === 'undefined') return true
-  if (isMobileDevice()) return false
+  if (isAndroidShell() || isMobileDevice()) return false
   const host = window.location.hostname
   return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+}
+
+/**
+ * 严格主机能力边界：仅允许桌面应用（Java/H2）与 Android 原生壳（Room SQLite WAL）作为 Host。
+ * 手机浏览器与云端 PWA 严禁创建赛事、进入 Standby Host、接管 Host 或执行 Host-only 操作。
+ */
+export function canActAsHost(): boolean {
+  return isDesktopHost() || isAndroidShell()
+}
+
+function isStaticCloudHostSafe(): boolean {
+  return typeof isStaticCloudHost === 'function' && isStaticCloudHost()
+}
+
+async function isActiveAndroidHost(): Promise<boolean> {
+  if (!isAndroidShell() || !getActivePinia()) return false
+  try {
+    const [{ useEventStore }, { useConnectionStore }] = await Promise.all([
+      import('@/stores/events'),
+      import('@/stores/connection')
+    ])
+    const eventStore = useEventStore()
+    const connStore = useConnectionStore()
+    return Boolean(eventStore.isHost && !connStore.isStandbyHost)
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -117,6 +144,18 @@ export async function savePhoto(key: string, dataUrl: string, eventId: string): 
     return key
   }
 
+  // Android 原生壳活跃 Host：优先走原生 filesDir/pit_photos/ + Room 索引；无桥接的单测环境回退 IndexedDB
+  if (await isActiveAndroidHost()) {
+    if (hasAndroidLocalHostDb()) {
+      await uploadPitPhoto(eventId, key, dataUrl)
+      return key
+    }
+    if (isStaticCloudHostSafe()) {
+      await saveMobileCachedPhoto(key, dataUrl, eventId, 'SYNCED')
+      return key
+    }
+  }
+
   // 手机端：写入专属离线安全缓冲区
   await saveMobileCachedPhoto(key, dataUrl, eventId, 'PENDING')
 
@@ -160,6 +199,9 @@ export async function getPhotoUrl(key: string, eventId: string): Promise<string 
 export async function deletePhoto(key: string, eventId: string): Promise<void> {
   if (!isDesktopHost()) {
     await deleteMobileCachedPhoto(key)
+    if (isStaticCloudHostSafe() && !hasAndroidLocalHostDb()) {
+      return
+    }
   }
   try {
     await deletePitPhoto(eventId, key)
@@ -175,6 +217,7 @@ let isFlushingPhotos = false
  */
 export async function flushOfflinePhotos(eventId: string): Promise<number> {
   if (isDesktopHost()) return 0
+  if (isStaticCloudHostSafe() && !hasAndroidLocalHostDb() && (await isActiveAndroidHost())) return 0
   if (isFlushingPhotos) {
     console.log('[photoStorage] Photo flush already in progress, skipping concurrent run')
     return 0

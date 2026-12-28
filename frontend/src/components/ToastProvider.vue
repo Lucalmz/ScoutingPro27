@@ -70,12 +70,20 @@ function resolveIcon(toast: Toast): string {
   left: 50%;
   transform: translateX(-50%);
   z-index: 10000;
+  view-transition-name: toast-layer;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
   pointer-events: none;
   max-width: 90vw;
+}
+
+@media (max-width: 768px) {
+  .toast-container {
+    top: var(--mobile-toast-top, calc(var(--sat, env(safe-area-inset-top, 0px)) + var(--mobile-pill-clearance, 58px) + 6px));
+    max-width: calc(100vw - 24px - var(--sal, 0px) - var(--sar, 0px));
+  }
 }
 
 .toast-pill {

@@ -24,15 +24,19 @@
   &nbsp;|&nbsp;
   <b>在线入口:</b>
   <a href="https://scoutingpro27.pages.dev/"><b>官方网站 (Portal)</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs"><b>分机型教程中心</b></a> ·
   <a href="https://scoutingpro27.pages.dev/#/demo"><b>交互式在线 Demo</b></a> ·
   <a href="https://scoutingpro27.pages.dev/#/demo?guide=1"><b>10 步高光引导</b></a> ·
   <a href="https://lucalmz.github.io/ScoutingPro27/"><b>看台 Cloud PWA</b></a>
   <br />
   <b>项目文档:</b>
-  <a href="docs/USER_GUIDE.md"><b>双语总入口</b></a> ·
-  <a href="docs/USER_GUIDE.zh.md"><b>中文保姆级手册</b></a> ·
-  <a href="docs/USER_GUIDE.en.md"><b>English Guide</b></a> ·
-  <a href="docs/PIT_HUB_GUIDE.md"><b>Pit Hub 指南</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs"><b>全部教程</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=windows"><b>Windows</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=macos"><b>macOS</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=android-foss"><b>Android 国行/鸿蒙4</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=android-full"><b>Android 海外/GMS</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?device=ios-harmony"><b>iOS / 纯血鸿蒙5+</b></a> ·
+  <a href="https://scoutingpro27.pages.dev/#/docs?topic=pit-hub"><b>Pit Hub 指南</b></a> ·
   <a href="docs/README.md"><b>完整文档索引</b></a> ·
   <a href="CONTRACT.md"><b>CONTRACT.md</b></a> ·
   <a href="https://www.npmjs.com/package/prometheus-sync"><b>prometheus-sync (npm)</b></a>
@@ -42,7 +46,7 @@
 > 联队选拔前网络拥塞导致表格卡死、主控电脑突发断电让全天记录归零——ScoutingPro27 在每台设备本地零延迟读写，经 WebRTC + TinyBase CRDT/HLC 点对点无云合并，主机宕机后由 `hostEpoch` 围栏防脑裂接管。
 >
 > **双轨定位，一套仓库：**
-> - **面向赛队（「授人以鱼」，开箱即用）**：Windows `.msi` / macOS `.dmg` 桌面主机 + 看台零安装离线 PWA，年云端成本 **0 元**。
+> - **面向赛队（「授人以鱼」，开箱即用）**：Windows `.msi` / macOS `.dmg` 桌面主机 + Android 双风味 `.apk`（`full` GMS 与零 GMS `foss`）+ 看台零安装离线 PWA，年云端成本 **0 元**。
 > - **面向开发者（「授人以渔」，低成本复用）**：核心 P2P、HLC 晶振时钟与 CRDT 引擎已抽离为零框架依赖的 [`prometheus-sync@0.3.1`](https://www.npmjs.com/package/prometheus-sync)（[源码仓库](https://github.com/Lucalmz/Prometheus-sync-core)，`275` 项内核单测）。
 
 ---
@@ -53,7 +57,8 @@
 
 | 在线入口 | 网址 | 用途与说明 |
 | :--- | :--- | :--- |
-| **ScoutingPro27 官方网站** | **[scoutingpro27.pages.dev](https://scoutingpro27.pages.dev/)** | 中英双语 / 深浅色主题交互式项目门户（Cloudflare Pages 托管）：包含双栈同步流水线（`#architecture`）、四大核心能力切片（`#capabilities`）、部署拓扑与四角色工作流（`#guide`）以及安装启动速查（`#quickstart`）。 |
+| **ScoutingPro27 官方网站** | **[scoutingpro27.pages.dev](https://scoutingpro27.pages.dev/)** | 中英双语 / 深浅色主题交互式项目门户（Cloudflare Pages 托管）：包含双栈同步流水线（`#architecture`）、四大核心能力切片（`#capabilities`）、部署拓扑与四角色工作流（`#guide`）以及按环境自动识别的下载速查（`#quickstart`）。 |
+| **分机型使用教程中心（独立 Tab）** | **[scoutingpro27.pages.dev/#/docs](https://scoutingpro27.pages.dev/#/docs)** | **唯一官方教程真相源**（替代已删除的本地 Markdown 手册）：自动高亮访问设备（`Windows` / `macOS` / `Android FOSS` / `Android Full` / `iOS & 纯血鸿蒙 5+`），内置 `Ctrl+K` 检索、BIOBUZZ 计分规则、Pit Hub 3D 与电池防虚电 5 大模型、NFC/USB 与 14 条高频急救 FAQ。 |
 | **全功能单机交互 Demo** | **[scoutingpro27.pages.dev/#/demo](https://scoutingpro27.pages.dev/#/demo)** | **免安装、免登录的浏览器沙盒**：直接运行原版 Vue 3 工作台与预置 BIOBUZZ 模拟赛事数据，可完整体验正赛采集、Pit 侦察、Pit Hub 3D CAD 与电池防虚电实验、赛程排班、A1–F6 战术白板、SP-NP OPR 排名、淘汰赛蒙特卡洛与 AST 自定义公式。*（Demo 剥离了真实 P2P 同步内核，AI/配对弹窗替换为功能说明。）* |
 | **10 步高光引导体验** | **[scoutingpro27.pages.dev/#/demo?guide=1](https://scoutingpro27.pages.dev/#/demo?guide=1)** | 在原版工作台上启用 **10 步聚光灯引导条**：自动切换页签、框选核心按钮并提示下一步操作，适合首次接触的新队员 3 分钟上手全部模块。 |
 | **看台正式版 Cloud PWA** | **[lucalmz.github.io/ScoutingPro27/](https://lucalmz.github.io/ScoutingPro27/)** | **正式赛场使用的零安装离线 PWA**（GitHub Pages 托管，Workbox 预缓存 141 项静态资源）：支持手机本地 IndexedDB 秒存与真实 TinyBase CRDT + WebRTC P2P 组网同步。*（若场馆完全无外网，手机直接扫码连接电脑主机 `:8080` 热点即可离线拉取。）* |
@@ -95,7 +100,9 @@
 
 ## 📖 文档导航
 
-- **队员与领队上手**：完整图文教程见 **[双语总入口](docs/USER_GUIDE.md)** · **[中文保姆级手册](docs/USER_GUIDE.zh.md)** · **[English Guide](docs/USER_GUIDE.en.md)**（可在 `frontend/` 执行 `npm run export:userguide-pdf` 导出离线 PDF）；3D 备战展台、电池防虚电诊断与下一场倒计时详见 **[Pit Hub 完全指南](docs/PIT_HUB_GUIDE.md)**（**[中文](docs/PIT_HUB_GUIDE.zh.md)** · **[EN](docs/PIT_HUB_GUIDE.en.md)**）。
+- **队员与领队上手**：全部保姆级教程已统一迁移至官网独立 **[「使用教程」Tab（`#/docs`）](https://scoutingpro27.pages.dev/#/docs)** *（原本地 Markdown 手册已退役删除）*：
+  - 按机型直达：**[Windows `.msi`](https://scoutingpro27.pages.dev/#/docs?device=windows)** · **[macOS `.dmg` Gatekeeper](https://scoutingpro27.pages.dev/#/docs?device=macos)** · **[Android 国行无 GMS / 鸿蒙 4.x (`foss`)](https://scoutingpro27.pages.dev/#/docs?device=android-foss)** · **[Android 海外 / GMS (`full`)](https://scoutingpro27.pages.dev/#/docs?device=android-full)** · **[iOS / 纯血鸿蒙 5+ PWA](https://scoutingpro27.pages.dev/#/docs?device=ios-harmony)**
+  - 按区域直达：**[Pit Hub 3D / 防虚电 / NFC & USB](https://scoutingpro27.pages.dev/#/docs?topic=pit-hub)** · **[BIOBUZZ 正赛记分](https://scoutingpro27.pages.dev/#/docs?topic=match-scouting)** · **[排班 / 排名 / 白板 / AI](https://scoutingpro27.pages.dev/#/docs?topic=strategy-ai)** · **[14 条赛场急救 FAQ](https://scoutingpro27.pages.dev/#/docs?topic=troubleshooting)**
 - **开发者与契约真相**：HTTP REST 路由、WebSocket 信令、TinyBase 10 表 Schema、ECDSA 验签与 JCEF 桌面桥接规范见 **[CONTRACT.md](CONTRACT.md)**；测试审计与前端脚本索引见 **[docs/README.md](docs/README.md)** 与 **[frontend/README.md](frontend/README.md)**。
 - **英文工程架构长文（DEV.to）**：👉 **[Building a Local-First, WebRTC P2P + TinyBase CRDT Platform for Offline Robotics Arenas (Zero Cloud Cost)](https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk)**。
 
@@ -193,20 +200,22 @@ sequenceDiagram
 | **CRDT、同步内核与密码学层 (`prometheus-sync`, `services/scoutingSync/`)** | **`prometheus-sync` 0.3.1** 内核（[`Prometheus-sync-core`](https://github.com/Lucalmz/Prometheus-sync-core) 含 `275` 项单测）+ `scoutingSync` 适配层 + **TinyBase 10.1** 10 表 `MergeableStore`、`CalibratedMonotonicClock`、`&hp=` Host 公钥钉扎、`60 KiB` keepalive 守卫、WebRTC 分片同步器、Web Crypto `ECDH`/`ECDSA P-256`/`PBKDF2-HMAC` |
 | **主机后端与桌面壳 (`Backend/`)** | **Java 21 LTS** + **Javalin 7.3** (Jetty 12.1.15 含 `ServicesResourceTransformer`) + **JCEF Chromium 152**（Windows 自定义圆角无边框标题栏 / macOS & Linux 原生窗口） |
 | **存储与网络穿透 (`Backend/src/main/`)** | **H2 2.6** + **HikariCP 7.1** + **Jdbi3 3.56** + **Flyway 13 (`V1`–`V11`)** + **Auth0 JWT / jBCrypt / AES-256-GCM / `AiUrlGuard`** + **Offbynull PortMapper** |
-| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest 5**（`132` 文件 / `1,093` 单测；纯同步内核单测迁入 `prometheus-sync`）、**JUnit 6**（`55` 类 / `315` 通过，`1` 项实时 API 配额跳过；JaCoCo `82.04%`，门禁 `>= 76%`）、**Puppeteer 26**（`11` 套多节点与交互 E2E） |
+| **Android 原生壳 (`android/`)** | **Kotlin 2.4 / AGP 9.2 / Room 2.8.5 / OkHttp 5.4 / `androidx.webkit` 1.18** — 双风味 **`full`**（GMS Nearby `19.5.1` + AOSP 降级）与 **`foss`**（DEX 字节码 **0** GMS 引用），`connectedDevice` 保活 + `setAlarmClock` 锁屏强提醒、抗金属 NTAG215 NFC（`CRC-16`）、可插拔 USB Serial（`3.12.0` + `setReadQueue`）与 SHA-256/证书连续性校验的应用内更新 |
+| **共享契约与测试 (`shared/`, `e2e/`)** | 双端公式契约集 `shared/formula-conformance-cases.json`、**Vitest 5**（`132` 文件 / `1,093` 单测；纯同步内核单测迁入 `prometheus-sync`）、**JUnit 6**（`55` 类 / `315` 通过，`1` 项实时 API 配额跳过；JaCoCo `82.04%`，门禁 `>= 76%`）、**Puppeteer 26**（`11` 套多节点与交互 E2E）、Android JVM + 无 GMS 模拟器插桩测试（`31 + 4`） |
 
 ---
 
 ## 四、 安装包下载、源码构建与测试
 
-### 4.1 桌面端原生安装包（Windows & macOS）
+### 4.1 桌面端与 Android 原生安装包
 
-前往 **[GitHub Releases](https://github.com/Lucalmz/ScoutingPro27/releases)** 下载对应系统安装包 *（看台手机/平板可直接使用 **[Cloud PWA](https://lucalmz.github.io/ScoutingPro27/)** 或扫主机 `:8080` 二维码免装运行）*：
+前往 **[GitHub Releases](https://github.com/Lucalmz/ScoutingPro27/releases)** 或 **[官网自动识别下载区](https://scoutingpro27.pages.dev/#quickstart)** 获取对应版本 *（iPhone / iPad 与纯血鸿蒙 5+ 请使用零安装 **[Cloud PWA](https://lucalmz.github.io/ScoutingPro27/)**）*：
 
-- **Windows（`.msi`）**：若 SmartScreen 弹出拦截提示，点击 **「更多信息 → 仍要运行」**；首次启动请批准 UAC 防火墙放行以启用局域网扫码与 WebRTC P2P。
-- **macOS Apple Silicon（`.dmg`）**：拖入 **「应用程序 (Applications)」**。由于开源版本采用本地 ad-hoc 签名，首次运行需在尝试打开一次后前往 **「系统设置 → 隐私与安全性 → 仍要打开」** 放行（适用于 macOS 15 Sequoia / 26 Tahoe+），或在终端执行 `xattr -cr /Applications/ScoutingPro27.app`。
+- **Windows（`.msi`）**：SmartScreen 提示时点 **「更多信息 → 仍要运行」**；首次启动请批准 UAC 防火墙规则。
+- **macOS Apple Silicon（`.dmg`）**：拖入 **「应用程序」** 后前往 **「系统设置 → 隐私与安全性 → 仍要打开」**，或终端执行 `xattr -cr /Applications/ScoutingPro27.app`。
+- **Android（`.apk` 双风味）**：**`foss`**（零 GMS，适配国行手机与鸿蒙 2–4）与 **`full`**（Google Nearby `19.5.1` + AOSP 兜底）；签名发版附带 `SHA256SUMS.txt` 与应用内证书连续性校验更新。
 
-完整图文步骤与故障排查见 **[官网快速启动](https://scoutingpro27.pages.dev/#quickstart)** 与 **[新手手册第 0 章](docs/USER_GUIDE.zh.md#第-0-章下载与安装macos-用户必读)**。
+完整分机型保姆级教程见 **[官网「使用教程」Tab (`#/docs`)](https://scoutingpro27.pages.dev/#/docs)**（**[Windows](https://scoutingpro27.pages.dev/#/docs?device=windows)** · **[macOS](https://scoutingpro27.pages.dev/#/docs?device=macos)** · **[Android 国行 FOSS](https://scoutingpro27.pages.dev/#/docs?device=android-foss)** · **[Android 海外 Full](https://scoutingpro27.pages.dev/#/docs?device=android-full)** · **[iOS / 纯血鸿蒙 5+](https://scoutingpro27.pages.dev/#/docs?device=ios-harmony)**）。
 
 ### 4.2 环境要求与源码本地运行
 

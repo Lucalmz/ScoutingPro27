@@ -591,4 +591,41 @@ describe('MobilePhaseWizardForm.vue', () => {
     expect(wrapper.find('.step-pre-match').exists()).toBe(true)
     expect(wrapper.find('.step-active-ring').classes()).toContain('is-stretching-a')
   })
+
+  it('uses semantic nav stepper with aria-current, non-nested cycle remove button, and labelled notes textarea', async () => {
+    const wrapper = track(mount(MobilePhaseWizardForm, {
+      props: {
+        eventId: 'evt-a11y',
+        scoutId: 's1',
+        scoutName: 'Scout'
+      }
+    }))
+
+    const stepperNav = wrapper.find('nav.wizard-stepper')
+    expect(stepperNav.exists()).toBe(true)
+    const stepperButtons = stepperNav.findAll('.stepper-step')
+    expect(stepperButtons).toHaveLength(5)
+    expect(stepperButtons[0].attributes('aria-current')).toBe('step')
+
+    await wrapper.find('.red-btn').trigger('click')
+    await wrapper.findAll('.giant-num-input')[1].setValue('27570')
+    await wrapper.find('.btn-wizard-primary').trigger('click')
+    expect(stepperButtons[1].attributes('aria-current')).toBe('step')
+
+    await wrapper.find('.auto-hero-hit').trigger('click')
+    const chip = wrapper.find('.cycle-chip')
+    expect(chip.exists()).toBe(true)
+    expect(chip.element.tagName).toBe('DIV')
+    const removeBtn = chip.find('button.chip-remove-icon')
+    expect(removeBtn.exists()).toBe(true)
+    expect(removeBtn.attributes('aria-label')).toBeTruthy()
+
+    await wrapper.find('.btn-wizard-primary').trigger('click') // -> TeleOp
+    await wrapper.find('.btn-wizard-primary').trigger('click') // -> Endgame
+    const textarea = wrapper.find('.notes-textarea')
+    expect(textarea.exists()).toBe(true)
+    const textareaId = textarea.attributes('id')
+    expect(textareaId).toBeTruthy()
+    expect(wrapper.find(`label[for="${textareaId}"]`).exists()).toBe(true)
+  })
 })

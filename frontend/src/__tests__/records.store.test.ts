@@ -8,12 +8,14 @@ import * as api from '../services/api'
 import * as ftcApi from '../services/ftcApi'
 import type { ScoutingRecord } from '../types'
 
+const mockIsStaticCloudHost = vi.hoisted(() => vi.fn(() => false))
 vi.mock('../services/api', () => ({
   listRecords: vi.fn(),
   saveRecord: vi.fn(),
   syncRecords: vi.fn(),
   markRecordsSynced: vi.fn(),
-  isStaticCloudHost: vi.fn(() => false),
+  isStaticCloudHost: mockIsStaticCloudHost,
+  hasLocalHostStorage: () => !mockIsStaticCloudHost(),
   fetchBannedTeams: vi.fn(async () => []),
   banTeam: vi.fn(),
   unbanTeam: vi.fn(),
@@ -896,6 +898,87 @@ describe('Records Store', () => {
     expect(recStore.rankings[0]?.teamNumber).toBe(27570)
     expect(recStore.rankings[0]?.advancementSlots).toBe(6)
     expect(recStore.rankings[0]?.advancementSlotsSource).toBe('SIBLING_API')
+  })
+
+  it('reSignEventAuthorRecords only signs records authored by current non-Host user (not teammates unsigned records)', async () => {
+    const identityStore = await import('../utils/identityStore')
+    const cryptoUtils = await import('prometheus-sync/utils/crypto')
+    const ecdh = await cryptoUtils.generateEcdhKeyPair()
+    const ecdsa = await cryptoUtils.generateEcdsaKeyPair()
+    const localPubKey = await cryptoUtils.exportEcdsaPublicKey(ecdsa.publicKey)
+    vi.spyOn(identityStore, 'getOrCreateDeviceIdentity').mockResolvedValue({
+      deviceId: 'dev-scout-b',
+      keyPair: ecdh,
+      publicKeyHex: await cryptoUtils.exportEcdhPublicKey(ecdh.publicKey),
+      signingKeyPair: ecdsa,
+      signingPubKey: localPubKey,
+      createdAt: Date.now()
+    })
+
+    const userStore = useUserStore()
+    const eventStore = useEventStore()
+    const recStore = useRecordStore()
+    userStore.$patch({ user: { id: 'scout-b', username: 'Bob', token: 'tok-b' } })
+    eventStore.$patch({
+      events: [{ id: 'evt-resign', name: 'E', inviteCode: 'RESIGN', hostId: 'host-u' }],
+      currentEvent: { id: 'evt-resign', name: 'E', inviteCode: 'RESIGN', hostId: 'host-u' }
+    })
+
+    recStore.records = [
+      { ...createDummyRecord('rec-own', 27570, 10, 20, 10, 'scout-b'), eventId: 'evt-resign' },
+      { ...createDummyRecord('rec-teammate', 118, 15, 25, 10, 'scout-a'), eventId: 'evt-resign' }
+    ]
+
+    await recStore.reSignEventAuthorRecords('evt-resign')
+
+    // Precondition control: own record IS signed with localPubKey
+    expect(recStore.records.find(r => r.id === 'rec-own')?.authorPubKey).toBe(localPubKey)
+    expect(recStore.records.find(r => r.id === 'rec-own')?.authorSig).toBeTruthy()
+    // Teammate's unsigned record MUST NOT be signed by non-Host scout-b
+    expect(recStore.records.find(r => r.id === 'rec-teammate')?.authorPubKey).toBeUndefined()
+    expect(recStore.records.find(r => r.id === 'rec-teammate')?.authorSig).toBeUndefined()
+  })
+
+  it('addTag and removeTag propagate HTTP 4xx rejections instead of swallowing them when CRDT handle is active', async () => {
+    const { ApiError } = await import('../utils/errorHelper')
+    const { getOrCreateEventCrdt, resetCrdtRegistryForTesting } = await import('prometheus-sync/crdt')
+    const { readTeamTagsFromCrdt, writeTeamTagToCrdt } = await import('@/services/scoutingSync')
+    await resetCrdtRegistryForTesting()
+
+    const userStore = useUserStore()
+    const recStore = useRecordStore()
+    userStore.$patch({ user: { id: 'scout-b', username: 'Bob', token: 'tok-b' } })
+    const handle = getOrCreateEventCrdt('evt-tag-4xx', { enableHttp: false, enableIndexedDb: false })
+
+    // Precondition control: existing tag seeded by scout-a
+    const seededTag = {
+      id: 'tag-seed',
+      eventId: 'evt-tag-4xx',
+      teamNumber: 27570,
+      tag: 'host_tag',
+      color: 'green' as const,
+      isPreset: false,
+      createdBy: 'scout-a'
+    }
+    recStore.teamTags = [seededTag]
+    writeTeamTagToCrdt(handle.store, seededTag, true)
+    expect(recStore.getTagsForTeam(27570, 'evt-tag-4xx')).toHaveLength(1)
+
+    // 1. addTag returns 400 (e.g., max 15 tags) -> must fail and NOT mutate Pinia or CRDT
+    vi.mocked(api.addTeamTag).mockRejectedValueOnce(new ApiError(400, '/api/events/evt-tag-4xx/teams/27570/tags', 'POST', 'Maximum 15 tags per team allowed'))
+    const addRes = await recStore.addTag('evt-tag-4xx', 27570, 'too_many', 'blue', false)
+    expect(addRes.success).toBe(false)
+    expect(recStore.getTagsForTeam(27570, 'evt-tag-4xx').some(t => t.tag === 'too_many')).toBe(false)
+    expect(readTeamTagsFromCrdt(handle.store, 'evt-tag-4xx').some(t => t.tag === 'too_many')).toBe(false)
+
+    // 2. removeTag returns 403 (non-creator) -> must fail and keep tag active in Pinia and CRDT
+    vi.mocked(api.deleteTeamTag).mockRejectedValueOnce(new ApiError(403, '/api/events/evt-tag-4xx/teams/27570/tags/host_tag', 'DELETE', 'Only the tag creator or event host can delete this tag'))
+    const remRes = await recStore.removeTag('evt-tag-4xx', 27570, 'host_tag')
+    expect(remRes.success).toBe(false)
+    expect(recStore.getTagsForTeam(27570, 'evt-tag-4xx').some(t => t.tag === 'host_tag')).toBe(true)
+    expect(readTeamTagsFromCrdt(handle.store, 'evt-tag-4xx').some(t => t.tag === 'host_tag')).toBe(true)
+
+    await resetCrdtRegistryForTesting()
   })
 })
 

@@ -16,7 +16,8 @@ import {
 
 vi.mock('../services/api', () => ({
   uploadPitPhoto: vi.fn().mockResolvedValue({ status: 'ok', key: 'test_key' }),
-  deletePitPhoto: vi.fn().mockResolvedValue({ success: true })
+  deletePitPhoto: vi.fn().mockResolvedValue({ success: true }),
+  isStaticCloudHost: vi.fn(() => false)
 }))
 
 describe('photoStorage Service', () => {

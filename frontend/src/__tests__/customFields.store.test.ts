@@ -7,11 +7,14 @@ import { useUserStore } from '../stores/user'
 import * as api from '../services/api'
 import type { CustomFieldDefinition } from '../types'
 
+const mockIsStaticCloudHost = vi.hoisted(() => vi.fn(() => false))
 vi.mock('../services/api', () => ({
   fetchCustomFields: vi.fn(),
   createCustomField: vi.fn(),
   updateCustomField: vi.fn(),
-  deleteCustomField: vi.fn()
+  deleteCustomField: vi.fn(),
+  isStaticCloudHost: mockIsStaticCloudHost,
+  hasLocalHostStorage: () => !mockIsStaticCloudHost()
 }))
 
 const mockField = (overrides: Partial<CustomFieldDefinition> = {}): CustomFieldDefinition => ({

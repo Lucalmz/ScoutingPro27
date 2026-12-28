@@ -158,4 +158,48 @@ class TeamTagRoutesTest {
             assertThat(confirmBody).doesNotContain("outsider_injected");
         });
     }
+
+    @Test
+    void testUpdatingExistingTagPreservesOriginalCreatorSoNonHostCannotHijackAndDelete() {
+        JavalinTest.test(support.app, (server, client) -> {
+            RoomFixture f = RouteTestSupport.setupRoomFixture(client);
+
+            // ScoutA creates the tag
+            var createRes = client.post(
+                    "/api/events/" + f.eventId + "/teams/27570/tags",
+                    "{\"tag\":\"Strong Auto\", \"color\":\"green\"}",
+                    b -> b.header("Authorization", "Bearer " + f.scoutAToken)
+            );
+            assertThat(createRes.code()).isEqualTo(200);
+
+            // Precondition check: ScoutB cannot delete ScoutA's tag
+            var preDeleteRes = client.delete(
+                    "/api/events/" + f.eventId + "/teams/27570/tags/Strong%20Auto",
+                    null,
+                    b -> b.header("Authorization", "Bearer " + f.scoutBToken)
+            );
+            assertThat(preDeleteRes.code()).isEqualTo(403);
+
+            // ScoutB posts same tag name to update color
+            var updateRes = client.post(
+                    "/api/events/" + f.eventId + "/teams/27570/tags",
+                    "{\"tag\":\"Strong Auto\", \"color\":\"red\"}",
+                    b -> b.header("Authorization", "Bearer " + f.scoutBToken)
+            );
+            assertThat(updateRes.code()).isEqualTo(200);
+            assertThat(updateRes.body().string()).contains("\"createdBy\":\"" + f.scoutAId + "\"");
+
+            // ScoutB MUST still receive 403 when attempting to delete
+            var postDeleteRes = client.delete(
+                    "/api/events/" + f.eventId + "/teams/27570/tags/Strong%20Auto",
+                    null,
+                    b -> b.header("Authorization", "Bearer " + f.scoutBToken)
+            );
+            assertThat(postDeleteRes.code()).isEqualTo(403);
+
+            var remainingRes = client.get("/api/events/" + f.eventId + "/tags",
+                    b -> b.header("Authorization", "Bearer " + f.scoutAToken));
+            assertThat(remainingRes.body().string()).contains("strong auto");
+        });
+    }
 }

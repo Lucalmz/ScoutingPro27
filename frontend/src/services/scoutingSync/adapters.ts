@@ -1,6 +1,5 @@
 import { getActivePinia } from 'pinia'
 import * as api from '@/services/api'
-import * as isMobileMod from '@/composables/useIsMobile'
 import * as identityStoreMod from '@/utils/identityStore'
 import { registerBeforeLogoutHook, useUserStore } from '@/stores/user'
 import { useEventStore } from '@/stores/events'
@@ -19,6 +18,8 @@ import {
 import { setDiagnosticsAppName, setDiagnosticsEnabled } from 'prometheus-sync/utils/logger'
 import { ENABLE_DIAGNOSTICS } from '@/config/features'
 import { isDevLogCaptureActive } from '@/services/devLogClient'
+import { androidBridge, hasAndroidLocalHostDb, hasPairedLanHost, isAndroidShell } from '@/utils/androidBridge'
+import { canActAsHost } from '@/services/photoStorage'
 import { scoutingPhotoChannelPlugin } from './photoChannelPlugin'
 import { scoutingDevLogChannelPlugin } from './devLogChannelPlugin'
 import { CRDT_TABLES } from './crdtSchema'
@@ -108,7 +109,9 @@ export function createScoutingSyncHostAdapters(): PartialSyncHostAdapters {
       authenticateCredentials: (username, password) => api.login({ username, password })
     },
     platform: {
-      isMobileDevice: () => isMobileMod.isMobileDevice(),
+      // Only Desktop (Java/H2) and Android Native Shell (Room SQLite WAL) may act as WebRTC Host / Standby / Takeover;
+      // mobile browsers and cloud PWA remain strictly client-only.
+      isMobileDevice: () => !canActAsHost(),
       isStaticCloudHost: () => api.isStaticCloudHost(),
       getNetworkInfo: () => api.getNetworkInfo(),
       registerBeforeLogoutHook: (hook) => registerBeforeLogoutHook(hook)
@@ -138,6 +141,7 @@ export function createScoutingSyncHostAdapters(): PartialSyncHostAdapters {
     },
     records: {
       persistSyncedRecords: async (records) => {
+        if (!api.hasLocalHostStorage()) return
         await api.syncRecords(records as any)
       }
     },
@@ -168,9 +172,118 @@ export function createScoutingSyncHostAdapters(): PartialSyncHostAdapters {
     },
     crdt: {
       excludedDiffTables: [CRDT_TABLES.MEMBER_IDENTITIES]
+    },
+    snapshot: {
+      fetchSnapshot: isAndroidShell()
+        ? async (eventId: string) => {
+            const useLocalDb = hasAndroidLocalHostDb()
+            if (!eventId || (!useLocalDb && !hasPairedLanHost())) return null
+            const token = getIdentity()?.token ?? readScoutingStorageIdentity()?.token ?? null
+            if (!token) return null
+            const reqParams = {
+              method: 'GET',
+              path: `/api/events/${encodeURIComponent(eventId)}/crdt-state`,
+              headers: { Authorization: `Bearer ${token}` }
+            }
+            const relayRes = useLocalDb
+              ? await androidBridge.hostDb.request(reqParams)
+              : await androidBridge.net.httpRequest(reqParams)
+            const refreshed = relayRes.headers?.['x-refreshed-token']
+            if (refreshed && typeof localStorage !== 'undefined') {
+              try {
+                const raw = localStorage.getItem(SCOUTING_NAMESPACE_CONFIG.storageKeys.authUser)
+                if (raw) {
+                  const parsed = JSON.parse(raw)
+                  parsed.token = refreshed
+                  localStorage.setItem(SCOUTING_NAMESPACE_CONFIG.storageKeys.authUser, JSON.stringify(parsed))
+                }
+              } catch {}
+            }
+            if (relayRes.status === 401 && typeof window !== 'undefined') {
+              try {
+                localStorage.removeItem(SCOUTING_NAMESPACE_CONFIG.storageKeys.authUser)
+              } catch {}
+              window.dispatchEvent(new Event('auth-unauthorized'))
+            }
+            if (relayRes.status < 200 || relayRes.status >= 300) {
+              throw new Error(`CRDT GET /api/events/${eventId}/crdt-state failed (${relayRes.status})`)
+            }
+            return relayRes.body ? JSON.parse(relayRes.body) : null
+          }
+        : undefined,
+      pushSnapshot: isAndroidShell()
+        ? async (eventId: string, payload: any) => {
+            const useLocalDb = hasAndroidLocalHostDb()
+            if (!useLocalDb && !hasPairedLanHost()) {
+              throw new Error('No paired LAN host for CRDT snapshot push')
+            }
+            const token = getIdentity()?.token ?? readScoutingStorageIdentity()?.token ?? null
+            if (!token) {
+              throw new Error('Missing auth token for CRDT state save')
+            }
+            const reqParams = {
+              method: 'PUT',
+              path: `/api/events/${encodeURIComponent(eventId)}/crdt-state`,
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`
+              },
+              body: JSON.stringify(payload)
+            }
+            const relayRes = useLocalDb
+              ? await androidBridge.hostDb.request(reqParams)
+              : await androidBridge.net.httpRequest(reqParams)
+            const refreshed = relayRes.headers?.['x-refreshed-token']
+            if (refreshed && typeof localStorage !== 'undefined') {
+              try {
+                const raw = localStorage.getItem(SCOUTING_NAMESPACE_CONFIG.storageKeys.authUser)
+                if (raw) {
+                  const parsed = JSON.parse(raw)
+                  parsed.token = refreshed
+                  localStorage.setItem(SCOUTING_NAMESPACE_CONFIG.storageKeys.authUser, JSON.stringify(parsed))
+                }
+              } catch {}
+            }
+            if (relayRes.status === 401 && typeof window !== 'undefined') {
+              try {
+                localStorage.removeItem(SCOUTING_NAMESPACE_CONFIG.storageKeys.authUser)
+              } catch {}
+              window.dispatchEvent(new Event('auth-unauthorized'))
+            }
+            let parsed: any = null
+            try {
+              parsed = relayRes.body ? JSON.parse(relayRes.body) : null
+            } catch {}
+            if (relayRes.status === 409 && parsed) {
+              return {
+                saved: false,
+                stale: true,
+                error: parsed.error || 'stale_revision',
+                eventId: parsed.eventId || eventId,
+                hostEpoch: parsed.hostEpoch ?? payload.hostEpoch,
+                snapshotRevision: parsed.snapshotRevision ?? payload.snapshotRevision
+              }
+            }
+            if (relayRes.status < 200 || relayRes.status >= 300) {
+              throw new Error(parsed?.error || `CRDT PUT /api/events/${eventId}/crdt-state failed (${relayRes.status})`)
+            }
+            return parsed ?? {
+              saved: true,
+              eventId,
+              hostEpoch: payload.hostEpoch,
+              snapshotRevision: payload.snapshotRevision
+            }
+          }
+        : undefined
     }
   }
 }
+
+export {
+  androidNearField,
+  computeNearFieldRoomHash,
+  processInboundNearFieldPayload
+} from './androidNearField'
 
 export function installScoutingSyncRuntime(): void {
   setDiagnosticsEnabled(ENABLE_DIAGNOSTICS || isDevLogCaptureActive())
@@ -178,6 +291,13 @@ export function installScoutingSyncRuntime(): void {
   configureSyncNamespace(SCOUTING_NAMESPACE_CONFIG)
   configureSyncHostAdapters(createScoutingSyncHostAdapters())
   if (typeof window !== 'undefined') {
+    if (isAndroidShell()) {
+      androidBridge.on<{ state?: string }>('system.lifecycle', (ev) => {
+        if (ev?.state === 'paused' && hasAndroidLocalHostDb()) {
+          void flushAllCrdtToH2({ keepalive: false }).catch(() => {})
+        }
+      })
+    }
     // 为什么在 finally 中无条件打印 [SP27_SHUTDOWN_FLUSH_DONE]：
     // Java 端 JCEF windowClosing 通过 CountDownLatch 等待该标记后再销毁 H2/Javalin；
     // 即使某次刷盘请求抛错也必须释放闩锁，避免桌面端关闭时卡死。

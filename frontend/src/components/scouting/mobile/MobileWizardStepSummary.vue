@@ -95,7 +95,7 @@ const predictCycleSec = computed(() =>
       </div>
 
       <div v-if="team.isBroken" class="broken-alert-banner">
-        <span class="material-icons" style="font-size: 18px;">warning</span>
+        <span class="material-icons" style="font-size: 18px;" aria-hidden="true">warning</span>
         <span>{{ t('wizard.broken_alert') }}</span>
       </div>
 
@@ -106,8 +106,8 @@ const predictCycleSec = computed(() =>
     </div>
 
     <!-- Error Feedback Banner -->
-    <div v-if="submitStatus === 'error'" class="submit-error-banner">
-      <span class="material-icons">error_outline</span>
+    <div v-if="submitStatus === 'error'" class="submit-error-banner" role="alert">
+      <span class="material-icons" aria-hidden="true">error_outline</span>
       <span>{{ submitErrorMsg }}</span>
     </div>
   </section>
@@ -132,7 +132,7 @@ const predictCycleSec = computed(() =>
 }
 
 .pane-subtitle {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted-foreground);
 }
 
@@ -185,6 +185,8 @@ const predictCycleSec = computed(() =>
 
 .summary-hero-top {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
 }
@@ -193,13 +195,13 @@ const predictCycleSec = computed(() =>
 .summary-team-badge {
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--foreground);
 }
 
 .summary-alliance-badge {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   padding: 2px 8px;
   border-radius: 6px;
@@ -236,9 +238,9 @@ const predictCycleSec = computed(() =>
 }
 
 .total-label-sub {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--muted-foreground);
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
 }
 
 .total-score-val {
@@ -251,60 +253,73 @@ const predictCycleSec = computed(() =>
 
 .summary-breakdown-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 8px;
 }
 
 .breakdown-col {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
   align-items: center;
-  padding: 8px 4px;
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 12px 14px;
   background: var(--surface-recessed);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  text-align: center;
+  border-radius: 10px;
+  text-align: left;
 }
 
 .breakdown-label {
-  font-size: 10px;
-  color: var(--muted-foreground);
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--foreground);
 }
 
 .breakdown-val {
-  font-size: 14px;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 18px;
   font-weight: 800;
   color: var(--foreground);
-  margin: 2px 0;
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .breakdown-sub {
-  font-size: 9px;
+  grid-column: 1;
+  grid-row: 2;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--muted-foreground);
 }
 
 .broken-alert-banner {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 10px 12px;
   background: var(--status-error-bg);
   border: 1px solid var(--status-error-border);
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--status-error-text);
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 1.45;
   font-weight: 600;
 }
 
 .notes-preview-box {
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 1.45;
   color: var(--foreground);
   background: var(--surface-recessed);
   border: 1px solid var(--border);
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
 }
 
 .notes-preview-title {
@@ -316,12 +331,13 @@ const predictCycleSec = computed(() =>
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   background: var(--status-error-bg);
   border: 1px solid var(--status-error-border);
   border-radius: 10px;
   color: var(--status-error-text);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.45;
   font-weight: 600;
 }
 
@@ -329,11 +345,11 @@ const predictCycleSec = computed(() =>
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 10px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
   background: var(--status-info-bg);
   border: 1px solid var(--status-info-border);
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted-foreground);
 }
 

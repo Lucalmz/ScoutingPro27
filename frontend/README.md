@@ -4,7 +4,7 @@ Vue 3 + TypeScript 6 + Vite 8 (Rolldown) offline-first PWA frontend for Scouting
 
 - **Project Overview**: [README.md](../README.md) · [README_zh.md](../README_zh.md)
 - **API, WebSocket, CRDT & JCEF Contract**: [CONTRACT.md](../CONTRACT.md)
-- **User Guides**: [docs/USER_GUIDE.md](../docs/USER_GUIDE.md)
+- **User Guides (Online Portal Tab)**: [scoutingpro27.pages.dev/#/docs](https://scoutingpro27.pages.dev/#/docs)
 
 ---
 
@@ -38,11 +38,9 @@ npm install
 | `npm run test:e2e:inbox` | Run Inbox outbox/delivery E2E (`e2e/inbox-lifecycle.e2e.js`) |
 | `npm run test:e2e:interactive` | Run full-interaction E2E (`e2e/comprehensive-interactive.e2e.js`) |
 | `npm run test:e2e:resilience` | Run WebRTC VPN/TUN & VirtualDataChannel resilience E2E (`e2e/webrtc-resilience.e2e.js`) |
-| `npm run capture:userguide` | Regenerate 17 ZH + 17 EN annotated guide screenshots into `docs/images/userguide/` *(gitignored)* |
-| `npm run export:userguide-pdf` | Export `docs/ScoutingPro27_UserGuide_ZH.pdf` & `_EN.pdf` *(gitignored)* |
 
 ## Directory Layout
 
 - `src/` — Views, components (`ai/`, `pit/`, `pitbox/`, `playoff/`, `rankings/`, `schedule/`, `scouting/`, `whiteboard/`, `customFields/`, `common/` liquid primitives `LiquidSelect` / `LiquidModal` / `LiquidMorphPopover` / `MotionCollapse`, `history/`), Pinia stores, `scoutingSync/` adapters over `prometheus-sync@0.3.1` (TinyBase 10-table CRDT/HLC + WebRTC + CalibratedClock + `&hp=` Host key-pinning + fail-closed inbound RBAC + dev-log plugin), `motion-v` + `@vueuse/core` + scoped View Transitions (`>= 200ms` floor), Three.js 0.188 CAD & Web Workers, i18n (`en.json` / `zh.json`, 2,104 keys each), and unit tests (`src/__tests__/`).
 - `e2e/` — Canonical Puppeteer E2E suites and multi-JVM H2 cluster helpers (`e2e/helpers/`).
-- `generators/` — Standalone visual capture, offline PDF export, and judge demo scripts (`capture-userguide-screens.js`, `export-userguide-pdf.js`, `capture-promo-screens.js`, `demo-judges.js`).
+- `generators/` — Standalone visual capture and judge demo scripts (`capture-promo-screens.js`, `demo-judges.js`). *(Legacy local user-guide PDF generators were retired when tutorials moved to the Portal `#/docs` tab.)*

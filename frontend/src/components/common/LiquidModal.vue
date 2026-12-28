@@ -5,6 +5,7 @@ import MotionPresence from '@/components/common/MotionPresence.vue'
 import { MODAL_BACKDROP, MODAL_CARD, isReducedMotionPreferred } from '@/utils/motion'
 import { VT_INSTANT_TRANSITION } from '@/utils/viewTransition'
 import { hasVisibleDetachTrigger, useLiquidDetach, type LiquidDetachSize } from '@/utils/liquidDetach'
+import { hapticLight } from '@/utils/haptics'
 
 defineOptions({ inheritAttrs: false })
 
@@ -67,10 +68,10 @@ const resolvedOverlayStyle = computed(() => ({
 }))
 
 const resolvedCardStyle = computed<Record<string, string>>(() => ({
-  maxWidth: props.maxWidth,
-  padding: props.padding,
-  gap: props.gap,
-  borderRadius: props.borderRadius,
+  '--lm-max-width': props.maxWidth,
+  '--lm-padding': props.padding,
+  '--lm-gap': props.gap,
+  '--lm-radius': props.borderRadius,
   ...(props.cardStyle ?? {})
 }))
 
@@ -236,6 +237,7 @@ watch(
 
 function onBackdropClick() {
   if (!props.closeOnBackdrop) return
+  hapticLight()
   emit('close')
 }
 
@@ -279,7 +281,7 @@ onBeforeUnmount(() => {
           v-bind="$attrs"
           v-liquid-bloom="size"
           :data-liquid-vt-opened="vtOpening ? 'true' : undefined"
-          :class="['liquid-modal-card', `tone-${tone}`, { 'is-scrollable': scrollable }, cardClass]"
+          :class="['liquid-modal-card', `tone-${tone}`, { 'is-scrollable': scrollable, 'is-sheet-mobile': size === 'large' && role === 'dialog' }, cardClass]"
           :style="resolvedCardStyle"
           :role="role"
           :aria-modal="ariaModal ? 'true' : undefined"
@@ -306,15 +308,25 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding:
+    max(16px, calc(12px + var(--sat, env(safe-area-inset-top, 0px))))
+    max(16px, calc(12px + var(--sar, env(safe-area-inset-right, 0px))))
+    max(16px, calc(12px + var(--sab, env(safe-area-inset-bottom, 0px))), calc(12px + var(--ime-inset-bottom, 0px)))
+    max(16px, calc(12px + var(--sal, env(safe-area-inset-left, 0px))));
   overflow-y: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
 }
 
 .liquid-modal-card {
   position: relative;
   width: 100%;
+  max-width: var(--lm-max-width, 520px);
+  padding: var(--lm-padding, 0px);
+  gap: var(--lm-gap, 0px);
+  border-radius: var(--lm-radius, 16px);
   max-height: 90vh;
+  max-height: min(90dvh, calc(100dvh - var(--sat, env(safe-area-inset-top, 0px)) - max(var(--sab, env(safe-area-inset-bottom, 0px)), var(--ime-inset-bottom, 0px)) - 32px));
   background: var(--popover);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-3);
@@ -322,12 +334,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: contain;
   box-sizing: border-box;
   outline: none;
 }
 
 .liquid-modal-card.is-scrollable {
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .liquid-modal-card.tone-warning {
@@ -342,12 +356,46 @@ onBeforeUnmount(() => {
   border-top: 3px solid var(--status-info);
 }
 
+@media (max-width: 600px) {
+  .liquid-modal-overlay:has(.liquid-modal-card.is-sheet-mobile) {
+    align-items: flex-end;
+    padding:
+      max(16px, calc(12px + var(--sat, env(safe-area-inset-top, 0px))))
+      var(--sar, env(safe-area-inset-right, 0px))
+      var(--ime-inset-bottom, 0px)
+      var(--sal, env(safe-area-inset-left, 0px));
+  }
+  .liquid-modal-card.is-sheet-mobile {
+    max-width: 100%;
+    width: 100%;
+    border-radius: 20px 20px 0 0;
+    border-bottom: none;
+    max-height: calc(92dvh - var(--sat, env(safe-area-inset-top, 0px)) - var(--ime-inset-bottom, 0px));
+    padding-bottom: calc(var(--lm-padding, 16px) + var(--sab, env(safe-area-inset-bottom, 0px)));
+  }
+  .liquid-modal-card.is-sheet-mobile::before {
+    content: '';
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--g-50) 25%, transparent);
+    margin: 0 auto 12px;
+    flex-shrink: 0;
+  }
+}
+
 @media (max-width: 480px) {
   .liquid-modal-overlay {
-    padding: 12px;
+    padding:
+      max(12px, var(--sat, env(safe-area-inset-top, 0px)))
+      max(12px, var(--sar, env(safe-area-inset-right, 0px)))
+      max(12px, var(--sab, env(safe-area-inset-bottom, 0px)), var(--ime-inset-bottom, 0px))
+      max(12px, var(--sal, env(safe-area-inset-left, 0px)));
   }
   .liquid-modal-card {
     max-height: 94vh;
+    max-height: min(94dvh, calc(100dvh - var(--sat, env(safe-area-inset-top, 0px)) - var(--ime-inset-bottom, 0px) - 24px));
   }
 }
 </style>

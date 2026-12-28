@@ -182,4 +182,13 @@ describe('npOpr', () => {
     expect(r301.rawNpOpr).toBeNull()
     expect(r301.spNpOpr).toBeCloseTo(40, 0)
   })
+
+  it('prefers a valid updatedAt record over an earlier empty-timestamp record during deduplication', () => {
+    const records: ScoutingRecord[] = [
+      makeRecord({ id: 'stale-empty', matchNumber: 1, teamNumber: 501, autoScore: 5, teleopScore: 0, endgameScore: 0, totalScore: 5, updatedAt: '' }),
+      makeRecord({ id: 'newer-valid', matchNumber: 1, teamNumber: 501, autoScore: 15, teleopScore: 25, endgameScore: 10, totalScore: 50, updatedAt: '2026-04-01T10:00:00Z' })
+    ]
+    const res = calculateEventNpOpr(records, [], {})
+    expect(res.get(501)?.spNpOpr).toBeCloseTo(50, 0)
+  })
 })

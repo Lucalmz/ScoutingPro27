@@ -1,3 +1,6 @@
+import { isAndroidShell } from '@/utils/androidBridge'
+import { triggerFileDownload } from '@/utils/offlineSync'
+
 export function downloadCSV(filename: string, headers: string[], rows: any[][]) {
   const processRow = (row: any[]) => {
     return row.map(val => {
@@ -32,7 +35,12 @@ export function downloadCSV(filename: string, headers: string[], rows: any[][]) 
   ].join('\n');
 
   // Add BOM for Excel UTF-8 support
-  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const csvWithBom = '\uFEFF' + csvContent
+  if (isAndroidShell()) {
+    triggerFileDownload(filename, csvWithBom, 'text/csv;charset=utf-8')
+    return
+  }
+  const blob = new Blob([csvWithBom], { type: 'text/csv;charset=utf-8;' });
   
   const link = document.createElement('a');
   if (link.download !== undefined) {

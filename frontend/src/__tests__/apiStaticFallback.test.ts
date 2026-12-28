@@ -43,7 +43,9 @@ describe('api static host fallback routing', () => {
     await expect(api.listEvents('u-1')).resolves.toEqual([])
 
     const created = await api.createEvent({ name: 'Local Demo' })
-    expect(created.id).toMatch(/^evt-SP/)
-    expect(created.inviteCode).toMatch(/^SP/)
+    const { validateInviteCode } = await import('../utils/inviteCode')
+    expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(created.id).not.toMatch(/^evt-/i)
+    expect(validateInviteCode(created.inviteCode).status).toBe('VALID_V2')
   })
 })

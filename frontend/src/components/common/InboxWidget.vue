@@ -151,7 +151,7 @@ function handleMessageClick(msg: SystemMessage) {
   }
 
   .inbox-widget {
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px);
+    bottom: calc(var(--mobile-nav-height, 60px) + var(--sab, env(safe-area-inset-bottom, 0px)) + 16px);
     right: 16px;
     transform: none;
   }

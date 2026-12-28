@@ -661,3 +661,111 @@
   font-size: 11px;
   color: var(--status-error);
 }
+
+.msg-role-bar {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.markdown-body :deep(.md-table-scroll) {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .msg-bubble,
+  .markdown-body {
+    font-size: 15px;
+    line-height: 1.62;
+  }
+  .msg-bubble {
+    padding: 12px 14px;
+  }
+  .is-user .msg-bubble {
+    max-width: 92%;
+  }
+  .is-user:has(.inline-edit-box) .msg-bubble {
+    width: 100%;
+    max-width: 100%;
+  }
+  .msg-role-bar,
+  .msg-role-label,
+  .msg-model-pill,
+  .msg-ctx-pill,
+  .msg-voice-pill,
+  .msg-turbo-pill,
+  .msg-meta-stats,
+  .msg-stopped-note,
+  .turbo-receipt-actor,
+  .turbo-act-detail,
+  .turbo-act-error {
+    font-size: 12px;
+  }
+  .thinking-toggle {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .markdown-body :deep(.md-code-header) {
+    font-size: 12px;
+    padding: 4px 10px;
+  }
+  .markdown-body :deep(.md-code-copy-btn) {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 12px;
+    touch-action: manipulation;
+  }
+  .inline-edit-textarea {
+    font-size: 16px;
+    padding: 10px 12px;
+  }
+  .inline-edit-actions {
+    gap: 8px;
+  }
+  .btn-edit-cancel,
+  .btn-edit-resend {
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 14px;
+    touch-action: manipulation;
+  }
+  .msg-footer-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .msg-actions-row {
+    gap: 8px;
+  }
+  .btn-msg-act {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 10px;
+    border-radius: 10px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-msg-act .material-icons {
+    font-size: 18px;
+  }
+  .followup-chips {
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .followup-chip {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 13px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-pulse,
+  .streaming-caret {
+    animation: none;
+  }
+}

@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useConnectionStore } from '@/stores/connection'
+import { useEventStore } from '@/stores/events'
 import { useToastStore } from '@/stores/toast'
-import { hapticLight, hapticMedium } from '@/utils/haptics'
+import { canActAsHost } from '@/services/photoStorage'
+import { hapticLight } from '@/utils/haptics'
+import { androidBridge, isAndroidShell } from '@/utils/androidBridge'
+import { setMobileToastAnchor, clearMobileToastAnchor } from '@/utils/mobileToastAnchor'
 import { motion } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
 import {
@@ -16,11 +20,23 @@ import { animateVtPseudo, canUseViewTransition, runLocalViewTransition, VT_INSTA
 const props = defineProps<{
   eventName?: string
   inviteCode?: string
+  isHost?: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'openQr'): void
 }>()
 
 const { t } = useI18n()
 const connStore = useConnectionStore()
+const eventStore = useEventStore()
 const toastStore = useToastStore()
+
+const effectiveIsHost = computed(() => canActAsHost() && Boolean(props.isHost ?? eventStore.isHost))
+const isStandby = computed(() => canActAsHost() && connStore.isStandbyHost)
+const isActiveHost = computed(() => effectiveIsHost.value && !isStandby.value)
+const connectedScoutsCount = computed(() => connStore.connectedScouts.length)
+const hasPendingSas = computed(() => connStore.pendingSasQueue.length > 0 && !connStore.isSasModalOpen)
 
 const showHud = ref(false)
 const liquidActive = ref(false)
@@ -37,6 +53,7 @@ function resolveEl(target: HTMLElement | { $el?: HTMLElement } | null): HTMLElem
 
 const statusStateClass = computed<'is-connected' | 'is-warning' | 'is-error'>(() => {
   if (connStore.isCongested) return 'is-warning'
+  if (isActiveHost.value && connStore.status === 'waiting') return 'is-connected'
   switch (connStore.status) {
     case 'connected':
       return 'is-connected'
@@ -54,6 +71,9 @@ const statusStateClass = computed<'is-connected' | 'is-warning' | 'is-error'>(()
 
 const statusLabel = computed(() => {
   if (connStore.isCongested) return t('connection.congested') || 'Congested'
+  if (isActiveHost.value && connStore.status === 'waiting') {
+    return t('connection.host_online') || 'Host Online'
+  }
   switch (connStore.status) {
     case 'connected':
       return t('connection.connected') || 'Connected'
@@ -68,6 +88,38 @@ const statusLabel = computed(() => {
       return t('connection.offline') || 'Offline'
   }
 })
+
+const roleLabel = computed(() => {
+  if (isStandby.value) return t('event.standby_role') || 'Standby Host'
+  if (isActiveHost.value) return t('event.host')
+  return t('event.client')
+})
+
+async function handleTakeoverHost() {
+  hapticLight()
+  try {
+    await connStore.takeoverHost()
+  } catch (e: any) {
+    toastStore.showError(e?.message || t('event.takeover_failed'))
+  }
+}
+
+function handleOpenQr() {
+  hapticLight()
+  void setHudOpen(false)
+  emit('openQr')
+}
+
+function handleOpenSas() {
+  hapticLight()
+  void setHudOpen(false)
+  connStore.openSasModal()
+}
+
+async function handleReconnect() {
+  hapticLight()
+  await connStore.reconnectNow()
+}
 
 const isVirtualTunnel = computed(() => {
   const info = connStore.transportInfo
@@ -214,6 +266,55 @@ function toggleHud() {
   hapticLight()
   void setHudOpen(!showHud.value)
 }
+
+function onGlobalKeyDown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && showHud.value) {
+    hapticLight()
+    void setHudOpen(false)
+  }
+}
+
+let pillResizeObserver: ResizeObserver | null = null
+let removeInsetsListener: (() => void) | null = null
+
+function updateToastAnchor() {
+  const el = pillRef.value
+  if (!el || typeof el.getBoundingClientRect !== 'function') return
+  const rect = el.getBoundingClientRect()
+  if (rect.bottom > 0) {
+    setMobileToastAnchor('mobile-status-pill', rect.bottom, 20)
+  }
+}
+
+onMounted(() => {
+  updateToastAnchor()
+  void nextTick(() => updateToastAnchor())
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onGlobalKeyDown)
+    window.addEventListener('resize', updateToastAnchor, { passive: true })
+  }
+  if (typeof ResizeObserver !== 'undefined' && pillRef.value) {
+    pillResizeObserver = new ResizeObserver(() => updateToastAnchor())
+    pillResizeObserver.observe(pillRef.value)
+  }
+  if (isAndroidShell()) {
+    removeInsetsListener = androidBridge.on('system.insetsChanged', () => {
+      void nextTick(() => updateToastAnchor())
+    })
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onGlobalKeyDown)
+    window.removeEventListener('resize', updateToastAnchor)
+  }
+  pillResizeObserver?.disconnect()
+  pillResizeObserver = null
+  removeInsetsListener?.()
+  removeInsetsListener = null
+  clearMobileToastAnchor('mobile-status-pill')
+})
 </script>
 
 <template>
@@ -225,17 +326,28 @@ function toggleHud() {
       class="status-pill"
       :class="{ 'is-active': showHud }"
       :style="{ viewTransitionName: !showHud ? 'status-island' : 'none' }"
+      :aria-expanded="showHud"
+      aria-haspopup="dialog"
       @click="toggleHud"
       :title="statusLabel"
     >
-      <span class="status-indicator-dot" :class="statusStateClass"></span>
+      <span class="status-indicator-dot" :class="statusStateClass" aria-hidden="true"></span>
       <span class="pill-title">{{ inviteCode || 'SP27' }}</span>
+      <span v-if="isStandby" class="pill-standby-badge">
+        <span class="material-icons pill-role-icon" aria-hidden="true">sensors</span>
+        <span>{{ t('event.standby_short') || 'STANDBY' }}</span>
+      </span>
+      <span v-else-if="isActiveHost" class="pill-host-badge">
+        <span class="material-icons pill-role-icon" aria-hidden="true">dns</span>
+        <span>{{ t('event.host_short') || 'HOST' }}</span>
+        <span v-if="connectedScoutsCount > 0" class="pill-peer-count">· {{ connectedScoutsCount }}</span>
+      </span>
       <span
-        v-if="connStore.isConnected && connStore.transportInfo && connStore.transportInfo.type !== 'unknown'"
+        v-else-if="connStore.isConnected && connStore.transportInfo && connStore.transportInfo.type !== 'unknown'"
         class="pill-transport-badge"
         :class="[connStore.transportInfo.type, { 'virtual-tunnel': isVirtualTunnel }]"
       >
-        <span class="material-icons pill-transport-icon">{{ transportIcon }}</span>
+        <span class="material-icons pill-transport-icon" aria-hidden="true">{{ transportIcon }}</span>
         <span class="pill-transport-text">{{ transportDisplayLabel }}</span>
         <span
           v-if="connStore.transportInfo.rttMs !== null && connStore.transportInfo.rttMs !== undefined"
@@ -244,7 +356,13 @@ function toggleHud() {
           {{ connStore.transportInfo.rttMs }}ms
         </span>
       </span>
-      <span class="material-icons pill-arrow" :class="{ 'is-open': showHud }">expand_more</span>
+      <span
+        v-if="hasPendingSas"
+        class="pill-sas-dot"
+        :title="t('connection.sas_pending_badge', { count: connStore.pendingSasQueue.length })"
+        aria-hidden="true"
+      ></span>
+      <span class="material-icons pill-arrow" :class="{ 'is-open': showHud }" aria-hidden="true">expand_more</span>
     </button>
 
     <!-- Quick HUD Popover Dialog -->
@@ -273,18 +391,28 @@ function toggleHud() {
           class="hud-popover"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="mobile-hud-title"
         >
           <div class="hud-header">
             <div class="hud-header-left">
-              <span class="status-indicator-dot" :class="statusStateClass"></span>
-              <span class="hud-title">{{ eventName || 'ScoutingPro 27' }}</span>
+              <span class="status-indicator-dot" :class="statusStateClass" aria-hidden="true"></span>
+              <span id="mobile-hud-title" class="hud-title">{{ eventName || 'ScoutingPro 27' }}</span>
             </div>
-            <button type="button" class="btn-close-hud" @click="setHudOpen(false)">
-              <span class="material-icons" style="font-size: 18px;">close</span>
+            <button
+              type="button"
+              class="btn-close-hud"
+              :aria-label="t('common.close') || 'Close'"
+              @click="setHudOpen(false)"
+            >
+              <span class="material-icons" style="font-size: 20px;" aria-hidden="true">close</span>
             </button>
           </div>
 
           <div class="hud-body">
+            <div v-if="connStore.isCongested" class="hud-congestion-alert" role="status">
+              <span class="material-icons" style="font-size: 18px;" aria-hidden="true">warning</span>
+              <span>{{ t('connection.congested_banner') || t('connection.congested') }}</span>
+            </div>
             <div class="hud-item">
               <span class="hud-label">{{ t('event.code') }}</span>
               <span class="hud-value hud-code">{{ inviteCode }}</span>
@@ -293,10 +421,14 @@ function toggleHud() {
               <span class="hud-label">{{ t('connection.status') }}</span>
               <span class="hud-value hud-status-value" :class="statusStateClass">{{ statusLabel }} (WebRTC P2P)</span>
             </div>
-            <div class="hud-item hud-transport-item">
+            <div v-if="isActiveHost" class="hud-item">
+              <span class="hud-label">{{ t('event.connected_scouts_label') }}</span>
+              <span class="hud-value hud-peer-count">{{ t('event.connected_scouts_count', { count: connectedScoutsCount }) }}</span>
+            </div>
+            <div v-else class="hud-item hud-transport-item">
               <span class="hud-label">{{ t('connection.transport_type') }}</span>
               <span class="hud-value hud-transport">
-                <span class="material-icons hud-transport-icon" :class="{ spinning: connStore.status === 'connecting' }">{{ transportIcon }}</span>
+                <span class="material-icons hud-transport-icon" :class="{ spinning: connStore.status === 'connecting' }" aria-hidden="true">{{ transportIcon }}</span>
                 <span class="hud-transport-label">{{ transportDisplayLabel }}</span>
                 <span v-if="connStore.isConnected && connStore.transportInfo?.rttMs !== null && connStore.transportInfo?.rttMs !== undefined" class="hud-rtt">
                   ({{ connStore.transportInfo.rttMs }}ms)
@@ -305,7 +437,53 @@ function toggleHud() {
             </div>
             <div class="hud-item">
               <span class="hud-label">{{ t('event.role') }}</span>
-              <span class="hud-value">{{ t('event.client') }}</span>
+              <span class="hud-value" :class="{ 'is-host-role': isActiveHost, 'is-standby-role': isStandby }">{{ roleLabel }}</span>
+            </div>
+
+            <div v-if="isStandby" class="hud-standby-card">
+              <div class="hud-standby-text">{{ t('event.standby_banner_desc') }}</div>
+              <button
+                type="button"
+                class="btn-hud-action btn-hud-takeover"
+                :disabled="connStore.isTakingOver"
+                @click="handleTakeoverHost"
+              >
+                <span class="material-icons" style="font-size: 18px;" aria-hidden="true">offline_bolt</span>
+                <span>{{ connStore.isTakingOver ? t('event.taking_over') : t('event.takeover_as_host') }}</span>
+              </button>
+            </div>
+
+            <div v-if="isActiveHost || hasPendingSas || connStore.isOffline || connStore.isLongOffline" class="hud-actions">
+              <button
+                v-if="isActiveHost"
+                type="button"
+                class="btn-hud-action btn-hud-qr"
+                @click="handleOpenQr"
+              >
+                <span class="material-icons" style="font-size: 18px;" aria-hidden="true">qr_code_2</span>
+                <span>{{ t('event.mobile_qr_btn') }}</span>
+              </button>
+              <button
+                v-if="hasPendingSas"
+                type="button"
+                class="btn-hud-action btn-hud-sas"
+                @click="handleOpenSas"
+              >
+                <span class="material-icons" style="font-size: 18px;" aria-hidden="true">shield</span>
+                <span>{{ t('connection.sas_pending_badge', { count: connStore.pendingSasQueue.length }) }}</span>
+              </button>
+              <button
+                v-if="connStore.isOffline || connStore.isLongOffline"
+                type="button"
+                class="btn-hud-action btn-hud-reconnect"
+                :disabled="connStore.isReconnecting"
+                @click="handleReconnect"
+              >
+                <span class="material-icons" :class="{ spinning: connStore.isReconnecting }" style="font-size: 18px;" aria-hidden="true">
+                  {{ connStore.isReconnecting ? 'sync' : 'refresh' }}
+                </span>
+                <span>{{ t('connection.reconnect_now') }}</span>
+              </button>
             </div>
           </div>
         </motion.div>
@@ -317,7 +495,7 @@ function toggleHud() {
 <style scoped>
 .mobile-status-pill-wrap {
   position: fixed;
-  top: max(8px, env(safe-area-inset-top, 8px));
+  top: calc(var(--sat, env(safe-area-inset-top, 0px)) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 99;
@@ -328,9 +506,9 @@ function toggleHud() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  max-width: calc(100vw - 24px);
-  padding: 2px 10px;
+  min-height: 44px;
+  max-width: calc(100vw - 24px - var(--sal, 0px) - var(--sar, 0px));
+  padding: 6px 12px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 9999px;
@@ -342,29 +520,42 @@ function toggleHud() {
   transition: transform var(--motion-duration-moderate) var(--motion-ease-out), border-color var(--motion-duration-moderate) var(--motion-ease-out), background-color var(--motion-duration-moderate) var(--motion-ease-out);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 .pill-transport-badge {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
+  gap: 4px;
+  padding: 2px 8px;
   border-radius: 9999px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 170px;
+  overflow: hidden;
+}
+
+.pill-transport-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .pill-transport-icon {
-  font-size: 12px;
+  font-size: 13px;
+  flex-shrink: 0;
 }
 
 .pill-transport-rtt {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 10px;
+  font-size: 12px;
   opacity: 0.9;
+  flex-shrink: 0;
 }
 
 .pill-transport-badge.ipv6_p2p {
@@ -417,7 +608,7 @@ function toggleHud() {
 
 .status-indicator-dot.is-connected {
   background-color: var(--status-success);
-  box-shadow: var(--glow-online);
+  box-shadow: none;
 }
 
 .status-indicator-dot.is-warning {
@@ -462,9 +653,13 @@ function toggleHud() {
 
 .hud-popover {
   position: fixed;
-  top: max(48px, calc(env(safe-area-inset-top, 8px) + 38px));
+  top: calc(var(--sat, env(safe-area-inset-top, 0px)) + var(--mobile-pill-clearance, 58px));
   left: 50%;
-  width: min(340px, 92vw);
+  width: min(360px, calc(100vw - 24px - var(--sal, 0px) - var(--sar, 0px)));
+  max-height: calc(100dvh - var(--sat, 0px) - var(--sab, 0px) - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: var(--popover);
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -486,11 +681,12 @@ function toggleHud() {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .hud-title {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .btn-close-hud {
@@ -498,22 +694,49 @@ function toggleHud() {
   border: none;
   color: var(--muted-foreground);
   cursor: pointer;
-  padding: 4px;
-  display: flex;
-  border-radius: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px -8px -8px 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.btn-close-hud:hover {
-  color: var(--foreground);
+@media (hover: hover) and (pointer: fine) {
+  .btn-close-hud:hover {
+    color: var(--foreground);
+    background: var(--surface-hover);
+  }
+}
+
+.btn-close-hud:active {
+  transform: scale(0.94);
   background: var(--surface-hover);
 }
 
 .hud-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   padding-top: 12px;
+  font-size: 15px;
+}
+
+.hud-congestion-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+  color: var(--status-warning);
   font-size: 13px;
+  font-weight: 600;
 }
 
 .hud-item {
@@ -563,7 +786,7 @@ function toggleHud() {
 }
 
 .hud-rtt {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -578,6 +801,147 @@ function toggleHud() {
   border-radius: 4px;
   border: 1px solid var(--border);
   color: var(--primary);
+}
+
+.pill-host-badge,
+.pill-standby-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pill-host-badge {
+  background: var(--status-success-bg);
+  color: var(--primary);
+  border: 1px solid var(--status-success-border);
+}
+
+.pill-standby-badge {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border: 1px solid var(--status-warning-border);
+}
+
+.pill-role-icon {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.pill-peer-count {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-sas-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--status-warning);
+  flex-shrink: 0;
+}
+
+.hud-peer-count {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+.hud-value.is-host-role {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.hud-value.is-standby-role {
+  color: var(--status-warning);
+  font-weight: 700;
+}
+
+.hud-standby-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+}
+
+.hud-standby-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.hud-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.btn-hud-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out),
+              background-color var(--motion-duration-fast) var(--motion-ease-out),
+              border-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.btn-hud-action:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn-hud-action:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-hud-qr {
+  background: var(--status-success-bg);
+  border-color: var(--status-success-border);
+  color: var(--primary);
+}
+
+.btn-hud-takeover {
+  background: var(--status-warning);
+  border-color: var(--status-warning);
+  color: var(--on-primary);
+}
+
+.btn-hud-sas {
+  background: var(--status-warning-bg);
+  border-color: var(--status-warning-border);
+  color: var(--status-warning);
+}
+
+.btn-hud-reconnect {
+  background: var(--surface-recessed);
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.btn-hud-action .spinning {
+  animation: hud-spin 1.5s linear infinite;
 }
 
 /* HUD backdrop & popover spring transitions handled by MotionPresence */

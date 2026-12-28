@@ -1,6 +1,7 @@
 package com.bear27570.app.routes;
 
 import com.bear27570.app.db.AppConfig;
+import com.bear27570.app.util.AppUpdateService;
 import com.bear27570.app.util.NetworkUtil;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -27,14 +28,27 @@ public class SystemRoutes {
 
     private final Gson gson;
     private final Function<Context, String> remoteAddrResolver;
+    private final AppUpdateService appUpdateService;
+    private final Function<String, Boolean> externalUrlOpener;
 
     public SystemRoutes(Gson gson) {
-        this(gson, ctx -> ctx.req().getRemoteAddr());
+        this(gson, ctx -> ctx.req().getRemoteAddr(), new AppUpdateService(), AppUpdateService::openExternalBrowser);
     }
 
     SystemRoutes(Gson gson, Function<Context, String> remoteAddrResolver) {
+        this(gson, remoteAddrResolver, new AppUpdateService(), AppUpdateService::openExternalBrowser);
+    }
+
+    SystemRoutes(
+            Gson gson,
+            Function<Context, String> remoteAddrResolver,
+            AppUpdateService appUpdateService,
+            Function<String, Boolean> externalUrlOpener
+    ) {
         this.gson = gson;
         this.remoteAddrResolver = remoteAddrResolver != null ? remoteAddrResolver : (ctx -> ctx.req().getRemoteAddr());
+        this.appUpdateService = appUpdateService != null ? appUpdateService : new AppUpdateService();
+        this.externalUrlOpener = externalUrlOpener != null ? externalUrlOpener : AppUpdateService::openExternalBrowser;
     }
 
     static boolean isLoopbackAddress(String rawAddr) {
@@ -242,6 +256,66 @@ public class SystemRoutes {
             Map<String, Object> resp = new HashMap<>();
             resp.put("success", true);
             resp.put("written", written);
+            ctx.result(gson.toJson(resp)).contentType("application/json");
+        });
+
+        routes.get("/api/system/check-update", ctx -> {
+            String remoteAddr = remoteAddrResolver.apply(ctx);
+            if (!isLoopbackAddress(remoteAddr)) {
+                ctx.status(403)
+                        .result("{\"error\":\"Update check is restricted to local host loopback\"}")
+                        .contentType("application/json");
+                return;
+            }
+            boolean force = "true".equalsIgnoreCase(ctx.queryParam("force"));
+            AppUpdateService.UpdateCheckResult result = appUpdateService.checkForUpdate(force);
+            ctx.result(gson.toJson(result)).contentType("application/json");
+        });
+
+        routes.post("/api/system/open-external-url", ctx -> {
+            String remoteAddr = remoteAddrResolver.apply(ctx);
+            if (!isLoopbackAddress(remoteAddr)) {
+                ctx.status(403)
+                        .result("{\"error\":\"External browser launch is restricted to local host loopback\"}")
+                        .contentType("application/json");
+                return;
+            }
+            JsonObject parsed;
+            try {
+                JsonElement el = JsonParser.parseString(ctx.body());
+                if (!el.isJsonObject()) {
+                    ctx.status(400).result("{\"error\":\"Invalid JSON body\"}").contentType("application/json");
+                    return;
+                }
+                parsed = el.getAsJsonObject();
+            } catch (Exception e) {
+                ctx.status(400).result("{\"error\":\"Invalid JSON body\"}").contentType("application/json");
+                return;
+            }
+            String url = parsed.has("url") && parsed.get("url").isJsonPrimitive()
+                    ? parsed.get("url").getAsString()
+                    : null;
+            if (!AppUpdateService.isAllowedExternalReleaseUrl(url)) {
+                ctx.status(400)
+                        .result("{\"error\":\"URL is not in the allowed GitHub Releases allowlist\"}")
+                        .contentType("application/json");
+                return;
+            }
+            String trimmedUrl = url.trim();
+            boolean opened;
+            try {
+                opened = Boolean.TRUE.equals(externalUrlOpener.apply(trimmedUrl));
+            } catch (Exception e) {
+                opened = false;
+            }
+            Map<String, Object> resp = new HashMap<>();
+            resp.put("success", opened);
+            resp.put("url", trimmedUrl);
+            if (!opened) {
+                resp.put("error", "Failed to open system browser");
+                ctx.status(500).result(gson.toJson(resp)).contentType("application/json");
+                return;
+            }
             ctx.result(gson.toJson(resp)).contentType("application/json");
         });
     }

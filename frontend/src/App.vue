@@ -8,6 +8,7 @@ import InboxWidget from '@/components/common/InboxWidget.vue'
 import { useInboxStore } from '@/stores/inbox'
 import { useToastStore } from '@/stores/toast'
 import { useScoutAllianceHalo } from '@/composables/useScoutAllianceHalo'
+import { isAndroidShell } from '@/utils/androidBridge'
 
 const inboxStore = useInboxStore()
 const toastStore = useToastStore()
@@ -21,6 +22,24 @@ let isUnmounted = false
 let bootOverlayTimer: ReturnType<typeof setTimeout> | null = null
 let splashCleanupTimer: ReturnType<typeof setTimeout> | null = null
 let splashRafId: number | null = null
+let cleanupVisualViewport: (() => void) | null = null
+
+function attachVisualViewportImeSync() {
+  if (typeof window === 'undefined' || !window.visualViewport || isAndroidShell()) return
+  const vv = window.visualViewport
+  const update = () => {
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))
+    document.documentElement.style.setProperty('--ime-inset-bottom', kb > 100 ? `${kb}px` : '0px')
+  }
+  vv.addEventListener('resize', update, { passive: true })
+  vv.addEventListener('scroll', update, { passive: true })
+  update()
+  cleanupVisualViewport = () => {
+    vv.removeEventListener('resize', update)
+    vv.removeEventListener('scroll', update)
+    document.documentElement.style.setProperty('--ime-inset-bottom', '0px')
+  }
+}
 
 async function dismissWebBootSplash() {
   if (typeof document === 'undefined') return
@@ -75,6 +94,7 @@ async function dismissWebBootSplash() {
 
 onMounted(() => {
   void dismissWebBootSplash()
+  attachVisualViewportImeSync()
   bootOverlayTimer = setTimeout(() => {
     bootActive.value = false
     bootOverlayTimer = null
@@ -83,6 +103,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   isUnmounted = true
+  cleanupVisualViewport?.()
+  cleanupVisualViewport = null
   if (bootOverlayTimer !== null) {
     clearTimeout(bootOverlayTimer)
     bootOverlayTimer = null
@@ -165,6 +187,12 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
   width: 100%;
 }
 
+/* Allow rapid taps/clicks to pass through VT snapshot overlays so <html> never swallows input */
+::view-transition,
+::view-transition-group(*) {
+  pointer-events: none;
+}
+
 /* InboxWidget: captured by View Transitions but stays completely static and single-layered (zero glow-doubling) */
 ::view-transition-group(inbox-widget) {
   animation: none !important;
@@ -174,6 +202,21 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
   display: none !important;
 }
 ::view-transition-new(inbox-widget) {
+  animation: none !important;
+  opacity: 1 !important;
+  mix-blend-mode: normal !important;
+}
+
+/* ToastProvider: stays static above page-view during root/shared route View Transitions */
+::view-transition-group(toast-layer) {
+  animation: none !important;
+  z-index: 99998;
+  pointer-events: none;
+}
+::view-transition-old(toast-layer) {
+  display: none !important;
+}
+::view-transition-new(toast-layer) {
   animation: none !important;
   opacity: 1 !important;
   mix-blend-mode: normal !important;
@@ -413,6 +456,7 @@ html[data-transition-type='shared']:not([data-vt-scope='local']) .event-view .ta
    user-profile modal transitions. */
 html[data-transition-type='user-profile'] .router-view-container,
 html[data-transition-type='user-profile'] .inbox-widget,
+html[data-transition-type='user-profile'] .toast-container,
 html[data-transition-type='user-profile'] .event-view .topbar,
 html[data-transition-type='user-profile'] .event-view .event-name,
 html[data-transition-type='user-profile'] .event-view .topbar-right,
@@ -425,6 +469,7 @@ html[data-transition-type='user-profile'] .event-view .tab-content {
    of the UI stays interactive and uncaptured. */
 html[data-vt-scope='local'] .router-view-container,
 html[data-vt-scope='local'] .inbox-widget,
+html[data-vt-scope='local'] .toast-container,
 html[data-vt-scope='local'] .event-view .topbar,
 html[data-vt-scope='local'] .event-view .event-name,
 html[data-vt-scope='local'] .event-view .topbar-right,

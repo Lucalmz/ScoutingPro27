@@ -150,7 +150,7 @@ function handleClick(e: MouseEvent) {
 
 .status-recorded .status-dot {
   background-color: var(--primary);
-  box-shadow: var(--glow-online);
+  box-shadow: none;
 }
 
 /* 未录入状态 - 客观中性灰 */

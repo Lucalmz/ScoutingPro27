@@ -10,6 +10,13 @@ import type {
 } from '@/types'
 import { calcMatchAutoCycleTime, calcMatchPredictCycleTime } from '@/utils/analytics/predictCycleTime'
 import { parseScoutRawData } from '@/utils/analytics/rankings'
+import {
+  getMatchCompositeKey,
+  getRecordMatchSeries,
+  getRecordTournamentLevel,
+  parseTimestampMs,
+  sortRecordsChronologically
+} from '@/utils/tournament'
 import type { FormulaContext, FormulaNamespace } from './types'
 
 export interface FormulaVariableMeta {
@@ -290,9 +297,28 @@ export interface PitFormulaContextInput {
   formulaValues?: Record<string, number | null>
 }
 
+function extractPitCustomFields(pit?: Partial<PitScoutingRecord> | null): Record<string, unknown> | undefined {
+  if (!pit) return undefined
+  if (pit.customFields && typeof pit.customFields === 'object') {
+    return pit.customFields
+  }
+  // Why: REST-loaded PitScoutingRecord carries customFields serialized inside rawData JSON.
+  if (typeof pit.rawData === 'string' && pit.rawData.trim()) {
+    try {
+      const parsed = JSON.parse(pit.rawData)
+      if (parsed && typeof parsed === 'object' && parsed.customFields && typeof parsed.customFields === 'object') {
+        return parsed.customFields as Record<string, unknown>
+      }
+    } catch {
+      // Ignore malformed rawData
+    }
+  }
+  return undefined
+}
+
 export function buildPitFormulaContext(input: PitFormulaContextInput): FormulaContext {
   const pit = input.pitRecord
-  const cfValues = input.customFieldValues ?? pit?.customFields
+  const cfValues = input.customFieldValues ?? extractPitCustomFields(pit)
   const resolvedCf = buildCustomFieldNamespace(cfValues, input.fieldDefinitions, 'PIT')
 
   return {
@@ -334,7 +360,29 @@ export function buildTeamFormulaContext(input: TeamFormulaContextInput): Formula
     matchCfArrays[def.fieldKey] = []
   }
 
-  for (const rec of input.matchRecords ?? []) {
+  // Why: deduplicate multi-scout records per (level, series, match, team) by latest timestamp and
+  // sort chronologically before populating match_cf arrays so SUM/AVG/COUNT and RECENT_AVG stay accurate.
+  // Keyless partial mocks (no matchNumber) retain distinct synthetic keys for backward compatibility.
+  const deduped = new Map<string, Partial<ScoutingRecord>>()
+  const rawMatchRecords = input.matchRecords ?? []
+  for (let i = 0; i < rawMatchRecords.length; i++) {
+    const rec = rawMatchRecords[i]
+    if (!rec || rec.isDeleted) continue
+    if (typeof rec.matchNumber === 'number' && Number.isFinite(rec.matchNumber)) {
+      const level = getRecordTournamentLevel(rec as ScoutingRecord)
+      const series = getRecordMatchSeries(rec as ScoutingRecord)
+      const key = `${getMatchCompositeKey(rec.matchNumber, level, series)}_${rec.teamNumber ?? ''}`
+      const existing = deduped.get(key)
+      if (!existing || parseTimestampMs(rec.updatedAt) >= parseTimestampMs(existing.updatedAt)) {
+        deduped.set(key, rec)
+      }
+    } else {
+      deduped.set(`__partial_${i}`, rec)
+    }
+  }
+
+  const orderedRecords = sortRecordsChronologically(Array.from(deduped.values()) as ScoutingRecord[])
+  for (const rec of orderedRecords) {
     if (rec.isDeleted || rec.isBroken) continue
     let customFields: Record<string, unknown> | undefined
     if (typeof rec.rawData === 'string' && rec.rawData.trim()) {
@@ -364,7 +412,7 @@ export function buildTeamFormulaContext(input: TeamFormulaContextInput): Formula
     cfAggregated[key] = aggregateValues(arr, def?.aggregationMode ?? 'avg')
   }
 
-  const pitCf = buildCustomFieldNamespace(pit?.customFields, defs, 'PIT')
+  const pitCf = buildCustomFieldNamespace(extractPitCustomFields(pit), defs, 'PIT')
 
   return {
     opr: {

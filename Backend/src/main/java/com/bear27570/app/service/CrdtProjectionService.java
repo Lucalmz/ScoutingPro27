@@ -570,7 +570,15 @@ public class CrdtProjectionService {
                         if (prevVer > incVer) {
                             keepPrev = true;
                         } else if (prevVer == incVer) {
-                            keepPrev = compareHlcStrings(extractRowMaxHlc(incRowStamp), extractRowMaxHlc(prevRowStamp)) < 0;
+                            // Why: never let an unsigned/stripped copy overwrite an ECDSA-signed row at the same version,
+                            // even if rewriting eventId bumped the unsigned copy's cell HLC.
+                            boolean incSigned = !getStr(incPlain, "authorSig", "").isBlank();
+                            boolean prevSigned = !getStr(prevPlain, "authorSig", "").isBlank();
+                            if (prevSigned && !incSigned) {
+                                keepPrev = true;
+                            } else if (prevSigned == incSigned) {
+                                keepPrev = compareHlcStrings(extractRowMaxHlc(incRowStamp), extractRowMaxHlc(prevRowStamp)) < 0;
+                            }
                         }
                     } else if ("member_identities".equals(tableId)) {
                         boolean incSigned = !getStr(incPlain, "hostSig", "").isBlank();
@@ -874,6 +882,12 @@ public class CrdtProjectionService {
             return;
         }
 
+        JsonElement targetSnap = parseNullableJsonArray(targetMeta.crdtSnapshotJson());
+        if (targetSnap != null) {
+            // Why: prune stale stub scouting_records BEFORE rewriteSnapshotEventIdCells stamps them with
+            // server NOW HLCs and clears authorSig, otherwise equal-version stub rows beat targetSnap rows.
+            pruneStaleStubScoutingRecords(oldSnap, targetSnap);
+        }
         rewriteSnapshotEventIdCells(oldSnap, oldEventId, newEventId);
         Gson localGson = new Gson();
         if (targetMeta == null) {
@@ -891,7 +905,6 @@ public class CrdtProjectionService {
             return;
         }
 
-        JsonElement targetSnap = parseNullableJsonArray(targetMeta.crdtSnapshotJson());
         JsonElement mergedSnap;
         if (targetSnap != null) {
             mergedSnap = targetSnap.deepCopy();
@@ -912,6 +925,42 @@ public class CrdtProjectionService {
                 .bind("snapshotJson", localGson.toJson(mergedSnap))
                 .execute();
         handle.execute("DELETE FROM event_crdt_state WHERE event_id = ?", oldEventId);
+    }
+
+    private static void pruneStaleStubScoutingRecords(JsonElement oldSnap, JsonElement targetSnap) {
+        MutableTableHandle oldTable = getOrCreateMutableTable(oldSnap, "scouting_records");
+        MutableTableHandle targetTable = getOrCreateMutableTable(targetSnap, "scouting_records");
+        if (oldTable == null || targetTable == null) return;
+        JsonObject oldRows = oldTable.rowsObj();
+        JsonObject targetRows = targetTable.rowsObj();
+        java.util.List<String> toRemove = new java.util.ArrayList<>();
+        for (Map.Entry<String, JsonElement> entry : oldRows.entrySet()) {
+            String rowId = entry.getKey();
+            if (!targetRows.has(rowId) || !entry.getValue().isJsonArray() || !targetRows.get(rowId).isJsonArray()) {
+                continue;
+            }
+            JsonArray oldRowStamp = entry.getValue().getAsJsonArray();
+            JsonArray targetRowStamp = targetRows.get(rowId).getAsJsonArray();
+            JsonObject oldPlain = unwrapPlainRowFromStamp(oldRowStamp);
+            JsonObject targetPlain = unwrapPlainRowFromStamp(targetRowStamp);
+            int oldVer = getInt(oldPlain, "version", 1);
+            int targetVer = getInt(targetPlain, "version", 1);
+            if (targetVer > oldVer) {
+                toRemove.add(rowId);
+            } else if (targetVer == oldVer) {
+                boolean targetHasSig = !getStr(targetPlain, "authorSig", "").isBlank();
+                int hlcCmp = compareHlcStrings(extractRowMaxHlc(targetRowStamp), extractRowMaxHlc(oldRowStamp));
+                if (targetHasSig || hlcCmp >= 0) {
+                    toRemove.add(rowId);
+                }
+            }
+        }
+        for (String rowId : toRemove) {
+            oldRows.remove(rowId);
+        }
+        if (!toRemove.isEmpty()) {
+            trimStampHash(oldTable.tableStamp());
+        }
     }
 
     private static void rewriteSnapshotEventIdCells(JsonElement snapEl, String oldEventId, String newEventId) {

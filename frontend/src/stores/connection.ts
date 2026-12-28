@@ -5,8 +5,7 @@ import type { WebRtcService } from 'prometheus-sync/webrtc'
 
 export type ScoutingWebRtcService = WebRtcService<ScoutingEvent, ScoutingRecord, WebRtcMessage>
 import { probePublicConnectivity } from 'prometheus-sync/webrtc'
-import { isDesktopHost } from '@/services/photoStorage'
-import { isMobileDevice } from '@/composables/useIsMobile'
+import { canActAsHost } from '@/services/photoStorage'
 
 export interface PendingSasItem {
   peerId: string
@@ -54,16 +53,9 @@ export const useConnectionStore = defineStore('connection', () => {
   })
   const _isStandbyHost = ref(false)
   const isStandbyHost = computed({
-    get: () => {
-      if (!isDesktopHost() || isMobileDevice()) return false
-      return _isStandbyHost.value
-    },
+    get: () => _isStandbyHost.value,
     set: (val: boolean) => {
-      if (!isDesktopHost() || isMobileDevice()) {
-        _isStandbyHost.value = false
-        return
-      }
-      _isStandbyHost.value = val
+      _isStandbyHost.value = canActAsHost() ? val : false
     }
   })
   const standbyHostInfo = ref<{ hostSessionId: string; hostDeviceId?: string } | null>(null)
@@ -108,7 +100,7 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   function setStandbyHost(isStandby: boolean, info?: { hostSessionId: string; hostDeviceId?: string }) {
-    if (!isDesktopHost() || isMobileDevice()) {
+    if (!canActAsHost()) {
       _isStandbyHost.value = false
       standbyHostInfo.value = null
       return
@@ -119,8 +111,8 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   async function takeoverHost() {
-    if (!isDesktopHost() || isMobileDevice()) {
-      console.warn('[ConnectionStore] Mobile devices cannot act as host or takeover host')
+    if (!canActAsHost()) {
+      console.warn('[ConnectionStore] Takeover blocked on non-host client (PWA/mobile browser)')
       return
     }
     const now = Date.now()

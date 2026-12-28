@@ -981,7 +981,14 @@ const miniSnippet = computed(() => {
       :exit="{ y: '100%', opacity: 0 }"
       :transition="SPRING_CRISP"
     >
-      <div class="mini-left" @click="emit('update:isMinimized', false)">
+      <div
+        class="mini-left"
+        role="button"
+        tabindex="0"
+        :aria-label="t('ai.voice.expand')"
+        @click="emit('update:isMinimized', false)"
+        @keydown.enter.prevent="emit('update:isMinimized', false)"
+      >
         <span class="mini-status-dot" :class="`state-${status}`" aria-hidden="true"></span>
         <div class="mini-copy">
           <span class="mini-title">{{ engineLabel }} · {{ formattedTimer }}</span>

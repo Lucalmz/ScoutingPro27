@@ -5,7 +5,7 @@ import {
   saveRecord,
   syncRecords,
   markRecordsSynced,
-  isStaticCloudHost,
+  hasLocalHostStorage,
   fetchBannedTeams as apiFetchBannedTeams,
   banTeam as apiBanTeam,
   unbanTeam as apiUnbanTeam,
@@ -608,7 +608,8 @@ export const useRecordStore = defineStore('records', () => {
       ])
       const eventStore = useEventStore()
       const connStore = useConnectionStore()
-      const isAuthoritativeHost = Boolean(eventStore.isHost && !connStore.isStandbyHost && !isStaticCloudHost())
+      const hasLocalBackend = hasLocalHostStorage()
+      const isAuthoritativeHost = Boolean(eventStore.isHost && !connStore.isStandbyHost)
       const crdtHandle = record.eventId ? getExistingEventCrdt(record.eventId) : undefined
       const crdtTransportOn = Boolean(record.eventId && isCrdtTransportActive(record.eventId))
 
@@ -618,7 +619,9 @@ export const useRecordStore = defineStore('records', () => {
             writeScoutingRecordToCrdt(crdtHandle.store, record)
           })
         }
-        await saveRecord(record)
+        if (hasLocalBackend) {
+          await saveRecord(record)
+        }
         record.syncStatus = 'SYNCED'
       } else {
         // 非主机客户端（手机端/从机/静态托管）：CRDT 传输在线或 Host 落库后标记 SYNCED；离线严格保持 PENDING
@@ -628,7 +631,7 @@ export const useRecordStore = defineStore('records', () => {
           })
         }
         record.syncStatus = crdtTransportOn ? 'SYNCED' : 'PENDING'
-        if (!isStaticCloudHost()) {
+        if (hasLocalBackend) {
           try {
             await saveRecord(record)
           } catch {
@@ -676,7 +679,8 @@ export const useRecordStore = defineStore('records', () => {
       ])
       const eventStore = useEventStore()
       const connStore = useConnectionStore()
-      const isAuthoritativeHost = Boolean(eventStore.isHost && !connStore.isStandbyHost && !isStaticCloudHost())
+      const hasLocalBackend = hasLocalHostStorage()
+      const isAuthoritativeHost = Boolean(eventStore.isHost && !connStore.isStandbyHost)
       const crdtHandle = target.eventId ? getExistingEventCrdt(target.eventId) : undefined
       const crdtTransportOn = Boolean(target.eventId && isCrdtTransportActive(target.eventId))
 
@@ -686,11 +690,13 @@ export const useRecordStore = defineStore('records', () => {
         })
       }
       if (isAuthoritativeHost) {
-        await saveRecord(target)
+        if (hasLocalBackend) {
+          await saveRecord(target)
+        }
         target.syncStatus = 'SYNCED'
       } else {
         target.syncStatus = crdtTransportOn ? 'SYNCED' : 'PENDING'
-        if (!isStaticCloudHost()) {
+        if (hasLocalBackend) {
           saveRecord(target).catch(() => {})
         }
       }
@@ -818,7 +824,7 @@ export const useRecordStore = defineStore('records', () => {
     if (changed) {
       flushStorage()
     }
-    if (!isStaticCloudHost()) {
+    if (hasLocalHostStorage()) {
       try {
         await markRecordsSynced(ids)
       } catch {
@@ -836,12 +842,14 @@ export const useRecordStore = defineStore('records', () => {
   async function banTeam(eventId: string, teamNumber: number) {
     if (!bannedTeams.value.includes(teamNumber)) {
       bannedTeams.value.push(teamNumber)
+      flushStorage()
     }
     await apiBanTeam(eventId, teamNumber)
   }
 
   async function unbanTeam(eventId: string, teamNumber: number) {
     bannedTeams.value = bannedTeams.value.filter((num) => num !== teamNumber)
+    flushStorage()
     await apiUnbanTeam(eventId, teamNumber)
   }
 
@@ -898,6 +906,12 @@ export const useRecordStore = defineStore('records', () => {
       }
       saved = apiSaved
     } catch (e: any) {
+      // Why: authoritative 4xx rejections (e.g., 400 max tags, 403 permission) must NOT be swallowed
+      // into offline CRDT fallback, otherwise client state permanently diverges from Host/H2.
+      const status = Number(e?.status || 0)
+      if (status >= 400 && status < 500) {
+        return { success: false, error: e.message || 'Failed to add tag' }
+      }
       if (!crdtHandle) {
         console.error('Failed to add tag:', e)
         return { success: false, error: e.message || 'Failed to add tag' }
@@ -943,6 +957,10 @@ export const useRecordStore = defineStore('records', () => {
     try {
       await apiDeleteTeamTag(eventId, teamNumber, tag)
     } catch (e: any) {
+      const status = Number(e?.status || 0)
+      if (status >= 400 && status < 500) {
+        return { success: false, error: e.message || 'Failed to remove tag' }
+      }
       if (!crdtHandle) {
         console.error('Failed to remove tag:', e)
         return { success: false, error: e.message || 'Failed to remove tag' }
@@ -1150,10 +1168,25 @@ export const useRecordStore = defineStore('records', () => {
       localPubKey = id.signingPubKey
     } catch {}
 
+    let currentUserId = ''
+    let isAuthoritativeHost = false
+    try {
+      currentUserId = useUserStore().userId || ''
+    } catch {}
+    try {
+      const eventStore = useEventStore()
+      isAuthoritativeHost =
+        Boolean(eventStore.isHost) ||
+        Boolean(currentUserId && eventStore.currentEvent?.hostId === currentUserId)
+    } catch {}
+
+    // Why: a non-Host scout must never sign a teammate's unsigned record with its own keypair,
+    // which binds the wrong author public key and breaks ECDSA verification on sync.
     const targetRecords = records.value.filter(
       (r) =>
         r.eventId === targetEventId &&
         (!onlyIds || onlyIds.has(r.id)) &&
+        (isAuthoritativeHost || (Boolean(currentUserId) && r.scoutId === currentUserId)) &&
         (!r.authorPubKey || (localPubKey && r.authorPubKey === localPubKey))
     )
     if (targetRecords.length === 0) return

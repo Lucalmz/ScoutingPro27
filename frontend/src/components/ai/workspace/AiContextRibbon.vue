@@ -139,10 +139,11 @@ function onMyTeamFieldInput(e: Event) {
         type="button"
         class="ctx-toggle-pill"
         :class="{ active: contextConfig.enabled }"
+        :aria-pressed="contextConfig.enabled"
         :title="t('ai.include_data_label')"
         @click="emit('toggle-context')"
       >
-        <span class="material-icons">analytics</span>
+        <span class="material-icons" aria-hidden="true">analytics</span>
         <span>{{ contextConfig.enabled ? t('ai.ctx_on') : t('ai.ctx_off') }}</span>
       </button>
 
@@ -152,6 +153,7 @@ function onMyTeamFieldInput(e: Event) {
           :value="myTeamInput"
           type="text"
           inputmode="numeric"
+          :aria-label="t('ai.my_team_hint')"
           :placeholder="t('ai.my_team_placeholder')"
           @input="onMyTeamFieldInput"
         />
@@ -162,10 +164,12 @@ function onMyTeamFieldInput(e: Event) {
       <button
         type="button"
         class="btn-ctx-expand"
+        :aria-label="t('ai.ctx_sections_toggle')"
+        :aria-expanded="showContextDetails"
         :title="t('ai.ctx_sections_toggle')"
         @click="showContextDetails = !showContextDetails"
       >
-        <span class="material-icons">{{ showContextDetails ? 'expand_less' : 'tune' }}</span>
+        <span class="material-icons" aria-hidden="true">{{ showContextDetails ? 'expand_less' : 'tune' }}</span>
       </button>
     </div>
 
@@ -183,7 +187,7 @@ function onMyTeamFieldInput(e: Event) {
         >
           {{ (contextConfig.focusMatch.tournamentLevel || '').toUpperCase() === 'PLAYOFF' ? 'P' : 'Q'
           }}{{ contextConfig.focusMatch.matchNumber }}
-          <button type="button" @click="emit('clear-focus-match')">×</button>
+          <button type="button" :aria-label="t('tags.remove') || 'Remove'" @click="emit('clear-focus-match')">×</button>
         </motion.span>
         <motion.span
           v-for="ft in contextConfig.focusTeams"
@@ -196,7 +200,7 @@ function onMyTeamFieldInput(e: Event) {
           class="focus-chip"
         >
           #{{ ft }}
-          <button type="button" @click="emit('remove-focus-team', ft)">×</button>
+          <button type="button" :aria-label="t('tags.remove') || 'Remove'" @click="emit('remove-focus-team', ft)">×</button>
         </motion.span>
       </MotionPresence>
     </div>
@@ -209,6 +213,7 @@ function onMyTeamFieldInput(e: Event) {
           type="button"
           class="sec-pill"
           :class="{ active: contextConfig.sections[sec] !== false }"
+          :aria-pressed="contextConfig.sections[sec] !== false"
           @click="emit('toggle-section', sec)"
         >
           {{ t(`ai.ctx_sec_${sec}`) }}
@@ -478,5 +483,58 @@ function onMyTeamFieldInput(e: Event) {
   border-color: var(--primary);
   color: var(--primary);
   background: var(--status-success-bg);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .ribbon-top {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .persona-anchor,
+  .ctx-toggle-pill,
+  .my-team-box,
+  .btn-ctx-expand {
+    flex-shrink: 0;
+  }
+  .persona-select {
+    max-width: 148px;
+    padding: 0 8px;
+  }
+  .persona-select,
+  .ctx-toggle-pill,
+  .sec-pill,
+  .persona-option {
+    min-height: 44px;
+    font-size: 12px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ctx-toggle-pill {
+    padding: 0 10px;
+  }
+  .my-team-box {
+    min-height: 44px;
+    font-size: 12px;
+    padding: 0 6px;
+  }
+  .my-team-box input {
+    width: 56px;
+    font-size: 16px;
+  }
+  .token-meter,
+  .focus-chip {
+    font-size: 12px;
+  }
+  .btn-ctx-expand {
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    touch-action: manipulation;
+  }
+  .section-toggles-bar {
+    gap: 8px;
+  }
 }
 </style>

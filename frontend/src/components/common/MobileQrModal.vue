@@ -5,11 +5,10 @@ import { useToastStore } from '@/stores/toast'
 import { useUserStore } from '@/stores/user'
 import { useEventStore } from '@/stores/events'
 import { useConnectionStore } from '@/stores/connection'
-import { isDesktopHost } from '@/services/photoStorage'
-import { isMobileDevice } from '@/composables/useIsMobile'
 import { useI18n } from 'vue-i18n'
 import { hapticLight, hapticSuccess } from '@/utils/haptics'
 import { getNetworkInfo } from '@/services/api'
+import { canActAsHost } from '@/services/photoStorage'
 import { getOrCreateDeviceIdentity } from '@/utils/identityStore'
 import { computeHostKeyFingerprint } from 'prometheus-sync/utils/crypto'
 import { getEpochWitnessRecord } from 'prometheus-sync/webrtc/epochStore'
@@ -62,7 +61,6 @@ async function refreshHostKeyFingerprint() {
     return
   }
   const witness = getEpochWitnessRecord(cleanCode)
-  const isLocalHostCapable = !isMobileDevice() && isDesktopHost()
 
   try {
     const devId = await getOrCreateDeviceIdentity()
@@ -70,10 +68,11 @@ async function refreshHostKeyFingerprint() {
     const matchedEvt = eventStore.events.find(
       (e) => (e.inviteCode || '').trim().toUpperCase() === cleanCode
     )
+    const isLocalHostCapable = canActAsHost()
     const isAuthoritativeHostDevice =
       isLocalHostCapable &&
       (connStore.rtcService && currentCode === cleanCode
-        ? connStore.rtcService.isHostMode()
+        ? Boolean(connStore.rtcService.isHostMode() && !connStore.isStandbyHost)
         : !connStore.isStandbyHost &&
           Boolean(matchedEvt?.hostId && userStore.userId && matchedEvt.hostId === userStore.userId) &&
           (!witness?.activeHostDeviceId || !devId?.deviceId || witness.activeHostDeviceId === devId.deviceId))
@@ -89,12 +88,27 @@ async function refreshHostKeyFingerprint() {
   hostKeyFingerprint.value = witness?.hostKeyFingerprint || ''
 }
 
+let networkInfoFetchInFlight: Promise<void> | null = null
+
+function refreshNetworkInfo(): Promise<void> {
+  if (networkInfoFetchInFlight) return networkInfoFetchInFlight
+  networkInfoFetchInFlight = (async () => {
+    try {
+      const info = await getNetworkInfo()
+      if (info) {
+        networkInfo.value = info
+      }
+    } catch {
+      // Preserve any previously resolved LAN info on transient errors.
+    } finally {
+      networkInfoFetchInFlight = null
+    }
+  })()
+  return networkInfoFetchInFlight
+}
+
 onMounted(async () => {
-  try {
-    networkInfo.value = await getNetworkInfo()
-  } catch {
-    networkInfo.value = null
-  }
+  await refreshNetworkInfo()
   await refreshHostKeyFingerprint()
 })
 
@@ -179,6 +193,9 @@ watch(
   () => props.modelValue,
   async (open) => {
     if (open) {
+      if (!networkInfo.value) {
+        void refreshNetworkInfo()
+      }
       await refreshHostKeyFingerprint()
       await nextTick()
       renderQrCode()

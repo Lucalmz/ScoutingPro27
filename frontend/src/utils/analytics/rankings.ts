@@ -5,7 +5,8 @@ import {
   getRecordTournamentLevel,
   getTournamentLevelOrder,
   normalizeMatchSeries,
-  normalizeTournamentLevel
+  normalizeTournamentLevel,
+  parseTimestampMs
 } from '@/utils/tournament'
 import { aggregateTeamAutoCycleStats, aggregateTeamPredictCycleStats } from './predictCycleTime'
 import { calculateEventNpOpr } from './npOpr'
@@ -180,7 +181,7 @@ export function calculateScoutReliability(
     const series = getRecordMatchSeries(record)
     const key = `${getMatchCompositeKey(record.matchNumber, level, series)}-${record.teamNumber}`
     const existing = uniqueRecords.get(key)
-    if (!existing || new Date(record.updatedAt) > new Date(existing.updatedAt)) {
+    if (!existing || parseTimestampMs(record.updatedAt) > parseTimestampMs(existing.updatedAt)) {
       uniqueRecords.set(key, record)
     }
   }
@@ -269,7 +270,7 @@ export function calculateRankings(
     const series = getRecordMatchSeries(record)
     const key = `${getMatchCompositeKey(record.matchNumber, level, series)}-${record.teamNumber}`
     const existing = uniqueRecords.get(key)
-    if (!existing || new Date(record.updatedAt) > new Date(existing.updatedAt)) {
+    if (!existing || parseTimestampMs(record.updatedAt) > parseTimestampMs(existing.updatedAt)) {
       uniqueRecords.set(key, record)
     }
   }

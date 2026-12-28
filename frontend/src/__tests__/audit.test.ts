@@ -180,4 +180,31 @@ describe('Match Score Discrepancy & Audit', () => {
     expect(discrepancies[0]!.description).toBe('Upper Bracket 1')
     expect(discrepancies[0]!.maxDiff).toBe(20)
   })
+
+  it('prefers a valid updatedAt record over an earlier whitespace/invalid-timestamp record without NaN shadowing', () => {
+    const officialMatches: OfficialMatch[] = [
+      {
+        matchNum: 1,
+        tournamentLevel: 'QUALIFICATION',
+        scores: {
+          red: { penaltyPointsCommitted: 0, totalPointsNp: 100, finalScore: 100 },
+          blue: { penaltyPointsCommitted: 0, totalPointsNp: 80, finalScore: 80 }
+        },
+        teams: [
+          { teamNumber: 27570, alliance: 'Red' },
+          { teamNumber: 118, alliance: 'Red' }
+        ]
+      }
+    ]
+    const records: ScoutingRecord[] = [
+      { id: 'bad-ts-stale', eventId: 'e1', scoutId: 's1', scoutName: 'Old', teamNumber: 27570, matchNumber: 1, autoScore: 5, teleopScore: 0, endgameScore: 0, totalScore: 5, updatedAt: '   ' },
+      { id: 'good-ts-new', eventId: 'e1', scoutId: 's2', scoutName: 'New', teamNumber: 27570, matchNumber: 1, autoScore: 20, teleopScore: 20, endgameScore: 10, totalScore: 50, updatedAt: '2026-04-01T10:00:00Z' },
+      { id: 'partner', eventId: 'e1', scoutId: 's3', scoutName: 'Partner', teamNumber: 118, matchNumber: 1, autoScore: 20, teleopScore: 20, endgameScore: 10, totalScore: 50, updatedAt: '2026-04-01T10:00:00Z' }
+    ]
+
+    const discrepancies = calculateMatchDiscrepancies(records, officialMatches)
+    expect(discrepancies).toHaveLength(1)
+    expect(discrepancies[0]!.maxDiff).toBe(0)
+    expect(discrepancies[0]!.red?.scouts.some((s) => s.scoutId === 's2')).toBe(true)
+  })
 })

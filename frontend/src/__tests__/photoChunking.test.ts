@@ -6,7 +6,8 @@ import * as api from '../services/api'
 vi.mock('../services/api', () => ({
   uploadPitPhoto: vi.fn().mockResolvedValue({ status: 'ok' }),
   deletePitPhoto: vi.fn().mockResolvedValue({ success: true }),
-  syncRecords: vi.fn().mockResolvedValue({ success: true })
+  syncRecords: vi.fn().mockResolvedValue({ success: true }),
+  isStaticCloudHost: vi.fn(() => false)
 }))
 
 const mockSendMessage = vi.fn().mockResolvedValue(undefined)

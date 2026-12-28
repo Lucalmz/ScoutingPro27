@@ -22,6 +22,7 @@ import {
   SPRING_LINEAR_SMOOTH,
   isReducedMotionPreferred
 } from '@/utils/motion'
+import { hapticLight } from '@/utils/haptics'
 
 const props = defineProps<{
   /** 当前展示的队伍编号，null 表示关闭状态 */
@@ -41,7 +42,13 @@ const aiStore = useAiStore()
 
 function askAiAboutTeam() {
   if (props.teamNumber === null) return
+  hapticLight()
   void aiStore.openCopilotForTeam(props.eventId, props.teamNumber, undefined, locale.value)
+}
+
+function handleClose() {
+  hapticLight()
+  emit('close')
 }
 
 // ── 抽屉可见性 ──
@@ -165,6 +172,7 @@ function getMatchBiobuzzMeta(match: ScoutingRecord) {
 
 function goFullDetail() {
   if (props.teamNumber === null) return
+  hapticLight()
   const tabContent = document.querySelector('.tab-content') as HTMLElement | null
   const chatMessages = document.querySelector('.messages-scroll, .chat-messages') as HTMLElement | null
   navStore.saveEventPosition({
@@ -216,7 +224,7 @@ onUnmounted(() => {
         key="team-drawer-overlay"
         class="drawer-overlay"
         v-bind="MODAL_BACKDROP"
-        @click.self="emit('close')"
+        @click.self="handleClose"
         aria-modal="true"
         role="dialog"
         :aria-label="teamNumber ? t('team_drawer.title', { team: teamNumber }) : ''"
@@ -227,10 +235,11 @@ onUnmounted(() => {
           class="team-drawer"
           v-bind="isMobileViewport ? SHEET_BOTTOM : DRAWER_RIGHT"
         >
+        <div class="drawer-grabber" aria-hidden="true"></div>
         <!-- 头部 -->
         <div class="drawer-header">
           <div class="drawer-title">
-            <span class="material-icons">smart_toy</span>
+            <span class="material-icons" aria-hidden="true">smart_toy</span>
             <span>{{ t('team_drawer.title', { team: teamNumber }) }}</span>
           </div>
           <div class="drawer-actions">
@@ -240,14 +249,27 @@ onUnmounted(() => {
               class="btn-icon btn-ask-ai"
               @click="askAiAboutTeam"
               :title="t('ai.ask_ai_about_team')"
+              :aria-label="t('ai.ask_ai_about_team')"
             >
-              <span class="material-icons">auto_awesome</span>
+              <span class="material-icons" aria-hidden="true">auto_awesome</span>
             </button>
-            <button class="btn-icon" @click="goFullDetail" :title="t('team_drawer.full_detail')">
-              <span class="material-icons">open_in_full</span>
+            <button
+              type="button"
+              class="btn-icon"
+              @click="goFullDetail"
+              :title="t('team_drawer.full_detail')"
+              :aria-label="t('team_drawer.full_detail')"
+            >
+              <span class="material-icons" aria-hidden="true">open_in_full</span>
             </button>
-            <button class="btn-icon" @click="emit('close')" :title="t('team_drawer.close')">
-              <span class="material-icons">close</span>
+            <button
+              type="button"
+              class="btn-icon"
+              @click="handleClose"
+              :title="t('team_drawer.close')"
+              :aria-label="t('team_drawer.close')"
+            >
+              <span class="material-icons" aria-hidden="true">close</span>
             </button>
           </div>
         </div>
@@ -399,8 +421,7 @@ onUnmounted(() => {
                   getMatchBiobuzzMeta(match).endgame.flowerDescore ||
                   getMatchBiobuzzMeta(match).endgame.g410EarlyFlowerFoul
                 "
-                class="match-scores"
-                style="font-size: 11px; opacity: 0.9;"
+                class="match-scores match-scores-meta"
               >
                 <span v-if="getMatchBiobuzzMeta(match).endgame.flowerNectars > 0">
                   N:{{ getMatchBiobuzzMeta(match).endgame.flowerNectars }}
@@ -422,8 +443,8 @@ onUnmounted(() => {
 
         <!-- 底部操作 -->
         <div class="drawer-footer">
-          <button class="btn-full-detail" @click="goFullDetail">
-            <span class="material-icons">open_in_full</span>
+          <button type="button" class="btn-full-detail" @click="goFullDetail">
+            <span class="material-icons" aria-hidden="true">open_in_full</span>
             {{ t('team_drawer.full_detail') }}
           </button>
         </div>

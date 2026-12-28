@@ -1,7 +1,11 @@
 import { ref, onMounted, onUnmounted } from 'vue'
+import { isAndroidShell } from '@/utils/androidBridge'
 
 export function isMobileDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
+  // Why: Android tablets in landscape can report desktop-like widths or UAs;
+  // inside our native shell the device must never elect itself as Desktop Host.
+  if (isAndroidShell()) return true
   const ua = navigator.userAgent || ''
   const isMobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)
   const isTouchMac = /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1

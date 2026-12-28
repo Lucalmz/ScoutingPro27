@@ -13,7 +13,7 @@ import {
   syncPitRecordsBatch,
   syncOfficialTeams,
   fetchFtcTeams,
-  isStaticCloudHost
+  hasLocalHostStorage
 } from '@/services/api'
 import { useScheduleStore } from './schedule'
 import { useRecordStore } from './records'
@@ -409,8 +409,13 @@ export const usePitScoutStore = defineStore('pitScout', () => {
 
     // 本地 / Host 后端落盘
     try {
-      if (!isStaticCloudHost()) {
+      const eventStore = useEventStore()
+      const connStore = useConnectionStore()
+      const isAuthoritativeHost = Boolean(eventStore.isHost && !connStore.isStandbyHost)
+      if (hasLocalHostStorage()) {
         await apiSavePitRecord(eid, record)
+        record.syncStatus = 'SYNCED'
+      } else if (isAuthoritativeHost) {
         record.syncStatus = 'SYNCED'
       } else {
         record.syncStatus = 'PENDING'
@@ -463,8 +468,14 @@ export const usePitScoutStore = defineStore('pitScout', () => {
     }
 
     try {
-      if (!isStaticCloudHost()) {
+      const eventStore = useEventStore()
+      const connStore = useConnectionStore()
+      const isAuthoritativeHost = Boolean(eventStore.isHost && !connStore.isStandbyHost)
+      if (hasLocalHostStorage()) {
         await apiSavePitRecord(eid, tombstone)
+        tombstone.syncStatus = 'SYNCED'
+        saveToLocalStorage(eid)
+      } else if (isAuthoritativeHost) {
         tombstone.syncStatus = 'SYNCED'
         saveToLocalStorage(eid)
       }
@@ -483,7 +494,7 @@ export const usePitScoutStore = defineStore('pitScout', () => {
 
     console.log(`[PitScoutStore] Flushing ${pending.length} pending pit records for event ${eid}...`)
 
-    if (!isStaticCloudHost()) {
+    if (hasLocalHostStorage()) {
       try {
         await syncPitRecordsBatch(eid, pending)
         for (const rec of pending) {
@@ -493,6 +504,16 @@ export const usePitScoutStore = defineStore('pitScout', () => {
         console.log(`[PitScoutStore] Successfully flushed ${pending.length} pit records via HTTP API`)
       } catch (e) {
         console.warn('[PitScoutStore] HTTP batch flush deferred/failed:', e)
+      }
+    } else {
+      const eventStore = useEventStore()
+      const connStore = useConnectionStore()
+      if (eventStore.isHost && !connStore.isStandbyHost) {
+        for (const rec of pending) {
+          rec.syncStatus = 'SYNCED'
+        }
+        saveToLocalStorage(eid)
+        return
       }
     }
 

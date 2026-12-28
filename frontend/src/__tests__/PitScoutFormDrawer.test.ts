@@ -653,4 +653,16 @@ describe('PitScoutFormDrawer.vue', () => {
       window.matchMedia = origMatchMedia
     }
   })
+
+  it('renders sheet grabber, dialog semantics, and allows gallery selection without forced capture', () => {
+    const wrapper = mountDrawer({ props: defaultProps })
+    const panel = wrapper.find('.drawer-panel')
+    expect(panel.exists()).toBe(true)
+    expect(panel.attributes('role')).toBe('dialog')
+    expect(panel.attributes('aria-modal')).toBe('true')
+    expect(panel.find('.sheet-grabber-bar').exists()).toBe(true)
+    const fileInput = panel.find('input[type="file"].file-hidden')
+    expect(fileInput.exists()).toBe(true)
+    expect(fileInput.attributes('capture')).toBeUndefined()
+  })
 })

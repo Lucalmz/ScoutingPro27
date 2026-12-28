@@ -1018,4 +1018,110 @@ describe('CRDT ScoutingRecord ECDSA Signing, Relay Defense & Pure Derived Confli
     )
     expect(alterRes.rejectedRecords.some((r) => r.recordId === 'rec-owned-other' && r.reason === 'cannot_alter_author')).toBe(true)
   })
+
+  it('11. Host rejects signed author-hijack, signed cross-event scouting_records, and strips malformed unsigned HTTP rows', async () => {
+    const eventId = 'evt-sec-11'
+    const hostId = 'host-11'
+    const idHost = await makeVirtualIdentity('dev_host_11')
+    const idScoutA = await makeVirtualIdentity('dev_scout_a_11')
+    const idScoutB = await makeVirtualIdentity('dev_scout_b_11')
+    const now = Date.now()
+
+    const hostStore = createStandaloneCrdtStore('host-11', () => now, 300)
+    await withIdentity(idHost, () =>
+      registerLocalMemberIdentity({ store: hostStore, eventId, userId: hostId, eventHostId: hostId })
+    )
+    // Pre-register Scout A and Scout B anchors countersigned by Host
+    for (const [uid, id] of [
+      ['scoutA', idScoutA],
+      ['scoutB', idScoutB]
+    ] as const) {
+      const payload = buildMemberIdentityCanonicalPayload({
+        eventId,
+        userId: uid,
+        deviceId: id.deviceId,
+        signingPubKeyHex: id.signingPubKey!
+      })
+      const hostSig = await signDataEcdsa(idHost.signingKeyPair!.privateKey, payload)
+      writeMemberIdentityToCrdt(hostStore, {
+        eventId,
+        userId: uid,
+        deviceId: id.deviceId,
+        signingPubKeyHex: id.signingPubKey!,
+        trustedAt: now,
+        hostPubKey: idHost.signingPubKey!,
+        hostSig
+      })
+    }
+
+    // Seed Scout A's existing signed record in Host store
+    const recA = makeRecord({ id: 'rec-a-11', eventId, scoutId: 'scoutA', scoutName: 'Alice', matchNumber: 1, teamNumber: 27570, totalScore: 80, version: 1 })
+    await withIdentity(idScoutA, () => signScoutingRecordWithDeviceKey(recA))
+    writeScoutingRecordToCrdt(hostStore, recA)
+
+    // Scout B sends:
+    //  (a) legitimate new record rec-b-ok (positive control proving Scout B's key binding is active)
+    //  (b) signed hijack reusing Scout A's rec-a-11 with scoutId='scoutB' and isDeleted=true, v2
+    //  (c) signed cross-event record with foreign authoritative UUID (not an offline evt-/ext_ placeholder)
+    const scoutBStore = createStandaloneCrdtStore('scoutB-11', () => now + 100, 300)
+    const recBOk = makeRecord({ id: 'rec-b-ok', eventId, scoutId: 'scoutB', scoutName: 'Bob', matchNumber: 2, teamNumber: 118, totalScore: 55, version: 1 })
+    const recHijack = makeRecord({ id: 'rec-a-11', eventId, scoutId: 'scoutB', scoutName: 'Bob', matchNumber: 1, teamNumber: 27570, totalScore: 0, isDeleted: true, version: 2 })
+    const recCrossEvent = makeRecord({ id: 'rec-cross-11', eventId: '550e8400-e29b-41d4-a716-other9999999', scoutId: 'scoutB', scoutName: 'Bob', matchNumber: 3, teamNumber: 254, totalScore: 40, version: 1 })
+    await withIdentity(idScoutB, () => signScoutingRecordWithDeviceKey(recBOk))
+    await withIdentity(idScoutB, () => signScoutingRecordWithDeviceKey(recHijack))
+    await withIdentity(idScoutB, () => signScoutingRecordWithDeviceKey(recCrossEvent))
+    writeScoutingRecordToCrdt(scoutBStore, recBOk)
+    writeScoutingRecordToCrdt(scoutBStore, recHijack)
+    writeScoutingRecordToCrdt(scoutBStore, recCrossEvent)
+
+    const bSnap = scoutBStore.getMergeableContent()
+    const bRes = await withIdentity(idHost, () =>
+      sanitizeIncomingCrdtSyncBody({
+        store: hostStore,
+        eventId,
+        eventHostId: hostId,
+        isHostMode: true,
+        senderPeerId: 'peer-b',
+        boundSenderUserId: 'scoutB',
+        localDeviceId: idHost.deviceId,
+        message: 3,
+        body: [bSnap[0], bSnap[1], 1]
+      })
+    )
+    const sanitizedRecRows = ((bRes.msgBody as any)?.[0]?.[0]?.scouting_records?.[0] ?? {}) as Record<string, unknown>
+    expect(sanitizedRecRows['rec-b-ok']).toBeDefined()
+    expect(bRes.rejectedRecords.some((r) => r.recordId === 'rec-a-11' && r.reason === 'cannot_alter_author')).toBe(true)
+    expect(bRes.rejectedRecords.some((r) => r.recordId === 'rec-cross-11' && r.reason === 'cross_event_row')).toBe(true)
+    expect(sanitizedRecRows['rec-a-11']).toBeUndefined()
+    expect(sanitizedRecRows['rec-cross-11']).toBeUndefined()
+
+    // Malformed unsigned plain-HTTP row (matchNumber=0, teamNumber=0) must be rejected and stripped from payload
+    const badHttpStore = createStandaloneCrdtStore('bad-http-11', () => now + 200, 300)
+    writeScoutingRecordToCrdt(
+      badHttpStore,
+      makeRecord({ id: 'rec-http-valid', eventId, scoutId: 'scoutB', matchNumber: 4, teamNumber: 27570, totalScore: 60, version: 1 })
+    )
+    writeScoutingRecordToCrdt(
+      badHttpStore,
+      makeRecord({ id: 'rec-http-malformed', eventId, scoutId: 'scoutB', matchNumber: 0, teamNumber: 0, totalScore: 99, version: 1 })
+    )
+    const badHttpSnap = badHttpStore.getMergeableContent()
+    const badHttpRes = await withIdentity(idHost, () =>
+      sanitizeIncomingCrdtSyncBody({
+        store: hostStore,
+        eventId,
+        eventHostId: hostId,
+        isHostMode: true,
+        senderPeerId: 'peer-http-b',
+        boundSenderUserId: 'scoutB',
+        localDeviceId: idHost.deviceId,
+        message: 3,
+        body: [badHttpSnap[0], badHttpSnap[1], 1]
+      })
+    )
+    expect(readScoutingRecordsFromCrdt(hostStore, eventId).some((r) => r.id === 'rec-http-valid')).toBe(true)
+    expect(badHttpRes.rejectedRecords.some((r) => r.recordId === 'rec-http-malformed' && r.reason === 'invalid_record_fields')).toBe(true)
+    const remainingMalformed = ((badHttpRes.msgBody as any)?.[0]?.[0]?.scouting_records?.[0] ?? {}) as Record<string, unknown>
+    expect(remainingMalformed['rec-http-malformed']).toBeUndefined()
+  })
 })

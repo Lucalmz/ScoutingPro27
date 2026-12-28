@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ScoutingPro27" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sp27_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <style name="Theme.ScoutingPro27.Alert" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sp27_bg</item>
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:statusBarColor">@color/sp27_bg</item>
+        <item name="android:navigationBarColor">@color/sp27_bg</item>
+    </style>
+
+    <style name="Theme.ScoutingPro27.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
+    <color name="sp27_bg">#0B0E10</color>
+    <color name="sp27_surface">#101417</color>
+    <color name="sp27_surface_elevated">#151A1E</color>
+    <color name="sp27_border">#232A30</color>
+    <color name="sp27_text">#E6EBEE</color>
+    <color name="sp27_muted">#9FAAB3</color>
+    <color name="sp27_green">#39FF14</color>
+    <color name="sp27_red">#FF5577</color>
+    <color name="sp27_amber">#F7B53B</color>
+</resources>

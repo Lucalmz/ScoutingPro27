@@ -4,6 +4,7 @@ import { useEventStore } from '../stores/events'
 import { useUserStore } from '../stores/user'
 import * as api from '../services/api'
 
+const mockIsStaticCloudHost = vi.hoisted(() => vi.fn(() => false))
 vi.mock('../services/api', () => ({
   listEvents: vi.fn(),
   createEvent: vi.fn(),
@@ -11,7 +12,8 @@ vi.mock('../services/api', () => ({
   joinEvent: vi.fn(),
   syncExternalEvent: vi.fn(),
   deleteEvent: vi.fn(),
-  isStaticCloudHost: vi.fn(() => false)
+  isStaticCloudHost: mockIsStaticCloudHost,
+  hasLocalHostStorage: () => !mockIsStaticCloudHost()
 }))
 
 describe('Events Store', () => {
@@ -153,7 +155,7 @@ describe('Events Store', () => {
       expect(store.isHost).toBe(true)
     })
 
-    it('enforces that mobile client can never act as host even if isHostMode is mocked to true', async () => {
+    it('allows mobile owner or active mobile RTC host to act as host, while mobile non-owner remains client', async () => {
       const { useConnectionStore } = await import('../stores/connection')
       const photoStorage = await import('../services/photoStorage')
       vi.spyOn(photoStorage, 'isDesktopHost').mockReturnValue(false) // Mobile device
@@ -161,17 +163,20 @@ describe('Events Store', () => {
       const store = useEventStore()
       const connStore = useConnectionStore()
 
-      store.currentEvent = { id: 'evt-1', name: 'My Event', inviteCode: 'ABCDEF', hostId: 'u1' }
-
-      // On mobile before takeover: not host
+      // Non-owner mobile client joining someone else's event -> client
+      store.currentEvent = { id: 'evt-other', name: 'Other Event', inviteCode: 'OTHER1', hostId: 'u2' }
       expect(store.isHost).toBe(false)
 
-      // Even if an RTC service erroneously claims isHostMode = true, mobile is strictly client
+      // Mobile creator owning the event -> host even before rtcService enters host mode
+      store.currentEvent = { id: 'evt-1', name: 'My Mobile Event', inviteCode: 'ABCDEF', hostId: 'u1' }
+      expect(store.isHost).toBe(true)
+
+      // Mobile peer promoted to active host via WebRTC -> host
+      store.currentEvent = { id: 'evt-other', name: 'Promoted Event', inviteCode: 'OTHER1', hostId: 'u2' }
       connStore.setRtcService({
         isHostMode: () => true
       } as any)
-
-      expect(store.isHost).toBe(false)
+      expect(store.isHost).toBe(true)
     })
 
     it('identifies desktop participant who joined someone else event as client', async () => {
@@ -294,28 +299,47 @@ describe('Events Store', () => {
       expect(api.deleteEvent).toHaveBeenCalledWith('evt-del-1')
     })
 
-    it('mobile devices are permanently locked out of isStandbyHost and takeoverHost', async () => {
+    it('blocks mobile browser/PWA from Standby Host and allows Android App to enter Standby and execute takeoverHost with cooldown', async () => {
       const isMobileModule = await import('@/composables/useIsMobile')
       const photoStorageModule = await import('@/services/photoStorage')
       const { useConnectionStore } = await import('@/stores/connection')
 
       vi.spyOn(isMobileModule, 'isMobileDevice').mockReturnValue(true)
       vi.spyOn(photoStorageModule, 'isDesktopHost').mockReturnValue(false)
+      delete window.__SP27_ANDROID_SHELL__
 
       const connStore = useConnectionStore()
+      const takeoverSpy = vi.fn().mockResolvedValue(undefined)
+      connStore.setRtcService({
+        isHostMode: () => false,
+        takeoverHost: takeoverSpy
+      } as any)
 
-      connStore.setStandbyHost(true, { hostSessionId: 'sess-host-9' })
-      expect(connStore.isStandbyHost).toBe(false)
-      expect(connStore.standbyHostInfo).toBeNull()
+      try {
+        // 1. Mobile browser / PWA is strictly blocked
+        connStore.setStandbyHost(true, { hostSessionId: 'sess-pwa-blocked' })
+        expect(connStore.isStandbyHost).toBe(false)
+        await connStore.takeoverHost()
+        expect(takeoverSpy).not.toHaveBeenCalled()
 
-      ;(connStore as any).isStandbyHost = true
-      expect(connStore.isStandbyHost).toBe(false)
+        // 2. Android native shell is allowed with 3s cooldown
+        window.__SP27_ANDROID_SHELL__ = true
+        connStore.setStandbyHost(true, { hostSessionId: 'sess-host-9' })
+        expect(connStore.isStandbyHost).toBe(true)
+        expect(connStore.standbyHostInfo).toEqual({ hostSessionId: 'sess-host-9' })
 
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      await connStore.takeoverHost()
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('Mobile devices cannot act as host or takeover host')
-      )
+        await connStore.takeoverHost()
+        expect(takeoverSpy).toHaveBeenCalledTimes(1)
+        expect(connStore.isStandbyHost).toBe(false)
+        expect(connStore.standbyHostInfo).toBeNull()
+
+        // Cooldown prevents double takeover within 3 seconds
+        connStore.setStandbyHost(true, { hostSessionId: 'sess-host-10' })
+        await connStore.takeoverHost()
+        expect(takeoverSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        delete window.__SP27_ANDROID_SHELL__
+      }
     })
   })
 

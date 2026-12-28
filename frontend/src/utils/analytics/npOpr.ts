@@ -4,7 +4,8 @@ import {
   getRecordMatchSeries,
   getRecordTournamentLevel,
   normalizeMatchSeries,
-  normalizeTournamentLevel
+  normalizeTournamentLevel,
+  parseTimestampMs
 } from '@/utils/tournament'
 
 export type SpNpOprConfidence = 'high' | 'medium' | 'low' | 'scout_only'
@@ -107,7 +108,7 @@ function deduplicateRecords(records: ScoutingRecord[]): Map<string, ScoutingReco
     const series = getRecordMatchSeries(record)
     const key = `${getMatchCompositeKey(record.matchNumber, level, series)}-${record.teamNumber}`
     const existing = uniqueRecords.get(key)
-    if (!existing || new Date(record.updatedAt) > new Date(existing.updatedAt)) {
+    if (!existing || parseTimestampMs(record.updatedAt) > parseTimestampMs(existing.updatedAt)) {
       uniqueRecords.set(key, record)
     }
   }

@@ -4,7 +4,8 @@ import {
   getRecordMatchSeries,
   getRecordTournamentLevel,
   normalizeMatchSeries,
-  normalizeTournamentLevel
+  normalizeTournamentLevel,
+  parseTimestampMs
 } from '@/utils/tournament'
 import { i18n } from '@/i18n'
 import { parseScoutRawData } from './rankings'
@@ -61,7 +62,7 @@ export function calculateMatchDiscrepancies(
     const series = getRecordMatchSeries(r)
     const key = `${getMatchCompositeKey(r.matchNumber, level, series)}-${r.teamNumber}`
     const existing = uniqueMap.get(key)
-    if (!existing || new Date(r.updatedAt || 0) >= new Date(existing.updatedAt || 0)) {
+    if (!existing || parseTimestampMs(r.updatedAt) >= parseTimestampMs(existing.updatedAt)) {
       uniqueMap.set(key, r)
     }
   }

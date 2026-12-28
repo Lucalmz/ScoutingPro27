@@ -34,8 +34,6 @@ import {
 import { getPlayoffBracketTemplate } from '@/utils/analytics/playoffBracketTemplates'
 import { validateFormulaGraph } from '@/utils/formula'
 import { computeTeamFormulaMetrics, computeTeamMatchCustomMetrics } from '@/views/composables/useTeamCustomMetrics'
-import { isMobileDevice } from '@/composables/useIsMobile'
-import { isDesktopHost } from '@/services/photoStorage'
 import { useUserStore } from '@/stores/user'
 import { useEventStore } from '@/stores/events'
 import { useConnectionStore } from '@/stores/connection'
@@ -45,6 +43,7 @@ import { useScheduleStore } from '@/stores/schedule'
 import { useCustomFieldsStore } from '@/stores/customFields'
 import { useAiStore } from '@/stores/ai'
 import { usePlayoffStore, type PersistedPlayoffState } from '@/stores/playoff'
+import { canActAsHost } from '@/services/photoStorage'
 
 export interface TurboParsedAction {
   type: string
@@ -128,7 +127,7 @@ function clonePlain<T>(val: T): T {
  * Scoped strictly to `eventId` so switching active event mid-stream cannot escalate privileges.
  */
 export function resolveIsHostForEvent(eventId: string, userId?: string): boolean {
-  if (!eventId || isMobileDevice() || !isDesktopHost()) {
+  if (!eventId || !canActAsHost()) {
     return false
   }
   const eventStore = useEventStore()
@@ -582,13 +581,14 @@ export const AI_TOOL_DEFINITIONS: readonly ToolCatalogEntry[] = [
     name: 'update_custom_field',
     riskTier: 'low_write',
     hostOnly: true,
-    descriptionEn: 'Update an existing custom scouting or formula field located by id or fieldKey (Event Host only).',
-    descriptionZh: '按 id 或 fieldKey 更新已有自定义侦察或公式字段（仅赛事 Host）。',
+    descriptionEn: 'Update an existing custom scouting or formula field located by id or (fieldKey, optional target). Specify target when duplicate fieldKeys exist across MATCH/PIT/TEAM.',
+    descriptionZh: '按 id 或 (fieldKey、可选 target) 更新已有自定义侦察或公式字段。若跨 MATCH/PIT/TEAM 存在同名 fieldKey，请指定 target。',
     parameters: {
       type: 'object',
       properties: {
         id: { type: 'string' },
         fieldKey: { type: 'string' },
+        target: { type: 'string', enum: ['MATCH', 'PIT', 'TEAM'] },
         patch: {
           type: 'object',
           properties: CUSTOM_FIELD_MUTABLE_PROPERTIES
@@ -601,13 +601,14 @@ export const AI_TOOL_DEFINITIONS: readonly ToolCatalogEntry[] = [
     name: 'delete_custom_field',
     riskTier: 'confirm_required',
     hostOnly: true,
-    descriptionEn: 'Delete an existing custom field located by id or fieldKey (Event Host only).',
-    descriptionZh: '按 id 或 fieldKey 删除已有自定义字段（仅赛事 Host）。',
+    descriptionEn: 'Delete an existing custom field located by id or (fieldKey, optional target). Specify target when duplicate fieldKeys exist across MATCH/PIT/TEAM.',
+    descriptionZh: '按 id 或 (fieldKey、可选 target) 删除已有自定义字段。若跨 MATCH/PIT/TEAM 存在同名 fieldKey，请指定 target。',
     parameters: {
       type: 'object',
       properties: {
         id: { type: 'string' },
-        fieldKey: { type: 'string' }
+        fieldKey: { type: 'string' },
+        target: { type: 'string', enum: ['MATCH', 'PIT', 'TEAM'] }
       }
     }
   }
@@ -616,6 +617,57 @@ export const AI_TOOL_DEFINITIONS: readonly ToolCatalogEntry[] = [
 const TOOL_BY_NAME = new Map<string, ToolCatalogEntry>(
   AI_TOOL_DEFINITIONS.map(def => [def.name, def])
 )
+
+// Why: CONTRACT.md §9 allows identical fieldKeys across MATCH/PIT/TEAM targets, so lookup by
+// fieldKey alone can mutate or delete the wrong target's field. Prefer explicit id, otherwise
+// match fieldKey case-insensitively (narrowed by optional target) and reject ambiguous matches.
+function resolveTargetCustomField(
+  fields: CustomFieldDefinition[],
+  action: Record<string, any>,
+  isZh: boolean
+): { field?: CustomFieldDefinition; index: number; error?: string } {
+  if (action.id !== undefined && action.id !== null && String(action.id).trim() !== '') {
+    const idStr = String(action.id).trim()
+    const idx = fields.findIndex(f => f.id === idStr)
+    if (idx < 0) {
+      return { index: -1, error: isZh ? '未找到目标自定义字段' : 'Target custom field not found' }
+    }
+    return { field: fields[idx], index: idx }
+  }
+
+  const rawKey = typeof action.fieldKey === 'string' ? action.fieldKey.trim() : ''
+  if (!rawKey) {
+    return { index: -1, error: isZh ? '未找到目标自定义字段' : 'Target custom field not found' }
+  }
+  const keyLower = rawKey.toLowerCase()
+  const rawTarget = typeof action.target === 'string' ? action.target.trim().toUpperCase() : ''
+  const targetFilter: CustomFieldTarget | null =
+    rawTarget === 'MATCH' || rawTarget === 'PIT' || rawTarget === 'TEAM'
+      ? (rawTarget as CustomFieldTarget)
+      : null
+
+  const matches: Array<{ field: CustomFieldDefinition; index: number }> = []
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i]!
+    if (f.fieldKey.toLowerCase() !== keyLower) continue
+    if (targetFilter && f.target !== targetFilter) continue
+    matches.push({ field: f, index: i })
+  }
+
+  if (matches.length === 0) {
+    return { index: -1, error: isZh ? '未找到目标自定义字段' : 'Target custom field not found' }
+  }
+  if (matches.length > 1) {
+    const targets = matches.map(m => m.field.target).join(', ')
+    return {
+      index: -1,
+      error: isZh
+        ? `字段键 "${rawKey}" 存在多个目标冲突 (${targets})，请指定 target 或 id`
+        : `Ambiguous fieldKey "${rawKey}" matches multiple targets (${targets}); please specify target or id`
+    }
+  }
+  return { field: matches[0]!.field, index: matches[0]!.index }
+}
 
 export function getToolCatalogEntry(name: string): ToolCatalogEntry | undefined {
   return TOOL_BY_NAME.get(name)
@@ -1538,14 +1590,13 @@ function preflightValidateBatch(
           break
         }
         const stagedFields = getSimCustomFields()
-        const targetIdx = stagedFields.findIndex(
-          f => (action.id && f.id === String(action.id)) || (action.fieldKey && f.fieldKey === String(action.fieldKey))
-        )
-        const targetField = targetIdx >= 0 ? stagedFields[targetIdx] : undefined
-        if (!targetField) {
-          errors.push({ index: i, type: action.type, summary, error: isZh ? '未找到目标自定义字段' : 'Target custom field not found' })
+        const resolved = resolveTargetCustomField(stagedFields, action, isZh)
+        if (!resolved.field) {
+          errors.push({ index: i, type: action.type, summary, error: resolved.error! })
           break
         }
+        const targetIdx = resolved.index
+        const targetField = resolved.field
         const patch = action.patch && typeof action.patch === 'object' ? action.patch : action
         if (targetField.target === 'TEAM' && patch.fieldType !== undefined && String(patch.fieldType).toLowerCase() !== 'formula') {
           errors.push({
@@ -1591,13 +1642,11 @@ function preflightValidateBatch(
           break
         }
         const stagedFields = getSimCustomFields()
-        const targetIdx = stagedFields.findIndex(
-          f => (action.id && f.id === String(action.id)) || (action.fieldKey && f.fieldKey === String(action.fieldKey))
-        )
-        if (targetIdx < 0) {
-          errors.push({ index: i, type: action.type, summary, error: isZh ? '未找到目标自定义字段' : 'Target custom field not found' })
+        const resolved = resolveTargetCustomField(stagedFields, action, isZh)
+        if (!resolved.field) {
+          errors.push({ index: i, type: action.type, summary, error: resolved.error! })
         } else {
-          stagedFields.splice(targetIdx, 1)
+          stagedFields.splice(resolved.index, 1)
         }
         break
       }
@@ -2509,14 +2558,13 @@ export async function executeAtomicToolBatch(
 
         case 'update_custom_field': {
           const existingFields = customFieldsStore.getFields(eventId)
-          const targetField =
-            (action.id && existingFields.find(f => f.id === String(action.id))) ||
-            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))
-          if (!targetField) {
+          const resolved = resolveTargetCustomField(existingFields, action, isZh)
+          if (!resolved.field) {
             failedSummary = isZh ? '更新自定义字段' : 'Update custom field'
-            failedErr = isZh ? '未找到目标自定义字段' : 'Target custom field not found'
+            failedErr = resolved.error!
             break
           }
+          const targetField = resolved.field
           undoEntries.push({
             kind: 'custom_field_restore',
             eventId,
@@ -2559,14 +2607,13 @@ export async function executeAtomicToolBatch(
 
         case 'delete_custom_field': {
           const existingFields = customFieldsStore.getFields(eventId)
-          const targetField =
-            (action.id && existingFields.find(f => f.id === String(action.id))) ||
-            (action.fieldKey && existingFields.find(f => f.fieldKey === String(action.fieldKey)))
-          if (!targetField) {
+          const resolved = resolveTargetCustomField(existingFields, action, isZh)
+          if (!resolved.field) {
             failedSummary = isZh ? '删除自定义字段' : 'Delete custom field'
-            failedErr = isZh ? '未找到目标自定义字段' : 'Target custom field not found'
+            failedErr = resolved.error!
             break
           }
+          const targetField = resolved.field
           undoEntries.push({
             kind: 'custom_field_restore',
             eventId,

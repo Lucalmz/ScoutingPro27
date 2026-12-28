@@ -10,7 +10,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => {
+      t: (key: string, values?: Record<string, any>) => {
         const dict: Record<string, string> = {
           'connection.connected': 'Connected',
           'connection.connecting': 'Connecting',
@@ -23,6 +23,15 @@ vi.mock('vue-i18n', async (importOriginal) => {
           'event.client': 'Scout Client',
           'event.takeover_as_host': 'Takeover as Host',
           'event.standby_banner_desc': 'Standby Host Active',
+          'event.standby_role': 'Standby Host',
+          'event.standby_short': 'STANDBY',
+          'event.host_short': 'HOST',
+          'event.mobile_qr_btn': 'Mobile QR',
+          'event.connected_scouts_label': 'Connected Scouts',
+          'event.connected_scouts_count': `${values?.count ?? 0} online`,
+          'connection.host_online': 'Host Online',
+          'connection.sas_pending_badge': `Verify SAS (${values?.count ?? 0})`,
+          'connection.reconnect_now': 'Reconnect',
           'connection.transport_type': 'Connection Type',
           'connection.host_topology': 'Host Mesh Topology',
           'connection.transport_ipv6': 'IPv6 Direct',
@@ -105,31 +114,102 @@ describe('MobileStatusPill.vue', () => {
     expect(document.body.querySelector('.hud-popover')).toBeNull()
   })
 
-  it('does not render standby badge or takeover controls on mobile', async () => {
+  it('renders standby badge and working takeover button in HUD on mobile', async () => {
     const connStore = useConnectionStore()
     connStore.status = 'connected'
     connStore.setStandbyHost(true, { hostSessionId: 'active-h1' })
+    const takeoverSpy = vi.spyOn(connStore, 'takeoverHost').mockResolvedValue(undefined)
     expect(connStore.isStandbyHost).toBe(true)
 
     const wrapper = track(mount(MobileStatusPill, {
       props: {
         eventName: 'Standby Event',
-        inviteCode: 'STAND1'
+        inviteCode: 'STAND1',
+        isHost: true
       }
     }))
 
-    // Pill is rendered and does not show standby badge
     expect(wrapper.find('.status-pill').exists()).toBe(true)
-    expect(wrapper.find('.pill-standby-badge').exists()).toBe(false)
+    expect(wrapper.find('.pill-standby-badge').exists()).toBe(true)
+    expect(wrapper.find('.pill-standby-badge').text()).toContain('STANDBY')
 
-    // Open HUD and positively verify popover mounted before asserting absence of takeover button
     await wrapper.find('.status-pill').trigger('click')
 
     const popover = document.body.querySelector('.hud-popover')
     expect(popover).not.toBeNull()
     expect(popover?.textContent).toContain('Standby Event')
-    const takeoverBtn = popover?.querySelector('.btn-hud-takeover') ?? null
-    expect(takeoverBtn).toBeNull()
+    expect(popover?.textContent).toContain('Standby Host Active')
+    const takeoverBtn = popover?.querySelector('.btn-hud-takeover') as HTMLButtonElement | null
+    expect(takeoverBtn).not.toBeNull()
+    takeoverBtn!.click()
+    await nextTick()
+    expect(takeoverSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders active Host badge, peer count, Host Online status and emits openQr in HUD', async () => {
+    const connStore = useConnectionStore()
+    connStore.status = 'waiting'
+    connStore.setStandbyHost(false)
+    connStore.addConnectedScout('s1', 'Scout A')
+    connStore.addConnectedScout('s2', 'Scout B')
+
+    const wrapper = track(mount(MobileStatusPill, {
+      props: {
+        eventName: 'Mobile Hosted Event',
+        inviteCode: 'MHOST23',
+        isHost: true
+      }
+    }))
+
+    expect(wrapper.find('.status-indicator-dot').classes()).toContain('is-connected')
+    const hostBadge = wrapper.find('.pill-host-badge')
+    expect(hostBadge.exists()).toBe(true)
+    expect(hostBadge.text()).toContain('HOST')
+    expect(hostBadge.text()).toContain('2')
+
+    await wrapper.find('.status-pill').trigger('click')
+    const popover = document.body.querySelector('.hud-popover')
+    expect(popover).not.toBeNull()
+    expect(popover!.textContent).toContain('Host Online')
+    expect(popover!.textContent).toContain('Connected Scouts')
+    expect(popover!.textContent).toContain('2 online')
+
+    const qrBtn = popover!.querySelector('.btn-hud-qr') as HTMLButtonElement | null
+    expect(qrBtn).not.toBeNull()
+    qrBtn!.click()
+    await nextTick()
+    expect(wrapper.emitted('openQr')).toHaveLength(1)
+  })
+
+  it('renders pending SAS and reconnect buttons in HUD when needed', async () => {
+    const connStore = useConnectionStore()
+    connStore.status = 'offline'
+    connStore.pendingSasQueue = [{ peerId: 'p1', username: 'Peer1', fingerprint: '1234' }]
+    connStore.isSasModalOpen = false
+    const openSasSpy = vi.spyOn(connStore, 'openSasModal')
+    const reconnectSpy = vi.spyOn(connStore, 'reconnectNow').mockResolvedValue(true)
+
+    const wrapper = track(mount(MobileStatusPill, {
+      props: { eventName: 'Offline Event', inviteCode: 'OFFL123' }
+    }))
+
+    expect(wrapper.find('.pill-sas-dot').exists()).toBe(true)
+    await wrapper.find('.status-pill').trigger('click')
+    const popover = document.body.querySelector('.hud-popover')!
+    expect(popover).not.toBeNull()
+
+    const sasBtn = popover.querySelector('.btn-hud-sas') as HTMLButtonElement
+    const reconnectBtn = popover.querySelector('.btn-hud-reconnect') as HTMLButtonElement
+    expect(sasBtn).not.toBeNull()
+    expect(reconnectBtn).not.toBeNull()
+
+    reconnectBtn.click()
+    await nextTick()
+    expect(reconnectSpy).toHaveBeenCalledTimes(1)
+
+    sasBtn.click()
+    await nextTick()
+    expect(openSasSpy).toHaveBeenCalledTimes(1)
   })
 
   it('displays connection type line in HUD popover for client with transport and RTT', async () => {
@@ -271,5 +351,30 @@ describe('MobileStatusPill.vue', () => {
     expect(pill.find('.pill-transport-badge.virtual-tunnel').exists()).toBe(true)
     expect(pill.text()).toContain('connection.transport_virtual_tunnel')
     expect(pill.text()).toContain('45ms')
+  })
+
+  it('exposes aria-expanded, dismisses HUD on Escape, and removes --glow-online halo', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const src = fs.readFileSync(path.resolve(__dirname, '../components/common/MobileStatusPill.vue'), 'utf-8')
+    expect(src).not.toContain('var(--glow-online)')
+
+    const wrapper = track(mount(MobileStatusPill, {
+      props: { eventName: 'A11y Event', inviteCode: 'ABC123' }
+    }))
+
+    const pill = wrapper.find('.status-pill')
+    expect(pill.attributes('aria-expanded')).toBe('false')
+    expect(pill.attributes('aria-haspopup')).toBe('dialog')
+
+    await pill.trigger('click')
+    await nextTick()
+    expect(pill.attributes('aria-expanded')).toBe('true')
+    expect(document.body.querySelector('.hud-popover')).not.toBeNull()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(pill.attributes('aria-expanded')).toBe('false')
+    expect(document.body.querySelector('.hud-popover')).toBeNull()
   })
 })

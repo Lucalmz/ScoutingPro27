@@ -1,6 +1,22 @@
 import * as api from '@/services/api'
 import * as mobilePhotoCache from '@/services/mobilePhotoCache'
+import { isDesktopHost } from '@/services/photoStorage'
+import { hasAndroidLocalHostDb, isAndroidShell } from '@/utils/androidBridge'
 import type { WebRtcCustomHandlerContext, WebRtcCustomMessageHandler } from 'prometheus-sync/sync/adapters'
+
+async function persistHostReceivedPhoto(eventId: string, key: string, dataUrl: string): Promise<void> {
+  const hasDesktopDb =
+    isDesktopHost() && !(typeof api.isStaticCloudHost === 'function' && api.isStaticCloudHost())
+  if (hasDesktopDb || hasAndroidLocalHostDb()) {
+    await api.uploadPitPhoto(eventId, key, dataUrl)
+    return
+  }
+  if (isAndroidShell()) {
+    await mobilePhotoCache.saveMobileCachedPhoto(key, dataUrl, eventId, 'SYNCED')
+    return
+  }
+  throw new Error('Non-host client cannot persist incoming pit photo')
+}
 
 interface PhotoChunkBuffer {
   transferId: string
@@ -68,7 +84,7 @@ export async function handleChannelPhotoMessage(
       if (isHostMode && msg.eventId && msg.key && msg.dataUrl) {
         const effectiveEventId = resolveAuthoritativePhotoEventId(ctx, msg.eventId)
         try {
-          await api.uploadPitPhoto(effectiveEventId, msg.key, msg.dataUrl)
+          await persistHostReceivedPhoto(effectiveEventId, msg.key, msg.dataUrl)
           console.log(`[WebRTC Host] Successfully saved pit photo ${msg.key} for event ${effectiveEventId}`)
           await ctx.sendMessage(
             {
@@ -165,7 +181,7 @@ export async function handleChannelPhotoMessage(
         photoChunkBuffers.delete(bufferKey)
         const assembledDataUrl = buffer.chunks.join('')
         try {
-          await api.uploadPitPhoto(buffer.eventId, buffer.key, assembledDataUrl)
+          await persistHostReceivedPhoto(buffer.eventId, buffer.key, assembledDataUrl)
           console.log(`[WebRTC Host] Successfully assembled and saved pit photo ${buffer.key} (${buffer.totalChunks} chunks)`)
           await ctx.sendMessage(
             {

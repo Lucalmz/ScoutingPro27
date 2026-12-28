@@ -3,7 +3,7 @@ import { ref, nextTick, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { motion } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
-import { SPRING_SNAPPY } from '@/utils/motion'
+import { SPRING_CRISP } from '@/utils/motion'
 import {
   getAccuracyPillClass,
   getCycleAccuracyText
@@ -72,7 +72,7 @@ defineExpose({
           :initial="{ opacity: 0, y: -8, scale: 0.97 }"
           :animate="{ opacity: 1, y: 0, scale: 1 }"
           :exit="{ opacity: 0, scale: 0.96 }"
-          :transition="SPRING_SNAPPY"
+          :transition="SPRING_CRISP"
           class="cycle-row-item cycle-history-item"
           :class="{ 'is-active-row': cIdx === lastCycleIndex }"
         >
@@ -94,6 +94,7 @@ defineExpose({
           <button
             type="button"
             class="mini-counter-btn counter-btn"
+            :aria-label="`${t('scouting.cycle_num', { num: cIdx + 1 })} -1`"
             :disabled="count <= 0"
             @click="emit('decrementCycle', cIdx)"
           >-</button>
@@ -105,6 +106,7 @@ defineExpose({
           <button
             type="button"
             class="mini-counter-btn counter-btn"
+            :aria-label="`${t('scouting.cycle_num', { num: cIdx + 1 })} +1`"
             :disabled="(count + (missedCycles[cIdx] ?? 0)) >= 4"
             @click="emit('incrementCycle', cIdx)"
           >+</button>
@@ -132,6 +134,8 @@ defineExpose({
   gap: 8px;
   max-height: 172px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding-right: 4px;
   scroll-behavior: smooth;
 }
@@ -170,7 +174,7 @@ defineExpose({
 .cycle-row-badge {
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--muted-foreground);
   min-width: 50px;
@@ -186,7 +190,7 @@ defineExpose({
 .cycle-row-acc-pill {
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 4px;
@@ -235,13 +239,26 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.mini-counter-btn:not(:disabled):hover {
-  background: var(--surface-hover);
-  border-color: var(--primary);
-  color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .mini-counter-btn:not(:disabled):hover {
+    background: var(--surface-hover);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+}
+
+.mini-counter-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+@media (max-width: 520px), (pointer: coarse) {
+  .cycle-row-counter { gap: 8px; }
+  .mini-counter-btn { width: 44px; height: 44px; font-size: 18px; }
 }
 
 .mini-counter-btn:disabled {
@@ -300,6 +317,17 @@ defineExpose({
   0% { transform: translateY(0) scale(1); }
   50% { transform: translateY(2px) scale(0.92); color: var(--status-error); }
   100% { transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-counter-val.bump-up,
+  .mini-counter-val.bump-up-a,
+  .mini-counter-val.bump-up-b,
+  .mini-counter-val.bump-down,
+  .mini-counter-val.bump-down-a,
+  .mini-counter-val.bump-down-b {
+    animation: none;
+  }
 }
 
 .cycle-empty-hint {

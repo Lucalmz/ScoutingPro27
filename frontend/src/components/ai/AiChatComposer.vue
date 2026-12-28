@@ -12,6 +12,7 @@ import {
   SPRING_LINEAR_CARD,
   isReducedMotionPreferred
 } from '@/utils/motion'
+import { hapticMedium, hapticSelection } from '@/utils/haptics'
 
 export interface KnownTeamOption {
   teamNumber: number
@@ -422,7 +423,7 @@ function pickSlashSuggestion(cmd: SlashCommandItem) {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if (isComposing.value) return
+  if (isComposing.value || e.isComposing || e.keyCode === 229) return
 
   if (showingPopover.value === 'at') {
     const len = teamSuggestions.value.length
@@ -471,6 +472,7 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 function handleSendClick() {
+  hapticMedium()
   if (props.isStreaming) {
     emit('stop')
     return
@@ -526,6 +528,8 @@ function handleSendClick() {
         ref="textareaRef"
         :value="modelValue"
         rows="1"
+        enterkeyhint="send"
+        :aria-label="aiMode === 'turbo' ? t('ai.input_placeholder_turbo') : t('ai.input_placeholder_v2')"
         :disabled="disabled"
         :placeholder="aiMode === 'turbo' ? t('ai.input_placeholder_turbo') : t('ai.input_placeholder_v2')"
         @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value); resizeTextarea()"
@@ -549,8 +553,9 @@ function handleSendClick() {
               type="button"
               class="mode-seg-btn"
               :class="{ active: aiMode === 'ask' }"
+              :aria-pressed="aiMode === 'ask'"
               :title="t('ai.mode_ask_hint')"
-              @click="emit('update:aiMode', 'ask')"
+              @click="hapticSelection(); emit('update:aiMode', 'ask')"
             >
               <span class="mode-seg-label">{{ t('ai.mode_ask') }}</span>
             </button>
@@ -559,8 +564,9 @@ function handleSendClick() {
               type="button"
               class="mode-seg-btn turbo"
               :class="{ active: aiMode === 'turbo' }"
+              :aria-pressed="aiMode === 'turbo'"
               :title="t('ai.mode_turbo_hint')"
-              @click="emit('update:aiMode', 'turbo')"
+              @click="hapticSelection(); emit('update:aiMode', 'turbo')"
             >
               <span class="material-icons mode-seg-label" aria-hidden="true">bolt</span>
               <span class="mode-seg-label">{{ t('ai.mode_turbo') }}</span>
@@ -656,6 +662,7 @@ function handleSendClick() {
             class="btn-send-stop"
             :class="{ stop: isStreaming }"
             :disabled="!isStreaming && (!modelValue.trim() || disabled)"
+            :aria-label="isStreaming ? t('ai.btn_stop') : t('ai.btn_send')"
             @click="handleSendClick"
             :title="isStreaming ? t('ai.btn_stop') : t('ai.btn_send')"
           >
@@ -779,8 +786,7 @@ function handleSendClick() {
   border-radius: 12px;
   padding: 8px 10px;
   transition:
-    border-color var(--motion-duration-fast) var(--motion-ease-out),
-    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+    border-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .composer-box:focus-within {
@@ -886,7 +892,6 @@ function handleSendClick() {
   transition:
     background-color var(--motion-duration-moderate) var(--motion-ease-out),
     border-color var(--motion-duration-moderate) var(--motion-ease-out),
-    box-shadow var(--motion-duration-moderate) var(--motion-ease-out),
     opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -1183,5 +1188,108 @@ function handleSendClick() {
   justify-content: center;
   width: 16px;
   height: 16px;
+}
+
+:global(.copilot-workspace.mobile-mode) .composer-wrap {
+  padding: 8px 10px 10px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .composer-box {
+    padding: 10px 10px 8px;
+    border-radius: 14px;
+    gap: 8px;
+  }
+  .composer-box textarea {
+    font-size: 16px;
+    line-height: 1.45;
+    min-height: 26px;
+  }
+  .composer-bottom {
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .composer-controls-left {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .composer-actions {
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .mode-seg-btn {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 12px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .thinking-pill {
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 12px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-voice-launch {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12px;
+    border-radius: 10px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-send-stop {
+    min-width: 48px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 13px;
+    border-radius: 10px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .popover-item,
+  .thinking-option-btn {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13.5px;
+    touch-action: manipulation;
+  }
+  .popover-caption,
+  .pop-cmd-desc,
+  .thinking-option-budget {
+    font-size: 12px;
+  }
+  .composer-popover,
+  .thinking-popover {
+    overscroll-behavior: contain;
+    max-height: 240px;
+  }
+}
+
+@container ai-dock (max-width: 460px) {
+  .btn-voice-launch > span:not(.material-icons),
+  .btn-send-stop > span:not(.icon-swap-slot) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .btn-voice-launch,
+  .btn-send-stop {
+    padding: 0;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .btn-send-stop {
+    min-width: 48px;
+  }
 }
 </style>

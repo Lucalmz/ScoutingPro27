@@ -3,7 +3,6 @@ package com.bear27570.app.routes;
 import com.bear27570.app.dao.EventDao;
 import com.bear27570.app.dao.RecordDao;
 import com.bear27570.app.dao.UserDao;
-import com.bear27570.app.db.UserDeterministicIdMigrator;
 import com.bear27570.app.model.ScoutingRecord;
 import com.bear27570.app.model.User;
 import com.bear27570.app.service.CrdtProjectionService;
@@ -12,6 +11,7 @@ import com.bear27570.app.util.EcdsaRecordVerifier;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import io.javalin.config.RoutesConfig;
+import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.Jdbi;
 
 import java.lang.reflect.Type;
@@ -306,13 +306,20 @@ public class RecordRoutes {
                             // Keep persisted CRDT snapshot in sync with the relational migration
                             CrdtProjectionService.syncUserMigrationInCrdtSnapshots(handle, eventId, oldScoutId, newScoutId, newScoutName);
 
-                            // Only cascade-merge placeholder accounts or caller-owned self-migrations; never delete another registered user's account
+                            // Why: keep /api/records/migrate-scout strictly scoped to eventId.
+                            // Global UserDeterministicIdMigrator.mergeUserInto rewrites events.host_id and
+                            // AI profiles across ALL events without target password verification; global
+                            // account consolidation belongs exclusively to POST /api/user/merge.
+                            // Only garbage-collect a passwordless placeholder when zero references remain anywhere.
                             User oldUser = userDao.findById(oldScoutId);
                             boolean oldUserHasPassword = oldUser != null
                                     && oldUser.getPassword() != null
                                     && !oldUser.getPassword().isBlank();
-                            if (oldUser != null && !oldScoutId.equals(newScoutId) && (!oldUserHasPassword || callerId.equals(oldScoutId))) {
-                                UserDeterministicIdMigrator.mergeUserInto(handle, oldScoutId, newScoutId, newScoutName);
+                            if (oldUser != null
+                                    && !oldScoutId.equals(newScoutId)
+                                    && !oldUserHasPassword
+                                    && countRemainingUserReferences(handle, oldScoutId) == 0) {
+                                handle.execute("DELETE FROM users WHERE id = ?", oldScoutId);
                             }
                         });
                     });
@@ -361,5 +368,25 @@ public class RecordRoutes {
                 ctx.status(400).result("Invalid data");
             }
         });
+    }
+
+    // Why: mirrors all 10 foreign-key tables maintained by UserDeterministicIdMigrator so
+    // migrate-scout only garbage-collects a passwordless placeholder when nothing references it.
+    private static int countRemainingUserReferences(Handle handle, String userId) {
+        String sql = """
+            SELECT
+                (SELECT COUNT(*) FROM events WHERE host_id = :uid) +
+                (SELECT COUNT(*) FROM event_users WHERE user_id = :uid) +
+                (SELECT COUNT(*) FROM scouting_records WHERE scout_id = :uid) +
+                (SELECT COUNT(*) FROM scout_assignments WHERE scout_id = :uid) +
+                (SELECT COUNT(*) FROM pit_scouting_records WHERE scout_id = :uid) +
+                (SELECT COUNT(*) FROM team_tags WHERE created_by = :uid) +
+                (SELECT COUNT(*) FROM ai_settings WHERE user_id = :uid) +
+                (SELECT COUNT(*) FROM ai_chat_sessions WHERE user_id = :uid) +
+                (SELECT COUNT(*) FROM ai_provider_profiles WHERE user_id = :uid) +
+                (SELECT COUNT(*) FROM ai_chat_threads WHERE user_id = :uid)
+        """;
+        Integer total = handle.createQuery(sql).bind("uid", userId).mapTo(Integer.class).one();
+        return total != null ? total : 0;
     }
 }

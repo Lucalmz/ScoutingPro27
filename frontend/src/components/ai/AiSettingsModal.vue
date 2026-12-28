@@ -732,6 +732,7 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
                 type="button"
                 class="btn-inline-icon"
                 :title="showApiKey ? t('ai.hide_key') : t('ai.show_key')"
+                :aria-label="showApiKey ? t('ai.hide_key') : t('ai.show_key')"
                 @click="showApiKey = !showApiKey"
               >
                 <span class="icon-swap-slot">
@@ -802,35 +803,35 @@ function selectFetchedModel(m: string, alsoPin: boolean) {
             <MotionCollapse :open="showAdvanced">
               <div class="advanced-grid">
               <div class="form-field">
-                <label>{{ t('ai.temperature') }} ({{ temperature }})</label>
-                <input v-model.number="temperature" type="range" min="0" max="1.5" step="0.05" />
+                <label for="ai-temperature">{{ t('ai.temperature') }} ({{ temperature }})</label>
+                <input id="ai-temperature" v-model.number="temperature" type="range" min="0" max="1.5" step="0.05" />
               </div>
               <div class="form-field">
-                <label>{{ t('ai.max_tokens') }}</label>
-                <input v-model.number="maxTokens" type="number" min="256" max="65536" step="256" />
+                <label for="ai-max-tokens">{{ t('ai.max_tokens') }}</label>
+                <input id="ai-max-tokens" v-model.number="maxTokens" type="number" min="256" max="65536" step="256" />
               </div>
               <div class="form-field">
-                <label>{{ t('ai.max_context_msgs') }}</label>
-                <input v-model.number="maxContextMsgs" type="number" min="2" max="60" />
+                <label for="ai-max-context-msgs">{{ t('ai.max_context_msgs') }}</label>
+                <input id="ai-max-context-msgs" v-model.number="maxContextMsgs" type="number" min="2" max="60" />
               </div>
               <div class="form-field">
-                <label class="switch-row" style="margin-top: 22px;">
+                <label class="switch-row desktop-switch-offset">
                   <input type="checkbox" v-model="enableThinking" />
                   <span>{{ t('ai.enable_thinking') }}</span>
                 </label>
                 <span class="field-hint">{{ t('ai.thinking_composer_hint') }}</span>
               </div>
               <div v-if="(protocol === 'ANTHROPIC' || protocol === 'GEMINI') && enableThinking" class="form-field">
-                <label>{{ t('ai.thinking_budget') }}</label>
-                <input v-model.number="thinkingBudget" type="number" min="1024" max="32768" step="512" />
+                <label for="ai-thinking-budget">{{ t('ai.thinking_budget') }}</label>
+                <input id="ai-thinking-budget" v-model.number="thinkingBudget" type="number" min="1024" max="32768" step="512" />
               </div>
               <div v-if="protocol === 'ANTHROPIC'" class="form-field">
-                <label>{{ t('ai.anthropic_version_label') }}</label>
-                <input v-model="anthropicVersion" type="text" :placeholder="DEFAULT_ANTHROPIC_VERSION" />
+                <label for="ai-anthropic-version">{{ t('ai.anthropic_version_label') }}</label>
+                <input id="ai-anthropic-version" v-model="anthropicVersion" type="text" :placeholder="DEFAULT_ANTHROPIC_VERSION" />
               </div>
               <div class="form-field full-span">
-                <label>{{ t('ai.system_prompt') }}</label>
-                <textarea v-model="systemPrompt" rows="3" :placeholder="t('ai.persona_placeholder')"></textarea>
+                <label for="ai-system-prompt">{{ t('ai.system_prompt') }}</label>
+                <textarea id="ai-system-prompt" v-model="systemPrompt" rows="3" :placeholder="t('ai.persona_placeholder')"></textarea>
               </div>
               </div>
             </MotionCollapse>

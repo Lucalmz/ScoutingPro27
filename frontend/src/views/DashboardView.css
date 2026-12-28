@@ -1,5 +1,6 @@
 .dashboard {
   min-height: 100vh;
+  min-height: 100dvh;
   /* transparent so the ambient halo (body::before) shows through behind the whole panel */
   background-color: transparent;
   background-image: radial-gradient(var(--border-subtle) 1px, transparent 1px);
@@ -75,7 +76,7 @@
   color: var(--muted-foreground);
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
 }
@@ -93,6 +94,11 @@
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.topbar-primary-actions,
+.topbar-secondary-actions {
+  display: contents;
 }
 
 .user-tag-btn,
@@ -148,7 +154,7 @@
   background: var(--status-error-bg);
   color: var(--status-error);
   border: 1px solid var(--status-error-border);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   border-radius: 9999px;
@@ -326,27 +332,43 @@ h2 {
   letter-spacing: 0.04em;
 }
 
+.event-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .btn-card-qr {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: var(--g-750);
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: 10px;
   color: var(--primary);
-  padding: 1px 4px;
-  margin: 0 4px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 6px;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
               transform var(--motion-duration-fast) var(--motion-ease-out);
   line-height: 1;
 }
 
-.btn-card-qr:hover {
-  background: var(--status-success-bg);
-  border-color: var(--primary);
-  transform: scale(1.08);
+@media (hover: hover) and (pointer: fine) {
+  .btn-card-qr:hover {
+    background: var(--status-success-bg);
+    border-color: var(--primary);
+    transform: scale(1.06);
+  }
+}
+
+.btn-card-qr:active {
+  transform: scale(0.94);
 }
 
 .btn-card-delete {
@@ -355,11 +377,14 @@ h2 {
   justify-content: center;
   background: var(--g-750);
   border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border-radius: 10px;
   color: var(--muted-foreground);
-  padding: 1px 4px;
-  margin: 0 4px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 6px;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
               color var(--motion-duration-fast) var(--motion-ease-out),
@@ -367,11 +392,17 @@ h2 {
   line-height: 1;
 }
 
-.btn-card-delete:hover {
-  background: var(--status-error-bg);
-  border-color: var(--status-error-border);
-  color: var(--status-error);
-  transform: scale(1.08);
+@media (hover: hover) and (pointer: fine) {
+  .btn-card-delete:hover {
+    background: var(--status-error-bg);
+    border-color: var(--status-error-border);
+    color: var(--status-error);
+    transform: scale(1.06);
+  }
+}
+
+.btn-card-delete:active {
+  transform: scale(0.94);
 }
 
 .event-arrow {
@@ -449,7 +480,8 @@ h2 {
 
 .dashboard-modal-body input {
   width: 100%;
-  padding: 10px 14px;
+  min-height: 48px;
+  padding: 12px 14px;
   background: var(--background);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -478,15 +510,18 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 42px;
+  width: 48px;
+  height: 48px;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 10px;
   color: var(--primary);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-              border-color var(--motion-duration-fast) var(--motion-ease-out);
+              border-color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
   flex-shrink: 0;
 }
 
@@ -499,6 +534,11 @@ h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+}
+
+.action-btn.scan-btn .material-icons {
+  color: var(--primary);
 }
 
 .hint {
@@ -516,12 +556,15 @@ h2 {
 
 .btn-cancel,
 .btn-confirm {
+  min-height: 48px;
   padding: 10px 20px;
-  border-radius: 10px;
-  font-size: 14px;
+  border-radius: 12px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   border: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 .btn-cancel {
@@ -549,11 +592,16 @@ h2 {
 
 @media (max-width: 768px) {
   .topbar {
-    padding: max(10px, var(--sat)) max(14px, var(--sar)) 10px max(14px, var(--sal));
+    padding: calc(10px + var(--sat, env(safe-area-inset-top, 0px))) max(12px, var(--sar, env(safe-area-inset-right, 0px))) 10px max(12px, var(--sal, env(safe-area-inset-left, 0px)));
     gap: 8px;
   }
   .topbar-right {
-    gap: 6px;
+    gap: 8px;
+  }
+  .topbar-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 10px;
   }
   .topbar-btn .topbar-btn-text {
     display: none;
@@ -561,21 +609,106 @@ h2 {
   .topbar-btn .material-icons {
     margin-right: 0 !important;
   }
+  .user-tag-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .user-tag-btn .username-text {
     max-width: 110px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .btn-logout {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
   .main-content {
-    padding: 20px 14px max(24px, var(--sab));
+    padding: 20px max(14px, var(--sar, env(safe-area-inset-right, 0px))) calc(150px + var(--sab, env(safe-area-inset-bottom, 0px))) max(14px, var(--sal, env(safe-area-inset-left, 0px)));
+  }
+  .action-buttons {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 10px max(12px, var(--sar, env(safe-area-inset-right, 0px))) calc(10px + var(--sab, env(safe-area-inset-bottom, 0px))) max(12px, var(--sal, env(safe-area-inset-left, 0px)));
+    background: color-mix(in srgb, var(--g-900) 94%, transparent);
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    z-index: 800;
+  }
+  .action-btn {
+    min-width: 0;
+    min-height: 46px;
+    padding: 10px 8px;
+    font-size: 13px;
+    letter-spacing: 0;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .action-btn .material-icons {
+    font-size: 16px !important;
+    flex-shrink: 0;
+  }
+  .action-btn-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .event-card {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+  .btn-card-qr,
+  .btn-card-delete {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
 @media (max-width: 600px) {
   .topbar {
-    padding: max(10px, var(--sat)) max(12px, var(--sar)) 10px max(12px, var(--sal));
+    flex-wrap: wrap;
+    padding: calc(10px + var(--sat, env(safe-area-inset-top, 0px))) max(12px, var(--sar, env(safe-area-inset-right, 0px))) 10px max(12px, var(--sal, env(safe-area-inset-left, 0px)));
     gap: 8px;
+  }
+  .topbar-right {
+    display: contents;
+  }
+  .topbar-primary-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .topbar-secondary-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .topbar-secondary-actions .topbar-btn,
+  .topbar-secondary-actions .btn-logout {
+    min-height: 44px;
+    font-size: 13px;
+    padding: 8px 12px;
+  }
+  .topbar-secondary-actions .topbar-btn .topbar-btn-text {
+    display: inline;
+    margin-left: 4px;
   }
   .brand {
     font-size: 15px;
@@ -588,51 +721,17 @@ h2 {
     font-size: 14px;
   }
   .brand-logo {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
   }
-  .topbar-right {
-    gap: 5px;
-  }
-  .topbar-btn {
-    padding: 6px 8px;
-  }
-  .btn-logout {
-    padding: 6px 10px;
-    font-size: 12px;
+  .modal-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 10px;
   }
 }
 
 @media (max-width: 480px) {
-  .topbar {
-    padding: max(10px, var(--sat)) max(10px, var(--sar)) 10px max(10px, var(--sal));
-    gap: 6px;
-  }
-  .brand {
-    font-size: 14px;
-    gap: 5px !important;
-  }
-  .topbar-right {
-    gap: 4px;
-  }
-  .topbar-btn {
-    padding: 5px 7px;
-    border-radius: 16px;
-  }
-  .topbar-btn .material-icons {
-    font-size: 16px !important;
-  }
-  .btn-card-qr,
-  .btn-card-delete {
-    padding: 3px 6px;
-    min-height: 26px;
-    min-width: 26px;
-  }
-  .user-tag-btn {
-    padding: 5px 7px;
-    gap: 2px;
-    border-radius: 16px;
-  }
   .user-tag-btn .material-icons {
     margin-left: 0 !important;
     margin-right: 0 !important;
@@ -640,33 +739,25 @@ h2 {
   .user-tag-btn .username-text {
     display: none;
   }
-  .btn-logout {
-    padding: 5px 8px;
-    font-size: 12px;
-  }
-  .action-buttons {
-    flex-direction: column;
-    gap: 8px;
+  .event-arrow {
+    display: none;
   }
   .modal-card {
     padding: 20px 16px;
-    margin: 0 12px;
-    max-width: min(400px, 92vw);
+  }
+}
+
+@media (max-width: 390px) {
+  .action-btn {
+    font-size: 12.5px;
+    padding: 10px 6px;
+    gap: 4px;
   }
 }
 
 @media (max-width: 360px) {
-  .topbar {
-    padding: max(8px, var(--sat)) max(8px, var(--sar)) 8px max(8px, var(--sal));
-    gap: 4px;
-  }
-  .topbar-btn,
-  .btn-logout {
-    padding: 5px 6px;
-    font-size: 11px;
-  }
   .brand {
-    font-size: 13px;
+    font-size: 14px;
   }
 }
 
@@ -745,13 +836,18 @@ h2 {
 
 .btn-offline-stub-link {
   margin-top: 10px;
-  padding: 4px 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 4px;
   background: transparent;
   border: none;
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: 13px;
   text-decoration: underline;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   transition: color 200ms var(--motion-ease-out);
 }
 
@@ -762,4 +858,18 @@ h2 {
 .btn-offline-stub-link:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.update-topbar-btn {
+  position: relative;
+}
+
+.update-unread-dot {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
 }

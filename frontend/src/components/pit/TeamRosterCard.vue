@@ -286,9 +286,9 @@ const bragLabel = computed(() => {
       :title="t('pit_scout.view_robot_photo')"
     >
       <img ref="thumbImgRef" :src="photoUrl" alt="Robot Photo" loading="lazy" />
+      <span v-if="photoCount > 1" class="photo-count-badge">{{ t('pit_scout.photo_count_badge', { count: photoCount }) }}</span>
       <div class="thumbnail-overlay">
-        <span class="material-icons zoom-icon">zoom_in</span>
-        <span v-if="photoCount > 1" class="photo-count-badge">{{ t('pit_scout.photo_count_badge', { count: photoCount }) }}</span>
+        <span class="material-icons zoom-icon" aria-hidden="true">zoom_in</span>
       </div>
     </div>
 
@@ -423,7 +423,7 @@ const bragLabel = computed(() => {
   background: var(--status-info-bg);
   border: 1px solid var(--status-info-border);
   color: var(--status-info);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   width: fit-content;
 }
@@ -445,7 +445,7 @@ const bragLabel = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   padding: 3px 10px;
   border-radius: 9999px;
   background: var(--surface-elevated);
@@ -488,10 +488,10 @@ const bragLabel = computed(() => {
 }
 
 .quant-label {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted-foreground);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
 }
 
 .quant-value {
@@ -518,7 +518,7 @@ const bragLabel = computed(() => {
   border-radius: 8px;
   background: var(--surface-recessed);
   border: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -540,7 +540,7 @@ const bragLabel = computed(() => {
   align-items: center;
   padding: 2px 7px;
   border-radius: 9999px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -563,7 +563,7 @@ const bragLabel = computed(() => {
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 9999px;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .brag-icon {
@@ -628,12 +628,15 @@ const bragLabel = computed(() => {
   position: absolute;
   bottom: 6px;
   right: 6px;
-  background: color-mix(in srgb, var(--g-950) 70%, transparent);
+  z-index: 2;
+  background: color-mix(in srgb, var(--g-950) 80%, transparent);
   color: var(--g-50);
-  font-size: 10px;
-  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
   border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--g-50) 20%, transparent);
+  pointer-events: none;
 }
 
 .card-footer {
@@ -642,17 +645,25 @@ const bragLabel = computed(() => {
 
 .action-btn {
   width: 100%;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 10px 12px;
   border: 1px solid var(--status-success-border);
   border-radius: 8px;
   background: var(--status-success-bg);
   color: var(--primary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
               border-color var(--motion-duration-fast) var(--motion-ease-out),
-              color var(--motion-duration-fast) var(--motion-ease-out);
+              color var(--motion-duration-fast) var(--motion-ease-out),
+              transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.action-btn:active {
+  transform: scale(0.97);
 }
 
 @media (hover: hover) and (pointer: fine) {

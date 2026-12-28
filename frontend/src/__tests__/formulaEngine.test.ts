@@ -240,4 +240,77 @@ describe('Formula Engine - Runtime Safety, Graph & DataSources', () => {
       }
     }
   })
+
+  it('extracts pit_cf.* from rawData when pitRecord.customFields is omitted', () => {
+    const pitField: CustomFieldDefinition = {
+      id: 'cf-pit-speed',
+      eventId: 'evt-1',
+      target: 'PIT',
+      phase: 'hardware',
+      name: 'Intake Speed',
+      fieldKey: 'intake_speed',
+      fieldType: 'number',
+      required: false,
+      orderSeq: 1,
+      isActive: true
+    }
+    const restPitRecord = {
+      weightLbs: 30,
+      claimedTotalScore: 80,
+      rawData: JSON.stringify({ customFields: { intake_speed: 9 } })
+    }
+
+    const pitCtx = buildPitFormulaContext({ pitRecord: restPitRecord, fieldDefinitions: [pitField] })
+    expect(pitCtx.pit_cf?.intake_speed).toBe(9)
+
+    const teamCtx = buildTeamFormulaContext({ pitRecord: restPitRecord, fieldDefinitions: [pitField] })
+    expect(teamCtx.pit_cf?.intake_speed).toBe(9)
+    expect(evaluateFormula('pit_cf.intake_speed', teamCtx, { target: 'TEAM' }).value).toBe(9)
+  })
+
+  it('deduplicates and chronologically sorts match_cf arrays in buildTeamFormulaContext', () => {
+    const ptsField: CustomFieldDefinition = {
+      id: 'cf-pts',
+      eventId: 'evt-1',
+      target: 'MATCH',
+      phase: 'teleop',
+      name: 'Custom Pts',
+      fieldKey: 'pts',
+      fieldType: 'number',
+      aggregationMode: 'avg',
+      required: false,
+      orderSeq: 1,
+      isActive: true
+    }
+
+    const teamCtx = buildTeamFormulaContext({
+      fieldDefinitions: [ptsField],
+      matchRecords: [
+        { id: 'q4', matchNumber: 4, teamNumber: 27570, updatedAt: '2026-04-01T14:00:00Z', rawData: JSON.stringify({ tournamentLevel: 'QUALIFICATION', customFields: { pts: 40 } }), isBroken: false },
+        { id: 'q1-old', matchNumber: 1, teamNumber: 27570, updatedAt: '2026-04-01T10:00:00Z', rawData: JSON.stringify({ tournamentLevel: 'QUALIFICATION', customFields: { pts: 100 } }), isBroken: false },
+        { id: 'q1-new', matchNumber: 1, teamNumber: 27570, updatedAt: '2026-04-01T10:05:00Z', rawData: JSON.stringify({ tournamentLevel: 'QUALIFICATION', customFields: { pts: 10 } }), isBroken: false },
+        { id: 'q2', matchNumber: 2, teamNumber: 27570, updatedAt: '2026-04-01T11:00:00Z', rawData: JSON.stringify({ tournamentLevel: 'QUALIFICATION', customFields: { pts: 20 } }), isBroken: false },
+        { id: 'q3', matchNumber: 3, teamNumber: 27570, updatedAt: '2026-04-01T12:00:00Z', rawData: JSON.stringify({ tournamentLevel: 'QUALIFICATION', customFields: { pts: 30 } }), isBroken: false }
+      ]
+    })
+
+    expect(evaluateFormula('COUNT(match_cf.pts)', teamCtx, { target: 'TEAM' }).value).toBe(4)
+    expect(evaluateFormula('AVG(match_cf.pts)', teamCtx, { target: 'TEAM' }).value).toBe(25)
+    expect(evaluateFormula('RECENT_AVG(match_cf.pts, 2)', teamCtx, { target: 'TEAM' }).value).toBe(35)
+  })
+
+  it('short-circuits IF() so untaken branches do not trigger DIV_BY_ZERO', () => {
+    const falseBranch = evaluateFormula('IF(0 > 1, 10 / 0, 42)', {})
+    expect(falseBranch.reason).toBeUndefined()
+    expect(falseBranch.value).toBe(42)
+
+    const trueBranch = evaluateFormula('IF(1 > 0, 99, 10 / 0)', {})
+    expect(trueBranch.reason).toBeUndefined()
+    expect(trueBranch.value).toBe(99)
+
+    // Positive control: taken branch dividing by zero STILL reports DIV_BY_ZERO
+    const takenZero = evaluateFormula('IF(1 > 0, 10 / 0, 42)', {})
+    expect(takenZero.value).toBeNull()
+    expect(takenZero.reason).toBe('DIV_BY_ZERO')
+  })
 })

@@ -5,13 +5,15 @@ import { useScheduleStore } from '../stores/schedule'
 import { useRecordStore } from '../stores/records'
 import type { PitScoutingRecord, MatchScheduleItem, ScoutingRecord } from '../types'
 
+const mockIsStaticCloudHost = vi.hoisted(() => vi.fn(() => false))
 vi.mock('../services/api', () => ({
   fetchPitRecords: vi.fn().mockResolvedValue({ records: [], officialTeams: [] }),
   savePitRecord: vi.fn().mockResolvedValue({ success: true }),
   syncPitRecordsBatch: vi.fn().mockResolvedValue({ success: true, count: 0 }),
   syncOfficialTeams: vi.fn().mockResolvedValue({ success: true, count: 0 }),
   fetchFtcTeams: vi.fn().mockResolvedValue([]),
-  isStaticCloudHost: vi.fn(() => false)
+  isStaticCloudHost: mockIsStaticCloudHost,
+  hasLocalHostStorage: () => !mockIsStaticCloudHost()
 }))
 
 const createMockPitRecord = (overrides: Partial<PitScoutingRecord> = {}): PitScoutingRecord => ({

@@ -58,6 +58,10 @@ import {
   resolveTargetTeamNumber
 } from '@/utils/pitbox/nextMatchEngine'
 import { sanitizeFileSegment, triggerFileDownload } from '@/utils/offlineSync'
+import { androidBridge, isAndroidShell, type UsbInstrumentSample } from '@/utils/androidBridge'
+import { buildPitBoxAlarmSpecs } from '@/utils/pitbox/pitAlarmPlanner'
+import type { BatteryNfcPayload } from '@/utils/pitbox/batteryNfcCodec'
+import { mergeNfcSnapshotIntoBattery, settleUsbCurveSamples } from '@/utils/pitbox/pitBoxHardware'
 
 export const PITBOX_LOCAL_STORAGE_PREFIX = 'sp27_pitbox_local_v1_'
 export const PITBOX_BATTERY_LOGS_PREFIX = 'sp27_pitbox_bat_logs_v1_'
@@ -239,6 +243,44 @@ export const usePitBoxStore = defineStore('pitBox', () => {
 
   let assetLoadSeq = 0
   let pendingAutoDetectUnit = false
+  let alarmSyncTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearPendingAlarmSync(): void {
+    if (alarmSyncTimer !== null) {
+      clearTimeout(alarmSyncTimer)
+      alarmSyncTimer = null
+    }
+  }
+
+  function scheduleAndroidAlarmSync(): void {
+    if (!isAndroidShell() || !currentEventId.value) return
+    clearPendingAlarmSync()
+    const targetEventId = currentEventId.value
+    alarmSyncTimer = setTimeout(() => {
+      alarmSyncTimer = null
+      if (!isAndroidShell() || currentEventId.value !== targetEventId) return
+      try {
+        const recordStore = useRecordStore()
+        const scheduleStore = useScheduleStore()
+        const nowMs = getClockNow(targetEventId)
+        const targetTeam = effectiveTargetTeamNumber.value
+        const brokenMatchKeys = collectBrokenMatchKeys(recordStore.activeRecords, targetTeam)
+        const specs = buildPitBoxAlarmSpecs({
+          eventId: targetEventId,
+          nowMs,
+          batteries: batteries.value,
+          opsState: opsState.value,
+          officialMatches: recordStore.officialMatches,
+          schedules: scheduleStore.schedules,
+          brokenMatchKeys,
+          targetTeamNumber: targetTeam
+        })
+        void androidBridge.alarm.syncSchedule(targetEventId, specs).catch(() => {})
+      } catch {
+        // Ignore transient store initialization errors
+      }
+    }, 500)
+  }
 
   const activeBatteries = computed(() =>
     batteries.value
@@ -273,6 +315,7 @@ export const usePitBoxStore = defineStore('pitBox', () => {
   }
 
   function resetMemoryState(): void {
+    clearPendingAlarmSync()
     assetLoadSeq++
     pendingAutoDetectUnit = false
     currentEventId.value = ''
@@ -375,6 +418,7 @@ export const usePitBoxStore = defineStore('pitBox', () => {
     batteries.value = readPitBatteriesFromCrdt(handle.store, cleanId)
     const crdtOps = readPitOpsStateFromCrdt(handle.store, cleanId)
     opsState.value = crdtOps ?? createDefaultOpsState(cleanId)
+    scheduleAndroidAlarmSync()
   }
 
   function clearLocalCacheForEvent(eventId: string): void {
@@ -480,6 +524,7 @@ export const usePitBoxStore = defineStore('pitBox', () => {
     } else {
       batteries.value = nextList
     }
+    scheduleAndroidAlarmSync()
   }
 
   function appendBatteryTelemetrySample(battery: BatteryAsset, sample: Omit<BatteryTelemetrySample, 'falseChargeScore' | 'verdict'>): void {
@@ -834,6 +879,7 @@ export const usePitBoxStore = defineStore('pitBox', () => {
     } else {
       opsState.value = next
     }
+    scheduleAndroidAlarmSync()
     return opsState.value
   }
 
@@ -1283,6 +1329,63 @@ export const usePitBoxStore = defineStore('pitBox', () => {
     return pkg as PitBoxPackageFile
   }
 
+  function applyNfcTagSnapshot(tag: BatteryNfcPayload): BatteryAsset | null {
+    const cleanId = currentEventId.value
+    if (!cleanId) return null
+    const nowMs = getClockNow(cleanId)
+    const existing =
+      batteries.value.find((b) => b.id === tag.batteryId && !b.isDeleted) ??
+      batteries.value.find((b) => tag.label && b.label === tag.label && !b.isDeleted) ??
+      null
+
+    const { battery, tagNewer, shouldAppendLog } = mergeNfcSnapshotIntoBattery(
+      existing,
+      tag,
+      cleanId,
+      nowMs
+    )
+    battery.updatedBy = getActorName()
+    battery.healthGrade = evaluateBatteryHealth(battery, undefined, nowMs)
+
+    const nextList = existing
+      ? batteries.value.map((b) => (b.id === existing.id ? battery : b))
+      : [...batteries.value, battery]
+
+    writeBatteriesAndSyncLocal(nextList, [battery.id])
+
+    if (shouldAppendLog && (battery.voltageV > 0 || battery.internalResistanceMOhm > 0)) {
+      const existingLogs = batteryLogs.value[battery.id] ?? []
+      const ts = Math.max(tag.updatedAtSec * 1000, nowMs)
+      // Idempotently skip duplicate log entries from repeated NFC taps within 2 seconds.
+      const duplicate = existingLogs.some((entry) => Math.abs(entry.ts - ts) <= 2000)
+      if (!duplicate) {
+        appendBatteryTelemetrySample(battery, {
+          ts,
+          kind: battery.internalResistanceMOhm > 0 ? 'LOAD_TEST' : 'OCV',
+          voltageV: battery.voltageV,
+          irMOhm: battery.internalResistanceMOhm > 0 ? battery.internalResistanceMOhm : undefined
+        })
+      }
+    }
+    return tagNewer || !existing || battery.cycleCount > existing.cycleCount ? battery : existing
+  }
+
+  function applyUsbLoadCurve(
+    batteryId: string,
+    samples: readonly UsbInstrumentSample[]
+  ): BatteryDiagnosticReport | null {
+    const existing = batteries.value.find((b) => b.id === batteryId && !b.isDeleted)
+    if (!existing) return null
+    const settled = settleUsbCurveSamples(samples, existing.chemistry)
+    if (!settled) return null
+    return recordLoadTest(batteryId, {
+      ocvV: settled.ocvV,
+      loadedV: settled.loadedV,
+      loadCurrentA: settled.loadCurrentA,
+      directIrMOhm: settled.directIrMOhm
+    })
+  }
+
   return {
     currentEventId,
     batteries,
@@ -1318,6 +1421,8 @@ export const usePitBoxStore = defineStore('pitBox', () => {
     recordLoadTest,
     completeCharging,
     recordPostMatchCheck,
+    applyNfcTagSnapshot,
+    applyUsbLoadCurve,
     deleteBattery,
     swapBatteryToRobot,
     resolveInRobotConflict,

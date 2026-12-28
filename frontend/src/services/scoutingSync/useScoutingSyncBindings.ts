@@ -29,9 +29,10 @@ import {
   type EventCrdtHandle
 } from 'prometheus-sync/crdt'
 import { useSyncRoomRuntime } from 'prometheus-sync/sync/useSyncRoomRuntime'
-import { syncRecords, syncPitRecordsBatch, addEventMember } from '@/services/api'
+import { syncRecords, syncPitRecordsBatch, addEventMember, hasLocalHostStorage } from '@/services/api'
 import { removeKnownScout, saveKnownScout } from '@/services/scoutStorage'
-import { flushOfflinePhotos, isDesktopHost } from '@/services/photoStorage'
+import { canActAsHost, flushOfflinePhotos, isDesktopHost } from '@/services/photoStorage'
+import { hasAndroidLocalHostDb, isAndroidShell } from '@/utils/androidBridge'
 import { notifyClientConnectedToHost, notifyClientDisconnected } from '@/services/devLogClient'
 import { isMobileDevice } from '@/composables/useIsMobile'
 import type { ScoutingRecord, ScoutingEvent, WebRtcMessage } from '@/types'
@@ -88,7 +89,7 @@ export function useScoutingSyncBindings({
     if (!targetEventId || !uid) return
     const cleanName = (uname || uid).trim() || uid
     saveKnownScout(targetEventId, { id: uid, name: cleanName, lastSeen: Date.now() })
-    if (eventStore.isHost && syncedMemberNames.get(uid) !== cleanName) {
+    if (eventStore.isHost && hasLocalHostStorage() && syncedMemberNames.get(uid) !== cleanName) {
       syncedMemberNames.set(uid, cleanName)
       addEventMember(targetEventId, uid, cleanName).catch((err) => {
         console.warn(`[WebRTC Bridge] Failed to persist member ${uid} to backend:`, err)
@@ -338,7 +339,7 @@ export function useScoutingSyncBindings({
           existingRecordOwners,
           bulkSync: recordStore.bulkSync,
           persistRecordsToDb: async (recs) => {
-            if (!eventStore.isHost || connStore.isStandbyHost) return
+            if (!eventStore.isHost || connStore.isStandbyHost || !hasLocalHostStorage()) return
             await syncRecords(recs)
           },
           markSynced: recordStore.markSynced,
@@ -635,13 +636,15 @@ export function useScoutingSyncBindings({
       crdtUnbind = null
       await migrateEventCrdtId(oldId, newId, { inviteCode })
       const curEvt = event.value || eventStore.currentEvent
+      const hasLocalDb = isDesktopHost() || hasAndroidLocalHostDb()
       const session = await hydrateAndBindEventCrdt({
         eventId: newId,
         inviteCode,
         userId: userStore.userId,
         eventHostId: curEvt?.hostId,
         getHostEpoch: () => Math.max(1, connStore.rtcService?.getHostEpoch?.() || 0, getEpochWitnessRecord(inviteCode || curEvt?.inviteCode || '')?.highestSeenEpoch || 0),
-        isDesktopHost: isDesktopHost() && !isMobileDevice(),
+        isDesktopHost: hasLocalDb && (!isAndroidShell() || hasAndroidLocalHostDb()),
+        ...(hasAndroidLocalHostDb() && !isPlaceholderEventId(newId) ? { enableHttp: true } : {}),
         stores: { pitStore, scheduleStore, customFieldsStore, recordStore, pitBoxStore }
       })
       await recordStore.reSignEventAuthorRecords?.(newId)
@@ -676,7 +679,7 @@ export function useScoutingSyncBindings({
       username: userStore.username,
       token: userStore.user?.token
     }),
-    canActAsHost: () => isDesktopHost() && !isMobileDevice(),
+    canActAsHost: () => canActAsHost(),
     isRoomHost: () => eventStore.isHost,
     isSessionConflictActive: () => Boolean(connStore.sessionConflict),
     isStandbyHost: () => {
@@ -823,6 +826,7 @@ export function useScoutingSyncBindings({
         // REQUEST_SYNC only performs peer identity binding & outbox flush.
         if (
           import.meta.env.VITE_DISABLE_HOST_DEV_LOG !== 'true' &&
+          isDesktopHost() &&
           eventStore.isHost &&
           !connStore.isStandbyHost &&
           senderId &&
@@ -940,7 +944,7 @@ export function useScoutingSyncBindings({
       },
       onPitScoutBatchSyncReceived: (incomingRecords) => {
         pitStore.applyFullSync(incomingRecords)
-        if (eventStore.isHost && eventStore.currentEvent?.id) {
+        if (eventStore.isHost && hasLocalHostStorage() && eventStore.currentEvent?.id) {
           syncPitRecordsBatch(eventStore.currentEvent.id, incomingRecords).catch((e) => {
             console.warn('[Host] Failed to persist remote pit batch to DB:', e)
           })
@@ -1041,7 +1045,7 @@ export function useScoutingSyncBindings({
           connStore.addConnectedScout(newScoutId, newScoutName, initialTransport)
         }
         persistMemberProfile(eventIdVal, newScoutId, newScoutName)
-        if (eventStore.isHost) {
+        if (eventStore.isHost && hasLocalHostStorage()) {
           try {
             const { migrateScoutRecords } = await import('@/services/api')
             await migrateScoutRecords(eventIdVal, oldScoutId, newScoutId, newScoutName)
@@ -1199,10 +1203,10 @@ export function useScoutingSyncBindings({
           // 原因：仅运行本地独立 H2 后端的桌面端节点（如备用 Host）才需要将远端权威赛事落库并过户本地 ext_ 存根；
           // 手机端或局域网浏览器从 Host 同源页面加载，其 /api 请求会直接打到 Host 自己的本地后端，
           // 调用 external-sync 会触发 403（非赛事 Host 禁止修改权威赛事）并在蜂窝网下产生无效 fetch 超时。
-          if (isDesktopHost()) {
+          if (isDesktopHost() || hasAndroidLocalHostDb()) {
             try {
-              const { isStaticCloudHost, syncExternalEvent } = await import('@/services/api')
-              if (!isStaticCloudHost()) {
+              const { hasLocalHostStorage, syncExternalEvent } = await import('@/services/api')
+              if (hasLocalHostStorage()) {
                 const synced = await syncExternalEvent(actualEvent)
                 if (synced && synced.id) {
                   actualEvent = synced
@@ -1233,10 +1237,10 @@ export function useScoutingSyncBindings({
         // 原因：手机端/局域网浏览器的 origin 即为主机自身后端（或纯静态 PWA），直接在内存中采纳权威元数据即可；
         // 若盲目请求 POST /api/events/external-sync，打到 Host 本机后端必报 403（防夺权守卫），切蜂窝后还会挂起等待超时。
         // 仅运行本地 H2 后端的桌面节点（如电脑备用 Host）才需要通过 external-sync 持久化权威赛事与清理存根。
-        if (isDesktopHost()) {
+        if (isDesktopHost() || hasAndroidLocalHostDb()) {
           try {
-            const { isStaticCloudHost, syncExternalEvent } = await import('@/services/api')
-            if (!isStaticCloudHost()) {
+            const { hasLocalHostStorage, syncExternalEvent } = await import('@/services/api')
+            if (hasLocalHostStorage()) {
               const synced = await syncExternalEvent(eventMeta)
               if (synced && typeof synced === 'object' && !Array.isArray(synced) && synced.id) {
                 actualEvent = synced
@@ -1379,13 +1383,15 @@ export function useScoutingSyncBindings({
       await runtime.detachCrdtHandle()
     }
 
+    const hasLocalDb = isDesktopHost() || hasAndroidLocalHostDb()
     const session = await hydrateAndBindEventCrdt({
       eventId: eid,
       inviteCode: evt?.inviteCode,
       userId: userStore.userId,
       eventHostId: evt?.hostId,
       getHostEpoch: () => Math.max(1, connStore.rtcService?.getHostEpoch?.() || 0, getEpochWitnessRecord(evt?.inviteCode || '')?.highestSeenEpoch || 0),
-      isDesktopHost: isDesktopHost() && !isMobileDevice(),
+      isDesktopHost: hasLocalDb && (!isAndroidShell() || hasAndroidLocalHostDb()),
+      ...(hasAndroidLocalHostDb() && !isPlaceholderEventId(eid) ? { enableHttp: true } : {}),
       stores: { pitStore, scheduleStore, customFieldsStore, recordStore, pitBoxStore }
     })
     crdtUnbind = session.unbind
@@ -1400,7 +1406,7 @@ export function useScoutingSyncBindings({
     crdtUnbind = null
     await runtime.detachCrdtHandle()
     if (eid) {
-      if (isDesktopHost() && !isMobileDevice()) {
+      if ((isDesktopHost() && !isMobileDevice()) || hasAndroidLocalHostDb()) {
         await getExistingEventCrdt(eid)?.flushNow().catch(() => {})
       }
       await disposeEventCrdt(eid)

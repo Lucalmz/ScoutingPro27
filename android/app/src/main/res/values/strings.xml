@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ScoutingPro 27</string>
+    <string name="channel_keepalive_name">Pit Keep-Alive</string>
+    <string name="channel_keepalive_desc">Ongoing status for field standby and offline near-field sync</string>
+    <string name="channel_keepalive_degraded_name">Keep-Alive Alerts</string>
+    <string name="channel_keepalive_degraded_desc">Warnings when Android pauses background connectivity</string>
+    <string name="channel_pit_alarm_name">Match &amp; Battery Alarms</string>
+    <string name="channel_pit_alarm_desc">Urgent lockscreen alerts for match queueing and battery swaps</string>
+    <string name="keepalive_default_title">ScoutingPro 27 Standby</string>
+    <string name="keepalive_default_text">Connected standby active</string>
+    <string name="keepalive_stop">Stop</string>
+    <string name="keepalive_timeout_title">Standby paused by system</string>
+    <string name="keepalive_timeout_text">Tap to reopen ScoutingPro 27 and resume near-field sync.</string>
+    <string name="alert_dismiss">Dismiss</string>
+    <string name="alert_open_pitbox">Open Pit Hub</string>
+    <string name="press_back_again">Press back again to exit</string>
+</resources>

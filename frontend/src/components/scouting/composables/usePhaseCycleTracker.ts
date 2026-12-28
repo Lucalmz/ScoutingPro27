@@ -1,6 +1,6 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useBumpAnimation } from '@/composables/useBumpAnimation'
-import { hapticLight, hapticMedium, hapticSelection, hapticWarning } from '@/utils/haptics'
+import { hapticHeavy, hapticLight, hapticMedium, hapticSelection, hapticWarning } from '@/utils/haptics'
 
 export interface UsePhaseCycleTrackerOptions {
   getModelValue: () => number[]
@@ -183,7 +183,7 @@ export function usePhaseCycleTracker(options: UsePhaseCycleTrackerOptions) {
       }, 450)
     })
 
-    hapticMedium()
+    hapticHeavy()
   }
 
   // 🎯 盲操：进球 / HIT (+1)
@@ -218,7 +218,7 @@ export function usePhaseCycleTracker(options: UsePhaseCycleTrackerOptions) {
       bump(idx, 'cycle', 'up')
       if (!userScrolledUp.value) scrollToBottom(true)
     } else {
-      hapticLight()
+      hapticWarning()
     }
   }
 
@@ -252,7 +252,7 @@ export function usePhaseCycleTracker(options: UsePhaseCycleTrackerOptions) {
       hapticWarning()
       if (!userScrolledUp.value) scrollToBottom(true)
     } else {
-      hapticLight()
+      hapticWarning()
     }
   }
 
@@ -407,6 +407,7 @@ export function usePhaseCycleTracker(options: UsePhaseCycleTrackerOptions) {
   }
 
   function toggleExpand() {
+    hapticLight()
     isExpanded.value = !isExpanded.value
     if (!isExpanded.value) {
       userScrolledUp.value = false

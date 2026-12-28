@@ -11,7 +11,7 @@ import { usePitScoutStore } from '@/stores/pitScout'
 import { useScheduleStore } from '@/stores/schedule'
 import { usePlayoffStore } from '@/stores/playoff'
 import { usePitBoxStore } from '@/stores/pitBox'
-import { flushOfflinePhotos, isDesktopHost } from '@/services/photoStorage'
+import { canActAsHost, flushOfflinePhotos } from '@/services/photoStorage'
 import { useI18n } from 'vue-i18n'
 import type { ScoutingRecord } from '@/types'
 import ConnectionStatus from '@/components/common/ConnectionStatus.vue'
@@ -99,7 +99,7 @@ function preloadTab(tab: EventTab): Promise<void> | null {
 }
 import MobileBottomNav from '@/components/common/MobileBottomNav.vue'
 import MobileStatusPill from '@/components/common/MobileStatusPill.vue'
-import { useIsMobile, isMobileDevice } from '@/composables/useIsMobile'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { useUserProfileTransition } from '@/composables/useUserProfileTransition'
 import { hasDesktopTitleBar } from '@/utils/desktopShell'
 import { transitionState } from '@/utils/transitionState'
@@ -748,7 +748,7 @@ async function onRecordSubmitted(recordOrRecords: ScoutingRecord | ScoutingRecor
 }
 
 async function handleTakeoverHost() {
-  if (isMobile.value || isMobileDevice() || !isDesktopHost()) return
+  if (!canActAsHost()) return
   try {
     await connStore.takeoverHost()
   } catch (e: any) {
@@ -759,12 +759,20 @@ async function handleTakeoverHost() {
 </script>
 
 <template>
-  <div class="event-view">
+  <div
+    class="event-view"
+    :class="{
+      'is-mobile-layout': isMobile,
+      'is-ai-mobile-tab': isMobile && activeTab === 'ai'
+    }"
+  >
     <!-- Mobile Floating Status Pill (Zero Topbar Mode) -->
     <MobileStatusPill
       v-if="isMobile"
       :event-name="event?.name"
       :invite-code="event?.inviteCode"
+      :is-host="isHost"
+      @open-qr="showMobileQrModal = true"
     />
 
     <div
@@ -783,7 +791,7 @@ async function handleTakeoverHost() {
           <span class="event-name" :style="{ viewTransitionName: 'event-card-title' }">{{ event?.name ?? t('event.event') }}</span>
           <div class="event-meta-row" v-if="event">
             <span class="event-code">
-              {{ t('event.code') }}: <strong>{{ event.inviteCode }}</strong>
+              {{ t('event.code') }} <strong>{{ event.inviteCode }}</strong>
               <button
                 type="button"
                 class="btn-inline-qr"
@@ -970,7 +978,12 @@ async function handleTakeoverHost() {
         </nav>
 
         <!-- Tab Content (Oversized horizontal workbench panning + KeepAlive cache for hot tabs) -->
-        <main ref="contentRef" class="tab-content" :style="{ viewTransitionName: 'event-content' }">
+        <main
+          ref="contentRef"
+          class="tab-content"
+          :class="{ 'has-mobile-banner': isMobile && isUnverifiedStub }"
+          :style="{ viewTransitionName: 'event-content' }"
+        >
           <div v-if="!stageReady" class="stage-flight-placeholder" aria-busy="true"></div>
           <Transition
             v-else

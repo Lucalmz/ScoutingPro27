@@ -16,7 +16,8 @@ vi.mock('@/services/api', async () => {
   const actual = await vi.importActual<any>('@/services/api')
   return {
     ...actual,
-    uploadPitPhoto: vi.fn().mockResolvedValue({ success: true, key: 'k1', url: '/api/events/e1/pit/photos/k1' })
+    uploadPitPhoto: vi.fn().mockResolvedValue({ success: true, key: 'k1', url: '/api/events/e1/pit/photos/k1' }),
+    isStaticCloudHost: vi.fn(() => false)
   }
 })
 
@@ -24,7 +25,8 @@ vi.mock('@/services/mobilePhotoCache', async () => {
   const actual = await vi.importActual<any>('@/services/mobilePhotoCache')
   return {
     ...actual,
-    markMobilePhotoSynced: vi.fn().mockResolvedValue(undefined)
+    markMobilePhotoSynced: vi.fn().mockResolvedValue(undefined),
+    saveMobileCachedPhoto: vi.fn().mockResolvedValue('k-mobile')
   }
 })
 
@@ -241,6 +243,72 @@ describe('channelPhotoHandler and messageDispatcher', () => {
         'peer-1'
       )
       expect(api.uploadPitPhoto).toHaveBeenCalledWith('evt-auth-uuid', 'k_orig', 'HEAD_TAIL')
+    })
+
+    it('persists received PIT_PHOTO_UPLOAD and PIT_PHOTO_CHUNK into IndexedDB as SYNCED on Android App Host without bridge, and rejects on PWA/mobile browser', async () => {
+      const photoStorage = await import('@/services/photoStorage')
+      vi.spyOn(photoStorage, 'isDesktopHost').mockReturnValue(false)
+      vi.mocked(api.isStaticCloudHost).mockReturnValue(true)
+      delete window.__SP27_ANDROID_SHELL__
+
+      const { ctx, sendMessage } = makePhotoCtx(true, 'MHOST23', 'uuid-mobile-host')
+
+      // 1. Mobile browser / PWA must reject incoming host photo persistence (returns success: false ACK)
+      await handleChannelPhotoMessage(
+        ctx,
+        { type: 'PIT_PHOTO_UPLOAD', eventId: 'uuid-mobile-host', key: 'pit_pwa_blocked', dataUrl: 'data:image/webp;base64,NOPE' },
+        'peer-client'
+      )
+      expect(api.uploadPitPhoto).not.toHaveBeenCalled()
+      expect(mobilePhotoCache.saveMobileCachedPhoto).not.toHaveBeenCalled()
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'PIT_PHOTO_ACK', eventId: 'uuid-mobile-host', key: 'pit_pwa_blocked', success: false }),
+        'peer-client'
+      )
+
+      // 2. Android App shell without native hostDb bridge persists into IndexedDB as SYNCED
+      window.__SP27_ANDROID_SHELL__ = true
+      sendMessage.mockClear()
+
+      await handleChannelPhotoMessage(
+        ctx,
+        { type: 'PIT_PHOTO_UPLOAD', eventId: 'uuid-mobile-host', key: 'pit_mob_1', dataUrl: 'data:image/webp;base64,MOB1' },
+        'peer-client'
+      )
+      expect(api.uploadPitPhoto).not.toHaveBeenCalled()
+      expect(mobilePhotoCache.saveMobileCachedPhoto).toHaveBeenCalledWith(
+        'pit_mob_1',
+        'data:image/webp;base64,MOB1',
+        'uuid-mobile-host',
+        'SYNCED'
+      )
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'PIT_PHOTO_ACK', eventId: 'uuid-mobile-host', key: 'pit_mob_1', success: true }),
+        'peer-client'
+      )
+
+      await handleChannelPhotoMessage(
+        ctx,
+        { type: 'PIT_PHOTO_CHUNK', transferId: 'tr-mob', eventId: 'uuid-mobile-host', key: 'pit_mob_2', chunkIndex: 0, totalChunks: 2, chunkData: 'MP1_' },
+        'peer-client'
+      )
+      await handleChannelPhotoMessage(
+        ctx,
+        { type: 'PIT_PHOTO_CHUNK', transferId: 'tr-mob', eventId: 'uuid-mobile-host', key: 'pit_mob_2', chunkIndex: 1, totalChunks: 2, chunkData: 'MP2' },
+        'peer-client'
+      )
+      delete window.__SP27_ANDROID_SHELL__
+      expect(api.uploadPitPhoto).not.toHaveBeenCalled()
+      expect(mobilePhotoCache.saveMobileCachedPhoto).toHaveBeenCalledWith(
+        'pit_mob_2',
+        'MP1_MP2',
+        'uuid-mobile-host',
+        'SYNCED'
+      )
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'PIT_PHOTO_ACK', eventId: 'uuid-mobile-host', key: 'pit_mob_2', success: true }),
+        'peer-client'
+      )
     })
   })
 
