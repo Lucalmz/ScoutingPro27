@@ -1,10 +1,13 @@
 import { createContext, useContext } from 'react';
+import type { TutorialDeviceId, TutorialTopicId } from '@/utils/tutorialRouting';
+
+export type { TutorialDeviceId, TutorialTopicId };
 
 export const PORTAL_MOTTO = "Make it extraordinary, or don't bother.";
 
 export type PortalLocale = 'zh' | 'en';
 export type PortalTheme = 'dark' | 'light';
-export type PortalView = 'home' | 'demo';
+export type PortalView = 'home' | 'docs' | 'demo';
 export type DemoTabId =
   | 'scout'
   | 'pit'
@@ -65,9 +68,14 @@ export interface PortalNavigationContextValue {
   readonly view: PortalView;
   readonly demoTab: DemoTabId;
   readonly guideMode: boolean;
+  readonly docsDevice: TutorialDeviceId | null;
+  readonly docsTopic: TutorialTopicId;
   readonly setGuideMode: (next: boolean) => void;
   readonly setDemoTab: (tab: DemoTabId) => void;
   readonly openDemo: (tab?: DemoTabId, startGuide?: boolean) => void;
+  readonly openDocs: (options?: { device?: TutorialDeviceId | null; topic?: TutorialTopicId }) => void;
+  readonly setDocsDevice: (device: TutorialDeviceId) => void;
+  readonly setDocsTopic: (topic: TutorialTopicId) => void;
   readonly openHome: (sectionId?: PortalSectionId) => void;
 }
 

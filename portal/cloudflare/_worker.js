@@ -17,9 +17,12 @@ export const FALLBACK_RELEASES_URL = `https://github.com/${REPO_OWNER}/${REPO_NA
 export const ALLOWED_RELEASE_URL_PREFIX = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/`;
 export const ALLOWED_DOWNLOAD_PREFIX = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/`;
 
-const CACHE_KEY_URL = 'https://sp27-release-cache.internal/v1/latest-release';
+// Why: bumped to v2 so stale v1 edge-cache entries lacking Android APK / SHA256SUMS fields never mask new assets.
+const CACHE_KEY_URL = 'https://sp27-release-cache.internal/v2/latest-release';
 const FRESH_TTL_MS = 5 * 60 * 1000;
 const STALE_TTL_MS = 24 * 60 * 60 * 1000;
+// Why: we intentionally do NOT vary or inject per-visitor headers (such as `request.cf.country`) onto the
+// publicly cached `/api/latest-release` response, preventing PoP cache poisoning across visitors.
 const EDGE_CACHE_CONTROL = 'public, max-age=300, s-maxage=300, stale-while-revalidate=3600';
 const STALE_CACHE_CONTROL = 'public, max-age=60, s-maxage=60';
 
@@ -81,7 +84,8 @@ function validateNormalizedAsset(raw) {
 
 /**
  * Validates the normalized camelCase release payload stored in Cloudflare Edge Cache
- * (`tagName`, `version`, `publishedAt`, `releaseUrl`, `assets.{windows,macArm64,userGuideEn,userGuideZh}`).
+ * (`tagName`, `version`, `publishedAt`, `releaseUrl`,
+ * `assets.{windows,macArm64,androidFull,androidFoss,sha256Sums,userGuideEn,userGuideZh}`).
  *
  * @param {unknown} raw
  */
@@ -113,6 +117,9 @@ export function parseNormalizedRelease(raw) {
     assets: {
       windows: validateNormalizedAsset(assets.windows),
       macArm64: validateNormalizedAsset(assets.macArm64),
+      androidFull: validateNormalizedAsset(assets.androidFull),
+      androidFoss: validateNormalizedAsset(assets.androidFoss),
+      sha256Sums: validateNormalizedAsset(assets.sha256Sums),
       userGuideEn: validateNormalizedAsset(assets.userGuideEn),
       userGuideZh: validateNormalizedAsset(assets.userGuideZh),
     },
@@ -164,6 +171,14 @@ export function parseGithubRelease(raw) {
     pickAsset(validAssets, (a) => /\.dmg$/i.test(a.name) && /(mac|arm64)/i.test(a.name)) ??
     pickAsset(validAssets, (a) => /\.dmg$/i.test(a.name));
 
+  // Why: exclude `foss` from the fallback matcher so a FOSS-only release is never misclassified as `androidFull`.
+  const androidFull =
+    pickAsset(validAssets, (a) => /\.apk$/i.test(a.name) && /full/i.test(a.name)) ??
+    pickAsset(validAssets, (a) => /\.apk$/i.test(a.name) && !/foss/i.test(a.name));
+
+  const androidFoss = pickAsset(validAssets, (a) => /\.apk$/i.test(a.name) && /foss/i.test(a.name));
+  const sha256Sums = pickAsset(validAssets, (a) => /^sha256sums(\.txt)?$/i.test(a.name));
+
   const userGuideEn = pickAsset(validAssets, (a) => /userguide.*en\.pdf$/i.test(a.name));
   const userGuideZh = pickAsset(validAssets, (a) => /userguide.*zh\.pdf$/i.test(a.name));
 
@@ -175,6 +190,9 @@ export function parseGithubRelease(raw) {
     assets: {
       windows,
       macArm64,
+      androidFull,
+      androidFoss,
+      sha256Sums,
       userGuideEn,
       userGuideZh,
     },
@@ -318,6 +336,13 @@ function pickTargetAsset(target, assets) {
     case 'mac':
     case 'mac-arm64':
       return { known: true, asset: assets.macArm64 };
+    case 'android':
+    case 'android-full':
+      return { known: true, asset: assets.androidFull };
+    case 'android-foss':
+      return { known: true, asset: assets.androidFoss };
+    case 'sha256':
+      return { known: true, asset: assets.sha256Sums };
     case 'guide-en':
       return { known: true, asset: assets.userGuideEn };
     case 'guide-zh':
@@ -332,6 +357,10 @@ function isKnownDownloadTarget(target) {
     target === 'windows' ||
     target === 'mac' ||
     target === 'mac-arm64' ||
+    target === 'android' ||
+    target === 'android-full' ||
+    target === 'android-foss' ||
+    target === 'sha256' ||
     target === 'guide-en' ||
     target === 'guide-zh'
   );

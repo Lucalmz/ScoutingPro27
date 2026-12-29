@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ClosingCtaSection, DemoAppView, PortalFooter, UserGuideSection } from '@/components/guide';
+import {
+  ClosingCtaSection,
+  DemoAppView,
+  PortalFooter,
+  TutorialCenterView,
+  UserGuideSection,
+} from '@/components/guide';
 import { HeroSection } from '@/components/hero/HeroSection';
 import { ArchitecturalFrame } from '@/components/layout/ArchitecturalFrame';
 import { SectionDivider } from '@/components/layout/SectionDivider';
@@ -19,7 +25,10 @@ import {
   type PortalSectionId,
   type PortalTheme,
   type PortalView,
+  type TutorialDeviceId,
+  type TutorialTopicId,
 } from '@/types/portal';
+import { buildDocsHash, parseDocsQuery } from '@/utils/tutorialRouting';
 
 const VALID_DEMO_TABS = new Set<DemoTabId>([...DEMO_TAB_SPECS.map((t) => t.id), 'ai']);
 const VALID_SECTION_IDS = new Set<PortalSectionId>([
@@ -86,6 +95,8 @@ interface ParsedHashState {
   readonly view: PortalView;
   readonly demoTab: DemoTabId;
   readonly guideMode: boolean;
+  readonly docsDevice: TutorialDeviceId | null;
+  readonly docsTopic: TutorialTopicId;
   readonly sectionId: PortalSectionId;
 }
 
@@ -97,11 +108,37 @@ function parsePortalHash(rawHash: string): ParsedHashState {
     const rawTab = params?.get('tab') as DemoTabId | null;
     const demoTab: DemoTabId = rawTab && VALID_DEMO_TABS.has(rawTab) ? rawTab : 'scout';
     const guideMode = params?.get('guide') === '1' || params?.get('guide') === 'true';
-    return { view: 'demo', demoTab, guideMode, sectionId: 'hero' };
+    return {
+      view: 'demo',
+      demoTab,
+      guideMode,
+      docsDevice: null,
+      docsTopic: 'onboarding',
+      sectionId: 'hero',
+    };
+  }
+  if (cleaned === '/docs' || cleaned.startsWith('/docs?')) {
+    const queryIdx = cleaned.indexOf('?');
+    const parsed = parseDocsQuery(queryIdx >= 0 ? cleaned.slice(queryIdx + 1) : '');
+    return {
+      view: 'docs',
+      demoTab: 'scout',
+      guideMode: false,
+      docsDevice: parsed.device,
+      docsTopic: parsed.topic ?? 'onboarding',
+      sectionId: 'hero',
+    };
   }
   const maybeSection = cleaned as PortalSectionId;
   const sectionId: PortalSectionId = VALID_SECTION_IDS.has(maybeSection) ? maybeSection : 'hero';
-  return { view: 'home', demoTab: 'scout', guideMode: false, sectionId };
+  return {
+    view: 'home',
+    demoTab: 'scout',
+    guideMode: false,
+    docsDevice: null,
+    docsTopic: 'onboarding',
+    sectionId,
+  };
 }
 
 function buildDemoHash(tab: DemoTabId, guideMode: boolean): string {
@@ -128,7 +165,14 @@ export function App() {
   const [theme, setThemeState] = useState<PortalTheme>(getInitialTheme);
   const [navState, setNavState] = useState<ParsedHashState>(() =>
     typeof window === 'undefined'
-      ? { view: 'home', demoTab: 'scout', guideMode: false, sectionId: 'hero' }
+      ? {
+          view: 'home',
+          demoTab: 'scout',
+          guideMode: false,
+          docsDevice: null,
+          docsTopic: 'onboarding',
+          sectionId: 'hero',
+        }
       : parsePortalHash(window.location.hash),
   );
 
@@ -173,7 +217,13 @@ export function App() {
   const openDemo = useCallback((tab: DemoTabId = 'scout', startGuide = false) => {
     const safeTab = VALID_DEMO_TABS.has(tab) ? tab : 'scout';
     clearDemoNavPositions();
-    setNavState({ view: 'demo', demoTab: safeTab, guideMode: startGuide, sectionId: 'hero' });
+    setNavState((prev) => ({
+      ...prev,
+      view: 'demo',
+      demoTab: safeTab,
+      guideMode: startGuide,
+      sectionId: 'hero',
+    }));
     if (typeof window !== 'undefined') {
       const nextHash = buildDemoHash(safeTab, startGuide);
       if (window.location.hash !== nextHash) {
@@ -181,6 +231,48 @@ export function App() {
       }
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
+  }, []);
+
+  const openDocs = useCallback(
+    (options?: { device?: TutorialDeviceId | null; topic?: TutorialTopicId }) => {
+      const nextDevice = options?.device ?? null;
+      const nextTopic: TutorialTopicId = options?.topic ?? 'onboarding';
+      setNavState((prev) => ({
+        ...prev,
+        view: 'docs',
+        docsDevice: nextDevice ?? prev.docsDevice,
+        docsTopic: nextTopic,
+        sectionId: 'hero',
+      }));
+      if (typeof window !== 'undefined') {
+        const nextHash = buildDocsHash(nextDevice, nextTopic);
+        if (window.location.hash !== nextHash) {
+          window.history.pushState(null, '', nextHash);
+        }
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    [],
+  );
+
+  const setDocsDevice = useCallback((device: TutorialDeviceId) => {
+    setNavState((prev) => {
+      const nextHash = buildDocsHash(device, prev.docsTopic);
+      if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+      return { ...prev, view: 'docs', docsDevice: device };
+    });
+  }, []);
+
+  const setDocsTopic = useCallback((topic: TutorialTopicId) => {
+    setNavState((prev) => {
+      const nextHash = buildDocsHash(prev.docsDevice, topic);
+      if (typeof window !== 'undefined' && window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+      return { ...prev, view: 'docs', docsTopic: topic };
+    });
   }, []);
 
   const openHome = useCallback((sectionId: PortalSectionId = 'hero') => {
@@ -285,12 +377,30 @@ export function App() {
       view: navState.view,
       demoTab: navState.demoTab,
       guideMode: navState.guideMode,
+      docsDevice: navState.docsDevice,
+      docsTopic: navState.docsTopic,
       setGuideMode,
       setDemoTab,
       openDemo,
+      openDocs,
+      setDocsDevice,
+      setDocsTopic,
       openHome,
     }),
-    [navState.view, navState.demoTab, navState.guideMode, setGuideMode, setDemoTab, openDemo, openHome],
+    [
+      navState.view,
+      navState.demoTab,
+      navState.guideMode,
+      navState.docsDevice,
+      navState.docsTopic,
+      setGuideMode,
+      setDemoTab,
+      openDemo,
+      openDocs,
+      setDocsDevice,
+      setDocsTopic,
+      openHome,
+    ],
   );
 
   const isZh = locale === 'zh';
@@ -325,28 +435,34 @@ export function App() {
                   {/* Layer 1 Architectural Frame */}
                   <ArchitecturalFrame>
                     <main id="main-content">
-                      {/* Stage 2: Hero Section + WebGL Mesh + StarBorder CTA + Monochrome Marquee */}
-                      <HeroSection id="hero" locale={locale} />
+                      {navState.view === 'docs' ? (
+                        <TutorialCenterView locale={locale} />
+                      ) : (
+                        <>
+                          {/* Stage 2: Hero Section + WebGL Mesh + StarBorder CTA + Monochrome Marquee */}
+                          <HeroSection id="hero" locale={locale} />
 
-                      <SectionDivider />
+                          <SectionDivider />
 
-                      {/* Stage 3: Dual-Stack Sync Pipeline SVG + Match Timeline Gantt Coded UI Slices */}
-                      <SyncPipelineSection locale={locale} />
+                          {/* Stage 3: Dual-Stack Sync Pipeline SVG + Match Timeline Gantt Coded UI Slices */}
+                          <SyncPipelineSection locale={locale} />
 
-                      <SectionDivider />
+                          <SectionDivider />
 
-                      {/* Stage 3: 2x2 Double-Bezel Bento Grid + Security Guardrails Depth Stack */}
-                      <BentoSlicesSection locale={locale} />
+                          {/* Stage 3: 2x2 Double-Bezel Bento Grid + Security Guardrails Depth Stack */}
+                          <BentoSlicesSection locale={locale} />
 
-                      <SectionDivider />
+                          <SectionDivider />
 
-                      {/* Stage 4: Interactive Deployment Mode Switcher + 4-Role Field Guide */}
-                      <UserGuideSection locale={locale} />
+                          {/* Stage 4: Interactive Deployment Mode Switcher + 4-Role Field Guide */}
+                          <UserGuideSection locale={locale} />
 
-                      <SectionDivider />
+                          <SectionDivider />
 
-                      {/* Stage 4: Closing Canvas 2D CTA Stage + Installers & Quickstart */}
-                      <ClosingCtaSection locale={locale} />
+                          {/* Stage 4: Closing Canvas 2D CTA Stage + Installers & Quickstart */}
+                          <ClosingCtaSection locale={locale} />
+                        </>
+                      )}
                     </main>
 
                     <SectionDivider />

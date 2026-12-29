@@ -14,10 +14,8 @@ export const VERIFIED_PORTAL_LINKS = {
   githubReleases: 'https://github.com/Lucalmz/ScoutingPro27/releases',
   githubLatestRelease: 'https://github.com/Lucalmz/ScoutingPro27/releases/latest',
   cloudPwa: 'https://lucalmz.github.io/ScoutingPro27/',
-  userGuideEn: 'https://github.com/Lucalmz/ScoutingPro27/blob/master/docs/USER_GUIDE.en.md',
-  userGuideZh: 'https://github.com/Lucalmz/ScoutingPro27/blob/master/docs/USER_GUIDE.zh.md',
-  pitHubGuideEn: 'https://github.com/Lucalmz/ScoutingPro27/blob/master/docs/PIT_HUB_GUIDE.en.md',
-  pitHubGuideZh: 'https://github.com/Lucalmz/ScoutingPro27/blob/master/docs/PIT_HUB_GUIDE.zh.md',
+  portalDocs: 'https://scoutingpro27.pages.dev/#/docs',
+  portalPitHubDocs: 'https://scoutingpro27.pages.dev/#/docs?topic=pit-hub',
   contractMd: 'https://github.com/Lucalmz/ScoutingPro27/blob/master/CONTRACT.md',
   devToArticle:
     'https://dev.to/lucalmz/building-a-local-first-webrtc-p2p-tinybase-crdt-platform-for-offline-robotics-arenas-zero-cloud-4dfk',
@@ -612,7 +610,7 @@ export interface QuickstartStepSpec {
 }
 
 export interface QuickstartDistributionSpec {
-  readonly id: 'installer' | 'pwa' | 'source';
+  readonly id: 'installer' | 'android' | 'pwa' | 'source';
   readonly tabLabel: LocalizedText;
   readonly microBadge: string;
   readonly headline: LocalizedText;
@@ -676,6 +674,60 @@ export const QUICKSTART_DISTRIBUTIONS: readonly QuickstartDistributionSpec[] = [
         note: {
           zh: '或执行：xattr -dr com.apple.quarantine /Applications/ScoutingPro27.app',
           en: 'Alternative: xattr -dr com.apple.quarantine /Applications/ScoutingPro27.app',
+        },
+      },
+    ],
+  },
+  {
+    id: 'android',
+    tabLabel: {
+      zh: 'Android (.apk)',
+      en: 'Android (.apk)',
+    },
+    microBadge: 'DUAL FLAVOR · FULL (GMS) & FOSS (NO GMS)',
+    headline: {
+      zh: '双版本 Android APK（按 GMS 与系统语言智能推荐，支持一键切换）',
+      en: 'Dual Android APKs (auto-matched by GMS & locale, always switchable)',
+    },
+    summary: {
+      zh: 'Portal 会依据设备信号、时区、系统语言与厂商字体自动高亮推荐版本；你随时可以改下另一变体。HarmonyOS 5+ 与 iOS 请直接打开 Cloud PWA。',
+      en: 'Portal highlights the best APK variant from device signals, timezone, system locale, and OEM fonts while keeping both one click away. HarmonyOS 5+ and iOS use the Cloud PWA directly.',
+    },
+    items: [
+      {
+        id: 'android-foss',
+        badge: 'ANDROID · FOSS (ZERO GMS)',
+        title: {
+          zh: 'FOSS 纯净版（零 GMS · AOSP Wi-Fi Direct / BLE）',
+          en: 'FOSS Edition (Zero GMS · AOSP Wi-Fi Direct / BLE)',
+        },
+        description: {
+          zh: '不含任何 Google 服务依赖，纯 AOSP Wi-Fi Direct / BLE 近场发现 + 局域网 WebRTC 同步。推荐给国行 Android（小米 / OPPO / vivo / 荣耀）、华为 / HarmonyOS 4.x / EMUI 及去谷歌设备。',
+          en: 'Contains zero Google Play Services dependencies, using pure AOSP Wi-Fi Direct / BLE plus LAN WebRTC sync. Recommended for Mainland China Android phones (Xiaomi / OPPO / vivo / Honor), Huawei / HarmonyOS 4.x / EMUI, and de-Googled devices.',
+        },
+      },
+      {
+        id: 'android-full',
+        badge: 'ANDROID · FULL (GMS NEARBY)',
+        title: {
+          zh: 'Full 完整版（Google Nearby + AOSP 自动回退）',
+          en: 'Full Edition (Google Nearby + AOSP Auto-Fallback)',
+        },
+        description: {
+          zh: '内置 Google Nearby Connections P2P 发现通道，在无 GMS 环境下仍会自动降级至 AOSP Wi-Fi Direct / BLE。推荐给 Pixel、三星及海外 / 繁体中文 GMS 设备。',
+          en: 'Bundles Google Nearby Connections P2P discovery with automatic runtime fallback to AOSP Wi-Fi Direct / BLE. Recommended for Pixel, Samsung, and international GMS devices.',
+        },
+      },
+      {
+        id: 'harmony-ios-pwa',
+        badge: 'HARMONYOS 5+ / IOS · PWA',
+        title: {
+          zh: 'HarmonyOS 5+ 与 iOS / iPadOS 请使用 Cloud PWA',
+          en: 'HarmonyOS 5+ & iOS / iPadOS: Launch Cloud PWA',
+        },
+        description: {
+          zh: '纯血鸿蒙 HarmonyOS 5+（OpenHarmony）已移除 Android 运行时无法安装 .apk，iOS / iPadOS 不支持侧载 APK。请在浏览器打开 Cloud PWA 并「添加到主屏幕」，同样支持离线缓存与点对点同步。',
+          en: 'HarmonyOS 5+ (OpenHarmony / NEXT) dropped the Android AOSP runtime and cannot install .apk files, and iOS/iPadOS cannot sideload APKs. Open the Cloud PWA and tap Add to Home Screen for full offline caching and P2P sync.',
         },
       },
     ],

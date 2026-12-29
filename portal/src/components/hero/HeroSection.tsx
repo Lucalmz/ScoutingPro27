@@ -1,9 +1,26 @@
-import { ArrowDownRight, Compass, Download, Play } from 'lucide-react';
+import { AlertTriangle, ArrowDownRight, Compass, Download, Globe, Play } from 'lucide-react';
 import { EcosystemMarquee } from '@/components/hero/EcosystemMarquee';
 import { HeroWebGLCanvas } from '@/components/hero/HeroWebGLCanvas';
 import { StarBorderButton } from '@/components/hero/StarBorderButton';
-import { formatReleaseSize, useLatestRelease } from '@/hooks/useLatestRelease';
+import { VERIFIED_PORTAL_LINKS } from '@/data/portalContent';
+import {
+  formatReleaseSize,
+  isAndroidPlatform,
+  useLatestRelease,
+  type InAppBrowserKind,
+} from '@/hooks/useLatestRelease';
 import { PORTAL_MOTTO, usePortalNavigation, usePortalTheme, type PortalLocale } from '@/types/portal';
+
+function formatInAppBrowserName(kind: Exclude<InAppBrowserKind, null>, isZh: boolean): string {
+  switch (kind) {
+    case 'wechat':
+      return isZh ? '微信' : 'WeChat';
+    case 'qq':
+      return 'QQ';
+    case 'weibo':
+      return isZh ? '微博' : 'Weibo';
+  }
+}
 
 export interface HeroSectionProps {
   readonly id?: string;
@@ -14,13 +31,46 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
   const isZh = locale === 'zh';
   const { theme } = usePortalTheme();
   const { openDemo } = usePortalNavigation();
-  const { release, platform } = useLatestRelease();
+  const { release, platform, inAppBrowser } = useLatestRelease();
 
   const windowsAsset = release?.assets.windows ?? null;
   const macAsset = release?.assets.macArm64 ?? null;
+  const androidFullAsset = release?.assets.androidFull ?? null;
+  const androidFossAsset = release?.assets.androidFoss ?? null;
+
   const recommendedAsset =
-    platform === 'windows' ? windowsAsset : platform === 'mac-arm64' ? macAsset : null;
+    platform === 'windows'
+      ? windowsAsset
+      : platform === 'mac-arm64'
+        ? macAsset
+        : platform === 'android-foss'
+          ? androidFossAsset
+          : platform === 'android-full'
+            ? androidFullAsset
+            : null;
   const recommendedSize = recommendedAsset ? formatReleaseSize(recommendedAsset.size) : '';
+
+  const secondaryAndroidLink = (() => {
+    if (platform === 'android-foss' && androidFossAsset && androidFullAsset) {
+      return {
+        label: isZh ? '需要 Google 服务？Full 版' : 'Full (GMS)',
+        href: androidFullAsset.url,
+      };
+    }
+    if (platform === 'android-full' && androidFullAsset && androidFossAsset) {
+      return {
+        label: isZh ? '零 GMS 机型？FOSS 版' : 'No-GMS? FOSS',
+        href: androidFossAsset.url,
+      };
+    }
+    return null;
+  })();
+
+  const isPwaRoute =
+    platform === 'harmony-next' ||
+    platform === 'ios' ||
+    (isAndroidPlatform(platform) && !recommendedAsset);
+
   const recommendedLabel = (() => {
     if (platform === 'windows' && windowsAsset) {
       return isZh
@@ -42,15 +92,48 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
         ? 'macOS 仅提供 Apple Silicon (.dmg) · 查看全部'
         : 'macOS: Apple Silicon (.dmg) only · All options';
     }
+    if (platform === 'android-foss') {
+      if (androidFossAsset) {
+        return isZh
+          ? `下载 Android FOSS 零 GMS (.apk${recommendedSize ? ` · ${recommendedSize}` : ''})`
+          : `Download Android FOSS · No GMS (.apk${recommendedSize ? ` · ${recommendedSize}` : ''})`;
+      }
+      return isZh
+        ? 'Android 推荐 FOSS · 先用 Cloud PWA'
+        : 'Android (FOSS) · Launch Cloud PWA';
+    }
+    if (platform === 'android-full') {
+      if (androidFullAsset) {
+        return isZh
+          ? `下载 Android Full (.apk${recommendedSize ? ` · ${recommendedSize}` : ''})`
+          : `Download Android Full (.apk${recommendedSize ? ` · ${recommendedSize}` : ''})`;
+      }
+      return isZh
+        ? 'Android 推荐 Full · 先用 Cloud PWA'
+        : 'Android (Full) · Launch Cloud PWA';
+    }
+    if (platform === 'harmony-next') {
+      return isZh
+        ? 'HarmonyOS 5+ 已脱离 Android · 使用 Cloud PWA'
+        : 'HarmonyOS 5+ (No AOSP) · Launch Cloud PWA';
+    }
+    if (platform === 'ios') {
+      return isZh
+        ? 'iOS / iPadOS · 打开 Cloud PWA'
+        : 'iOS / iPadOS · Launch Cloud PWA';
+    }
     return isZh ? '查看全部安装包' : 'All Installers';
   })();
   const isMacNonArm = platform === 'mac-intel' || platform === 'mac-unknown';
   const recommendedHref = recommendedAsset
     ? recommendedAsset.url
-    : isMacNonArm
-      ? '#quickstart'
-      : (release?.releaseUrl ?? '#quickstart');
-  const isExternalFallback = !recommendedAsset && !isMacNonArm && Boolean(release?.releaseUrl);
+    : isPwaRoute
+      ? VERIFIED_PORTAL_LINKS.cloudPwa
+      : isMacNonArm
+        ? '#quickstart'
+        : (release?.releaseUrl ?? '#quickstart');
+  const isExternalFallback =
+    !recommendedAsset && (isPwaRoute || (!isMacNonArm && Boolean(release?.releaseUrl)));
 
   return (
     <section
@@ -135,9 +218,26 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
           >
             {recommendedAsset ? (
               <Download className="h-3.5 w-3.5 shrink-0 text-[var(--signal-live-ink)]" aria-hidden="true" />
+            ) : isPwaRoute ? (
+              <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--signal-live-ink)]" aria-hidden="true" />
             ) : null}
             <span>{recommendedLabel}</span>
           </a>
+
+          {secondaryAndroidLink ? (
+            <>
+              <span className="text-[var(--muted-foreground)]" aria-hidden="true">
+                ·
+              </span>
+              <a
+                href={secondaryAndroidLink.href}
+                rel="noopener noreferrer"
+                className="font-mono text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--signal-live-ink)] transition-[color] duration-[220ms] ease-out no-underline whitespace-nowrap"
+              >
+                {secondaryAndroidLink.label}
+              </a>
+            </>
+          ) : null}
 
           <span className="text-[var(--muted-foreground)]" aria-hidden="true">
             ·
@@ -150,6 +250,20 @@ export function HeroSection({ id = 'hero', locale }: HeroSectionProps) {
             {isZh ? '全部平台' : 'All platforms'}
           </a>
         </div>
+
+        {inAppBrowser !== null && isAndroidPlatform(platform) ? (
+          <p
+            role="note"
+            className="mt-2.5 inline-flex max-w-[60ch] items-center justify-center gap-1.5 rounded-full border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-3.5 py-1.5 text-[11.5px] leading-snug text-[var(--status-warn-fg)]"
+          >
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {isZh
+                ? `检测到${formatInAppBrowserName(inAppBrowser, true)}内置浏览器，可能会拦截 .apk 下载；请点右上角「···」→「在浏览器打开」。`
+                : `Opened in ${formatInAppBrowserName(inAppBrowser, false)} in-app browser, which blocks direct .apk downloads. Tap "···" → Open in Browser.`}
+            </span>
+          </p>
+        ) : null}
       </div>
 
       {/* Seamless Monochrome Bleached Stack Marquee */}

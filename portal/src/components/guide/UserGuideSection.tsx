@@ -1,6 +1,7 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   Compass,
   Cpu,
   HardDrive,
@@ -137,7 +138,7 @@ function renderRoleHeading(locale: PortalLocale) {
 export function UserGuideSection({ locale }: PortalSectionProps) {
   const isZh = locale === 'zh';
   const baseId = useId();
-  const { openDemo } = usePortalNavigation();
+  const { openDemo, openDocs } = usePortalNavigation();
   const { theme } = usePortalTheme();
 
   const [selectedMode, setSelectedMode] = useState<DeploymentModeId>('desktop-host');
@@ -484,9 +485,71 @@ export function UserGuideSection({ locale }: PortalSectionProps) {
               {isZh ? '按你的岗位选择，四步直接上手' : 'Pick your arena role — 4 concrete steps'}
             </h3>
           </div>
-          <span className="mono-micro-label text-[var(--muted-foreground)]">
-            {isZh ? '依据 USER_GUIDE & PIT_HUB_GUIDE 实测校验' : 'VERIFIED AGAINST USER_GUIDE & PIT_HUB_GUIDE'}
-          </span>
+          <button
+            type="button"
+            onClick={() => openDocs()}
+            className="guide-tab-btn inline-flex items-center gap-1.5 min-h-8 px-3 rounded-full border border-[var(--signal-live-border)] bg-[var(--signal-live-bg)] font-mono text-[11px] text-[var(--signal-live-ink)] hover:brightness-105 cursor-pointer w-fit"
+          >
+            <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{isZh ? '进入完整分机型教程中心 →' : 'Open full device manual →'}</span>
+          </button>
+        </div>
+
+        {/* Dedicated Tutorial Center Quick-Jump Zone */}
+        <div className="mb-6 rounded-xl border border-[var(--sp-border)] bg-[var(--secondary)] p-4 sm:p-5 flex flex-col gap-3 shadow-[inset_0_1px_0_var(--specular-highlight)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="mono-micro-label text-[var(--signal-live-ink)]">
+              {isZh ? '教程专区 · 按你的设备或功能直达保姆级指南' : 'TUTORIAL CENTER · JUMP BY DEVICE OR TOPIC'}
+            </span>
+            <button
+              type="button"
+              onClick={() => openDocs()}
+              className="guide-tab-btn text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer bg-transparent border-0 p-0"
+            >
+              {isZh ? '全部章节 →' : 'All chapters →'}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { labelZh: 'Windows 主机 .msi', labelEn: 'Windows .msi', device: 'windows' as const },
+                { labelZh: 'macOS Gatekeeper', labelEn: 'macOS .dmg', device: 'macos' as const },
+                { labelZh: 'Android 国行 / 鸿蒙 4.x', labelEn: 'Android FOSS', device: 'android-foss' as const },
+                { labelZh: 'Android 海外 Full', labelEn: 'Android Full', device: 'android-full' as const },
+                { labelZh: 'iOS / 纯血鸿蒙 5+', labelEn: 'iOS / HarmonyOS 5+', device: 'ios-harmony' as const },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.device}
+                type="button"
+                onClick={() => openDocs({ device: item.device })}
+                className="guide-tab-btn min-h-8 px-3 py-1 rounded-full border border-[var(--sp-border-strong)] bg-[var(--card)] font-mono text-[11.5px] text-[var(--foreground)] hover:border-[var(--signal-live-border)] hover:text-[var(--signal-live-ink)] cursor-pointer"
+              >
+                {isZh ? item.labelZh : item.labelEn}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => openDocs({ topic: 'pit-hub' })}
+              className="guide-tab-btn min-h-8 px-3 py-1 rounded-full border border-[var(--sp-border)] bg-[var(--card)] font-mono text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer"
+            >
+              {isZh ? 'Pit Hub 3D & 防虚电' : 'Pit Hub 3D & Battery'}
+            </button>
+            <button
+              type="button"
+              onClick={() => openDocs({ topic: 'match-scouting' })}
+              className="guide-tab-btn min-h-8 px-3 py-1 rounded-full border border-[var(--sp-border)] bg-[var(--card)] font-mono text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer"
+            >
+              {isZh ? 'BIOBUZZ 记分规则' : 'BIOBUZZ Scoring'}
+            </button>
+            <button
+              type="button"
+              onClick={() => openDocs({ topic: 'troubleshooting' })}
+              className="guide-tab-btn min-h-8 px-3 py-1 rounded-full border border-[var(--sp-border)] bg-[var(--card)] font-mono text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer"
+            >
+              {isZh ? '14 条急救 FAQ' : '14 FAQ Fixes'}
+            </button>
+          </div>
         </div>
 
         <div

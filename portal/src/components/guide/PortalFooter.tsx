@@ -16,7 +16,7 @@ import {
  */
 export function PortalFooter({ locale }: PortalSectionProps) {
   const isZh = locale === 'zh';
-  const { openHome, openDemo } = usePortalNavigation();
+  const { openHome, openDocs, openDemo } = usePortalNavigation();
   const { release } = useLatestRelease();
 
   const releasesSuffix = release ? ` (${release.tagName})` : '';
@@ -35,14 +35,6 @@ export function PortalFooter({ locale }: PortalSectionProps) {
     {
       label: { zh: '看台 Cloud PWA', en: 'Hosted Cloud PWA' },
       href: VERIFIED_PORTAL_LINKS.cloudPwa,
-    },
-    {
-      label: { zh: '用户手册 (USER_GUIDE)', en: 'User Guide' },
-      href: isZh ? VERIFIED_PORTAL_LINKS.userGuideZh : VERIFIED_PORTAL_LINKS.userGuideEn,
-    },
-    {
-      label: { zh: 'Pit Hub 3D/电池指南', en: 'Pit Hub Guide' },
-      href: isZh ? VERIFIED_PORTAL_LINKS.pitHubGuideZh : VERIFIED_PORTAL_LINKS.pitHubGuideEn,
     },
     {
       label: { zh: 'API 与协议契约 (CONTRACT.md)', en: 'Architecture Contract' },
@@ -133,6 +125,26 @@ export function PortalFooter({ locale }: PortalSectionProps) {
                 </a>
               </li>
             ))}
+            <li>
+              <button
+                type="button"
+                onClick={() => openDocs({ topic: 'onboarding' })}
+                className="guide-tab-btn inline-flex items-center gap-1 min-h-8 text-[13px] text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer bg-transparent border-0 p-0"
+              >
+                <span>{isZh ? '分机型使用教程中心' : 'Tutorial Center'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => openDocs({ topic: 'pit-hub' })}
+                className="guide-tab-btn inline-flex items-center gap-1 min-h-8 text-[13px] text-[var(--text-secondary)] hover:text-[var(--foreground)] cursor-pointer bg-transparent border-0 p-0"
+              >
+                <span>{isZh ? 'Pit Hub 3D/电池指南' : 'Pit Hub 3D & Battery Guide'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </li>
             <li>
               <button
                 type="button"

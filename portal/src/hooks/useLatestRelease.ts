@@ -1,11 +1,47 @@
 import { useEffect, useState } from 'react';
 import { VERIFIED_PORTAL_LINKS } from '@/data/portalContent';
 import type { PortalLocale } from '@/types/portal';
+import {
+  CHINESE_OEM_FONT_FAMILIES,
+  classifyMacArch,
+  detectVisitorEnvironment,
+  detectVisitorEnvironmentAsync,
+  detectVisitorPlatform,
+  detectVisitorPlatformAsync,
+  isAndroidPlatform,
+  isMobilePlatform,
+  matchChineseOemFontName,
+  probeChineseOemFontWithMeasurer,
+  type AndroidFossReason,
+  type FontMeasureMetrics,
+  type InAppBrowserKind,
+  type VisitorEnvironment,
+  type VisitorPlatform,
+} from '@/utils/platformDetection';
+
+export {
+  CHINESE_OEM_FONT_FAMILIES,
+  classifyMacArch,
+  detectVisitorEnvironment,
+  detectVisitorEnvironmentAsync,
+  detectVisitorPlatform,
+  detectVisitorPlatformAsync,
+  isAndroidPlatform,
+  isMobilePlatform,
+  matchChineseOemFontName,
+  probeChineseOemFontWithMeasurer,
+  type AndroidFossReason,
+  type FontMeasureMetrics,
+  type InAppBrowserKind,
+  type VisitorEnvironment,
+  type VisitorPlatform,
+};
 
 const GITHUB_LATEST_API = 'https://api.github.com/repos/Lucalmz/ScoutingPro27/releases/latest';
 const ALLOWED_RELEASE_URL_PREFIX = 'https://github.com/Lucalmz/ScoutingPro27/releases/';
 const ALLOWED_DOWNLOAD_PREFIX = 'https://github.com/Lucalmz/ScoutingPro27/releases/download/';
-const SESSION_CACHE_KEY = 'sp27_latest_release_v1';
+// Why: bumped to v2 so browsers do not reuse cached v1 payloads missing Android APK fields.
+const SESSION_CACHE_KEY = 'sp27_latest_release_v2';
 const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 6000;
 
@@ -18,6 +54,9 @@ export interface ReleaseAssetInfo {
 export interface LatestReleaseAssets {
   readonly windows: ReleaseAssetInfo | null;
   readonly macArm64: ReleaseAssetInfo | null;
+  readonly androidFull: ReleaseAssetInfo | null;
+  readonly androidFoss: ReleaseAssetInfo | null;
+  readonly sha256Sums: ReleaseAssetInfo | null;
   readonly userGuideEn: ReleaseAssetInfo | null;
   readonly userGuideZh: ReleaseAssetInfo | null;
 }
@@ -31,154 +70,18 @@ export interface LatestReleaseData {
   readonly assets: LatestReleaseAssets;
 }
 
-export type VisitorPlatform = 'windows' | 'mac-arm64' | 'mac-intel' | 'mac-unknown' | 'other';
-
 export interface LatestReleaseState {
   readonly status: 'loading' | 'ready' | 'fallback';
   readonly release: LatestReleaseData | null;
   readonly platform: VisitorPlatform;
-}
-
-interface NavigatorWithUAData extends Navigator {
-  readonly userAgentData?: {
-    readonly platform?: string;
-    readonly getHighEntropyValues?: (
-      hints: string[],
-    ) => Promise<{ readonly architecture?: string; readonly platform?: string }>;
-  };
+  readonly androidFossReason: AndroidFossReason | null;
+  readonly detectedOemFont: string | null;
+  readonly inAppBrowser: InAppBrowserKind;
 }
 
 interface CachedReleaseEntry {
   readonly fetchedAt: number;
   readonly data: LatestReleaseData;
-}
-
-/**
- * Classifies macOS CPU architecture using authoritative UA-CH `architecture` first,
- * then WebGL unmasked renderer heuristics (for Safari / Firefox without UA-CH).
- */
-export function classifyMacArch(
-  architecture?: string | null,
-  webglRenderer?: string | null,
-): 'mac-arm64' | 'mac-intel' | 'mac-unknown' {
-  const arch = (architecture ?? '').trim();
-  if (arch) {
-    if (/^arm/i.test(arch)) return 'mac-arm64';
-    if (/^(x86|amd64|intel)/i.test(arch)) return 'mac-intel';
-  }
-  const renderer = (webglRenderer ?? '').trim();
-  if (renderer) {
-    if (/apple\s+(gpu|m[1-9])/i.test(renderer)) return 'mac-arm64';
-    if (/\b(intel|amd|radeon|nvidia)\b/i.test(renderer)) return 'mac-intel';
-  }
-  return 'mac-unknown';
-}
-
-function probeWebGLRenderer(): string | null {
-  if (typeof document === 'undefined') return null;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = (canvas.getContext('webgl') ||
-      canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
-    if (!gl) return null;
-    try {
-      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
-      const raw = debugInfo
-        ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
-        : gl.getParameter(gl.RENDERER);
-      return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
-    } finally {
-      // Why: release the ephemeral probe context immediately so repeated checks never exhaust browser WebGL slots.
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-    }
-  } catch {
-    return null;
-  }
-}
-
-function resolvePlatformHint(
-  ua: string,
-  platform: string,
-  uaDataPlatform: string,
-  maxTouchPoints: number,
-): 'windows' | 'mac' | 'other' {
-  if (/iPhone|iPad|iPod|Android/i.test(ua)) return 'other';
-  const platformHint = (uaDataPlatform || platform || ua).toLowerCase();
-  // Why: iPadOS desktop-mode Safari reports `MacIntel` with multi-touch support (>1); exclude it from Mac desktop CTAs.
-  if (platformHint.includes('mac')) {
-    return maxTouchPoints > 1 ? 'other' : 'mac';
-  }
-  if (platformHint.includes('win')) return 'windows';
-  return 'other';
-}
-
-/**
- * Synchronously detects desktop OS (and macOS architecture via WebGL heuristic when available).
- * Explicitly excludes mobile browsers (iOS/iPadOS/Android) so phone/tablet visitors are never
- * offered a desktop `.dmg` installer as their primary CTA.
- */
-export function detectVisitorPlatform(override?: {
-  readonly userAgent?: string;
-  readonly platform?: string;
-  readonly uaDataPlatform?: string;
-  readonly maxTouchPoints?: number;
-  readonly webglRenderer?: string | null;
-}): VisitorPlatform {
-  if (!override && typeof navigator === 'undefined') return 'other';
-  const nav = typeof navigator !== 'undefined' ? (navigator as NavigatorWithUAData) : undefined;
-  const ua = override?.userAgent ?? nav?.userAgent ?? '';
-  const platform = override?.platform ?? nav?.platform ?? '';
-  const uaDataPlatform = override?.uaDataPlatform ?? nav?.userAgentData?.platform ?? '';
-  const maxTouchPoints = override?.maxTouchPoints ?? nav?.maxTouchPoints ?? 0;
-
-  const base = resolvePlatformHint(ua, platform, uaDataPlatform, maxTouchPoints);
-  if (base !== 'mac') return base;
-
-  const renderer =
-    override && 'webglRenderer' in override ? override.webglRenderer : probeWebGLRenderer();
-  return classifyMacArch(null, renderer);
-}
-
-/**
- * Asynchronously refines macOS architecture via Chromium UA Client Hints (`architecture`),
- * falling back to WebGL renderer heuristics on Safari / Firefox or when UA-CH fails.
- */
-export async function detectVisitorPlatformAsync(override?: {
-  readonly userAgent?: string;
-  readonly platform?: string;
-  readonly uaData?: NavigatorWithUAData['userAgentData'];
-  readonly maxTouchPoints?: number;
-  readonly webglRenderer?: string | null;
-}): Promise<VisitorPlatform> {
-  if (!override && typeof navigator === 'undefined') return 'other';
-  const nav = typeof navigator !== 'undefined' ? (navigator as NavigatorWithUAData) : undefined;
-  const ua = override?.userAgent ?? nav?.userAgent ?? '';
-  const platform = override?.platform ?? nav?.platform ?? '';
-  const uaData = override && 'uaData' in override ? override.uaData : nav?.userAgentData;
-  const uaDataPlatform = uaData?.platform ?? '';
-  const maxTouchPoints = override?.maxTouchPoints ?? nav?.maxTouchPoints ?? 0;
-
-  const base = resolvePlatformHint(ua, platform, uaDataPlatform, maxTouchPoints);
-  if (base !== 'mac') return base;
-
-  let architecture: string | null = null;
-  if (typeof uaData?.getHighEntropyValues === 'function') {
-    try {
-      const entropy = await uaData.getHighEntropyValues(['architecture']);
-      if (typeof entropy?.architecture === 'string' && entropy.architecture.trim()) {
-        architecture = entropy.architecture.trim();
-      }
-    } catch {
-      // Permission-restricted or unsupported browsers fall back to WebGL renderer detection below.
-    }
-  }
-
-  const fromArch = classifyMacArch(architecture, null);
-  if (fromArch !== 'mac-unknown') return fromArch;
-
-  const renderer =
-    override && 'webglRenderer' in override ? override.webglRenderer : probeWebGLRenderer();
-  return classifyMacArch(null, renderer);
 }
 
 export function formatReleaseSize(bytes: number): string {
@@ -240,6 +143,9 @@ function validateWorkerPayload(raw: unknown): LatestReleaseData | null {
     assets: {
       windows: validateAsset(assets.windows),
       macArm64: validateAsset(assets.macArm64),
+      androidFull: validateAsset(assets.androidFull),
+      androidFoss: validateAsset(assets.androidFoss),
+      sha256Sums: validateAsset(assets.sha256Sums),
       userGuideEn: validateAsset(assets.userGuideEn),
       userGuideZh: validateAsset(assets.userGuideZh),
     },
@@ -286,6 +192,13 @@ function parseGithubApiFallback(raw: unknown): LatestReleaseData | null {
       macArm64:
         pick((a) => /\.dmg$/i.test(a.name) && /(mac|arm64)/i.test(a.name)) ??
         pick((a) => /\.dmg$/i.test(a.name)),
+      // Why: keep matcher predicates aligned with `cloudflare/_worker.js` so static fallback
+      // never misclassifies a FOSS-only release as `androidFull`.
+      androidFull:
+        pick((a) => /\.apk$/i.test(a.name) && /full/i.test(a.name)) ??
+        pick((a) => /\.apk$/i.test(a.name) && !/foss/i.test(a.name)),
+      androidFoss: pick((a) => /\.apk$/i.test(a.name) && /foss/i.test(a.name)),
+      sha256Sums: pick((a) => /^sha256sums(\.txt)?$/i.test(a.name)),
       userGuideEn: pick((a) => /userguide.*en\.pdf$/i.test(a.name)),
       userGuideZh: pick((a) => /userguide.*zh\.pdf$/i.test(a.name)),
     },
@@ -339,11 +252,11 @@ async function fetchJsonWithTimeout(url: string, headers: Record<string, string>
 // and share a single UA-CH / WebGL platform detection pass.
 let sharedState: { status: 'loading' | 'ready' | 'fallback'; release: LatestReleaseData | null } | null =
   null;
-let sharedPlatform: VisitorPlatform | null = null;
+let sharedEnvironment: VisitorEnvironment | null = null;
 let inFlightPromise: Promise<void> | null = null;
 let platformInFlightPromise: Promise<void> | null = null;
 const listeners = new Set<() => void>();
-const platformListeners = new Set<(next: VisitorPlatform) => void>();
+const platformListeners = new Set<(next: VisitorEnvironment) => void>();
 
 function notifyListeners(): void {
   for (const listener of listeners) {
@@ -351,7 +264,7 @@ function notifyListeners(): void {
   }
 }
 
-function notifyPlatformListeners(next: VisitorPlatform): void {
+function notifyPlatformListeners(next: VisitorEnvironment): void {
   for (const listener of platformListeners) {
     listener(next);
   }
@@ -360,9 +273,15 @@ function notifyPlatformListeners(next: VisitorPlatform): void {
 async function resolvePlatformOnce(): Promise<void> {
   if (platformInFlightPromise) return platformInFlightPromise;
   platformInFlightPromise = (async () => {
-    const refined = await detectVisitorPlatformAsync();
-    if (sharedPlatform !== refined) {
-      sharedPlatform = refined;
+    const refined = await detectVisitorEnvironmentAsync();
+    if (
+      !sharedEnvironment ||
+      sharedEnvironment.platform !== refined.platform ||
+      sharedEnvironment.androidFossReason !== refined.androidFossReason ||
+      sharedEnvironment.detectedOemFont !== refined.detectedOemFont ||
+      sharedEnvironment.inAppBrowser !== refined.inAppBrowser
+    ) {
+      sharedEnvironment = refined;
       notifyPlatformListeners(refined);
     }
   })().finally(() => {
@@ -420,10 +339,10 @@ async function loadLatestReleaseOnce(): Promise<void> {
 }
 
 export function useLatestRelease(): LatestReleaseState {
-  const [platform, setPlatform] = useState<VisitorPlatform>(() => {
-    if (sharedPlatform !== null) return sharedPlatform;
-    const initial = detectVisitorPlatform();
-    sharedPlatform = initial;
+  const [environment, setEnvironment] = useState<VisitorEnvironment>(() => {
+    if (sharedEnvironment !== null) return sharedEnvironment;
+    const initial = detectVisitorEnvironment();
+    sharedEnvironment = initial;
     return initial;
   });
   const [state, setState] = useState<{
@@ -445,8 +364,8 @@ export function useLatestRelease(): LatestReleaseState {
         setState(sharedState);
       }
     };
-    const syncPlatform = (next: VisitorPlatform) => {
-      setPlatform(next);
+    const syncPlatform = (next: VisitorEnvironment) => {
+      setEnvironment(next);
     };
     listeners.add(sync);
     platformListeners.add(syncPlatform);
@@ -456,7 +375,7 @@ export function useLatestRelease(): LatestReleaseState {
     } else if (!sharedState || sharedState.status === 'loading') {
       void loadLatestReleaseOnce();
     }
-    if (sharedPlatform === 'mac-unknown' || (sharedPlatform && sharedPlatform.startsWith('mac-'))) {
+    if (sharedEnvironment && sharedEnvironment.platform.startsWith('mac-')) {
       void resolvePlatformOnce();
     }
 
@@ -469,6 +388,9 @@ export function useLatestRelease(): LatestReleaseState {
   return {
     status: state.status,
     release: state.release,
-    platform,
+    platform: environment.platform,
+    androidFossReason: environment.androidFossReason,
+    detectedOemFont: environment.detectedOemFont,
+    inAppBrowser: environment.inAppBrowser,
   };
 }

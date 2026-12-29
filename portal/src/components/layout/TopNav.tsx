@@ -23,7 +23,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
   const [activeId, setActiveId] = useState<PortalSectionId>('hero');
 
   const { theme, toggleTheme } = usePortalTheme();
-  const { view, openDemo, openHome } = usePortalNavigation();
+  const { view, openDemo, openDocs, openHome } = usePortalNavigation();
 
   useEffect(() => {
     const onScroll = () => {
@@ -138,6 +138,18 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
               }`}
             >
               {isZh ? '介绍页' : 'Home'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === 'docs'}
+              onClick={() => openDocs()}
+              className={`min-h-8 px-3 rounded-full text-[12px] font-medium transition-[color,background-color] duration-[220ms] ease-out cursor-pointer whitespace-nowrap ${
+                view === 'docs'
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              {isZh ? '使用教程' : 'Tutorials'}
             </button>
             <button
               type="button"
@@ -279,7 +291,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
           aria-label={isZh ? '移动端导航' : 'Mobile'}
           className="mx-auto w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-[1344px] px-4 py-3 flex flex-col gap-2"
         >
-          <div className="grid grid-cols-2 gap-2 pb-1">
+          <div className="grid grid-cols-3 gap-2 pb-1">
             <button
               type="button"
               aria-pressed={view === 'home'}
@@ -297,6 +309,21 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
             </button>
             <button
               type="button"
+              aria-pressed={view === 'docs'}
+              onClick={() => {
+                setMobileOpen(false);
+                openDocs();
+              }}
+              className={`min-h-10 rounded-lg border text-xs font-medium transition-[color,background-color,border-color] duration-[220ms] ease-out cursor-pointer ${
+                view === 'docs'
+                  ? 'border-[var(--sp-border-strong)] bg-[var(--primary)] text-[var(--primary-foreground)]'
+                  : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--foreground)]'
+              }`}
+            >
+              {isZh ? '使用教程' : 'Tutorials'}
+            </button>
+            <button
+              type="button"
               aria-pressed={view === 'demo'}
               onClick={() => {
                 setMobileOpen(false);
@@ -308,7 +335,7 @@ export function TopNav({ sections, locale, onChangeLocale }: TopNavProps) {
                   : 'border-[var(--sp-border)] bg-[var(--secondary)] text-[var(--foreground)]'
               }`}
             >
-              {isZh ? '在线单机体验' : 'Live Demo'}
+              {isZh ? '单机体验' : 'Demo'}
             </button>
           </div>
 
