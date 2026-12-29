@@ -1,0 +1,301 @@
+name: Build macOS Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and backfill (e.g. v1.4.2)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  # 为什么将 macOS 拆为独立 workflow：
+  # GitHub 托管 macOS arm64 runner 易因容量紧张排队 15m 被系统取消；独立后 Windows 与 Android 可立即发布，
+  # 本任务由 retry-macos-installer.yml 自动重试，一旦构建成功即自动补录 DMG 并原子合并 SHA256SUMS.txt。
+  build-macos:
+    runs-on: macos-latest
+    concurrency:
+      group: macos-build-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    outputs:
+      target_tag: ${{ steps.version.outputs.target_tag }}
+      app_version: ${{ steps.version.outputs.app_version }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Test frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run type-check
+          npm test
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_DISABLE_HOST_DEV_LOG: 'true'
+        run: npm run build
+
+      - name: Build fat jar (pass 1, for prewarm)
+        working-directory: Backend
+        run: mvn -B clean package
+
+      - name: Prewarm JCEF native bundle (real download for macOS)
+        working-directory: Backend
+        run: java -jar target/ScoutingPro27.jar --jcef-prewarm
+
+      - name: Package jcef bundle as a resource
+        shell: bash
+        working-directory: Backend
+        run: |
+          xattr -cr jcef-bundle || true
+          # Ensure all Mach-O binaries, dylibs, frameworks, and helper apps have at least a valid ad-hoc signature for Apple Silicon (arm64)
+          find jcef-bundle -type f \( -name "*.dylib" -o -name "*.so" -o -perm -111 \) -print0 | while IFS= read -r -d '' bin; do
+            if file -b "$bin" | grep -q "Mach-O"; then
+              if ! codesign --verify --strict "$bin" >/dev/null 2>&1; then
+                codesign --force --sign - "$bin"
+              fi
+            fi
+          done
+          find jcef-bundle -depth -type d \( -name "*.framework" -o -name "*.app" \) -print0 | while IFS= read -r -d '' bundle; do
+            if ! codesign --verify --deep --strict "$bundle" >/dev/null 2>&1; then
+              codesign --force --sign - "$bundle"
+            fi
+          done
+          tar -czf src/main/resources/jcef-bundle.tar.gz -C jcef-bundle .
+
+      - name: Build fat jar (pass 2, with embedded jcef bundle)
+        working-directory: Backend
+        run: mvn -B clean package -DskipTests
+
+      - name: Determine App Version and Target Tag
+        id: version
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_FULL: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TARGET_TAG=""
+          if [[ -n "$INPUT_TAG" ]]; then
+            TARGET_TAG="$INPUT_TAG"
+            RAW_VER="${INPUT_TAG#v}"
+          elif [[ "$REF_FULL" == refs/tags/v* ]]; then
+            TARGET_TAG="$REF_NAME"
+            RAW_VER="${REF_NAME#v}"
+          else
+            RAW_VER=$(sed -n 's:.*<version>\([0-9][0-9.]*\)</version>.*:\1:p' Backend/pom.xml | head -n 1 || true)
+            if [[ -z "$RAW_VER" ]]; then
+              RAW_VER="1.0.0"
+            fi
+          fi
+          CLEAN_VER=$(echo "$RAW_VER" | grep -oE '^[0-9]+(\.[0-9]+)*' || echo "1.0.0")
+          IFS='.' read -r V_MAJ V_MIN V_PAT _ <<< "$CLEAN_VER"
+          V_MAJ=${V_MAJ:-1}
+          V_MIN=${V_MIN:-0}
+          V_PAT=${V_PAT:-0}
+          CLEAN_VER="${V_MAJ}.${V_MIN}.${V_PAT}"
+          echo "APP_VERSION=$CLEAN_VER" >> "$GITHUB_ENV"
+          echo "app_version=$CLEAN_VER" >> "$GITHUB_OUTPUT"
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          # macOS jpackage DMG / CFBundleShortVersionString 要求主版本号必须为正整数 (>=1)
+          if [[ "$V_MAJ" -eq 0 ]]; then
+            echo "JPACKAGE_VERSION=1.${V_MIN}.${V_PAT}" >> "$GITHUB_ENV"
+          else
+            echo "JPACKAGE_VERSION=$CLEAN_VER" >> "$GITHUB_ENV"
+          fi
+
+      - name: Prepare JPackage Input
+        shell: bash
+        working-directory: Backend
+        run: |
+          rm -rf dist-input dist
+          mkdir -p dist-input dist
+          cp target/ScoutingPro27.jar dist-input/
+
+      - name: Run jpackage (macOS)
+        working-directory: Backend
+        run: |
+          rm -rf icon.iconset dist-app
+          mkdir -p icon.iconset dist-app
+          sips -z 16 16     src/main/resources/icon.png --out icon.iconset/icon_16x16.png
+          sips -z 32 32     src/main/resources/icon.png --out icon.iconset/icon_16x16@2x.png
+          sips -z 32 32     src/main/resources/icon.png --out icon.iconset/icon_32x32.png
+          sips -z 64 64     src/main/resources/icon.png --out icon.iconset/icon_32x32@2x.png
+          sips -z 128 128   src/main/resources/icon.png --out icon.iconset/icon_128x128.png
+          sips -z 256 256   src/main/resources/icon.png --out icon.iconset/icon_128x128@2x.png
+          sips -z 256 256   src/main/resources/icon.png --out icon.iconset/icon_256x256.png
+          sips -z 512 512   src/main/resources/icon.png --out icon.iconset/icon_256x256@2x.png
+          sips -z 512 512   src/main/resources/icon.png --out icon.iconset/icon_512x512.png
+          iconutil -c icns icon.iconset -o src/main/resources/icon.icns
+
+          jpackage \
+            --type app-image \
+            --name ScoutingPro27 \
+            --app-version ${{ env.JPACKAGE_VERSION }} \
+            --vendor "FTC Team 27570 B.E.A.R." \
+            --input dist-input \
+            --main-jar ScoutingPro27.jar \
+            --main-class com.bear27570.app.Main \
+            --dest dist-app \
+            --icon src/main/resources/icon.icns \
+            --java-options "-Dscouting.app.version=${{ env.APP_VERSION }}" \
+            --java-options "--add-opens=java.desktop/java.awt.peer=ALL-UNNAMED" \
+            --java-options "--add-opens=java.desktop/sun.awt=ALL-UNNAMED" \
+            --java-options "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED" \
+            --java-options "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED" \
+            --java-options "-Xms64m" \
+            --java-options "-Xmx512m" \
+            --java-options "-XX:MaxMetaspaceSize=192m" \
+            --java-options "-XX:+UseG1GC" \
+            --java-options "-XX:MinHeapFreeRatio=15" \
+            --java-options "-XX:MaxHeapFreeRatio=35" \
+            --java-options "-XX:G1PeriodicGCInterval=60000" \
+            --mac-package-identifier com.bear27570.app \
+            --mac-package-name ScoutingPro27
+
+          APP_BUNDLE="dist-app/ScoutingPro27.app"
+          PLIST="$APP_BUNDLE/Contents/Info.plist"
+
+          # 注入 macOS TCC 隐私用途声明，避免 AI 实时语音与 QR 扫码因缺少 Info.plist 键触发崩溃或静默拒权
+          /usr/libexec/PlistBuddy -c "Delete :NSMicrophoneUsageDescription" "$PLIST" >/dev/null 2>&1 || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'ScoutingPro27 needs microphone access for AI Copilot live voice and speech input.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$PLIST" >/dev/null 2>&1 || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'ScoutingPro27 needs camera access to scan event QR codes.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :LSMinimumSystemVersion" "$PLIST" >/dev/null 2>&1 || true
+          /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string '11.0'" "$PLIST"
+
+          # Apple Silicon (arm64) 强制要求所有 Mach-O 二进制与 .app 包至少具备有效 ad-hoc 签名
+          xattr -cr "$APP_BUNDLE" || true
+          find "$APP_BUNDLE/Contents" -type f \( -name "*.dylib" -o -name "*.jnilib" -o -name "*.so" -o -name "jspawnhelper" -o -perm -111 \) -print0 | while IFS= read -r -d '' f; do
+            if file -b "$f" | grep -q "Mach-O"; then
+              codesign --force --sign - "$f"
+            fi
+          done
+          if [ -d "$APP_BUNDLE/Contents/runtime" ]; then
+            codesign --force --sign - "$APP_BUNDLE/Contents/runtime"
+          fi
+          codesign --force --sign - "$APP_BUNDLE/Contents/MacOS/ScoutingPro27"
+          codesign --force --sign - "$APP_BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+          # 使用 ditto + hdiutil 打包标准拖拽式 .dmg，避免 jpackage --type dmg 在无头 CI 触发 osascript/Finder 超时或破坏已有签名
+          sync
+          rm -rf dmg-stage
+          mkdir -p dmg-stage
+          ditto "$APP_BUNDLE" "dmg-stage/ScoutingPro27.app"
+          ln -s /Applications dmg-stage/Applications
+          DMG_FILE="dist/ScoutingPro27.dmg"
+          hdiutil create -volname "ScoutingPro27" -srcfolder dmg-stage -ov -format UDZO "$DMG_FILE"
+          codesign --force --sign - "$DMG_FILE"
+
+          # 挂载最终 .dmg 严格复验内部 .app 签名与隐私声明完整无损
+          MOUNT_DIR=$(mktemp -d)
+          trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true; rmdir "$MOUNT_DIR" >/dev/null 2>&1 || true' EXIT
+          hdiutil attach "$DMG_FILE" -mountpoint "$MOUNT_DIR" -nobrowse -readonly
+          codesign --verify --deep --strict --verbose=2 "$MOUNT_DIR/ScoutingPro27.app"
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$MOUNT_DIR/ScoutingPro27.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSCameraUsageDescription" "$MOUNT_DIR/ScoutingPro27.app/Contents/Info.plist"
+          hdiutil detach "$MOUNT_DIR" -force
+          rmdir "$MOUNT_DIR"
+          trap - EXIT
+          rm -rf dmg-stage dist-app icon.iconset
+
+      - name: Rename installer to ScoutingPro27-mac-arm64-[version].dmg
+        shell: bash
+        working-directory: Backend/dist
+        run: |
+          for f in *; do
+            if [ -f "$f" ]; then
+              ext="${f##*.}"
+              target_name="ScoutingPro27-mac-arm64-${{ env.APP_VERSION }}.${ext}"
+              echo "Renaming $f -> $target_name"
+              mv "$f" "$target_name"
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-mac-arm64
+          path: Backend/dist/*
+
+  attach-to-release:
+    needs: [build-macos]
+    if: needs.build-macos.result == 'success' && needs.build-macos.outputs.target_tag != ''
+    runs-on: ubuntu-latest
+    # 与 build-installer.yml 的 release job 共享同一并发组，确保 SHA256SUMS.txt 合并写原子串行。
+    concurrency:
+      group: release-assets-${{ needs.build-macos.outputs.target_tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: installer-mac-arm64
+          path: mac-artifacts
+
+      - name: Wait for release and backfill macOS DMG + SHA256SUMS.txt
+        shell: bash
+        working-directory: mac-artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_TAG: ${{ needs.build-macos.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          # 若 macOS 罕见早于 Windows/Android 完成，轮询等待主发布流程先创建 Release（最长 15 分钟）。
+          RELEASE_READY=false
+          for i in $(seq 1 45); do
+            if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+              RELEASE_READY=true
+              break
+            fi
+            echo "Waiting for release $TARGET_TAG to be created ($i/45)..."
+            sleep 20
+          done
+          if [ "$RELEASE_READY" != "true" ]; then
+            echo "::error::Release $TARGET_TAG did not appear within 15 minutes; macOS artifact remains uploaded in workflow artifacts."
+            exit 1
+          fi
+
+          rm -rf /tmp/existing-sums
+          mkdir -p /tmp/existing-sums
+          gh release download "$TARGET_TAG" --pattern SHA256SUMS.txt --dir /tmp/existing-sums --clobber 2>/dev/null || true
+
+          DMG_FILE=$(ls ScoutingPro27-mac-arm64-*.dmg | head -n 1)
+          if [ -z "$DMG_FILE" ]; then
+            echo "::error::No ScoutingPro27-mac-arm64-*.dmg found in artifact."
+            exit 1
+          fi
+
+          {
+            if [ -f /tmp/existing-sums/SHA256SUMS.txt ]; then
+              grep -vE '  ScoutingPro27-mac-arm64-' /tmp/existing-sums/SHA256SUMS.txt | tr -d '\r' | sed '/^$/d' || true
+            fi
+            sha256sum "$DMG_FILE"
+          } | LC_ALL=C sort -k2,2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          gh release upload "$TARGET_TAG" "$DMG_FILE" SHA256SUMS.txt --clobber
+          echo "Successfully backfilled $DMG_FILE and merged SHA256SUMS.txt into release $TARGET_TAG."

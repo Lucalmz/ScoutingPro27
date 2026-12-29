@@ -1,0 +1,159 @@
+name: Retry macOS Installer
+
+on:
+  workflow_run:
+    workflows: ["Build macOS Installer"]
+    types: [completed]
+  schedule:
+    # 为什么在 workflow_run 之外再挂 30 分钟定时巡检：
+    # GitHub 对默认 GITHUB_TOKEN 触发的 rerun 有防递归抑制，首次失败后 workflow_run 会拉起重试，
+    # 但若后续重试仍遭遇 macOS runner 容量超时，由定时巡检接力重试直至 DMG 补录完成（48 小时窗口，最多 8 次）。
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional release tag to check/retry (defaults to latest release)'
+        required: false
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: retry-macos-installer
+  cancel-in-progress: false
+
+jobs:
+  check-and-retry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check macOS installer status and retry transient runner failures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          WR_RUN_ID: ${{ github.event.workflow_run.id }}
+          WR_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WR_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WR_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+
+          is_transient_macos_failure() {
+            local run_id="$1"
+            local job_info
+            job_info=$(gh api "repos/${GH_REPO}/actions/runs/${run_id}/jobs" --jq '.jobs[] | select(.name == "build-macos") | {id, steps_count: (.steps | length), conclusion}' | head -n 1 || true)
+            if [ -z "$job_info" ]; then
+              echo "No build-macos job record found for run $run_id; skipping auto-retry."
+              return 1
+            fi
+            local job_id steps_count
+            job_id=$(printf '%s' "$job_info" | jq -r '.id')
+            steps_count=$(printf '%s' "$job_info" | jq -r '.steps_count')
+            # steps_count == 0 代表托管 macOS runner 未能分配（排队超时取消），必属临时基础设施故障。
+            if [ "$steps_count" = "0" ]; then
+              echo "Detected runner-acquisition timeout (steps_count=0) for job $job_id."
+              return 0
+            fi
+            local ann
+            ann=$(gh api "repos/${GH_REPO}/check-runs/${job_id}/annotations" --jq '.[].message' 2>/dev/null || true)
+            if printf '%s' "$ann" | grep -qiE 'not acquired|capacity'; then
+              echo "Detected macOS runner capacity annotation for job $job_id."
+              return 0
+            fi
+            echo "Job $job_id failed after starting ($steps_count steps) with no runner capacity annotation; skipping auto-retry to avoid looping on real build errors."
+            return 1
+          }
+
+          release_has_mac_dmg() {
+            local tag="$1"
+            gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | grep -qE '^ScoutingPro27-mac-arm64-.*\.dmg$'
+          }
+
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            echo "workflow_run event: run=$WR_RUN_ID conclusion=$WR_CONCLUSION attempt=$WR_RUN_ATTEMPT branch=$WR_HEAD_BRANCH"
+            if [ "$WR_CONCLUSION" != "cancelled" ] && [ "$WR_CONCLUSION" != "failure" ]; then
+              echo "Run did not fail or cancel; nothing to retry."
+              exit 0
+            fi
+            if [ "${WR_RUN_ATTEMPT:-1}" -ge 6 ]; then
+              echo "Reached workflow_run immediate retry cap (attempt=$WR_RUN_ATTEMPT); scheduled watchdog may handle up to 8."
+              exit 0
+            fi
+            if [[ "$WR_HEAD_BRANCH" == v* ]] && release_has_mac_dmg "$WR_HEAD_BRANCH"; then
+              echo "Release $WR_HEAD_BRANCH already contains macOS DMG; skipping retry."
+              exit 0
+            fi
+            if is_transient_macos_failure "$WR_RUN_ID"; then
+              echo "Cooling down 90s before rerunning failed jobs for run $WR_RUN_ID..."
+              sleep 90
+              gh run rerun "$WR_RUN_ID" --failed
+            fi
+            exit 0
+          fi
+
+          # schedule or workflow_dispatch mode
+          TARGET_TAG="$INPUT_TAG"
+          if [ -z "$TARGET_TAG" ]; then
+            LATEST_JSON=$(gh release list --limit 1 --json tagName,createdAt,isDraft)
+            IS_DRAFT=$(printf '%s' "$LATEST_JSON" | jq -r '.[0].isDraft // true')
+            TARGET_TAG=$(printf '%s' "$LATEST_JSON" | jq -r '.[0].tagName // ""')
+            CREATED_AT=$(printf '%s' "$LATEST_JSON" | jq -r '.[0].createdAt // ""')
+            if [ -z "$TARGET_TAG" ] || [ "$IS_DRAFT" = "true" ]; then
+              echo "No published release found; exiting."
+              exit 0
+            fi
+            AGE_SEC=$(( $(date -u +%s) - $(date -u -d "$CREATED_AT" +%s) ))
+            if [ "$AGE_SEC" -gt 172800 ]; then
+              echo "Latest release $TARGET_TAG is older than 48h (${AGE_SEC}s); skipping scheduled backfill."
+              exit 0
+            fi
+          fi
+
+          if release_has_mac_dmg "$TARGET_TAG"; then
+            echo "Release $TARGET_TAG already has ScoutingPro27-mac-arm64-*.dmg; nothing to do."
+            exit 0
+          fi
+
+          TAG_SHA=$(gh api "repos/${GH_REPO}/commits/${TARGET_TAG}" --jq '.sha')
+          echo "Checking macOS workflow runs for tag=$TARGET_TAG sha=$TAG_SHA"
+
+          RUNS_JSON=$(gh run list --repo "$GH_REPO" --workflow build-macos-installer.yml --limit 20 --json databaseId,status,conclusion,headBranch,headSha,attempt,createdAt)
+          MATCHES=$(printf '%s' "$RUNS_JSON" | jq -c --arg tag "$TARGET_TAG" --arg sha "$TAG_SHA" '[.[] | select(.headBranch == $tag or .headSha == $sha)] | sort_by(.createdAt) | reverse')
+          COUNT=$(printf '%s' "$MATCHES" | jq 'length')
+
+          if [ "$COUNT" -eq 0 ]; then
+            echo "No build-macos-installer.yml run exists for $TARGET_TAG; dispatching now."
+            gh workflow run build-macos-installer.yml --repo "$GH_REPO" -f tag="$TARGET_TAG"
+            exit 0
+          fi
+
+          ACTIVE_ID=$(printf '%s' "$MATCHES" | jq -r '.[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "requested") | .databaseId' | head -n 1 || true)
+          if [ -n "$ACTIVE_ID" ]; then
+            echo "Run $ACTIVE_ID is already queued/in progress for $TARGET_TAG; waiting."
+            exit 0
+          fi
+
+          LATEST_ID=$(printf '%s' "$MATCHES" | jq -r '.[0].databaseId')
+          LATEST_CONC=$(printf '%s' "$MATCHES" | jq -r '.[0].conclusion // ""')
+          LATEST_ATTEMPT=$(printf '%s' "$MATCHES" | jq -r '.[0].attempt // 1')
+          echo "Latest matching run=$LATEST_ID conclusion=$LATEST_CONC attempt=$LATEST_ATTEMPT"
+
+          if [ "$LATEST_CONC" = "success" ]; then
+            echo "Latest macOS run succeeded but DMG is missing on release; dispatching fresh backfill for $TARGET_TAG."
+            gh workflow run build-macos-installer.yml --repo "$GH_REPO" -f tag="$TARGET_TAG"
+            exit 0
+          fi
+
+          if [ "$LATEST_ATTEMPT" -ge 8 ]; then
+            echo "Reached max retry cap (attempt=$LATEST_ATTEMPT) for $TARGET_TAG; manual intervention required."
+            exit 0
+          fi
+
+          if is_transient_macos_failure "$LATEST_ID"; then
+            echo "Rerunning failed jobs for run $LATEST_ID (attempt $((LATEST_ATTEMPT + 1)))..."
+            gh run rerun "$LATEST_ID" --failed
+          fi
