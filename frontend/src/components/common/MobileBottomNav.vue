@@ -4,6 +4,9 @@ import { useI18n } from 'vue-i18n'
 import { useEventStore } from '@/stores/events'
 import { useUserStore } from '@/stores/user'
 import { useInboxStore } from '@/stores/inbox'
+import { useNearbyStore } from '@/stores/nearby'
+import { isAndroidShell } from '@/utils/androidBridge'
+import { isWebBluetoothAvailable } from '@/services/scoutingSync/webBluetoothInbox'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { hapticLight, hapticMedium } from '@/utils/haptics'
 import { motion } from 'motion-v'
@@ -29,6 +32,8 @@ const emit = defineEmits<{
   (e: 'openRename'): void
   (e: 'openQr'): void
   (e: 'openOfflineSync'): void
+  (e: 'openNearField'): void
+  (e: 'openBleDropoff'): void
   (e: 'exitEvent'): void
 }>()
 
@@ -37,6 +42,18 @@ const { isMobile } = useIsMobile()
 const eventStore = useEventStore()
 const userStore = useUserStore()
 const inboxStore = useInboxStore()
+const nearbyStore = useNearbyStore()
+
+const showAndroidNearby = computed(() => isAndroidShell())
+const showWebBleDropoff = computed(() => !isAndroidShell() && isWebBluetoothAvailable())
+const nearbyToolBadge = computed(() => {
+  if (nearbyStore.pendingPeers.length > 0) return t('nearby.badge_verify')
+  if (nearbyStore.connectedPeers.length > 0) {
+    return t('nearby.badge_connected', { count: nearbyStore.connectedPeers.length })
+  }
+  if (nearbyStore.isActive) return t('nearby.status_scanning')
+  return ''
+})
 const showMoreSheet = ref(false)
 const navElRef = ref<HTMLElement | null>(null)
 const moreSheetSurfaceRef = ref<HTMLElement | null>(null)
@@ -282,6 +299,18 @@ function handleOpenOfflineSync() {
   emit('openOfflineSync')
 }
 
+function handleOpenNearField() {
+  hapticLight()
+  showMoreSheet.value = false
+  emit('openNearField')
+}
+
+function handleOpenBleDropoff() {
+  hapticLight()
+  showMoreSheet.value = false
+  emit('openBleDropoff')
+}
+
 function handleExit() {
   hapticMedium()
   showMoreSheet.value = false
@@ -369,6 +398,31 @@ function handleExit() {
             <div class="sheet-tool-left">
               <span class="material-icons sheet-tool-icon" aria-hidden="true">qr_code_2</span>
               <span>{{ t('event.mobile_qr_btn') }}</span>
+            </div>
+            <span class="material-icons sheet-tool-chevron" aria-hidden="true">chevron_right</span>
+          </button>
+
+          <button v-if="showAndroidNearby" type="button" class="sheet-tool-row sheet-tool-nearby" @click="handleOpenNearField">
+            <div class="sheet-tool-left">
+              <span class="material-icons sheet-tool-icon" aria-hidden="true">wifi_tethering</span>
+              <span>{{ t('nearby.title') }}</span>
+            </div>
+            <span
+              v-if="nearbyToolBadge"
+              class="sheet-tool-badge"
+              :class="{
+                'is-warning': nearbyStore.pendingPeers.length > 0,
+                'is-connected': nearbyStore.connectedPeers.length > 0 && nearbyStore.pendingPeers.length === 0,
+                'is-scanning': nearbyStore.isActive && nearbyStore.connectedPeers.length === 0 && nearbyStore.pendingPeers.length === 0
+              }"
+            >{{ nearbyToolBadge }}</span>
+            <span v-else class="material-icons sheet-tool-chevron" aria-hidden="true">chevron_right</span>
+          </button>
+
+          <button v-else-if="showWebBleDropoff" type="button" class="sheet-tool-row sheet-tool-ble-dropoff" @click="handleOpenBleDropoff">
+            <div class="sheet-tool-left">
+              <span class="material-icons sheet-tool-icon" aria-hidden="true">bluetooth</span>
+              <span>{{ t('ble_dropoff.title') }}</span>
             </div>
             <span class="material-icons sheet-tool-chevron" aria-hidden="true">chevron_right</span>
           </button>
@@ -819,6 +873,24 @@ function handleExit() {
   min-width: 22px;
   text-align: center;
   border-radius: 9999px;
+}
+
+.sheet-tool-badge.is-connected {
+  background: var(--status-success-bg);
+  color: var(--status-success);
+  border: 1px solid var(--status-success-border);
+}
+
+.sheet-tool-badge.is-warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border: 1px solid var(--status-warning-border);
+}
+
+.sheet-tool-badge.is-scanning {
+  background: var(--status-info-bg);
+  color: var(--status-info);
+  border: 1px solid var(--status-info-border);
 }
 
 /* Exit Zone */

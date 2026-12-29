@@ -156,4 +156,28 @@ class NearFieldRouterTest {
         assertEquals("google_nearby", router.start(cfg, NearFieldMode.AUTO, isLanConnected = false))
         assertEquals("aosp_wifi_direct_ble", router.start(cfg, NearFieldMode.AOSP_COMPAT, isLanConnected = false))
     }
+
+    @Test
+    fun routerNeverLeaksInviteCodeIntoUnencryptedBleInboxEventId() {
+        val aospEngine = FakeEngine("aosp_wifi_direct_ble")
+        val fakeBleServer = io.mockk.mockk<com.bear27570.scoutingpro.nearby.ble.BleGattInboxServer>(relaxed = true)
+        io.mockk.every { fakeBleServer.start(any(), any(), any()) } returns true
+        val capturedEventIds = mutableListOf<String>()
+        io.mockk.every { fakeBleServer.start(any(), any(), capture(capturedEventIds)) } returns true
+
+        val router = NearFieldRouter(
+            context = io.mockk.mockk(relaxed = true),
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            gmsAvailableProvider = { false },
+            gmsEngineFactory = { null },
+            aospEngineFactory = { aospEngine },
+            radioStateChecker = okRadios,
+            idleTimeoutMs = 0L,
+            bleInboxServerFactory = { _, _ -> fakeBleServer }
+        )
+
+        val cfg = NearFieldConfig("SECRET7", roomHex, "dev1", "Alice")
+        router.start(cfg, NearFieldMode.AOSP_COMPAT, isLanConnected = false)
+        assertEquals(listOf(""), capturedEventIds)
+    }
 }

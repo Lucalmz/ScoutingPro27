@@ -79,7 +79,14 @@ router.beforeEach((to, from) => {
 // `startViewTransition`'s update callback keeps the exact old-frame snapshot timing
 // while guaranteeing one-shot settlement so navigation cannot hang if VT aborts.
 router.beforeResolve((to, from) => {
-  if (to.path === from.path || !canUseViewTransition()) {
+  // Why: While Android's NativeSplashOverlay covers the screen, skip the invisible ViewTransition
+  // during cold-start auto-login redirect (/ -> /dashboard) so it neither wastes 620ms nor delays
+  // measuring `.dashboard .brand-logo`.
+  const isSplashCovering =
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('sp27-boot-morphing')
+
+  if (to.path === from.path || isSplashCovering || !canUseViewTransition()) {
     if (currentTransition) {
       try { currentTransition.skipTransition?.() } catch {}
     }

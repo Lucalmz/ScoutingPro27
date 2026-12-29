@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import com.bear27570.scoutingpro.keepalive.ReadinessChecker
 import com.bear27570.scoutingpro.nearby.aosp.AospWifiDirectBleEngine
+import com.bear27570.scoutingpro.nearby.ble.BleGattInboxClient
+import com.bear27570.scoutingpro.nearby.ble.BleGattInboxServer
 import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -48,7 +50,19 @@ class NearFieldRouter(
     private val aospEngineFactory: () -> NearFieldEngine = { AospWifiDirectBleEngine(context, scope) },
     private val radioStateChecker: RadioStateChecker = DefaultRadioStateChecker(context),
     private val dedupeCache: NearFieldDedupeCache = NearFieldDedupeCache(),
-    private val idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS
+    private val idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS,
+    private val bleInboxServerFactory: (
+        onPacketReceived: (String, com.bear27570.scoutingpro.nearby.ble.CompletedBleInboxPacket) -> Unit,
+        onStatusEvent: (JsonObject) -> Unit
+    ) -> BleGattInboxServer = { onPkt, onStatus ->
+        BleGattInboxServer(context, onPkt, onStatus)
+    },
+    private val bleInboxClientFactory: (
+        onDeviceFound: (String, String, Int) -> Unit,
+        onStatusEvent: (JsonObject) -> Unit
+    ) -> BleGattInboxClient = { onFound, onStatus ->
+        BleGattInboxClient(context, scope, onFound, onStatus)
+    }
 ) {
     private var eventSink: ((event: String, payload: JsonObject) -> Unit)? = null
     private var activeEngine: NearFieldEngine? = null
@@ -57,6 +71,8 @@ class NearFieldRouter(
     private var mode: NearFieldMode = NearFieldMode.AUTO
     private var lanHostConnected: Boolean = false
     private var idleWatchdogJob: Job? = null
+    private var bleInboxServer: BleGattInboxServer? = null
+    private var bleInboxClient: BleGattInboxClient? = null
 
     fun setEventSink(sink: ((event: String, payload: JsonObject) -> Unit)?) {
         eventSink = sink
@@ -187,13 +203,99 @@ class NearFieldRouter(
             }
         })
 
+        // Auto-start unbonded BLE GATT Inbox server alongside Nearby engine so Android Chrome/Edge
+        // PWA phones can drop off packages with zero OS pairing dialogs. Failures are non-fatal.
+        // 为什么 eventId 传空字符串而不传 config.inviteCode：
+        // BLE INFO 特征在握手前是明文可读的，绝不能把房间邀请码明文广播出去；房间匹配仅暴露 SHA-256 截断前缀。
+        startBleInbox(config.roomHashHex, config.username.ifBlank { "SP27 Android Ferry" }, "")
+
         resetIdleWatchdog()
         return chosenEngine.engineId
+    }
+
+    fun isBleInboxRunning(): Boolean = bleInboxServer?.isRunning() == true
+
+    fun startBleInbox(roomHashHex: String, name: String, eventId: String = ""): Boolean {
+        return try {
+            val srv = bleInboxServer ?: bleInboxServerFactory(
+                { endpointId, pkt ->
+                    if (!dedupeCache.markIfNew(pkt.pktId)) return@bleInboxServerFactory
+                    resetIdleWatchdog()
+                    emit("nearby.payloadReceived", buildJsonObject {
+                        put("endpointId", endpointId)
+                        put("payloadType", pkt.payloadType.lowercase())
+                        put("packetId", pkt.pktId)
+                        put("sasCode", pkt.sasCode)
+                        put("dataBase64", Base64.getEncoder().encodeToString(pkt.plaintextBytes))
+                    })
+                },
+                { statusJson ->
+                    emit("nearby.bleInboxStatus", statusJson)
+                }
+            ).also { bleInboxServer = it }
+            srv.start(roomHashHex, name, eventId)
+        } catch (e: Exception) {
+            emit("nearby.bleInboxStatus", buildJsonObject {
+                put("state", "error")
+                put("code", "ble_inbox_unavailable")
+                put("msg", e.message ?: "BLE GATT Inbox unavailable")
+            })
+            false
+        }
+    }
+
+    fun stopBleInbox() {
+        bleInboxServer?.stop()
+    }
+
+    fun startBleInboxScan(): Boolean {
+        val cli = bleInboxClient ?: bleInboxClientFactory(
+            { address, name, rssi ->
+                emit("nearby.bleInboxDeviceFound", buildJsonObject {
+                    put("address", address)
+                    put("name", name)
+                    put("rssi", rssi)
+                })
+            },
+            { statusJson ->
+                emit("nearby.bleInboxStatus", statusJson)
+            }
+        ).also { bleInboxClient = it }
+        return cli.startScan()
+    }
+
+    fun stopBleInboxScan() {
+        bleInboxClient?.stopScan()
+    }
+
+    fun sendToBleInbox(
+        address: String,
+        roomHashHex: String,
+        packetId: String,
+        payloadType: String,
+        rawPayload: ByteArray
+    ): Boolean {
+        val cli = bleInboxClient ?: bleInboxClientFactory(
+            { addr, name, rssi ->
+                emit("nearby.bleInboxDeviceFound", buildJsonObject {
+                    put("address", addr)
+                    put("name", name)
+                    put("rssi", rssi)
+                })
+            },
+            { statusJson ->
+                emit("nearby.bleInboxStatus", statusJson)
+            }
+        ).also { bleInboxClient = it }
+        cli.sendPackage(address, roomHashHex, packetId, payloadType, rawPayload)
+        return true
     }
 
     fun stop() {
         idleWatchdogJob?.cancel()
         idleWatchdogJob = null
+        stopBleInboxScan()
+        stopBleInbox()
         activeEngine?.stop()
         activeEngine = null
         activeConfig = null

@@ -16,7 +16,9 @@ describe('androidBootHandoff', () => {
     }
   }
 
-  function installMockAndroidHost() {
+  function installMockAndroidHost(
+    insets = { top: 36, bottom: 24, left: 0, right: 0, imeBottom: 0 }
+  ) {
     listeners = new Set()
     postedMessages = []
     ;(window as unknown as { __SP27_ANDROID_SHELL__?: boolean }).__SP27_ANDROID_SHELL__ = true
@@ -27,6 +29,13 @@ describe('androidBootHandoff', () => {
         if (req.method === 'system.bootReady') {
           queueMicrotask(() => {
             const resp = JSON.stringify({ id: req.id, ok: true, result: { accepted: true } })
+            for (const fn of listeners) {
+              fn({ data: resp } as MessageEvent)
+            }
+          })
+        } else if (req.method === 'system.getInsets') {
+          queueMicrotask(() => {
+            const resp = JSON.stringify({ id: req.id, ok: true, result: insets })
             for (const fn of listeners) {
               fn({ data: resp } as MessageEvent)
             }
@@ -45,14 +54,39 @@ describe('androidBootHandoff', () => {
   function makeRouter() {
     return createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/', component: { template: '<div />' } }],
+      routes: [
+        { path: '/', name: 'login', component: { template: '<div />' } },
+        { path: '/dashboard', name: 'dashboard', component: { template: '<div />' } },
+        { path: '/event/:eventId', name: 'event', component: { template: '<div />' } },
+      ],
     })
+  }
+
+  function stubRect(el: Element, left: number, top: number, width: number, height: number) {
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+      x: left,
+      y: top,
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+      toJSON: () => ({}),
+    } as DOMRect)
   }
 
   beforeEach(() => {
     vi.useFakeTimers()
+    localStorage.clear()
     document.body.innerHTML = ''
     document.documentElement.classList.remove('sp27-boot-morphing')
+    document.documentElement.classList.remove('sp27-boot-settled')
+    document.documentElement.style.removeProperty('--sat')
+    document.documentElement.style.removeProperty('--sab')
+    document.documentElement.style.removeProperty('--sal')
+    document.documentElement.style.removeProperty('--sar')
+    document.documentElement.style.removeProperty('--ime-inset-bottom')
     cleanup = null
   })
 
@@ -60,9 +94,15 @@ describe('androidBootHandoff', () => {
     cleanup?.()
     cleanup = null
     vi.useRealTimers()
+    localStorage.clear()
     document.body.innerHTML = ''
     document.documentElement.classList.remove('sp27-boot-morphing')
     document.documentElement.classList.remove('sp27-boot-settled')
+    document.documentElement.style.removeProperty('--sat')
+    document.documentElement.style.removeProperty('--sab')
+    document.documentElement.style.removeProperty('--sal')
+    document.documentElement.style.removeProperty('--sar')
+    document.documentElement.style.removeProperty('--ime-inset-bottom')
     ;(window as unknown as { __SP27_ANDROID_SHELL__?: boolean }).__SP27_ANDROID_SHELL__ = originalFlag
     if (originalHost === undefined) {
       delete (window as unknown as { sp27AndroidHost?: unknown }).sp27AndroidHost
@@ -88,17 +128,7 @@ describe('androidBootHandoff', () => {
     installMockAndroidHost()
     const img = document.createElement('img')
     img.className = 'login-brand-logo'
-    vi.spyOn(img, 'getBoundingClientRect').mockReturnValue({
-      x: 169,
-      y: 235.5,
-      left: 169,
-      top: 235.5,
-      right: 221,
-      bottom: 287.5,
-      width: 52,
-      height: 52,
-      toJSON: () => ({}),
-    } as DOMRect)
+    stubRect(img, 169, 235.5, 52, 52)
     document.body.appendChild(img)
 
     const router = makeRouter()
@@ -128,11 +158,126 @@ describe('androidBootHandoff', () => {
 
     emitNativeEvent('system.bootSplashFinished', { finished: true })
     expect(document.documentElement.classList.contains('sp27-boot-morphing')).toBe(false)
-    // Settled class stays so LoginView's entry animations never replay when morphing finishes.
+    // Settled class stays so landing entry animations never replay when morphing finishes.
     expect(document.documentElement.classList.contains('sp27-boot-settled')).toBe(true)
   })
 
-  it('reports hasTarget=false and immediately unhides when login logo is absent', async () => {
+  it('waits for auto-login redirect, applies --sat insets, and targets Dashboard top-left logo', async () => {
+    installMockAndroidHost({ top: 36, bottom: 24, left: 0, right: 0, imeBottom: 0 })
+    localStorage.setItem(
+      'scoutingpro-user',
+      JSON.stringify({ id: 'u1', username: 'alice', token: 'tok1' })
+    )
+
+    // Login logo exists initially while still on '/' to prove we do NOT prematurely measure it.
+    const loginLogo = document.createElement('img')
+    loginLogo.className = 'login-brand-logo'
+    stubRect(loginLogo, 169, 235.5, 52, 52)
+    document.body.appendChild(loginLogo)
+
+    const router = makeRouter()
+    await router.push('/')
+    await router.isReady()
+
+    hideLoginLogoForBootHandoff()
+    cleanup = runAndroidBootHandoff(router)
+
+    // Simulate LoginView.onMounted redirecting to /dashboard 30ms later.
+    await vi.advanceTimersByTimeAsync(30)
+    document.body.innerHTML = ''
+    const dash = document.createElement('div')
+    dash.className = 'dashboard'
+    const dashLogo = document.createElement('img')
+    dashLogo.className = 'brand-logo'
+    stubRect(dashLogo, 12, 46, 24, 24)
+    dash.appendChild(dashLogo)
+    document.body.appendChild(dash)
+    await router.replace('/dashboard')
+
+    await vi.advanceTimersByTimeAsync(150)
+
+    expect(document.documentElement.style.getPropertyValue('--sat')).toBe('36px')
+    const bootCall = postedMessages
+      .map((raw) => JSON.parse(raw) as { method: string; params: Record<string, unknown> })
+      .find((m) => m.method === 'system.bootReady')
+    expect(bootCall).toBeDefined()
+    expect(bootCall?.params.hasTarget).toBe(true)
+    expect(bootCall?.params.targetRect).toMatchObject({
+      left: 12,
+      top: 46,
+      width: 24,
+      height: 24,
+    })
+    expect(document.documentElement.classList.contains('sp27-boot-morphing')).toBe(true)
+
+    emitNativeEvent('system.bootSplashFinished', { finished: true })
+    expect(document.documentElement.classList.contains('sp27-boot-morphing')).toBe(false)
+    expect(document.documentElement.classList.contains('sp27-boot-settled')).toBe(true)
+  })
+
+  it('targets Dashboard top-left logo directly when already landed on /dashboard', async () => {
+    installMockAndroidHost({ top: 32, bottom: 20, left: 0, right: 0, imeBottom: 0 })
+    localStorage.setItem(
+      'scoutingpro-user',
+      JSON.stringify({ id: 'u1', username: 'alice', token: 'tok1' })
+    )
+
+    const dash = document.createElement('div')
+    dash.className = 'dashboard'
+    const dashLogo = document.createElement('img')
+    dashLogo.className = 'brand-logo'
+    stubRect(dashLogo, 12, 42, 24, 24)
+    dash.appendChild(dashLogo)
+    document.body.appendChild(dash)
+
+    const router = makeRouter()
+    await router.push('/dashboard')
+    await router.isReady()
+
+    hideLoginLogoForBootHandoff()
+    cleanup = runAndroidBootHandoff(router)
+    await vi.advanceTimersByTimeAsync(150)
+
+    expect(document.documentElement.style.getPropertyValue('--sat')).toBe('32px')
+    const bootCall = postedMessages
+      .map((raw) => JSON.parse(raw) as { method: string; params: Record<string, unknown> })
+      .find((m) => m.method === 'system.bootReady')
+    expect(bootCall?.params.hasTarget).toBe(true)
+    expect(bootCall?.params.targetRect).toMatchObject({
+      left: 12,
+      top: 42,
+      width: 24,
+      height: 24,
+    })
+  })
+
+  it('reports hasTarget=false when auto-login redirects to a non-landing route like /event/42', async () => {
+    installMockAndroidHost()
+    localStorage.setItem(
+      'scoutingpro-user',
+      JSON.stringify({ id: 'u1', username: 'alice', token: 'tok1' })
+    )
+
+    const router = makeRouter()
+    await router.push('/')
+    await router.isReady()
+
+    hideLoginLogoForBootHandoff()
+    cleanup = runAndroidBootHandoff(router)
+
+    await vi.advanceTimersByTimeAsync(20)
+    await router.replace('/event/42')
+    await vi.advanceTimersByTimeAsync(100)
+
+    const bootCall = postedMessages
+      .map((raw) => JSON.parse(raw) as { method: string; params: Record<string, unknown> })
+      .find((m) => m.method === 'system.bootReady')
+    expect(bootCall).toBeDefined()
+    expect(bootCall?.params.hasTarget).toBe(false)
+    expect(document.documentElement.classList.contains('sp27-boot-morphing')).toBe(false)
+  })
+
+  it('reports hasTarget=false and immediately unhides when target logo is absent', async () => {
     installMockAndroidHost()
     const router = makeRouter()
     await router.push('/')
@@ -142,7 +287,7 @@ describe('androidBootHandoff', () => {
     expect(document.documentElement.classList.contains('sp27-boot-morphing')).toBe(true)
 
     cleanup = runAndroidBootHandoff(router)
-    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(1000)
 
     const bootCall = postedMessages
       .map((raw) => JSON.parse(raw) as { method: string; params: Record<string, unknown> })
@@ -156,17 +301,7 @@ describe('androidBootHandoff', () => {
     installMockAndroidHost()
     const img = document.createElement('img')
     img.className = 'login-brand-logo'
-    vi.spyOn(img, 'getBoundingClientRect').mockReturnValue({
-      x: 100,
-      y: 200,
-      left: 100,
-      top: 200,
-      right: 152,
-      bottom: 252,
-      width: 52,
-      height: 52,
-      toJSON: () => ({}),
-    } as DOMRect)
+    stubRect(img, 100, 200, 52, 52)
     document.body.appendChild(img)
 
     const router = makeRouter()

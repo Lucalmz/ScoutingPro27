@@ -99,6 +99,22 @@ data class NearFieldSendFileParams(
 )
 
 @Serializable
+data class BleInboxStartParams(
+    val roomHash: String,
+    val name: String = "SP27 Android Ferry",
+    val eventId: String = ""
+)
+
+@Serializable
+data class BleInboxSendParams(
+    val address: String,
+    val roomHash: String,
+    val packetId: String,
+    val payloadType: String = "sync_package",
+    val dataBase64: String
+)
+
+@Serializable
 data class LanHttpRequestParams(
     val method: String = "GET",
     val path: String,

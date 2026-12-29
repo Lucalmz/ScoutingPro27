@@ -35,13 +35,44 @@ function encodeUtf8ToBytes(text: string): Uint8Array {
   return new TextEncoder().encode(text)
 }
 
+export interface NearFieldEndpointDisplay {
+  displayName: string
+  shortDeviceId?: string
+}
+
+/**
+ * Decodes GoogleNearbyEngine's "SP27|<roomPrefix>|<shortDev>|<username>" wire format
+ * into a human-friendly peer name while safely falling back for AOSP endpoint labels.
+ */
+export function parseNearFieldEndpointDisplayName(
+  endpointName: string | undefined,
+  endpointId: string
+): NearFieldEndpointDisplay {
+  const raw = (endpointName || '').trim()
+  if (raw.startsWith('SP27|')) {
+    const parts = raw.split('|')
+    const shortDev = (parts[2] || '').trim()
+    const user = parts.slice(3).join('|').trim()
+    if (user) {
+      return {
+        displayName: user,
+        ...(shortDev ? { shortDeviceId: shortDev } : {})
+      }
+    }
+    if (shortDev) {
+      return { displayName: shortDev, shortDeviceId: shortDev }
+    }
+  }
+  return { displayName: raw || endpointId }
+}
+
 export interface NearFieldInboundHandlers {
   currentEventId: string
   isHost: boolean
   eventHostId?: string
   expectedHostUserId?: string
   senderUserId?: string
-  existingRecordOwners?: ReadonlyMap<string, string>
+  existingRecordOwners?: ReadonlyMap<string, string> | (() => ReadonlyMap<string, string>)
   onSyncPackageAccepted?: (pkg: SyncPackageFile, verifiedRecords: ScoutingRecord[], droppedIds: string[]) => void | Promise<void>
   onCrdtDeltaAccepted?: (sanitizedBody: unknown, message: number) => void | Promise<void>
   onDirectMessage?: (payload: unknown) => void
@@ -75,9 +106,13 @@ export async function processInboundNearFieldPayload(
       }
     }
 
+    const resolvedOwners =
+      typeof handlers.existingRecordOwners === 'function'
+        ? handlers.existingRecordOwners()
+        : handlers.existingRecordOwners
     const sec = validateSyncPackageSecurity(pkg, handlers.currentEventId, handlers.isHost, {
       expectedHostUserId: handlers.expectedHostUserId,
-      existingRecordOwners: handlers.existingRecordOwners
+      existingRecordOwners: resolvedOwners
     })
     if (!sec.valid) {
       return { accepted: false, droppedIds: sec.droppedRecordIds, reason: sec.error || 'security_rejected' }
@@ -170,13 +205,15 @@ export class AndroidNearFieldController {
     username: string
     mode?: NearFieldMode
     isLanHostConnected?: boolean
-    handlers: NearFieldInboundHandlers
+    handlers: NearFieldInboundHandlers | (() => NearFieldInboundHandlers)
   }): Promise<{ engineId: string; policy: string } | null> {
     if (!isAndroidShell()) return null
     const roomHash = await computeNearFieldRoomHash(params.inviteCode)
     this.unsubPayload?.()
     this.unsubPayload = androidBridge.on<NearFieldPayloadEvent>('nearby.payloadReceived', (ev) => {
-      void processInboundNearFieldPayload(ev, params.handlers)
+      // Resolve handlers lazily per packet so role/owner changes during a session stay accurate.
+      const liveHandlers = typeof params.handlers === 'function' ? params.handlers() : params.handlers
+      void processInboundNearFieldPayload(ev, liveHandlers)
     })
     return await androidBridge.nearby.start({
       inviteCode: params.inviteCode.trim().toUpperCase(),

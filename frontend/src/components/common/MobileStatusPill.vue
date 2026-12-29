@@ -4,9 +4,11 @@ import { useI18n } from 'vue-i18n'
 import { useConnectionStore } from '@/stores/connection'
 import { useEventStore } from '@/stores/events'
 import { useToastStore } from '@/stores/toast'
+import { useNearbyStore } from '@/stores/nearby'
 import { canActAsHost } from '@/services/photoStorage'
 import { hapticLight } from '@/utils/haptics'
 import { androidBridge, isAndroidShell } from '@/utils/androidBridge'
+import { isWebBluetoothAvailable } from '@/services/scoutingSync/webBluetoothInbox'
 import { setMobileToastAnchor, clearMobileToastAnchor } from '@/utils/mobileToastAnchor'
 import { motion } from 'motion-v'
 import MotionPresence from '@/components/common/MotionPresence.vue'
@@ -25,12 +27,45 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'openQr'): void
+  (e: 'openNearField'): void
+  (e: 'openBleDropoff'): void
 }>()
 
 const { t } = useI18n()
 const connStore = useConnectionStore()
 const eventStore = useEventStore()
 const toastStore = useToastStore()
+const nearbyStore = useNearbyStore()
+
+const showAndroidNearby = computed(() => isAndroidShell())
+const showWebBleDropoff = computed(() => !isAndroidShell() && isWebBluetoothAvailable())
+const showNearbyPillBadge = computed(
+  () =>
+    showAndroidNearby.value &&
+    (nearbyStore.isActive || nearbyStore.pendingPeers.length > 0)
+)
+const nearbyHudStatusText = computed(() => {
+  if (nearbyStore.pendingPeers.length > 0) {
+    return t('nearby.status_verifying', { count: nearbyStore.pendingPeers.length })
+  }
+  if (nearbyStore.connectedPeers.length > 0) {
+    return t('nearby.status_connected', { count: nearbyStore.connectedPeers.length })
+  }
+  if (nearbyStore.isActive) return t('nearby.status_scanning')
+  return t('nearby.status_idle')
+})
+const nearbyHudBtnLabel = computed(() => {
+  if (nearbyStore.pendingPeers.length > 0) {
+    return `${t('nearby.title')} · ${t('nearby.badge_verify')}`
+  }
+  if (nearbyStore.connectedPeers.length > 0) {
+    return `${t('nearby.title')} · ${t('nearby.badge_connected', { count: nearbyStore.connectedPeers.length })}`
+  }
+  if (nearbyStore.isActive) {
+    return `${t('nearby.title')} · ${t('nearby.status_scanning')}`
+  }
+  return t('nearby.hud_open_btn')
+})
 
 const effectiveIsHost = computed(() => canActAsHost() && Boolean(props.isHost ?? eventStore.isHost))
 const isStandby = computed(() => canActAsHost() && connStore.isStandbyHost)
@@ -114,6 +149,18 @@ function handleOpenSas() {
   hapticLight()
   void setHudOpen(false)
   connStore.openSasModal()
+}
+
+function handleOpenNearField() {
+  hapticLight()
+  void setHudOpen(false)
+  emit('openNearField')
+}
+
+function handleOpenBleDropoff() {
+  hapticLight()
+  void setHudOpen(false)
+  emit('openBleDropoff')
 }
 
 async function handleReconnect() {
@@ -357,6 +404,15 @@ onBeforeUnmount(() => {
         </span>
       </span>
       <span
+        v-if="showNearbyPillBadge"
+        class="pill-nearby-badge"
+        :class="{ 'is-warning': nearbyStore.pendingPeers.length > 0 }"
+      >
+        <span class="material-icons pill-role-icon" aria-hidden="true">sensors</span>
+        <span v-if="nearbyStore.pendingPeers.length > 0" class="pill-peer-count">!</span>
+        <span v-else-if="nearbyStore.connectedPeers.length > 0" class="pill-peer-count">· {{ nearbyStore.connectedPeers.length }}</span>
+      </span>
+      <span
         v-if="hasPendingSas"
         class="pill-sas-dot"
         :title="t('connection.sas_pending_badge', { count: connStore.pendingSasQueue.length })"
@@ -439,6 +495,16 @@ onBeforeUnmount(() => {
               <span class="hud-label">{{ t('event.role') }}</span>
               <span class="hud-value" :class="{ 'is-host-role': isActiveHost, 'is-standby-role': isStandby }">{{ roleLabel }}</span>
             </div>
+            <div v-if="showAndroidNearby && nearbyStore.isActive" class="hud-item">
+              <span class="hud-label">{{ t('nearby.title') }}</span>
+              <span
+                class="hud-value"
+                :class="{
+                  'is-host-role': nearbyStore.connectedPeers.length > 0,
+                  'is-standby-role': nearbyStore.pendingPeers.length > 0
+                }"
+              >{{ nearbyHudStatusText }}</span>
+            </div>
 
             <div v-if="isStandby" class="hud-standby-card">
               <div class="hud-standby-text">{{ t('event.standby_banner_desc') }}</div>
@@ -453,7 +519,26 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <div v-if="isActiveHost || hasPendingSas || connStore.isOffline || connStore.isLongOffline" class="hud-actions">
+            <div v-if="isActiveHost || hasPendingSas || connStore.isOffline || connStore.isLongOffline || showAndroidNearby || showWebBleDropoff" class="hud-actions">
+              <button
+                v-if="showAndroidNearby"
+                type="button"
+                class="btn-hud-action btn-hud-nearby"
+                :class="{ 'is-warning': nearbyStore.pendingPeers.length > 0, 'is-active': nearbyStore.isActive }"
+                @click="handleOpenNearField"
+              >
+                <span class="material-icons" style="font-size: 18px;" aria-hidden="true">wifi_tethering</span>
+                <span>{{ nearbyHudBtnLabel }}</span>
+              </button>
+              <button
+                v-else-if="showWebBleDropoff"
+                type="button"
+                class="btn-hud-action btn-hud-nearby btn-hud-ble-dropoff"
+                @click="handleOpenBleDropoff"
+              >
+                <span class="material-icons" style="font-size: 18px;" aria-hidden="true">bluetooth</span>
+                <span>{{ t('ble_dropoff.title') }}</span>
+              </button>
               <button
                 v-if="isActiveHost"
                 type="button"
@@ -804,7 +889,8 @@ onBeforeUnmount(() => {
 }
 
 .pill-host-badge,
-.pill-standby-badge {
+.pill-standby-badge,
+.pill-nearby-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -815,6 +901,18 @@ onBeforeUnmount(() => {
   line-height: 1.3;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.pill-nearby-badge {
+  background: var(--status-info-bg);
+  color: var(--status-info);
+  border: 1px solid var(--status-info-border);
+}
+
+.pill-nearby-badge.is-warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning);
+  border: 1px solid var(--status-warning-border);
 }
 
 .pill-host-badge {
@@ -920,6 +1018,24 @@ onBeforeUnmount(() => {
   background: var(--status-success-bg);
   border-color: var(--status-success-border);
   color: var(--primary);
+}
+
+.btn-hud-nearby {
+  background: var(--surface-recessed);
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.btn-hud-nearby.is-active {
+  background: var(--status-info-bg);
+  border-color: var(--status-info-border);
+  color: var(--status-info);
+}
+
+.btn-hud-nearby.is-warning {
+  background: var(--status-warning-bg);
+  border-color: var(--status-warning-border);
+  color: var(--status-warning);
 }
 
 .btn-hud-takeover {

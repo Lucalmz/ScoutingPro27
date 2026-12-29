@@ -1,0 +1,17 @@
+{
+  "name": "sp27-desktop-ble-helper",
+  "version": "1.4.2",
+  "private": true,
+  "description": "Lightweight unbonded BLE GATT Inbox peripheral bridging nearby ScoutingPro27 drops into local Javalin H2.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "optionalDependencies": {
+    "@stoprocent/bleno": "^1.0.0"
+  }
+}

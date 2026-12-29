@@ -178,7 +178,7 @@ public class ApiRoutes {
         // Global Authentication Interceptor (Filter Monopoly)
         routes.before("/api/*", ctx -> {
             String path = ctx.path();
-            if (path.equals("/api/user/login") || path.equals("/api/user/register") || path.equals("/api/user/check") || path.equals("/api/user/verify-token") || path.equals("/api/test/cleanup") || (isTestCleanupEnabled() && path.equals("/api/test/shutdown")) || path.equals("/api/system/network-info") || path.equals("/api/system/open-firewall-cmd") || path.equals("/api/system/check-update") || path.equals("/api/system/update-status") || path.equals("/api/system/download-update") || path.equals("/api/system/apply-update") || path.equals("/api/system/open-external-url") || path.equals("/api/system/log") || path.equals("/api/system/log-batch")) return; // skip user and system info routes
+            if (path.equals("/api/user/login") || path.equals("/api/user/register") || path.equals("/api/user/check") || path.equals("/api/user/verify-token") || path.equals("/api/test/cleanup") || (isTestCleanupEnabled() && path.equals("/api/test/shutdown")) || path.equals("/api/system/network-info") || path.equals("/api/system/open-firewall-cmd") || path.equals("/api/system/check-update") || path.equals("/api/system/update-status") || path.equals("/api/system/download-update") || path.equals("/api/system/apply-update") || path.equals("/api/system/open-external-url") || path.equals("/api/system/ble-inbox/events") || path.equals("/api/system/ble-inbox/ingest") || path.equals("/api/system/ble-inbox/status") || path.equals("/api/system/log") || path.equals("/api/system/log-batch")) return; // skip user and system info routes
             if (ctx.method().name().equals("GET") && path.matches("^/api/events/[^/]+/pit/photos/[^/]+$")) return; // skip public photo streaming for <img>
             if (ctx.method().name().equals("OPTIONS")) return; // skip CORS preflight
             
@@ -220,6 +220,7 @@ public class ApiRoutes {
             }
         });
         this.systemRoutes.register(routes);
+        new BleInboxRoutes(jdbi, gson).register(routes);
         new SignalingRoutes().register(routes);
         new WebRtcRoutes(jdbi, gson).register(routes);
         new EventRoutes(jdbi, gson, ftcApiClient).register(routes);

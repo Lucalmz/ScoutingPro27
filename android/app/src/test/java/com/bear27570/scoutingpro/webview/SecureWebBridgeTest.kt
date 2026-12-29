@@ -215,4 +215,52 @@ class SecureWebBridgeTest {
         assertEquals(52.0, got.targetRect?.width)
         assertEquals(390.0, got.targetRect?.viewportWidth)
     }
+
+    @org.junit.Test
+    fun reportsPermanentlyDeniedPermissionsAndResolvedSettingsTarget() = runTest {
+        val ctx = RuntimeEnvironment.getApplication()
+        val readiness = mockk<ReadinessChecker>(relaxed = true)
+        every { readiness.openSettingsSafely(any(), "bluetooth") } returns "bluetooth"
+        val host = object : BridgeHostCallbacks {
+            override fun getCurrentInsets() = InsetsPayload(0, 0, 0, 0, 0)
+            override fun getActivity(): Activity? = null
+            override fun requestRuntimePermissions(permissions: List<String>, onResult: (Map<String, Boolean>) -> Unit) {
+                onResult(mapOf(
+                    "android.permission.BLUETOOTH_SCAN" to false,
+                    "android.permission.BLUETOOTH_CONNECT" to false
+                ))
+            }
+            override fun shouldShowPermissionRationale(permission: String): Boolean {
+                return permission != "android.permission.BLUETOOTH_SCAN"
+            }
+            override fun launchSaveDocument(params: SaveOrShareParams, onComplete: (Boolean, String?) -> Unit) {
+                onComplete(true, null)
+            }
+            override fun setKeepAliveRendererPriority(active: Boolean) = Unit
+        }
+        val bridge = SecureWebBridge(
+            context = ctx,
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            lanRelayClient = LanRelayClient(),
+            alarmScheduler = mockk(relaxed = true),
+            readinessChecker = readiness,
+            nearFieldRouter = mockk(relaxed = true),
+            safFileExporter = mockk(relaxed = true),
+            hostCallbacks = host
+        )
+
+        val permRes = bridge.handleJsonRpc(
+            """{"id":"p1","method":"system.requestPermissions","params":{"permissions":["android.permission.BLUETOOTH_SCAN","android.permission.BLUETOOTH_CONNECT"]}}"""
+        )
+        assertTrue(permRes.ok)
+        val permDenied = permRes.result?.jsonObject?.get("permanentlyDenied").toString()
+        assertTrue(permDenied.contains("android.permission.BLUETOOTH_SCAN"))
+        assertFalse(permDenied.contains("android.permission.BLUETOOTH_CONNECT"))
+
+        val setRes = bridge.handleJsonRpc(
+            """{"id":"s1","method":"system.openAppSettings","params":{"target":"bluetooth"}}"""
+        )
+        assertTrue(setRes.ok)
+        assertEquals("bluetooth", setRes.result?.jsonObject?.get("resolvedTarget")?.jsonPrimitive?.content)
+    }
 }

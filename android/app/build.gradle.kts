@@ -5,7 +5,7 @@ plugins {
     // AGP 9.x includes built-in Kotlin support; do not apply org.jetbrains.kotlin.android.
 }
 
-val sp27VersionName = providers.gradleProperty("sp27VersionName").orElse("1.4.1").get()
+val sp27VersionName = providers.gradleProperty("sp27VersionName").orElse("1.4.2").get()
 val sp27BaseVersionCode: Int = providers.gradleProperty("sp27BaseVersionCode").orNull?.toIntOrNull()
     ?: run {
         val parts = sp27VersionName.substringBefore('-').split('.')

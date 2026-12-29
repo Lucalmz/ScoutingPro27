@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, VueWrapper } from '@vue/test-utils'
 import MobileBottomNav from '../components/common/MobileBottomNav.vue'
 import { useEventStore } from '../stores/events'
+import { useNearbyStore } from '../stores/nearby'
 
 vi.mock('vue-i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-i18n')>()
@@ -55,6 +56,7 @@ describe('MobileBottomNav.vue', () => {
       wrappers.pop()!.unmount()
     }
     document.body.innerHTML = ''
+    delete window.__SP27_ANDROID_SHELL__
     window.matchMedia = origMatchMedia
     Element.prototype.animate = origElAnimate
     vi.restoreAllMocks()
@@ -324,6 +326,53 @@ describe('MobileBottomNav.vue', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await nextTick()
     expect(buttons[4]!.getAttribute('aria-expanded')).toBe('false')
+    expect(document.body.querySelector('.more-sheet')).toBeNull()
+  })
+
+  it('hides Nearby tool row outside Android shell and emits openNearField inside Android shell', async () => {
+    const eventStore = useEventStore()
+    eventStore.currentEvent = { id: 'evt_nf', name: 'NF Event', hostId: 'u_host' } as any
+
+    // Non-Android context: verify Tools section & USB row exist before negative assertion
+    delete window.__SP27_ANDROID_SHELL__
+    const webWrapper = track(mount(MobileBottomNav, {
+      props: { activeTab: 'scout', isHost: false }
+    }))
+    await (document.body.querySelectorAll('.nav-item-btn')[4] as HTMLButtonElement).click()
+    await nextTick()
+    const webTools = document.body.querySelector('.sheet-tools-list')
+    expect(webTools).not.toBeNull()
+    expect(webTools!.querySelectorAll('.sheet-tool-row').length).toBeGreaterThanOrEqual(2)
+    expect(webTools!.querySelector('.sheet-tool-nearby')).toBeNull()
+    webWrapper.unmount()
+    document.body.innerHTML = ''
+
+    // Android shell context with connected peer
+    window.__SP27_ANDROID_SHELL__ = true
+    const nearbyStore = useNearbyStore()
+    nearbyStore.status = 'active'
+    nearbyStore.peers = {
+      ep1: {
+        endpointId: 'ep1',
+        endpointName: 'Bob',
+        displayName: 'Bob',
+        engineId: 'aosp_wifi_direct_ble',
+        state: 'connected',
+        discoveredAt: Date.now(),
+        connectedAt: Date.now()
+      }
+    }
+    const androidWrapper = track(mount(MobileBottomNav, {
+      props: { activeTab: 'scout', isHost: false }
+    }))
+    await (document.body.querySelectorAll('.nav-item-btn')[4] as HTMLButtonElement).click()
+    await nextTick()
+    const nearbyRow = document.body.querySelector('.sheet-tool-nearby') as HTMLButtonElement | null
+    expect(nearbyRow).not.toBeNull()
+    expect(nearbyRow!.querySelector('.sheet-tool-badge.is-connected')).not.toBeNull()
+    nearbyRow!.click()
+    await nextTick()
+    expect(androidWrapper.emitted('openNearField')).toHaveLength(1)
     expect(document.body.querySelector('.more-sheet')).toBeNull()
   })
 })

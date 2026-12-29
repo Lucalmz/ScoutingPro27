@@ -18,6 +18,8 @@ import { useConnectionStore } from '@/stores/connection'
 import { useToastStore } from '@/stores/toast'
 import { useScheduleStore } from '@/stores/schedule'
 import { syncRecords, hasLocalHostStorage } from '@/services/api'
+import { isAndroidShell } from '@/utils/androidBridge'
+import { detectBleDropoffCapability } from '@/services/scoutingSync/webBluetoothInbox'
 import type { ScoutingEvent, ScoutingRecord } from '@/types'
 import { disposeEventCrdt, getExistingEventCrdt, getOrCreateEventCrdt } from 'prometheus-sync/crdt'
 import {
@@ -41,7 +43,28 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
   (e: 'eventImported', eventId: string): void
+  (e: 'openNearField'): void
+  (e: 'openBleDropoff'): void
 }>()
+
+const showAndroidNearFieldLink = computed(() => isAndroidShell() && Boolean(currentEvent.value))
+const bleCapability = computed(() => detectBleDropoffCapability())
+const showWebBleLink = computed(
+  () =>
+    !isAndroidShell() &&
+    Boolean(currentEvent.value) &&
+    (bleCapability.value === 'web_bluetooth' || bleCapability.value === 'unsupported_ios')
+)
+
+function handleSwitchToNearField() {
+  emit('update:visible', false)
+  emit('openNearField')
+}
+
+function handleSwitchToBleDropoff() {
+  emit('update:visible', false)
+  emit('openBleDropoff')
+}
 
 const { t } = useI18n()
 const userStore = useUserStore()
@@ -502,6 +525,42 @@ async function applyImport() {
           </button>
         </div>
       </LayoutGroup>
+
+      <div v-if="showAndroidNearFieldLink" class="nearby-shortcut-banner" data-bloom-item>
+        <div class="nearby-shortcut-left">
+          <span class="material-icons nearby-shortcut-icon" aria-hidden="true">wifi_tethering</span>
+          <span class="nearby-shortcut-text">{{ t('offline_sync.nearby_shortcut_hint') }}</span>
+        </div>
+        <button type="button" class="btn-nearby-shortcut" @click="handleSwitchToNearField">
+          {{ t('offline_sync.nearby_shortcut_btn') }}
+        </button>
+      </div>
+      <div
+        v-else-if="showWebBleLink"
+        class="nearby-shortcut-banner"
+        :class="{ 'is-fallback': bleCapability === 'unsupported_ios' }"
+        data-bloom-item
+      >
+        <div class="nearby-shortcut-left">
+          <span class="material-icons nearby-shortcut-icon" aria-hidden="true">
+            {{ bleCapability === 'web_bluetooth' ? 'bluetooth' : 'bluetooth_disabled' }}
+          </span>
+          <span class="nearby-shortcut-text">
+            {{
+              bleCapability === 'web_bluetooth'
+                ? t('ble_dropoff.shortcut_hint')
+                : t('ble_dropoff.ios_shortcut_hint')
+            }}
+          </span>
+        </div>
+        <button type="button" class="btn-nearby-shortcut" @click="handleSwitchToBleDropoff">
+          {{
+            bleCapability === 'web_bluetooth'
+              ? t('ble_dropoff.shortcut_btn')
+              : t('ble_dropoff.ios_shortcut_btn')
+          }}
+        </button>
+      </div>
 
       <MotionPresence mode="popLayout">
         <!-- Tab 1: Export -->

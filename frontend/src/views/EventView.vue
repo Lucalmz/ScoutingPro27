@@ -34,6 +34,8 @@ const loadTakeoverPromptModal = () => import('@/components/common/TakeoverPrompt
 const loadRenameModal = () => import('@/components/common/RenameModal.vue')
 const loadOfflineSyncModal = () => import('@/components/common/OfflineSyncModal.vue')
 const loadMobileQrModal = () => import('@/components/common/MobileQrModal.vue')
+const loadAndroidNearFieldSheet = () => import('@/components/common/AndroidNearFieldSheet.vue')
+const loadBleDropoffSheet = () => import('@/components/common/BleDropoffSheet.vue')
 
 const ScoutingForm = defineAsyncComponent(loadScoutingForm)
 const MobilePhaseWizardForm = defineAsyncComponent(loadMobilePhaseWizardForm)
@@ -45,6 +47,8 @@ const AiCopilotDock = defineAsyncComponent(loadAiCopilotDock)
 const AiSettingsModal = defineAsyncComponent(loadAiSettingsModal)
 import { useAiStore } from '@/stores/ai'
 import { useCustomFieldsStore } from '@/stores/customFields'
+import { useNearbyStore, isLanHostActiveFromState } from '@/stores/nearby'
+import { isAndroidShell } from '@/utils/androidBridge'
 import { evictMobilePhotoMemoryCache } from '@/services/mobilePhotoCache'
 import { evictTrustedPeersMemoryCache } from '@/utils/identityStore'
 import { releaseCalibratedClock } from 'prometheus-sync/clock'
@@ -61,6 +65,8 @@ const TakeoverPromptModal = defineAsyncComponent(loadTakeoverPromptModal)
 const RenameModal = defineAsyncComponent(loadRenameModal)
 const OfflineSyncModal = defineAsyncComponent(loadOfflineSyncModal)
 const MobileQrModal = defineAsyncComponent(loadMobileQrModal)
+const AndroidNearFieldSheet = defineAsyncComponent(loadAndroidNearFieldSheet)
+const BleDropoffSheet = defineAsyncComponent(loadBleDropoffSheet)
 
 const TAB_PRELOADERS: Partial<Record<EventTab, () => Promise<unknown>>> = {
   scout: () => (isMobile.value ? loadMobilePhaseWizardForm() : loadScoutingForm()),
@@ -140,11 +146,14 @@ const scheduleStore = useScheduleStore()
 const playoffStore = usePlayoffStore()
 const pitBoxStore = usePitBoxStore()
 const aiStore = useAiStore()
+const nearbyStore = useNearbyStore()
 const { t } = useI18n()
 
 const showRenameModal = ref(false)
 const showOfflineSyncModal = ref(false)
 const showMobileQrModal = ref(false)
+const showNearFieldSheet = ref(false)
+const showBleDropoffSheet = ref(false)
 
 // Why: 所有侧栏与隐藏弹窗采用首次打开锁存挂载，未打开前绝不在进页期拉取异步 chunk 或执行组件 setup，
 // 首次打开后保持锁定为 true 以确保关闭退场动画完整播完。
@@ -153,6 +162,8 @@ const aiSettingsMounted = ref(aiStore.settingsModalOpen)
 const renameMounted = ref(showRenameModal.value)
 const offlineSyncMounted = ref(showOfflineSyncModal.value)
 const mobileQrMounted = ref(showMobileQrModal.value)
+const nearFieldMounted = ref(showNearFieldSheet.value)
+const bleDropoffMounted = ref(showBleDropoffSheet.value)
 const sasMounted = ref(connStore.isSasModalOpen && Boolean(connStore.pendingSas))
 const conflictMounted = ref(Boolean(connStore.sessionConflict))
 const takeoverMounted = ref(Boolean(connStore.takeoverPrompt))
@@ -162,6 +173,38 @@ watch(() => aiStore.settingsModalOpen, (v) => { if (v) aiSettingsMounted.value =
 watch(showRenameModal, (v) => { if (v) renameMounted.value = true })
 watch(showOfflineSyncModal, (v) => { if (v) offlineSyncMounted.value = true })
 watch(showMobileQrModal, (v) => { if (v) mobileQrMounted.value = true })
+watch(showNearFieldSheet, (v) => {
+  if (v) nearFieldMounted.value = true
+  nearbyStore.sheetOpen = v
+})
+watch(
+  [() => connStore.status, () => connStore.transportInfo?.type],
+  ([status, transportType]) => {
+    if (isAndroidShell() && nearbyStore.isActive) {
+      void nearbyStore.syncLanPolicy(isLanHostActiveFromState(status, transportType))
+    }
+  }
+)
+
+function openNearFieldSheet() {
+  if (!isAndroidShell()) return
+  nearFieldMounted.value = true
+  showNearFieldSheet.value = true
+}
+
+function openBleDropoffSheet() {
+  if (isAndroidShell()) {
+    openNearFieldSheet()
+    return
+  }
+  bleDropoffMounted.value = true
+  showBleDropoffSheet.value = true
+}
+
+function reopenOfflineSyncFromDropoff() {
+  offlineSyncMounted.value = true
+  showOfflineSyncModal.value = true
+}
 watch(() => connStore.isSasModalOpen && Boolean(connStore.pendingSas), (v) => { if (v) sasMounted.value = true })
 watch(() => Boolean(connStore.sessionConflict), (v) => { if (v) conflictMounted.value = true })
 watch(() => Boolean(connStore.takeoverPrompt), (v) => { if (v) takeoverMounted.value = true })
@@ -590,6 +633,7 @@ onUnmounted(() => {
   })
   playoffStore.resetMemoryState()
   pitBoxStore.resetMemoryState()
+  void nearbyStore.stop()
   cleanupWebRTC()
   void disposeEventCrdtSession()
   recordStore.releaseEventMemory()
@@ -646,6 +690,7 @@ onBeforeRouteLeave((to) => {
     saveLeavePosition(to.params.teamNumber ? Number(to.params.teamNumber) : null)
   } else {
     const leavingId = eventId.value
+    void nearbyStore.stop()
     cleanupWebRTC()
     void disposeEventCrdtSession()
     if (to.name !== 'team-detail') {
@@ -678,6 +723,7 @@ onBeforeRouteUpdate((to, from) => {
       console.log('[EventView] Skipping WebRTC cleanup during placeholder promotion')
       return
     }
+    void nearbyStore.stop()
     cleanupWebRTC()
     void disposeEventCrdtSession()
     eventStore.setCurrentEvent(null)
@@ -708,6 +754,7 @@ function handleDeleteRecord(record: ScoutingRecord) {
 async function goBack() {
   const leavingId = eventId.value
   const wasStub = isUnverifiedStub.value
+  void nearbyStore.stop()
   cleanupWebRTC()
   await disposeEventCrdtSession()
   if (wasStub) {
@@ -726,6 +773,7 @@ async function goBack() {
 
 async function handleExitAndChangeCode() {
   const leavingId = eventId.value
+  void nearbyStore.stop()
   cleanupWebRTC()
   await disposeEventCrdtSession()
   await maybeCleanupEmptyStub(leavingId)
@@ -773,6 +821,8 @@ async function handleTakeoverHost() {
       :invite-code="event?.inviteCode"
       :is-host="isHost"
       @open-qr="showMobileQrModal = true"
+      @open-near-field="openNearFieldSheet"
+      @open-ble-dropoff="openBleDropoffSheet"
     />
 
     <div
@@ -1084,7 +1134,31 @@ async function handleTakeoverHost() {
     <SessionConflictModal v-if="stageReady && conflictMounted" />
     <TakeoverPromptModal v-if="stageReady && takeoverMounted" />
     <RenameModal v-if="stageReady && renameMounted" v-model:visible="showRenameModal" :event-id="event?.id" />
-    <OfflineSyncModal v-if="stageReady && offlineSyncMounted" v-model:visible="showOfflineSyncModal" :event-id="event?.id" />
+    <OfflineSyncModal
+      v-if="stageReady && offlineSyncMounted"
+      v-model:visible="showOfflineSyncModal"
+      :event-id="event?.id"
+      @open-near-field="openNearFieldSheet"
+      @open-ble-dropoff="openBleDropoffSheet"
+    />
+    <AndroidNearFieldSheet
+      v-if="isAndroidShell() && stageReady && nearFieldMounted && event"
+      v-model:visible="showNearFieldSheet"
+      :event-id="event.id"
+      :event-name="event.name"
+      :invite-code="event.inviteCode"
+      :event-host-id="event.hostId"
+      :is-host="isHost"
+    />
+    <BleDropoffSheet
+      v-if="!isAndroidShell() && stageReady && bleDropoffMounted && event"
+      v-model:visible="showBleDropoffSheet"
+      :event-id="event.id"
+      :event-name="event.name"
+      :invite-code="event.inviteCode"
+      :is-host="isHost"
+      @open-offline-sync="reopenOfflineSyncFromDropoff"
+    />
     <MobileQrModal
       v-if="stageReady && mobileQrMounted && event"
       v-model="showMobileQrModal"
@@ -1097,6 +1171,8 @@ async function handleTakeoverHost() {
       @open-rename="handleOpenRenameModal"
       @open-qr="showMobileQrModal = true"
       @open-offline-sync="showOfflineSyncModal = true"
+      @open-near-field="openNearFieldSheet"
+      @open-ble-dropoff="openBleDropoffSheet"
       @exit-event="goBack"
     />
 

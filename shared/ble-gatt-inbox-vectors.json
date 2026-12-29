@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "serviceUuid": "27570001-2727-4e46-9b27-53503237424c",
+  "infoCharUuid": "27570002-2727-4e46-9b27-53503237424c",
+  "handshakeCharUuid": "27570003-2727-4e46-9b27-53503237424c",
+  "txChunkCharUuid": "27570004-2727-4e46-9b27-53503237424c",
+  "statusCharUuid": "27570005-2727-4e46-9b27-53503237424c",
+  "cccdUuid": "00002902-0000-1000-8000-00805f9b34fb",
+  "topicHashSuffix": "-scoutingpro27",
+  "hkdfInfo": "sp27-ble-gatt-inbox-v1",
+  "aadPrefix": "SP27BLE1|",
+  "inviteCode": "ABC2345",
+  "roomHashHex": "b4dc4222a4d032d028097050608b3274bcdecb8566fed85783b9c17c858b9a1f",
+  "roomHashPrefix": "b4dc4222a4d032d0",
+  "server": {
+    "privHex": "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff",
+    "pkcs8Base64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgESIzRFVmd4iZAKq7zN3u/xEiM0RVZneImQCqu8zd7v+hRANCAARD7DCRslS6QAdyu2zPtyPKhITllWAKoc5pTWtqDlwHoHP9NNgkaWgBAdWjfVpJAM6PzwdU4qKPv/qfTi4fOnSs",
+    "pub65Hex": "0443ec3091b254ba400772bb6ccfb723ca8484e595600aa1ce694d6b6a0e5c07a073fd34d82469680101d5a37d5a4900ce8fcf0754e2a28fbffa9f4e2e1f3a74ac",
+    "pub65Base64Url": "BEPsMJGyVLpAB3K7bM-3I8qEhOWVYAqhzmlNa2oOXAegc_002CRpaAEB1aN9WkkAzo_PB1Tioo-_-p9OLh86dKw"
+  },
+  "client": {
+    "privHex": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e101",
+    "pkcs8Base64": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgDx4tPEtaaXiHlqW0w9Lh8A8eLTxLWml4h5altMPS4QGhRANCAAQqtJ+o92Aat/dd1BdAv97WXR1t3405pxjaLvdBpXmmqYkpLmiy0uydrPHtHUL4glhLjMJLC9PYzyy4cD1+9hAb",
+    "pub65Hex": "042ab49fa8f7601ab7f75dd41740bfded65d1d6ddf8d39a718da2ef741a579a6a989292e68b2d2ec9dacf1ed1d42f882584b8cc24b0bd3d8cf2cb8703d7ef6101b",
+    "pub65Base64Url": "BCq0n6j3YBq3913UF0C_3tZdHW3fjTmnGNou90GleaapiSkuaLLS7J2s8e0dQviCWEuMwksL09jPLLhwPX72EBs"
+  },
+  "nonceHex": "000102030405060708090a0b0c0d0e0f",
+  "nonceBase64Url": "AAECAwQFBgcICQoLDA0ODw",
+  "sid": 439041101,
+  "sidHex": "1a2b3c4d",
+  "pktId": "pkt_vec_0001",
+  "payloadType": "sync_package",
+  "ivHex": "a1a2a3a4a5a6a7a8a9aaabac",
+  "plaintextUtf8": "{\"format\":\"SCOUTING_PRO_27_SYNC\",\"version\":1,\"msg\":\"hello-ble\"}",
+  "sharedSecretHex": "3bb68aff433fa4eafae6fd31ca93392622695e84b7593fadc4c9956da3a35616",
+  "aesKeyHex": "3aba20dfb8f69baf2bec0719afd21fb68044c2ba0c9d0c6d3092c49826151cd7",
+  "sasDigits": "9680",
+  "aadUtf8": "SP27BLE1|b4dc4222a4d032d0|1a2b3c4d|pkt_vec_0001|sync_package",
+  "ciphertextBlobHex": "a1a2a3a4a5a6a7a8a9aaabac6e58cc6964a35e9a8115a36c7eb37c1a7324f144b1f175693577ac05bee2837c2ea225f91184629b996c60020b296e23e543cc8b66fef28e20f8020220db1abfac3fe1d28b51fd6dfa7e63e070dd8b",
+  "ciphertextSha256Hex": "0bdb1b9031a92d590b412259e9ec80470a902a31dd702dcf13295e2747546517",
+  "chunk0Hex": "1a2b3c4d00000001a1a2a3a4a5a6a7a8a9aaabac6e58cc6964a35e9a8115a36c7eb37c1a7324f144b1f175693577ac05bee2837c2ea225f91184629b996c60020b296e23e543cc8b66fef28e20f8020220db1abfac3fe1d28b51fd6dfa7e63e070dd8b"
+}

@@ -20,6 +20,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -376,6 +377,10 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
             }
             permissionsLauncher.launch(missing.toTypedArray())
         }
+    }
+
+    override fun shouldShowPermissionRationale(permission: String): Boolean {
+        return ActivityCompat.shouldShowRequestPermissionRationale(this, permission)
     }
 
     override fun launchSaveDocument(

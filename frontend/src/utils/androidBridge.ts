@@ -82,6 +82,10 @@ export interface AndroidReadinessStatus {
   ignoringBatteryOptimizations: boolean
   bluetoothPermissionsGranted: boolean
   nearbyWifiPermissionsGranted: boolean
+  bluetoothEnabled?: boolean
+  wifiEnabled?: boolean
+  locationEnabled?: boolean
+  locationServiceRequiredForNearby?: boolean
   manufacturer: string
   oemGuidanceKey: 'xiaomi' | 'huawei' | 'oppo' | 'vivo' | 'samsung' | 'generic' | string
 }
@@ -166,8 +170,42 @@ export interface NearFieldPayloadEvent {
 export interface NearFieldPeerEvent {
   endpointId: string
   endpointName: string
-  authDigits?: string
+  authDigits?: string | null
   engineId: string
+}
+
+export interface NearFieldTransferProgressEvent {
+  endpointId: string
+  payloadId: string
+  bytesTransferred: number
+  totalBytes: number
+  status: 'in_progress' | 'success' | 'failure' | 'canceled' | string
+}
+
+export interface NearFieldErrorEvent {
+  code: string
+  message: string
+}
+
+export interface BleInboxDeviceEvent {
+  address: string
+  name: string
+  rssi: number
+}
+
+export interface BleInboxStatusEvent {
+  direction?: 'inbound' | 'outbound' | string
+  address?: string
+  sid?: number
+  state: string
+  sas?: string
+  room?: string
+  bytesTransferred?: number
+  totalBytes?: number
+  accepted?: number
+  dropped?: number
+  code?: string
+  msg?: string
 }
 
 // M4 (NFC), M5 (USB Serial), M6 (Android In-App Updater)
@@ -666,10 +704,24 @@ export class AndroidBridgeClient {
         3000
       ),
     getReadinessStatus: () => this.invoke<AndroidReadinessStatus>('system.getReadinessStatus'),
-    openAppSettings: (target: string) =>
-      this.invoke<{ opened: boolean }>('system.openAppSettings', { target }),
+    openAppSettings: (
+      target:
+        | 'app_details'
+        | 'app_permissions'
+        | 'bluetooth'
+        | 'wifi'
+        | 'location'
+        | 'notifications'
+        | 'full_screen_intent'
+        | 'exact_alarm'
+        | 'battery_optimization'
+        | string
+    ) => this.invoke<{ opened: boolean; resolvedTarget?: string }>('system.openAppSettings', { target }),
     requestPermissions: (permissions: string[]) =>
-      this.invoke<{ results: Record<string, boolean> }>('system.requestPermissions', { permissions })
+      this.invoke<{ results: Record<string, boolean>; permanentlyDenied?: string[] }>(
+        'system.requestPermissions',
+        { permissions }
+      )
   }
 
   readonly net = {
@@ -728,11 +780,33 @@ export class AndroidBridgeClient {
         ...(isLanHostConnected !== undefined ? { isLanHostConnected } : {})
       }),
     start: (params: NearFieldStartParams) =>
-      this.invoke<{ started: boolean; engineId: string; policy: string }>(
+      this.invoke<{ started: boolean; engineId: string; policy: string; bleInboxRunning?: boolean }>(
         'nearby.start',
         params as unknown as Record<string, unknown>
       ),
     stop: () => this.invoke<{ stopped: boolean }>('nearby.stop'),
+    startBleInbox: (params: { roomHash: string; name?: string; eventId?: string }) =>
+      this.invoke<{ running: boolean }>('nearby.startBleInbox', params),
+    stopBleInbox: () => this.invoke<{ stopped: boolean }>('nearby.stopBleInbox'),
+    scanBleInboxes: () => this.invoke<{ scanning: boolean }>('nearby.scanBleInboxes'),
+    stopBleScan: () => this.invoke<{ stopped: boolean }>('nearby.stopBleScan'),
+    sendToBleInbox: (params: {
+      address: string
+      roomHash: string
+      packetId: string
+      payloadType: NearFieldPayloadType
+      bytes: Uint8Array
+    }) =>
+      this.sendBinary<{ started: boolean }>(
+        'nearby.sendToBleInbox',
+        {
+          address: params.address,
+          roomHash: params.roomHash,
+          packetId: params.packetId,
+          payloadType: params.payloadType
+        },
+        params.bytes
+      ),
     sendBytes: (params: {
       endpointId?: string
       payloadType: NearFieldPayloadType
@@ -975,7 +1049,7 @@ export function dismissTopmostMobileOverlay(
     return true
   }
   const overlay = doc.querySelector(
-    '.liquid-modal-overlay, .drawer-overlay, .more-sheet, .hud-popover'
+    '.liquid-modal-overlay, .drawer-overlay, .more-sheet, .hud-popover, .near-field-sheet, .ble-dropoff-sheet'
   )
   if (overlay) {
     win.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

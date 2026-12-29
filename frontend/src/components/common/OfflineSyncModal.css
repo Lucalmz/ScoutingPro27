@@ -512,3 +512,69 @@
 .apply-btn {
   margin-top: 4px;
 }
+
+.nearby-shortcut-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 20px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--status-info-bg);
+  border: 1px solid var(--status-info-border);
+}
+
+.nearby-shortcut-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nearby-shortcut-icon {
+  font-size: 20px;
+  color: var(--status-info);
+  flex-shrink: 0;
+}
+
+.nearby-shortcut-text {
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--foreground);
+}
+
+.btn-nearby-shortcut {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--status-info-border);
+  background: var(--surface-recessed);
+  color: var(--status-info);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out),
+    background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.nearby-shortcut-banner.is-fallback {
+  background: var(--status-warning-bg);
+  border-color: var(--status-warning-border);
+}
+
+.nearby-shortcut-banner.is-fallback .nearby-shortcut-icon,
+.nearby-shortcut-banner.is-fallback .btn-nearby-shortcut {
+  color: var(--status-warning);
+  border-color: var(--status-warning-border);
+}
+
+.btn-nearby-shortcut:active {
+  transform: scale(0.96);
+}

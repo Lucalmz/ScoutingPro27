@@ -39,7 +39,7 @@ public class SplashScreen extends JWindow {
     private static final String TITLE_PREFIX = "ScoutingPro";
     private static final String SUBTITLE = "FTC MATCH & PIT SCOUTING";
     private static final String HEADER_LEFT = "SYSTEM BOOT";
-    private static final String HEADER_VERSION = "v1.4.1";
+    private static final String HEADER_VERSION = "v1.4.2";
     private static final String CREDIT_TEXT = "Led by 27570";
     private static final String FOOTER_RIGHT = "B.E.A.R ROBOTICS";
     private static final String FAILURE_HINT = "See log/ directory";
@@ -540,7 +540,7 @@ public class SplashScreen extends JWindow {
                 g2.setPaint(oldPaint);
             }
 
-            // 4. Header row: pulsing status dot + "SYSTEM BOOT" | "v1.4.1"
+            // 4. Header row: pulsing status dot + "SYSTEM BOOT" | "v1.4.2"
             int headerY = 28;
             float dotX = 24f;
             float dotY = headerY - 7.5f;

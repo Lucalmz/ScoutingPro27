@@ -49,6 +49,9 @@ interface BridgeHostCallbacks {
     fun getCurrentInsets(): InsetsPayload
     fun getActivity(): Activity?
     fun requestRuntimePermissions(permissions: List<String>, onResult: (Map<String, Boolean>) -> Unit)
+    // 默认返回 true 以兼容既有单测 stub；MainActivity 覆写为 ActivityCompat.shouldShowRequestPermissionRationale，
+    // 用于识别用户在系统弹窗勾选“不再询问”/二次拒绝后的永久拒绝状态。
+    fun shouldShowPermissionRationale(permission: String): Boolean = true
     fun launchSaveDocument(params: SaveOrShareParams, onComplete: (Boolean, String?) -> Unit)
     fun setKeepAliveRendererPriority(active: Boolean)
     fun onWebBootReady(params: BootReadyParams) {}
@@ -183,6 +186,19 @@ class SecureWebBridge(
                         ?: "pkt_${System.currentTimeMillis()}"
                     val sent = nearFieldRouter.sendBytes(endpointId, payloadType, packetId, decoded.payload)
                     okResponse(reqId, buildJsonObject { put("sent", sent) })
+                }
+                "nearby.sendToBleInbox" -> {
+                    val address = headerObj["address"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val roomHash = headerObj["roomHash"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val payloadType = headerObj["payloadType"]?.jsonPrimitive?.contentOrNull ?: "sync_package"
+                    val packetId = headerObj["packetId"]?.jsonPrimitive?.contentOrNull
+                        ?: "ble_${System.currentTimeMillis()}"
+                    if (address.isBlank() || roomHash.isBlank()) {
+                        errResponse(reqId, "invalid_params", "address and roomHash are required")
+                    } else {
+                        val started = nearFieldRouter.sendToBleInbox(address, roomHash, packetId, payloadType, decoded.payload)
+                        okResponse(reqId, buildJsonObject { put("started", started) })
+                    }
                 }
                 else -> errResponse(reqId, "NOT_SUPPORTED_BINARY", "Unsupported binary method: $method")
             }
@@ -416,9 +432,14 @@ class SecureWebBridge(
 
                 req.method == "system.openAppSettings" -> {
                     val target = params["target"]?.jsonPrimitive?.contentOrNull ?: "app_details"
-                    val intent = readinessChecker.buildSettingsIntent(target)
-                    context.startActivity(intent)
-                    okResponse(req.id, buildJsonObject { put("opened", true) })
+                    val resolvedTarget = readinessChecker.openSettingsSafely(context, target)
+                    okResponse(
+                        req.id,
+                        buildJsonObject {
+                            put("opened", true)
+                            put("resolvedTarget", resolvedTarget)
+                        }
+                    )
                 }
 
                 req.method == "system.requestPermissions" -> {
@@ -426,17 +447,30 @@ class SecureWebBridge(
                         ?.mapNotNull { it.jsonPrimitive.contentOrNull }
                         .orEmpty()
                     if (requested.isEmpty()) {
-                        okResponse(req.id, buildJsonObject { put("results", JsonObject(emptyMap())) })
+                        okResponse(
+                            req.id,
+                            buildJsonObject {
+                                put("results", JsonObject(emptyMap()))
+                                put("permanentlyDenied", JsonArray(emptyList()))
+                            }
+                        )
                     } else {
                         val deferred = kotlinx.coroutines.CompletableDeferred<Map<String, Boolean>>()
                         hostCallbacks.requestRuntimePermissions(requested) { map ->
                             deferred.complete(map)
                         }
                         val map = deferred.await()
+                        // 仅在弹窗返回后，同时满足“未授权”且“系统不再展示理由说明”，
+                        // 才判定为永久拒绝（避免首请求前误判为永久拒绝）。
+                        val permanentlyDenied = map
+                            .filter { (perm, granted) -> !granted && !hostCallbacks.shouldShowPermissionRationale(perm) }
+                            .keys
+                            .toList()
                         okResponse(
                             req.id,
                             buildJsonObject {
                                 put("results", JsonObject(map.mapValues { JsonPrimitive(it.value) }))
+                                put("permanentlyDenied", JsonArray(permanentlyDenied.map { JsonPrimitive(it) }))
                             }
                         )
                     }
@@ -658,8 +692,43 @@ class SecureWebBridge(
                             put("started", true)
                             put("engineId", engineId)
                             put("policy", nearFieldRouter.getCurrentPolicy().name.lowercase())
+                            put("bleInboxRunning", nearFieldRouter.isBleInboxRunning())
                         }
                     )
+                }
+
+                req.method == "nearby.startBleInbox" -> {
+                    val dto = json.decodeFromJsonElement<BleInboxStartParams>(params)
+                    val started = nearFieldRouter.startBleInbox(dto.roomHash, dto.name, dto.eventId)
+                    okResponse(req.id, buildJsonObject { put("running", started) })
+                }
+
+                req.method == "nearby.stopBleInbox" -> {
+                    nearFieldRouter.stopBleInbox()
+                    okResponse(req.id, buildJsonObject { put("stopped", true) })
+                }
+
+                req.method == "nearby.scanBleInboxes" -> {
+                    val started = nearFieldRouter.startBleInboxScan()
+                    okResponse(req.id, buildJsonObject { put("scanning", started) })
+                }
+
+                req.method == "nearby.stopBleScan" -> {
+                    nearFieldRouter.stopBleInboxScan()
+                    okResponse(req.id, buildJsonObject { put("stopped", true) })
+                }
+
+                req.method == "nearby.sendToBleInbox" -> {
+                    val dto = json.decodeFromJsonElement<BleInboxSendParams>(params)
+                    val raw = Base64.decode(dto.dataBase64, Base64.DEFAULT)
+                    val started = nearFieldRouter.sendToBleInbox(
+                        address = dto.address,
+                        roomHashHex = dto.roomHash,
+                        packetId = dto.packetId,
+                        payloadType = dto.payloadType,
+                        rawPayload = raw
+                    )
+                    okResponse(req.id, buildJsonObject { put("started", started) })
                 }
 
                 req.method == "nearby.stop" -> {

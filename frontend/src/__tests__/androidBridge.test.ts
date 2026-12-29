@@ -237,7 +237,7 @@ describe('androidBridge', () => {
     const onKey = (e: KeyboardEvent) => escKeys.push(e.key)
     window.addEventListener('keydown', onKey)
     try {
-      for (const cls of ['more-sheet', 'drawer-overlay', 'hud-popover', 'liquid-modal-overlay']) {
+      for (const cls of ['more-sheet', 'drawer-overlay', 'hud-popover', 'liquid-modal-overlay', 'near-field-sheet']) {
         escKeys.length = 0
         const el = document.createElement('div')
         el.className = cls

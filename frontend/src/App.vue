@@ -749,15 +749,19 @@ html[data-vt-scope='local']::view-transition-new(*.image-zoom-piece) {
   100% { opacity: 0; }
 }
 
-/* Why: During Android native splash handoff, keep LoginView's brand logo hidden until
-   NativeSplashOverlay lands on its exact pixel rect. `sp27-boot-settled` stays on <html>
-   after handoff so removing `sp27-boot-morphing` never replays the card/form entry fade. */
-html.sp27-boot-morphing .login-brand-logo {
+/* Why: During Android native splash handoff, hide whichever landing brand logo
+   (LoginView center logo or DashboardView top-left logo on auto-login) is the flight
+   target until NativeSplashOverlay lands on its exact pixel rect. `sp27-boot-settled`
+   stays on <html> after handoff so removing `sp27-boot-morphing` never replays entry fades. */
+html.sp27-boot-morphing .login-brand-logo,
+html.sp27-boot-morphing .dashboard .brand-logo {
   visibility: hidden;
 }
 html.sp27-boot-settled .login-card,
 html.sp27-boot-settled .login-card .logo-area,
-html.sp27-boot-settled .login-card form {
+html.sp27-boot-settled .login-card form,
+html.sp27-boot-settled .dashboard h2,
+html.sp27-boot-settled .dashboard .action-buttons {
   animation: none !important;
 }
 </style>

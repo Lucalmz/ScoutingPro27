@@ -4,6 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import MobileStatusPill from '../components/common/MobileStatusPill.vue'
 import { useConnectionStore } from '../stores/connection'
+import { useNearbyStore } from '../stores/nearby'
 
 vi.mock('vue-i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-i18n')>()
@@ -60,6 +61,7 @@ describe('MobileStatusPill.vue', () => {
 
   afterEach(() => {
     while (wrappers.length) wrappers.pop()!.unmount()
+    delete window.__SP27_ANDROID_SHELL__
     vi.restoreAllMocks()
     document.body.innerHTML = ''
   })
@@ -376,5 +378,51 @@ describe('MobileStatusPill.vue', () => {
     await nextTick()
     expect(pill.attributes('aria-expanded')).toBe('false')
     expect(document.body.querySelector('.hud-popover')).toBeNull()
+  })
+
+  it('hides Nearby controls outside Android shell and renders pill badge + HUD trigger inside Android shell', async () => {
+    // Non-Android context: assert sibling HUD controls exist before negative assertion
+    delete window.__SP27_ANDROID_SHELL__
+    const connStore = useConnectionStore()
+    connStore.status = 'offline'
+    const webWrapper = track(mount(MobileStatusPill, {
+      props: { eventName: 'Web Event', inviteCode: 'WEB1234' }
+    }))
+    await webWrapper.find('.status-pill').trigger('click')
+    const webHud = document.body.querySelector('.hud-popover')
+    expect(webHud).not.toBeNull()
+    expect(webHud!.querySelector('.btn-hud-reconnect')).not.toBeNull()
+    expect(webHud!.querySelector('.btn-hud-nearby')).toBeNull()
+    expect(webWrapper.find('.pill-nearby-badge').exists()).toBe(false)
+    webWrapper.unmount()
+
+    // Android shell context with active Nearby session and a pending SAS peer
+    window.__SP27_ANDROID_SHELL__ = true
+    const nearbyStore = useNearbyStore()
+    nearbyStore.status = 'active'
+    nearbyStore.peers = {
+      ep1: {
+        endpointId: 'ep1',
+        endpointName: 'Alice',
+        displayName: 'Alice',
+        authDigits: '1234',
+        engineId: 'google_nearby',
+        state: 'verifying',
+        discoveredAt: Date.now()
+      }
+    }
+
+    const androidWrapper = track(mount(MobileStatusPill, {
+      props: { eventName: 'Android Event', inviteCode: 'AND1234' }
+    }))
+    expect(androidWrapper.find('.pill-nearby-badge.is-warning').exists()).toBe(true)
+
+    await androidWrapper.find('.status-pill').trigger('click')
+    const androidHud = document.body.querySelector('.hud-popover')!
+    const nearbyBtn = androidHud.querySelector('.btn-hud-nearby') as HTMLButtonElement | null
+    expect(nearbyBtn).not.toBeNull()
+    nearbyBtn!.click()
+    await nextTick()
+    expect(androidWrapper.emitted('openNearField')).toHaveLength(1)
   })
 })
