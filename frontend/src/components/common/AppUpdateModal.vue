@@ -8,7 +8,15 @@ import { useAppUpdater } from '@/composables/useAppUpdater'
 import { openExternalUrl } from '@/services/api'
 import { isAndroidShell } from '@/utils/androidBridge'
 
-const { t, locale } = useI18n()
+let t = (key: string, _params?: Record<string, unknown>): string => key
+let locale: { value: string } = { value: 'zh' }
+try {
+  const i18nCtx = useI18n()
+  t = i18nCtx.t
+  if (i18nCtx.locale) locale = i18nCtx.locale
+} catch {
+  // Fallback for isolated unit tests mounting App without i18n plugin (matches InboxWidget.vue)
+}
 const {
   checking,
   result,
@@ -17,11 +25,17 @@ const {
   downloading,
   downloadProgressPct,
   downloadPhase,
+  downloadBytes,
+  downloadTotalBytes,
+  downloadSource,
+  restarting,
+  isDesktopReadyToUpgrade,
   needsInstallPermission,
   downloadError,
   checkForUpdates,
   closeUpdateModal,
   dismissCurrentUpdate,
+  restartToUpgrade,
   downloadLatestUpdate,
   openInstallPermissionSettings,
   openReleasePage,
@@ -31,6 +45,9 @@ const {
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
 const statusBadge = computed(() => {
+  if (isDesktopReadyToUpgrade.value) {
+    return { tone: 'primary', label: t('app_update.status_ready') }
+  }
   const s = result.value?.status
   if (checking.value && !result.value) {
     return { tone: 'neutral', label: t('app_update.status_checking') }
@@ -51,6 +68,29 @@ const statusBadge = computed(() => {
     default:
       return { tone: 'neutral', label: t('app_update.status_idle') }
   }
+})
+
+const progressPhaseLabel = computed(() => {
+  const base = isAndroidShell()
+    ? downloadPhase.value === 'verifying'
+      ? t('app_update.phase_verifying')
+      : t('app_update.phase_downloading')
+    : downloadPhase.value === 'verifying'
+      ? t('app_update.phase_verifying_desktop')
+      : t('app_update.phase_downloading_desktop')
+  return downloadSource.value && downloadSource.value !== 'github'
+    ? `${base} · ${downloadSource.value}`
+    : base
+})
+
+const progressBytesLabel = computed(() => {
+  if (downloadTotalBytes.value > 0) {
+    return `${formatBytes(downloadBytes.value)} / ${formatBytes(downloadTotalBytes.value)} · ${downloadProgressPct.value}%`
+  }
+  if (downloadBytes.value > 0) {
+    return `${formatBytes(downloadBytes.value)}`
+  }
+  return `${downloadProgressPct.value}%`
 })
 
 const renderedReleaseNotes = computed(() => {
@@ -188,12 +228,14 @@ function handleReleaseNotesClick(e: MouseEvent): void {
         </div>
       </div>
 
+      <div v-if="isDesktopReadyToUpgrade" class="update-state-panel is-ready" data-testid="update-ready-panel" data-bloom-item>
+        {{ t('app_update.desc_ready_to_restart') }}
+      </div>
+
       <div v-if="downloading" class="update-progress-wrap" data-testid="update-download-progress">
         <div class="update-progress-meta">
-          <span>
-            {{ downloadPhase === 'verifying' ? t('app_update.phase_verifying') : t('app_update.phase_downloading') }}
-          </span>
-          <span>{{ downloadProgressPct }}%</span>
+          <span>{{ progressPhaseLabel }}</span>
+          <span>{{ progressBytesLabel }}</span>
         </div>
         <div class="update-progress-track">
           <div
@@ -255,7 +297,17 @@ function handleReleaseNotesClick(e: MouseEvent): void {
             {{ t('app_update.btn_open_releases') }}
           </button>
           <button
-            v-if="result?.hasUpdate"
+            v-if="isDesktopReadyToUpgrade"
+            type="button"
+            class="update-btn update-btn-primary"
+            :disabled="restarting"
+            data-testid="update-restart-btn"
+            @click="restartToUpgrade"
+          >
+            {{ restarting ? t('app_update.btn_restarting') : t('app_update.btn_restart_upgrade') }}
+          </button>
+          <button
+            v-else-if="result?.hasUpdate"
             type="button"
             class="update-btn update-btn-primary"
             :disabled="downloading"
@@ -440,6 +492,12 @@ function handleReleaseNotesClick(e: MouseEvent): void {
   border-color: var(--status-error-border);
   background: var(--status-error-bg);
   color: var(--status-error-text);
+}
+
+.update-state-panel.is-ready {
+  border-color: var(--status-success-border);
+  background: var(--status-success-bg);
+  color: var(--foreground);
 }
 
 .update-asset-card {

@@ -51,6 +51,7 @@ interface BridgeHostCallbacks {
     fun requestRuntimePermissions(permissions: List<String>, onResult: (Map<String, Boolean>) -> Unit)
     fun launchSaveDocument(params: SaveOrShareParams, onComplete: (Boolean, String?) -> Unit)
     fun setKeepAliveRendererPriority(active: Boolean)
+    fun onWebBootReady(params: BootReadyParams) {}
 }
 
 class SecureWebBridge(
@@ -397,6 +398,16 @@ class SecureWebBridge(
                             put("style", style)
                         }
                     )
+                }
+
+                req.method == "system.bootReady" -> {
+                    val bootParams = try {
+                        json.decodeFromJsonElement<BootReadyParams>(params)
+                    } catch (_: Exception) {
+                        BootReadyParams(hasTarget = false)
+                    }
+                    hostCallbacks.onWebBootReady(bootParams)
+                    okResponse(req.id, buildJsonObject { put("accepted", true) })
                 }
 
                 req.method == "system.getReadinessStatus" -> {

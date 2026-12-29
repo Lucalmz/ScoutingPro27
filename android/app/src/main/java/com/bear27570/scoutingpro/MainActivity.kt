@@ -30,7 +30,10 @@ import com.bear27570.scoutingpro.keepalive.PitAlarmScheduler
 import com.bear27570.scoutingpro.keepalive.PitKeepAliveService
 import com.bear27570.scoutingpro.storage.SafFileExporter
 import com.bear27570.scoutingpro.storage.SaveOrShareParams
+import com.bear27570.scoutingpro.ui.NativeSplashOverlay
+import com.bear27570.scoutingpro.ui.SplashGeometry
 import com.bear27570.scoutingpro.webview.AssetLoaderFactory
+import com.bear27570.scoutingpro.webview.BootReadyParams
 import com.bear27570.scoutingpro.webview.BridgeHostCallbacks
 import com.bear27570.scoutingpro.webview.InsetsPayload
 import com.bear27570.scoutingpro.webview.SecureWebBridge
@@ -47,6 +50,8 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
     private lateinit var rootContainer: FrameLayout
     private var webView: WebView? = null
     private var webBridge: SecureWebBridge? = null
+    private var splashOverlay: NativeSplashOverlay? = null
+    private var splashDismissed = false
     private val safFileExporter = SafFileExporter()
 
     private var currentInsets = InsetsPayload(0, 0, 0, 0, 0)
@@ -99,7 +104,9 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
         setContentView(rootContainer)
 
         setupBackPressedHandler()
-        mountWebView(resolveStartUrlFromIntent(intent))
+        val initialRoute = intent?.getStringExtra(PitAlarmScheduler.EXTRA_DEEP_LINK_ROUTE)
+        val shouldShowNativeSplash = !SplashGeometry.isDeepLinkRoute(initialRoute)
+        mountWebView(resolveStartUrlFromIntent(intent), attachSplash = shouldShowNativeSplash)
         handleAlarmIntent(intent)
         (application as ScoutingProApp).batteryNfcManager.handleColdStartIntent(intent)
     }
@@ -145,7 +152,7 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun mountWebView(initialUrl: String) {
+    private fun mountWebView(initialUrl: String, attachSplash: Boolean = false) {
         val app = application as ScoutingProApp
         val assetLoader = AssetLoaderFactory.create(this, app.lanRelayClient, app.hostPhotoStore)
 
@@ -194,6 +201,7 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
                 // Initial WindowInsets often fire on about:blank before index.html loads; re-apply once ready.
                 applyInsetsToCss(view, currentInsets)
                 ViewCompat.requestApplyInsets(view)
+                splashOverlay?.setRealProgress(0.88f)
             }
         )
 
@@ -211,6 +219,9 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
             },
             onRequestMediaPermissions = { perms, onResult ->
                 requestRuntimePermissions(perms, onResult)
+            },
+            onProgressChanged = { progress ->
+                splashOverlay?.setRealProgress(SplashGeometry.mapWebProgress(progress))
             }
         )
 
@@ -235,6 +246,15 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
 
         rootContainer.removeAllViews()
         rootContainer.addView(wv)
+        if (attachSplash && !splashDismissed) {
+            val overlay = NativeSplashOverlay(this)
+            rootContainer.addView(overlay)
+            splashOverlay = overlay
+            overlay.startHardTimeout(5_000L) {
+                revealWebLogoNow()
+                detachSplashOverlay()
+            }
+        }
         ViewCompat.requestApplyInsets(wv)
         webView = wv
         webBridge = bridge
@@ -317,6 +337,8 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
     }
 
     override fun onDestroy() {
+        splashOverlay?.cancelAndCleanup()
+        splashOverlay = null
         pendingFileCallback?.onReceiveValue(null)
         pendingFileCallback = null
         webBridge?.detach()
@@ -380,6 +402,39 @@ class MainActivity : ComponentActivity(), BridgeHostCallbacks {
                 wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
             }
         }
+    }
+
+    override fun onWebBootReady(params: BootReadyParams) {
+        runOnUiThread {
+            val overlay = splashOverlay
+            val wv = webView
+            if (overlay == null || wv == null || splashDismissed) {
+                revealWebLogoNow()
+                return@runOnUiThread
+            }
+            overlay.finishWithHandoff(
+                params = params,
+                webView = wv,
+                onRevealWebLogo = { revealWebLogoNow() },
+                onOverlayRemoved = { detachSplashOverlay() }
+            )
+        }
+    }
+
+    private fun revealWebLogoNow() {
+        webView?.evaluateJavascript(
+            "document.documentElement && document.documentElement.classList.remove('sp27-boot-morphing');",
+            null
+        )
+        webBridge?.emitEvent(
+            "system.bootSplashFinished",
+            buildJsonObject { put("finished", true) }
+        )
+    }
+
+    private fun detachSplashOverlay() {
+        splashDismissed = true
+        splashOverlay = null
     }
 
     // Exposed helper for androidTest inspection

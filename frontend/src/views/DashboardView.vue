@@ -30,7 +30,6 @@ import LiquidModal from '@/components/common/LiquidModal.vue'
 import RenameModal from '@/components/common/RenameModal.vue'
 import QrScannerModal from '@/components/common/QrScannerModal.vue'
 import MobileQrModal from '@/components/common/MobileQrModal.vue'
-import AppUpdateModal from '@/components/common/AppUpdateModal.vue'
 import { useAppUpdater } from '@/composables/useAppUpdater'
 import { isAndroidShell } from '@/utils/androidBridge'
 import { setMobileToastAnchor, clearMobileToastAnchor } from '@/utils/mobileToastAnchor'
@@ -72,8 +71,11 @@ const inDesktopShell = hasDesktopTitleBar()
 const isMobileClient = computed(() => isMobile.value && !isDesktopHost())
 const {
   hasUnreadUpdate,
+  isDesktopReadyToUpgrade,
+  restarting: updateRestarting,
   openUpdateModal,
-  checkForUpdates: checkDesktopUpdates
+  restartToUpgrade,
+  runSilentBackgroundUpdateCheck
 } = useAppUpdater()
 
 const showCreateModal = ref(false)
@@ -262,13 +264,26 @@ onMounted(async () => {
   }
 
   if (import.meta.env.MODE !== 'test' && typeof window !== 'undefined') {
-    if (isDesktopHost()) {
+    if (isDesktopHost() || isAndroidShell()) {
       updateCheckTimer = setTimeout(() => {
         updateCheckTimer = null
-        void checkDesktopUpdates({ force: false, silent: true }).then((res) => {
-          if (res?.hasUpdate && res.latestVersion && hasUnreadUpdate.value) {
+        void runSilentBackgroundUpdateCheck({
+          onAndroidUpdateAvailable: (version) => {
             toastStore.showToast(
-              t('app_update.toast_available', { version: res.latestVersion }),
+              t('app_update.toast_available', { version }),
+              'info'
+            )
+          },
+          onDesktopUpdateReady: (version) => {
+            toastStore.showToast(
+              t('app_update.toast_ready', { version }),
+              'info',
+              4500
+            )
+          },
+          onDesktopUpdateFallback: (version) => {
+            toastStore.showToast(
+              t('app_update.toast_available', { version }),
               'info'
             )
           }
@@ -569,6 +584,19 @@ function handleOpenRenameModal(e?: MouseEvent) {
         </div>
         <div class="topbar-secondary-actions">
           <button
+            v-if="isDesktopReadyToUpgrade"
+            type="button"
+            class="topbar-btn update-restart-topbar-btn"
+            data-testid="topbar-restart-upgrade-btn"
+            :disabled="updateRestarting"
+            @click="restartToUpgrade"
+            :title="t('app_update.desc_ready_to_restart')"
+            :aria-label="t('app_update.btn_restart_upgrade')"
+          >
+            <span class="material-icons" style="font-size: 17px; margin-right: 4px;" aria-hidden="true">restart_alt</span>
+            <span class="topbar-btn-text">{{ updateRestarting ? t('app_update.btn_restarting') : t('app_update.btn_restart_upgrade') }}</span>
+          </button>
+          <button
             v-if="isDesktopHost() || isAndroidShell()"
             type="button"
             class="topbar-btn update-topbar-btn"
@@ -854,9 +882,6 @@ function handleOpenRenameModal(e?: MouseEvent) {
 
     <!-- Provide Event QR Modal for Mobile to Scan -->
     <MobileQrModal v-model="showEventQrModal" :invite-code="selectedQrInviteCode" />
-
-    <!-- Desktop & Android App Update Modal -->
-    <AppUpdateModal v-if="isDesktopHost() || isAndroidShell()" />
   </div>
 </template>
 

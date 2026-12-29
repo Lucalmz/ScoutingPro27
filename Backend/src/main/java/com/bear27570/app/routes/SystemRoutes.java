@@ -30,13 +30,18 @@ public class SystemRoutes {
     private final Function<Context, String> remoteAddrResolver;
     private final AppUpdateService appUpdateService;
     private final Function<String, Boolean> externalUrlOpener;
+    private final Runnable shutdownCallback;
 
     public SystemRoutes(Gson gson) {
-        this(gson, ctx -> ctx.req().getRemoteAddr(), new AppUpdateService(), AppUpdateService::openExternalBrowser);
+        this(gson, ctx -> ctx.req().getRemoteAddr(), new AppUpdateService(), AppUpdateService::openExternalBrowser, null);
+    }
+
+    public SystemRoutes(Gson gson, Runnable shutdownCallback) {
+        this(gson, ctx -> ctx.req().getRemoteAddr(), new AppUpdateService(), AppUpdateService::openExternalBrowser, shutdownCallback);
     }
 
     SystemRoutes(Gson gson, Function<Context, String> remoteAddrResolver) {
-        this(gson, remoteAddrResolver, new AppUpdateService(), AppUpdateService::openExternalBrowser);
+        this(gson, remoteAddrResolver, new AppUpdateService(), AppUpdateService::openExternalBrowser, null);
     }
 
     SystemRoutes(
@@ -45,10 +50,25 @@ public class SystemRoutes {
             AppUpdateService appUpdateService,
             Function<String, Boolean> externalUrlOpener
     ) {
+        this(gson, remoteAddrResolver, appUpdateService, externalUrlOpener, null);
+    }
+
+    SystemRoutes(
+            Gson gson,
+            Function<Context, String> remoteAddrResolver,
+            AppUpdateService appUpdateService,
+            Function<String, Boolean> externalUrlOpener,
+            Runnable shutdownCallback
+    ) {
         this.gson = gson;
         this.remoteAddrResolver = remoteAddrResolver != null ? remoteAddrResolver : (ctx -> ctx.req().getRemoteAddr());
         this.appUpdateService = appUpdateService != null ? appUpdateService : new AppUpdateService();
         this.externalUrlOpener = externalUrlOpener != null ? externalUrlOpener : AppUpdateService::openExternalBrowser;
+        this.shutdownCallback = shutdownCallback;
+    }
+
+    public void shutdown() {
+        appUpdateService.shutdown();
     }
 
     static boolean isLoopbackAddress(String rawAddr) {
@@ -270,6 +290,78 @@ public class SystemRoutes {
             boolean force = "true".equalsIgnoreCase(ctx.queryParam("force"));
             AppUpdateService.UpdateCheckResult result = appUpdateService.checkForUpdate(force);
             ctx.result(gson.toJson(result)).contentType("application/json");
+        });
+
+        routes.get("/api/system/update-status", ctx -> {
+            String remoteAddr = remoteAddrResolver.apply(ctx);
+            if (!isLoopbackAddress(remoteAddr)) {
+                ctx.status(403)
+                        .result("{\"error\":\"Update status is restricted to local host loopback\"}")
+                        .contentType("application/json");
+                return;
+            }
+            ctx.result(gson.toJson(appUpdateService.getDownloadState())).contentType("application/json");
+        });
+
+        routes.post("/api/system/download-update", ctx -> {
+            String remoteAddr = remoteAddrResolver.apply(ctx);
+            if (!isLoopbackAddress(remoteAddr)) {
+                ctx.status(403)
+                        .result("{\"error\":\"Update download is restricted to local host loopback\"}")
+                        .contentType("application/json");
+                return;
+            }
+            boolean force = false;
+            String body = ctx.body();
+            if (body != null && !body.isBlank()) {
+                try {
+                    JsonElement el = JsonParser.parseString(body);
+                    if (!el.isJsonObject()) {
+                        ctx.status(400).result("{\"error\":\"Invalid JSON body\"}").contentType("application/json");
+                        return;
+                    }
+                    JsonObject obj = el.getAsJsonObject();
+                    if (obj.has("force") && obj.get("force").isJsonPrimitive()) {
+                        force = obj.get("force").getAsBoolean();
+                    }
+                } catch (Exception e) {
+                    ctx.status(400).result("{\"error\":\"Invalid JSON body\"}").contentType("application/json");
+                    return;
+                }
+            }
+            AppUpdateService.DownloadState state = appUpdateService.startBackgroundDownload(force);
+            int statusCode = ("downloading".equals(state.phase()) || "verifying".equals(state.phase())) ? 202 : 200;
+            ctx.status(statusCode).result(gson.toJson(state)).contentType("application/json");
+        });
+
+        routes.post("/api/system/apply-update", ctx -> {
+            String remoteAddr = remoteAddrResolver.apply(ctx);
+            if (!isLoopbackAddress(remoteAddr)) {
+                ctx.status(403)
+                        .result("{\"error\":\"Update install is restricted to local host loopback\"}")
+                        .contentType("application/json");
+                return;
+            }
+            AppUpdateService.ApplyUpdateResult result = appUpdateService.applyDownloadedUpdate();
+            if (!result.ok()) {
+                int errStatus = "INSTALL_LAUNCH_FAILED".equals(result.errorCode()) ? 500 : 409;
+                ctx.status(errStatus).result(gson.toJson(result)).contentType("application/json");
+                return;
+            }
+            ctx.status(200).result(gson.toJson(result)).contentType("application/json");
+            if (shutdownCallback != null) {
+                // Delay briefly so the HTTP 200 response flushes to the frontend before JCEF/Javalin shuts down.
+                Thread t = new Thread(() -> {
+                    try {
+                        Thread.sleep(250L);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                    shutdownCallback.run();
+                }, "app-update-restart");
+                t.setDaemon(true);
+                t.start();
+            }
         });
 
         routes.post("/api/system/open-external-url", ctx -> {

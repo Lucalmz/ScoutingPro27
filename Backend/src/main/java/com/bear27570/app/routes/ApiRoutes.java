@@ -58,6 +58,7 @@ public class ApiRoutes {
     private final ScheduledThreadPoolExecutor heartbeatScheduler = createHeartbeatScheduler();
     private final ScheduledThreadPoolExecutor voiceAuthScheduler = createVoiceAuthScheduler();
     private volatile AiRoutes aiRoutes;
+    private volatile SystemRoutes systemRoutes;
     private volatile Runnable shutdownCallback;
 
     public void setShutdownCallback(Runnable shutdownCallback) {
@@ -116,6 +117,9 @@ public class ApiRoutes {
     }
 
     public void shutdown() {
+        if (systemRoutes != null) {
+            systemRoutes.shutdown();
+        }
         if (aiRoutes != null) {
             aiRoutes.shutdown();
         }
@@ -174,7 +178,7 @@ public class ApiRoutes {
         // Global Authentication Interceptor (Filter Monopoly)
         routes.before("/api/*", ctx -> {
             String path = ctx.path();
-            if (path.equals("/api/user/login") || path.equals("/api/user/register") || path.equals("/api/user/check") || path.equals("/api/user/verify-token") || path.equals("/api/test/cleanup") || (isTestCleanupEnabled() && path.equals("/api/test/shutdown")) || path.equals("/api/system/network-info") || path.equals("/api/system/open-firewall-cmd") || path.equals("/api/system/check-update") || path.equals("/api/system/open-external-url") || path.equals("/api/system/log") || path.equals("/api/system/log-batch")) return; // skip user and system info routes
+            if (path.equals("/api/user/login") || path.equals("/api/user/register") || path.equals("/api/user/check") || path.equals("/api/user/verify-token") || path.equals("/api/test/cleanup") || (isTestCleanupEnabled() && path.equals("/api/test/shutdown")) || path.equals("/api/system/network-info") || path.equals("/api/system/open-firewall-cmd") || path.equals("/api/system/check-update") || path.equals("/api/system/update-status") || path.equals("/api/system/download-update") || path.equals("/api/system/apply-update") || path.equals("/api/system/open-external-url") || path.equals("/api/system/log") || path.equals("/api/system/log-batch")) return; // skip user and system info routes
             if (ctx.method().name().equals("GET") && path.matches("^/api/events/[^/]+/pit/photos/[^/]+$")) return; // skip public photo streaming for <img>
             if (ctx.method().name().equals("OPTIONS")) return; // skip CORS preflight
             
@@ -209,7 +213,13 @@ public class ApiRoutes {
         });
 
         // ==================== Domain Sub-Routes ====================
-        new SystemRoutes(gson).register(routes);
+        this.systemRoutes = new SystemRoutes(gson, () -> {
+            Runnable cb = this.shutdownCallback;
+            if (cb != null) {
+                cb.run();
+            }
+        });
+        this.systemRoutes.register(routes);
         new SignalingRoutes().register(routes);
         new WebRtcRoutes(jdbi, gson).register(routes);
         new EventRoutes(jdbi, gson, ftcApiClient).register(routes);

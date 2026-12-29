@@ -227,6 +227,18 @@ public class AppConfig {
     }
 
     /**
+     * 获取桌面端静默更新安装包缓存目录。
+     * 与 H2 数据库文件和日志隔离，避免更新包清理或损坏影响业务数据。
+     */
+    public static File resolveUpdatesDir() {
+        File dir = new File(resolveBaseDataDir(), "updates");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    /**
      * 获取根目录日志文件夹 (log/) 与主日志文件 (scoutingpro.log)。
      * 若指定显式隔离目录则写入 <dataDir>/log；否则优先项目根目录 log/，或用户资产目录下 log/。
      */

@@ -16,22 +16,22 @@
 | 全局约定 | `[62, 88]` | 全局鉴权、JWT 规范、异常映射与前端 API 客户端约定 | `ApiRoutes.java`, `JwtUtil.java`, `services/api.ts`, `prometheus-sync/crdt/crdtApi` |
 | §0 | `[10, 58]` | 快速导航目录与多 Agent 并行改码分片地图 | `CONTRACT.md` |
 | §1 | `[92, 158]` | 用户与鉴权模块（注册/登录/校验/改名/账号合并） | `UserRoutes.java`, `UserDao.java`, `stores/user.ts` |
-| §2 | `[162, 255]` | 系统与网络模块（网卡探测/防火墙/更新检测/日志/测试清理） | `SystemRoutes.java`, `NetworkUtil.java`, `AppUpdateService.java` |
-| §3 | `[259, 413]` | 信令、WebRTC 安全票据、混合信道、主备选举与 P2P 协议 | `SignalingRoutes.java`, `WebRtcRoutes.java`, `prometheus-sync/{sync,webrtc}/*`, `services/scoutingSync/*` |
-| §4 | `[417, 520]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
-| §5 | `[524, 556]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
-| §6 | `[560, 622]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
-| §7 | `[626, 775]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
-| §8 | `[779, 892]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
-| §9 | `[896, 1054]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
-| §10 | `[1058, 1117]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
-| §11 | `[1121, 1314]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
-| §12 | `[1318, 1744]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
-| §13 | `[1748, 1780]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
-| §14 | `[1784, 1839]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
-| §15 | `[1843, 2005]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
-| §16 | `[2009, 2150]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse,AppUpdateModal}.vue`, `composables/useAppUpdater.ts`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
-| §17 | `[2154, 2246]` | Android 原生壳、JS Bridge v1、后台保活、近场、NFC/USB、自动发版与 Room 主机库（M0–M6） | `android/**`, `utils/androidBridge.ts`, `utils/pitbox/{pitAlarmPlanner,batteryNfcCodec,pitBoxHardware}.ts`, `services/scoutingSync/androidNearField.ts`, `services/{api,photoStorage}.ts`, `composables/{useIsMobile,useAppUpdater}.ts`, `components/common/AppUpdateModal.vue`, `components/pitbox/BatteryManagerPanel.vue`, `views/DashboardView.vue`, `.github/workflows/build-installer.yml` |
+| §2 | `[162, 302]` | 系统与网络模块（网卡探测/防火墙/更新检测与静默下载升级/日志/测试清理） | `SystemRoutes.java`, `NetworkUtil.java`, `AppUpdateService.java` |
+| §3 | `[306, 460]` | 信令、WebRTC 安全票据与 P2P 同步协议 (`SignalingRoutes` / `WebRtcRoutes`) | `SignalingRoutes.java`, `WebRtcRoutes.java`, `prometheus-sync/{sync,webrtc}/*`, `services/scoutingSync/*` |
+| §4 | `[464, 567]` | 赛事、成员、TURN 配置与禁选战队模块 | `EventRoutes.java`, `EventDao.java`, `stores/events.ts` |
+| §5 | `[571, 603]` | 战队标签模块 | `TeamTagRoutes.java`, `model/TeamTag.java` |
+| §6 | `[607, 669]` | 赛程与排班模块 | `ScheduleRoutes.java`, `stores/schedule.ts` |
+| §7 | `[673, 822]` | 比赛侦察记录、`rawData` 架构与 ECDSA 签名协议 | `RecordRoutes.java`, `RecordDao.java`, `EcdsaRecordVerifier.java`, `stores/records.ts` |
+| §8 | `[826, 939]` | Pit 展位侦察、官方战队底册与照片存储模块 | `PitScoutRoutes.java`, `PitScoutDao.java`, `stores/pitScout.ts` |
+| §9 | `[943, 1101]` | 自定义字段与公式引擎（文法/函数/命名空间/DAG） | `CustomFieldRoutes.java`, `FormulaValidator.java`, `utils/formula/*` |
+| §10 | `[1105, 1164]` | CRDT 状态快照与 TinyBase 10 表关系投影 | `CrdtRoutes.java`, `CrdtProjectionService.java`, `services/{crdt,scoutingSync}/*` |
+| §11 | `[1168, 1361]` | FTC 官方数据代理与晋级分汇算（Java + TS 双端同步） | `FtcProxyRoutes.java`, `AdvancementCalculator.java`, `advancement.ts` |
+| §12 | `[1365, 1791]` | AI Copilot 配置、连通探测、SSE 流式、实时语音与多会话 | `AiRoutes.java`, `routes/ai/*`, `stores/ai.ts`, `components/ai/*` |
+| §13 | `[1795, 1827]` | JCEF 桌面容器、静态托管与前端全局桥接 | `Main.java`, `desktopShell.ts`, `stores/connection.ts` |
+| §14 | `[1831, 1886]` | 运行时存储路径、H2/HikariCP/Flyway 与 CLI/环境变量 | `Main.java`, `AppConfig.java`, `JdbiConfig.java` |
+| §15 | `[1890, 2052]` | H2 数据库 Schema 与索引契约（V1–V11 + 启动自愈） | `resources/db/V*.sql`, `CrdtProjectionService.java`, `AiSchemaBootstrap.java` |
+| §16 | `[2056, 2197]` | 前端持久化存储、Pinia Stores、路由、动效/VT 与离线同步格式 | `stores/*`, `router/index.ts`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse,AppUpdateModal,AppUpdateReadyPill}.vue`, `composables/useAppUpdater.ts`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation}.ts`, `directives/liquidBloom.ts`, `i18n.ts`, `offlineSync.ts` |
+| §17 | `[2201, 2294]` | Android 原生壳、JS Bridge v1、后台保活、近场、NFC/USB、自动发版与 Room 主机库（M0–M6） | `android/**`, `utils/androidBridge.ts`, `utils/pitbox/{pitAlarmPlanner,batteryNfcCodec,pitBoxHardware}.ts`, `services/scoutingSync/androidNearField.ts`, `services/{api,photoStorage}.ts`, `composables/{useIsMobile,useAppUpdater}.ts`, `components/common/AppUpdateModal.vue`, `components/pitbox/BatteryManagerPanel.vue`, `views/DashboardView.vue`, `.github/workflows/build-installer.yml` |
 
 ### 0.2 统一模块文件与测试归属矩阵 (Unified Ownership Matrix)
 
@@ -52,7 +52,7 @@
 | **§12 AI 路由与中继** | `routes/AiRoutes.java`, `routes/ai/{AiProfileRoutes,AiStreamAndProbeRoutes,AiThreadRoutes,AiVoiceRoutes,AiUrlGuard,AiSchemaBootstrap}.java`, `util/AiClient.java`, `util/ai/{AiProxyResolver,AiStreamSupport,AiVoiceRelaySession,AbstractVoiceWsRelay,GeminiLiveRelaySession,GeminiLiveInteractionsRelaySession,OpenAiRealtimeRelaySession,OpenAiProtocolAdapter,GeminiProtocolAdapter,AnthropicProtocolAdapter}.java`, `model/{AiProviderProfile,AiSettings,AiChatThread,AiChatSession}.java`, `dao/{AiProviderProfileDao,AiSettingsDao,AiChatThreadDao,AiChatSessionDao}.java` | `stores/ai.ts`, `stores/aiModules/{aiDockState,aiProfiles,aiThreads,aiStreaming}.ts`, `components/ai/{constants,personas,presets,protocolCatalog,keyMatcher,contextBuilder,useAiChatStream,teamMatcher,exportThread,turboAgent}.ts`, `components/ai/voice/{useAiVoiceSession,voiceCatalog,audioEngine}.ts`, `components/ai/workspace/AiContextRibbon.vue`, `components/ai/**/*.vue`, `types/index.ts` |
 | **§13–§15 桌面/配置/DB** | `Main.java`, `SplashScreen.java`, `db/{AppConfig,JdbiConfig}.java`, `ui/{CustomTitleBar,WindowResizer}.java`, `Backend/src/main/resources/db/V*.sql` | `utils/desktopShell.ts` |
 | **§16 路由/动效/存储/分析/Pit Hub** | — | `router/index.ts`, `i18n.ts`, `locales/{en,zh}.json`, `types/{playoff,pitBox}.ts`, `services/cadAssetStorage.ts`, `stores/{navigation,inbox,toast,playoff,pitBox}.ts`, `components/{playoff,pitbox}/*`, `components/common/{InboxWidget,LiquidMorphPopover,MotionCollapse}.vue`, `directives/liquidBloom.ts`, `composables/useLiquidMorph.ts`, `utils/{motion,viewTransition,liquidOrigin,liquidSeparation,identityStore,tournament,bragIndex,errorHelper,csvExport,pwaUpdater,offlineSync}.ts`, `utils/cad/{cadParseCore,cadThreeMfParser,cadParseWorker,cadWorkerRunner,cadModelLoader,cadKinematics,cadSceneOptimizer}.ts`, `utils/pitbox/{batteryEngine,nextMatchEngine}.ts`, `utils/analytics/{npOpr,rankings,predictCycleTime,audit,playoffBracketTemplates,playoffEngine,playoffWorker,playoffAsyncRunner}.ts` |
-| **§17 Android 原生壳（M0–M6）** | — (`android/app/src/{main,full,foss}/java/com/bear27570/scoutingpro/{ScoutingProApp,MainActivity,webview/*,keepalive/*,nearby/*,nfc/*,usb/*,update/*,storage/*}.kt`) | `utils/androidBridge.ts`, `utils/pitbox/{pitAlarmPlanner,batteryNfcCodec,pitBoxHardware}.ts`, `services/scoutingSync/{androidNearField,adapters}.ts`, `services/{api,photoStorage}.ts`, `composables/{useIsMobile,useAppUpdater}.ts`, `components/common/{QrScannerModal,AppUpdateModal}.vue`, `components/pitbox/BatteryManagerPanel.vue`, `views/DashboardView.vue`, `utils/{pwaUpdater,offlineSync,csvExport}.ts`, `stores/pitBox.ts`, `main.ts` |
+| **§17 Android 原生壳（M0–M6）** | — (`android/app/src/{main,full,foss}/java/com/bear27570/scoutingpro/{ScoutingProApp,MainActivity,webview/*,keepalive/*,nearby/*,nfc/*,usb/*,update/*,storage/*}.kt`) | `utils/androidBridge.ts`, `utils/pitbox/{pitAlarmPlanner,batteryNfcCodec,pitBoxHardware}.ts`, `services/scoutingSync/{androidNearField,adapters}.ts`, `services/{api,photoStorage}.ts`, `composables/{useIsMobile,useAppUpdater}.ts`, `components/common/{QrScannerModal,AppUpdateModal,AppUpdateReadyPill}.vue`, `components/pitbox/BatteryManagerPanel.vue`, `views/DashboardView.vue`, `utils/{pwaUpdater,offlineSync,csvExport}.ts`, `stores/pitBox.ts`, `main.ts` |
 
 - **测试目录、质量门禁与分工契约**：
   - **后端测试 (`Backend/src/test/java/com/bear27570/app/`)**：按模块对应 `db/`、`routes/`（含 `RouteTestSupport.java` 与 `*RoutesTest.java`）、`service/`、`ui/`、`util/`；JaCoCo 构建期门禁 `LINE COVEREDRATIO >= 0.76`（`Backend/pom.xml`）。
@@ -65,7 +65,7 @@
 > - **默认鉴权**：所有 `/api/*` 请求默认必须携带 `Authorization: Bearer <jwt_token>`；缺失、签名/Claim 无效、或 `scope === "webrtc:handshake"` 返回 `401 Unauthorized`（纯文本 `"Missing or invalid token"` / `"Invalid or expired token"` / `"User does not exist or database was reset; please log in again"`）。`OPTIONS` 预检请求直接放行。
 > - **免鉴权白名单**：
 >   - `GET /api/user/check`、`POST /api/user/verify-token`、`POST /api/user/register`、`POST /api/user/login`（过滤器按路径精确匹配放行）
->   - `GET /api/system/network-info`、`POST /api/system/open-firewall-cmd`、`GET /api/system/check-update`、`POST /api/system/open-external-url`（均免 JWT 鉴权；后三者严格限制本机回环地址 `127.0.0.1`/`::1`，局域网远端调用返回 `403`）、`POST /api/system/log`、`POST /api/system/log-batch`（后两者仅 `!AppConfig.isProd()` 开发/测试环境开放，`PROD` 返回 `404`）
+>   - `GET /api/system/network-info`、`POST /api/system/open-firewall-cmd`、`GET /api/system/check-update`、`GET /api/system/update-status`、`POST /api/system/download-update`、`POST /api/system/apply-update`、`POST /api/system/open-external-url`（均免 JWT 鉴权；除 `network-info` 外其余六者严格限制本机回环地址 `127.0.0.1`/`::1`，局域网远端调用返回 `403`）、`POST /api/system/log`、`POST /api/system/log-batch`（后两者仅 `!AppConfig.isProd()` 开发/测试环境开放，`PROD` 返回 `404`）
 >   - `GET /api/events/{eventId}/pit/photos/{key}`（仅 `GET`，供原生 `<img>` 标签加载）
 >   - `POST /api/test/cleanup`（鉴权过滤器无条件放行；仅在 `ENABLE_TEST_CLEANUP` 环境变量或 `-DENABLE_TEST_CLEANUP` JVM 属性 `trim()` 后忽略大小写等于 `"true"` 时注册路由，未开启时返回 `404`）
 >   - `POST /api/test/shutdown`（仅在 `ENABLE_TEST_CLEANUP=true` 时注册路由并加入免鉴权白名单；未开启时无 Token 返回 `401`，携带有效 Token 返回 `404`）
@@ -200,7 +200,7 @@
   - 错误码：`403` (`{ error: "Firewall configuration is restricted to local host loopback" }`)
 
 ### `GET /api/system/check-update`
-- **说明**：桌面端应用内更新检测（免 JWT 鉴权，但严格校验底层 socket `ctx.req().getRemoteAddr()` 为本机回环地址，忽略 `X-Forwarded-For`）。查询 GitHub Releases API (`https://api.github.com/repos/Lucalmz/ScoutingPro27/releases/latest`)，复用 `AiProxyResolver` 自动探测本机 VPN/系统代理，内置 **10 分钟** 成功/无发布结果缓存（`?force=true` 强刷；`offline` 瞬态失败不缓存以便网络恢复后立即可重试）。当前版本解析优先级：`-Dscouting.app.version`（CI `jpackage` 注入 Tag 版本）→ JAR `MANIFEST.MF` `Implementation-Version` → `pom.properties` → 本地 `pom.xml` 顶层 `<version>` → `"0.0.0"`。SemVer 比较忽略前导 `v`/`+build`，同主版本正式版高于 prerelease，且忽略 `draft`/`prerelease`。
+- **说明**：桌面端应用内更新检测（免 JWT 鉴权，但严格校验底层 socket `ctx.req().getRemoteAddr()` 为本机回环地址，忽略 `X-Forwarded-For`）。采用**三入口元数据自动容灾**：① GitHub Releases REST API (`https://api.github.com/repos/Lucalmz/ScoutingPro27/releases/latest`) → ② 遇 `403`/`429`/`5xx`/离线时自动切换第一方 Cloudflare Pages 边缘接口 (`https://scoutingpro27.pages.dev/api/latest-release`，国内直连且无 GitHub API 匿名限流) → ③ 回退免限流 `github.com/Lucalmz/ScoutingPro27/releases/latest` `302` 重定向解析 Tag 并跨镜像拉取 `SHA256SUMS.txt` 匹配平台安装包；仅全部入口均失败时才返回 `rate_limited`/`offline`。复用 `AiProxyResolver` 自动探测本机 VPN/系统代理，内置 **10 分钟** 成功/无发布结果缓存（`?force=true` 强刷；`offline` 瞬态失败不缓存以便网络恢复后立即可重试）。当前版本解析优先级：`-Dscouting.app.version`（CI `jpackage` 注入 Tag 版本）→ JAR `MANIFEST.MF` `Implementation-Version` → `pom.properties` → 本地 `pom.xml` 顶层 `<version>` → `"0.0.0"`。SemVer 比较忽略前导 `v`/`+build`，同主版本正式版高于 prerelease，且忽略 `draft`/`prerelease`。
 - **Request**：可选 Query `?force=true`
 - **Response**：
   ```ts
@@ -219,15 +219,63 @@
     assetName: string | null;      // 按 OS 优先匹配 .msi/.dmg/.AppImage
     assetDownloadUrl: string | null;
     assetSizeBytes: number | null;
+    sha256SumsUrl?: string | null; // Release 中 SHA256SUMS.txt 的经 allowlist 校验下载 URL
     checkedAt: number;
     cached: boolean;
     error: string | null;
   }
   ```
   - 错误码：`403` (`{ error: "Update check is restricted to local host loopback" }`)
+  - *设计取舍*：检测到 `!hasUpdate` 时自动清理 `AppConfig.resolveUpdatesDir()` 中的过期安装包缓存（避免升级后残留大文件）。
+
+### `GET /api/system/update-status`
+- **说明**：查询桌面端后台静默下载与校验状态机（免 JWT 鉴权，严格限制本机回环地址，忽略 `X-Forwarded-For`）。
+- **Request**：无
+- **Response**：`200` `DesktopUpdateDownloadState`
+  ```ts
+  type DesktopUpdateDownloadPhase = 'idle' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'error';
+
+  interface DesktopUpdateDownloadState {
+    phase: DesktopUpdateDownloadPhase;
+    version: string | null;
+    assetName: string | null;
+    bytesDownloaded: number;
+    totalBytes: number;            // 未知时为 -1
+    percent: number;               // 0..100
+    readyToInstall: boolean;
+    sha256: string | null;
+    source?: string | null;        // 当前下载或命中的源/镜像标识（如 github | gh-proxy.com | hk.gh-proxy.com | gh-proxy.org | v6.gh-proxy.com）
+    errorCode: string | null;      // NO_UPDATE_ASSET | DISALLOWED_URL | SHA256_MISSING | SHA256_FETCH_FAILED | SHA256_MISMATCH | DOWNLOAD_FAILED | FILE_MISSING | INSTALL_LAUNCH_FAILED
+    error: string | null;
+  }
+  ```
+  - 错误码：`403` (`{ error: "Update status is restricted to local host loopback" }`)
+
+### `POST /api/system/download-update`
+- **说明**：启动桌面端安装包后台静默下载与 SHA-256 校验（免 JWT 鉴权，严格限制本机回环地址）。支持**五入口多镜像自动故障转移**（`github` 直连 → `gh-proxy.com` → `hk.gh-proxy.com` → `gh-proxy.org` → `v6.gh-proxy.com`），每跳 `3xx` 重定向均禁用自动跟随并严格核验 allowlist（仅官方 GitHub Releases 域名，或上述 4 个固定 HTTPS 镜像前缀精确包裹官方 `https://github.com/Lucalmz/ScoutingPro27/releases/...` URL，严禁双重代理或任意域名）。采用 fail-closed 策略：必须存在同 Release 的 `SHA256SUMS.txt`；若直连不可达而走第三方镜像拉取 `SHA256SUMS.txt`，还须第二镜像交叉核验哈希一致（分歧立即 fail-closed 返回 `SHA256_MISMATCH`）；某镜像超时/HTTP 错误/哈希不符时删除 `.part` 并无缝切换下一镜像。单包上限 `512 MiB`，`SHA256SUMS.txt` 上限 `256 KiB`；校验通过后落盘至 `<baseDataDir>/updates/<safeName>` 并写入 `<safeName>.sha256` sidecar。若同版本正在下载/校验/安装或已校验就绪则幂等返回当前状态。
+- **Request**：可选 JSON `{ force?: boolean }`（空体默认 `force = false`）
+- **Response**：`202`（`downloading` / `verifying`）或 `200`（其余状态）`DesktopUpdateDownloadState`
+  - 错误码：`400` (`{ error: "Invalid JSON body" }`)、`403` (`{ error: "Update download is restricted to local host loopback" }`)
+
+### `POST /api/system/apply-update`
+- **说明**：应用已就绪的桌面端安装包并优雅重启升级（免 JWT 鉴权，严格限制本机回环地址）。调用升级助手前**强制执行 TOCTOU 复哈希校验**（文件缺失或哈希不符立即删除脏文件并 fail-closed 返回 `409`）。通过后启动脱离父进程句柄的静态参数化升级脚本（Windows `apply-update.ps1`：等待 PID 退出后显式双引号包裹 `$InstallerPath` 调 `msiexec /i "<path>" /passive /norestart` 并仅在退出码 `0`/`3010` 且存在 `ScoutingPro27.exe` 时重拉；macOS `apply-update.sh`：静默挂载 DMG 后备份替换可写 `.app` 并重开或回退 Finder 打开 DMG；Linux `apply-update.sh`：替换可写 `APPIMAGE` 并重开或回退 `xdg-open`），并在 HTTP `200` 返回 `250ms` 后触发优雅停机（GUI 模式下同步清理 JCEF/Swing/Javalin/H2 并受 6s watchdog 兜底）。
+- **Request**：无（前端调用前先竞速等待 `window.__sp27FlushAndDisconnect()` 上限 `2500ms` 冲刷 CRDT 状态）
+- **Response**：
+  ```ts
+  interface DesktopApplyUpdateResult {
+    ok: boolean;
+    restarting: boolean;
+    version: string | null;
+    assetName: string | null;
+    strategy: string | null;       // windows_msi_passive | windows_exe | macos_dmg_replace | macos_dmg_open | linux_appimage_replace | linux_xdg_open | already_installing
+    errorCode: string | null;
+    error: string | null;
+  }
+  ```
+  - 错误码：`403` (`{ error: "Update install is restricted to local host loopback" }`)、`409`（`UPDATE_NOT_READY` / `SHA256_MISMATCH` / `FILE_MISSING`）、`500`（`INSTALL_LAUNCH_FAILED`）
 
 ### `POST /api/system/open-external-url`
-- **说明**：由桌面宿主通过系统默认浏览器打开 GitHub Releases 链接（免 JWT 鉴权，严格限制本机回环地址，防止 JCEF 主框架离开 `localhost` 或将回环接口滥用为任意 URL/协议启动器）。URL 必须为无 `userInfo` 的 `https://` 地址，且 Host 与路径严格限定于 `github.com/Lucalmz/ScoutingPro27/releases*` 或 `objects.githubusercontent.com`。
+- **说明**：由桌面宿主通过系统默认浏览器打开 GitHub Releases 链接（免 JWT 鉴权，严格限制本机回环地址，防止 JCEF 主框架离开 `localhost` 或将回环接口滥用为任意 URL/协议启动器）。URL 必须为无 `userInfo` 的 `https://` 地址，且 Host 与路径严格限定于 `github.com/Lucalmz/ScoutingPro27/releases*`、`objects.githubusercontent.com` 或 `release-assets.githubusercontent.com`。
 - **Request**：`{ url: string }`
 - **Response**：`200` `{ success: true, url: string }`
   - 错误码：`400` (`{ error: "Invalid JSON body" }` / `{ error: "URL is not in the allowed GitHub Releases allowlist" }`)、`403` (`{ error: "External browser launch is restricted to local host loopback" }`)、`500` (`{ success: false, url: string, error: "Failed to open system browser" }`)
@@ -2109,7 +2157,7 @@ interface AiContextConfig {
 | `localStorage` | `sp27_ai_dock_open` / `sp27_ai_dock_width` / `sp27_ai_dock_expanded` / `sp27_ai_my_team_by_event` / `sp27_ai_active_profile_id` / `sp27_ai_voice_prefs` / `sp27_ai_mode` / `sp27_ai_thinking_mode` | `stores/aiModules/{aiDockState,aiProfiles}.ts`, `voiceCatalog.ts` | AI 侧边栏布局、我方队号、激活档案 ID、语音偏好、Ask/Turbo 模式与按次思考深度 |
 | `localStorage` | `sp27-cloud-pwa-url` / `sp27-custom-broker` / `sp27-disable-turn` | `MobileQrModal.vue`, `signaling.ts`, `clientSession.ts` | 云端 PWA 地址、自定义 MQTT/WS 信令、禁用 TURN 开关 |
 | `localStorage` | `sp27_device_identity` / `scoutingpro_verified_sas_<inviteCode>_<pubHex>` / `scoutingpro_verified_sas_<inviteCode>_<userId>_<pubHex>` / `sp27_epoch_<INVITE_CODE>` | `crdtStore.ts`, `sasManager.ts`, `epochStore.ts` | 设备标识、已验证 SAS 与 Host Epoch 缓存 |
-| `localStorage` | `sp27_dismissed_update_version` | `composables/useAppUpdater.ts` | 桌面端用户选择「跳过此版本」的 Release 版本号（出现更高版本时自动重新提示） |
+| `localStorage` | `sp27_dismissed_update_version` | `composables/useAppUpdater.ts` | 桌面端与 Android 端用户选择「跳过此版本」的 Release 版本号（出现更高版本时自动重新提示） |
 | `localStorage` | `sp27_dev_log_lease` | `services/devLogClient.ts` | 仅开发期由开发机 Host 授权的移动 PWA 临时日志采集租约 `{ inviteCode, hostSessionId?, expiresAt, bootCount? }`（默认 15 分钟 TTL、按 `bootCount * 1_000_000` 递增 `seq` 防止跨刷新主键/去重冲突、重连非开发主机 8 秒自动失效清除，正式环境永不签发） |
 | `sessionStorage` | `sp27_nav_pos_<eventId>` | `stores/navigation.ts` | 页面跳转滚动位置与 Tab 上下文 |
 | `sessionStorage` | `sp27-active-broker` | `LoginView.vue`, `QrScannerModal.vue`, `webrtc/index.ts` | 当前会话激活的信令 Broker 地址 |
@@ -2181,7 +2229,7 @@ interface AiContextConfig {
 - **桥接方法与推送事件表**：
   | 域 | 方法名 | 推送事件 | 职责与状态 |
   | :--- | :--- | :--- | :--- |
-  | `system` | `getInfo`, `getInsets`, `haptic`, `openAppSettings`, `getReadinessStatus`, `requestPermissions` | `system.insetsChanged`, `system.lifecycle` | 设备/Flavor/GMS 状态、Edge-to-Edge CSS 安全区（`SystemBarStyle.dark` + 向上取整 + `onPageFinished` 复推）、原生 `VibrationEffect` 触觉反馈（`NativeHaptics`）、权限体检与跳转（已交付） |
+  | `system` | `getInfo`, `getInsets`, `haptic`, `bootReady`, `openAppSettings`, `getReadinessStatus`, `requestPermissions` | `system.insetsChanged`, `system.lifecycle`, `system.bootSplashFinished` | 设备/Flavor/GMS 状态、Edge-to-Edge CSS 安全区（`SystemBarStyle.dark` + 向上取整 + `onPageFinished` 复推）、原生 `VibrationEffect` 触觉反馈（`NativeHaptics`）、原生启动遮罩 0px 坐标回传交接（`system.bootReady` → `system.bootSplashFinished`）、权限体检与跳转（已交付） |
   | `net` | `setPairedLanHost`, `clearPairedLanHost`, `httpRequest`, `wsOpen`, `wsSend`, `wsClose` | `net.wsEvent` | OkHttp 5.4.0 局域网 HTTP/WS 中继与配对 Host 管理（已交付） |
   | `hostDb` | `request`, `getStats` | — | Android-as-Host 本地 Room SQLite WAL (`sp27_host.db`) 全业务路由与磁盘照片库（已交付） |
   | `file` | `saveOrShare` | — | SAF `ACTION_CREATE_DOCUMENT` 保存或 `FileProvider` 系统分享（已交付） |
@@ -2223,7 +2271,8 @@ interface AiContextConfig {
 - `offlineSync.ts` & `csvExport.ts`：`triggerFileDownload` / `downloadCSV` 转调 `file.saveOrShare`。
 - `QrScannerModal.vue`：扫到含 RFC1918 IPv4 的桌面局域网 URL 时自动 `setPairedLanHost`，扫到公网 Broker 时自动 `clearPairedLanHost`。
 - `pitBox.ts`、`pitAlarmPlanner.ts`、`batteryNfcCodec.ts` & `pitBoxHardware.ts`：状态/电池/赛程变更时 500ms 防抖同步原生闹钟；NFC 合并强制 `cycleCount = max(crdt, tag)`；USB 采样经 `settleUsbCurveSamples` 结算 DCIR / 虚电诊断后写入 CRDT。
-- `useAppUpdater.ts`、`AppUpdateModal.vue` & `DashboardView.vue`：在桌面 Host 或 Android Shell 下展示更新入口；Android 端展示下载进度条、未知来源安装权限跳转按钮及 SHA-256/签名失败提示。
+- `useAppUpdater.ts`、`AppUpdateModal.vue`、`AppUpdateReadyPill.vue`、`App.vue` & `DashboardView.vue`：在桌面 Host 或 Android Shell 下统一执行会话级一次的后台静默更新检查（`runSilentBackgroundUpdateCheck`，`App.vue` 2.5s / `DashboardView.vue` 1.5s 幂等触发）；**桌面端**发现含安装包的新版本时自动静默下载并校验 `SHA256SUMS.txt`，就绪后在 `AppUpdateReadyPill`（全局左下角浮层）、`DashboardView` 顶栏及 `AppUpdateModal` 展示一键「重启并升级」按钮（先 flush CRDT 再调 `/api/system/apply-update`）；**Android 端**静默检查后弹出 Toast + 顶栏红点提醒，弹窗内展示下载进度条、未知来源安装权限跳转按钮及 SHA-256/签名失败提示。
+- `App.vue` + `utils/androidBootHandoff.ts` + `ui/NativeSplashOverlay.kt` + `res/values-v31/themes.xml` + `frontend/index.html`：Android 冷启动改为**原生 `NativeSplashOverlay` + WebView 0px 坐标回传 Logo 飞跃**（推倒了原纯 Web `AndroidBootIntro` 与打字机方案，消除启动黑/白断层与人为等待）。**系统闪屏衔接**：`values-v31/themes.xml` 将 `windowSplashScreenBackground` 设为 `#0B0E10`、图标与品牌图设为 `1dp` 透明 `@drawable/splash_transparent_icon`，消除 Android 12+ 弹出系统圆框图标的断层。**零延迟原生渲染与真实进度**：`MainActivity.onCreate()` 在非深链冷启动时（`!SplashGeometry.isDeepLinkRoute(route)`；闹钟深链 `#/event/...` 直接跳过以免阻塞跳转）立刻在 `WebView` 顶层挂载静态 `NativeSplashOverlay`（SP27 logo `sp27_splash_logo`、Orbitron `ScoutingPro 27`、`developed by 27570 B.E.A.R.`、队徽 `sp27_splash_team_bear` 及底部进度条，资源均置于 `res/drawable-nodpi` / `res/font` 不增加 Web/PWA 包体积）；进度条直接绑定 `WebChromeClient.onProgressChanged`（`0.08→0.72`）、`onPageFinished`（`0.88`）与 `system.bootReady`（`1.0`）。**0px 无缝交接**：`frontend/index.html` 在 `data-android-shell="true"` 下直接 `display: none` 隐藏旧版 `#web-boot-splash`；`App.vue` 同步加 `html.sp27-boot-morphing` 隐藏 `.login-brand-logo` 与 `html.sp27-boot-settled` 永久禁用 `.login-card` 入场位移（确保坐标立即静止，且交接移除 `sp27-boot-morphing` 时不会触发卡片与表单二次淡入闪烁）；挂载就绪后 `runAndroidBootHandoff` 上报 `.login-brand-logo` CSS 像素矩形与视口宽度；原生 `SplashGeometry.computeEffectiveScale` 优先采用 `webViewWidthPx / viewportWidthCss` 换算物理像素（规避非整数 DPI/字体缩放误差），执行 `200ms` 绿光扫字 → `220ms` 起错开重力掉落（`260ms`，55% 处透明度归零防叠压登录表单）→ `360ms` 起背景淡出（延迟 `80ms`、`320ms`）与零回弹 `PathInterpolator(0.22, 1, 0.36, 1)` `460ms` Logo 飞跃 → 结束时先移除 `sp27-boot-morphing` 并派发 `system.bootSplashFinished` 事件，经 `webView.postVisualStateCallback`（`160ms` 兜底）确认 WebView 光栅化真身后才撤掉原生层。无登录 logo 目标（已登录进 `/dashboard`）时 `260ms` 直接淡出；原生 `5000ms`、前端 `6000ms` 双重防卡死兜底。`prefers-reduced-motion: reduce` 或系统关闭动画缩放时跳过动效直接交接。
 - **存储键新增**：`sessionStorage['sp27-paired-lan-host']`（保存配对桌面 RFC1918 Host 配置，支持冷启动/刷新恢复）。
 
 ### `17.7 NFC 二进制契约、USB Serial 骨架与零成本 CI 发版（M4–M6）`
@@ -2233,7 +2282,7 @@ interface AiContextConfig {
 - **签名发版与 `AndroidUpdateManager`（M6）**：
   - `.github/workflows/build-installer.yml` 并行 job `build-android` 产出 `ScoutingPro27-android-full-<ver>.apk`、`ScoutingPro27-android-foss-<ver>.apk`、`ScoutingPro27-android-full-<ver>.aab`；`versionCode = major*1_000_000 + minor*1_000 + patch*10 + (full=1|foss=0)`。
   - CI 门禁校验 `apksigner verify`、`assets/web/index.html` 存在且零 `__sp27E2eBridge`/`devLogHost` 残留、`foss` DEX 零 `com/google/android/gms/` 引用；R8 `mapping.txt` 仅传私有 artifact；`release` job 汇总生成统一 `SHA256SUMS.txt` 并原子发布。
-  - App 内安装强门禁（fail-closed）：校验 `canRequestPackageInstalls()`、GitHub HTTPS 白名单、`SHA256SUMS.txt` 逐字节匹配，以及 API 26–36 跨版本签名证书交集（API 28–32 `signingInfo == null` 回退 `GET_SIGNATURES`）。
+  - App 内安装强门禁（fail-closed）：校验 `canRequestPackageInstalls()`、GitHub HTTPS 及受控国内镜像前缀白名单（`gh-proxy.com` / `hk.gh-proxy.com` / `gh-proxy.org` / `v6.gh-proxy.com`）、`SHA256SUMS.txt` 逐字节匹配，以及 API 26–36 跨版本签名证书交集（API 28–32 `signingInfo == null` 回退 `GET_SIGNATURES`）；元数据发现支持三入口容灾（GitHub REST API → `scoutingpro27.pages.dev/api/latest-release` → `releases/latest` `302` 重定向 + `SHA256SUMS.txt`），APK 与校验和下载均支持多镜像自动故障转移。
 
 ### `17.8 Android 主机本地数据库（Room SQLite WAL `sp27_host.db`）与照片磁盘库`
 - **为什么选择 AndroidX Room 2.8.5 + SQLite WAL（并严格禁用 PWA Host）**：

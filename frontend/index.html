@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-android-shell="%VITE_ANDROID_SHELL%">
   <head>
     <meta charset="UTF-8" />
     <meta name="theme-color" content="#0B0E10" />
@@ -36,6 +36,12 @@
 
       #web-boot-splash.is-fading {
         opacity: 0;
+      }
+
+      /* Why: On Android Shell builds, NativeSplashOverlay already covers the WebView from
+         MainActivity.onCreate(), so hide the legacy HTML splash completely to avoid double layers. */
+      html[data-android-shell="true"] #web-boot-splash {
+        display: none;
       }
 
       .web-boot-logo {

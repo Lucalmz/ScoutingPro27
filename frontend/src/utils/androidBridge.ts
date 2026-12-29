@@ -42,6 +42,22 @@ export interface AndroidSystemInfo {
   supportsArrayBuffer: boolean
 }
 
+export interface AndroidBootLogoRect {
+  left: number
+  top: number
+  width: number
+  height: number
+  dpr: number
+  viewportWidth: number
+  viewportHeight: number
+}
+
+export interface AndroidBootReadyParams {
+  hasTarget: boolean
+  targetRect?: AndroidBootLogoRect
+  reducedMotion?: boolean
+}
+
 export interface AndroidInsets {
   top: number
   bottom: number
@@ -232,6 +248,7 @@ export interface AndroidUpdateDownloadProgressEvent {
   bytesDownloaded?: number
   totalBytes?: number
   percent: number
+  source?: string
 }
 
 export interface AndroidUpdateInstallResult {
@@ -642,6 +659,12 @@ export class AndroidBridgeClient {
     getInsets: () => this.invoke<AndroidInsets>('system.getInsets'),
     haptic: (style: AndroidHapticStyle) =>
       this.invoke<{ fired: boolean; style: string }>('system.haptic', { style }, 1500),
+    bootReady: (params: AndroidBootReadyParams) =>
+      this.invoke<{ accepted: boolean }>(
+        'system.bootReady',
+        params as unknown as Record<string, unknown>,
+        3000
+      ),
     getReadinessStatus: () => this.invoke<AndroidReadinessStatus>('system.getReadinessStatus'),
     openAppSettings: (target: string) =>
       this.invoke<{ opened: boolean }>('system.openAppSettings', { target }),

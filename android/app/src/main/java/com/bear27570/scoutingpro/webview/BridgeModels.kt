@@ -114,3 +114,21 @@ data class LanHttpResponseDto(
     val headers: Map<String, String> = emptyMap(),
     val body: String = ""
 )
+
+@Serializable
+data class BootLogoRect(
+    val left: Double,
+    val top: Double,
+    val width: Double,
+    val height: Double,
+    val dpr: Double = 1.0,
+    val viewportWidth: Double = 0.0,
+    val viewportHeight: Double = 0.0
+)
+
+@Serializable
+data class BootReadyParams(
+    val hasTarget: Boolean = false,
+    val targetRect: BootLogoRect? = null,
+    val reducedMotion: Boolean = false
+)

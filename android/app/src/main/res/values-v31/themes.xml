@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Why: Eliminate the Android 12+ system circular launcher-icon splash flash so cold launch
+         transitions seamlessly from #0B0E10 into NativeSplashOverlay with zero visual discontinuity. -->
+    <style name="Theme.ScoutingPro27" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sp27_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowSplashScreenBackground">@color/sp27_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/sp27_bg</item>
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_transparent_icon</item>
+    </style>
+</resources>

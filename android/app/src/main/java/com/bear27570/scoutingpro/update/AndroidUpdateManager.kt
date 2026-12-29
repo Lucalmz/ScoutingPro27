@@ -89,6 +89,9 @@ class AndroidUpdateManager(
     private val signerReader: ApkSignerReader = DefaultApkSignerReader(),
     private val canInstallChecker: () -> Boolean = { context.packageManager.canRequestPackageInstalls() },
     private val allowLoopbackForTest: Boolean = false,
+    private val enableWebFallbackOnRateLimit: Boolean = true,
+    private val portalApiUrl: String? = DEFAULT_PORTAL_LATEST_API_URL,
+    private val downloadMirrors: List<DownloadMirror> = DEFAULT_DOWNLOAD_MIRRORS,
     private val apkUriProvider: (File) -> Uri = { file ->
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     },
@@ -165,14 +168,26 @@ class AndroidUpdateManager(
                         releaseUrl = releasesPageUrl,
                         checkedAt = now
                     )
-                    code == 403 || code == 429 -> AndroidUpdateCheckResult(
-                        status = "rate_limited",
-                        currentVersion = currentVersion,
-                        os = "android-$flavor",
-                        releaseUrl = releasesPageUrl,
-                        checkedAt = now,
-                        error = "GitHub API rate limit ($code)"
-                    )
+                    code == 403 || code == 429 -> {
+                        tryResolveMetadataFallbacks(now) ?: AndroidUpdateCheckResult(
+                            status = "rate_limited",
+                            currentVersion = currentVersion,
+                            os = "android-$flavor",
+                            releaseUrl = releasesPageUrl,
+                            checkedAt = now,
+                            error = "GitHub API rate limit ($code)"
+                        )
+                    }
+                    code >= 500 -> {
+                        tryResolveMetadataFallbacks(now) ?: AndroidUpdateCheckResult(
+                            status = "error",
+                            currentVersion = currentVersion,
+                            os = "android-$flavor",
+                            releaseUrl = releasesPageUrl,
+                            checkedAt = now,
+                            error = "HTTP $code"
+                        )
+                    }
                     code !in 200..299 -> AndroidUpdateCheckResult(
                         status = "error",
                         currentVersion = currentVersion,
@@ -185,7 +200,7 @@ class AndroidUpdateManager(
                 }
             }
         } catch (e: Exception) {
-            AndroidUpdateCheckResult(
+            tryResolveMetadataFallbacks(now) ?: AndroidUpdateCheckResult(
                 status = "offline",
                 currentVersion = currentVersion,
                 os = "android-$flavor",
@@ -200,6 +215,142 @@ class AndroidUpdateManager(
             cachedAtMs = now
         }
         return result
+    }
+
+    private fun tryResolveMetadataFallbacks(nowMs: Long): AndroidUpdateCheckResult? {
+        if (!enableWebFallbackOnRateLimit) return null
+        return tryResolveLatestViaPortalApi(nowMs) ?: tryResolveLatestViaWebFallback(nowMs)
+    }
+
+    /**
+     * First-party Cloudflare Pages Worker fallback (`scoutingpro27.pages.dev/api/latest-release`),
+     * accessible without VPN in mainland China and immune to GitHub API anonymous rate limits.
+     */
+    private fun tryResolveLatestViaPortalApi(nowMs: Long): AndroidUpdateCheckResult? {
+        val url = portalApiUrl?.takeIf { it.isNotBlank() } ?: return null
+        // Avoid reaching out to the live internet during loopback unit tests unless explicitly overridden.
+        if (allowLoopbackForTest && url == DEFAULT_PORTAL_LATEST_API_URL) return null
+        if (!isAllowedDownloadOrReleaseUrl(url, allowLoopbackForTest)) return null
+        return runCatching {
+            val client = httpClient.newBuilder().connectTimeout(8, TimeUnit.SECONDS).build()
+            val raw = client.newCall(
+                Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "ScoutingPro27-Android/$currentVersion")
+                    .get()
+                    .build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body.string()
+            }
+            val root = json.decodeFromString(JsonObject.serializer(), raw)
+            val tagName = root["tagName"]?.jsonPrimitive?.contentOrNull
+            val latestVersion = normalizeVersion(tagName ?: root["version"]?.jsonPrimitive?.contentOrNull)
+                ?: return@runCatching null
+            val rawRelUrl = root["releaseUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val safeRelUrl = if (isDirectAllowedUrl(rawRelUrl, allowLoopbackForTest)) rawRelUrl else releasesPageUrl
+            val publishedAt = root["publishedAt"]?.jsonPrimitive?.contentOrNull
+            val assets = root["assets"] as? JsonObject ?: return@runCatching null
+            val apkKey = if (flavor.equals("foss", ignoreCase = true)) "androidFoss" else "androidFull"
+            val apkObj = assets[apkKey] as? JsonObject
+            val apkName = apkObj?.get("name")?.jsonPrimitive?.contentOrNull
+            val apkUrl = apkObj?.get("url")?.jsonPrimitive?.contentOrNull
+                ?.takeIf { isDirectAllowedUrl(it, allowLoopbackForTest) }
+            val apkSize = apkObj?.get("size")?.jsonPrimitive?.longOrNull
+            val sumsUrl = (assets["sha256Sums"] as? JsonObject)
+                ?.get("url")?.jsonPrimitive?.contentOrNull
+                ?.takeIf { isDirectAllowedUrl(it, allowLoopbackForTest) }
+            val hasUpdate = compareSemVer(latestVersion, currentVersion) > 0 && apkName != null && apkUrl != null
+
+            AndroidUpdateCheckResult(
+                status = if (hasUpdate) "update_available" else "up_to_date",
+                currentVersion = currentVersion,
+                latestVersion = latestVersion,
+                hasUpdate = hasUpdate,
+                os = "android-$flavor",
+                releaseName = "ScoutingPro27 ${tagName ?: "v$latestVersion"}",
+                publishedAt = publishedAt,
+                releaseUrl = safeRelUrl,
+                assetName = apkName,
+                assetDownloadUrl = apkUrl,
+                assetSizeBytes = apkSize,
+                sha256SumsUrl = sumsUrl,
+                checkedAt = nowMs
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Falls back to GitHub's rate-limit-free /releases/latest 302 redirect and SHA256SUMS.txt
+     * when api.github.com returns 403/429 (common on shared VPN/proxy egress IPs).
+     */
+    private fun tryResolveLatestViaWebFallback(nowMs: Long): AndroidUpdateCheckResult? {
+        if (!isAllowedDownloadOrReleaseUrl(releasesPageUrl, allowLoopbackForTest)) return null
+        return runCatching {
+            val noRedirectClient = httpClient.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+            val redirectReq = Request.Builder()
+                .url(releasesPageUrl)
+                .header("User-Agent", "ScoutingPro27-Android/$currentVersion")
+                .get()
+                .build()
+            val resolvedLoc = noRedirectClient.newCall(redirectReq).execute().use { resp ->
+                if (resp.code !in listOf(301, 302, 303, 307, 308)) return@runCatching null
+                val loc = resp.header("Location")?.trim() ?: return@runCatching null
+                URI(releasesPageUrl).resolve(loc).toString()
+            }
+            if (!isAllowedDownloadOrReleaseUrl(resolvedLoc, allowLoopbackForTest)) return@runCatching null
+            val locUri = URI(resolvedLoc)
+            val path = locUri.path ?: return@runCatching null
+            val marker = "/releases/tag/"
+            val idx = path.lowercase(Locale.ROOT).indexOf(marker)
+            if (idx < 0) return@runCatching null
+            val tag = path.substring(idx + marker.length).trim().trimEnd('/')
+            if (tag.isEmpty() || tag.contains('/') || tag.contains("..")) return@runCatching null
+            val latestVersion = normalizeVersion(tag) ?: return@runCatching null
+
+            val prefixPath = path.substring(0, idx)
+            val downloadBase = "${locUri.scheme}://${locUri.rawAuthority}$prefixPath/releases/download/$tag"
+            val sumsUrl = "$downloadBase/SHA256SUMS.txt"
+            if (!isAllowedDownloadOrReleaseUrl(sumsUrl, allowLoopbackForTest)) return@runCatching null
+
+            val sumsText = fetchSha256SumsAcrossMirrors(sumsUrl) ?: return@runCatching null
+
+            val wantFoss = flavor.equals("foss", ignoreCase = true)
+            var chosenApk: String? = null
+            for (line in sumsText.lineSequence()) {
+                val m = SHA256_LINE_RE.matchEntire(line.trim()) ?: continue
+                val fileName = m.groupValues[2].trim().substringAfterLast('/').substringAfterLast('\\')
+                val lower = fileName.lowercase(Locale.ROOT)
+                if (!lower.endsWith(".apk")) continue
+                val isFoss = lower.contains("foss")
+                val isFull = lower.contains("full")
+                if (if (wantFoss) isFoss else (isFull || !isFoss)) {
+                    chosenApk = fileName
+                    break
+                }
+            }
+            val apkUrl = chosenApk?.let { "$downloadBase/$it" }
+                ?.takeIf { isAllowedDownloadOrReleaseUrl(it, allowLoopbackForTest) }
+            val hasUpdate = compareSemVer(latestVersion, currentVersion) > 0 && chosenApk != null && apkUrl != null
+
+            AndroidUpdateCheckResult(
+                status = if (hasUpdate) "update_available" else "up_to_date",
+                currentVersion = currentVersion,
+                latestVersion = latestVersion,
+                hasUpdate = hasUpdate,
+                os = "android-$flavor",
+                releaseName = "ScoutingPro27 $tag",
+                releaseUrl = resolvedLoc,
+                assetName = chosenApk,
+                assetDownloadUrl = apkUrl,
+                sha256SumsUrl = sumsUrl,
+                checkedAt = nowMs
+            )
+        }.getOrNull()
     }
 
     internal fun parseLatestRelease(rawBody: String, nowMs: Long): AndroidUpdateCheckResult {
@@ -285,14 +436,14 @@ class AndroidUpdateManager(
                 message = "No matching $flavor APK update available"
             )
         }
-        if (!isAllowedDownloadOrReleaseUrl(apkUrl, allowLoopbackForTest)) {
+        if (!isDirectAllowedUrl(apkUrl, allowLoopbackForTest)) {
             return AndroidUpdateInstallResult(
                 ok = false,
                 errorCode = "DISALLOWED_URL",
                 message = "Refusing untrusted APK download URL"
             )
         }
-        if (sumsUrl.isNullOrBlank() || !isAllowedDownloadOrReleaseUrl(sumsUrl, allowLoopbackForTest)) {
+        if (sumsUrl.isNullOrBlank() || !isDirectAllowedUrl(sumsUrl, allowLoopbackForTest)) {
             // Why: Fail-closed if SHA256SUMS.txt is absent; never install unverified binaries.
             return AndroidUpdateInstallResult(
                 ok = false,
@@ -301,37 +452,18 @@ class AndroidUpdateManager(
             )
         }
 
-        val expectedSha256 = try {
-            val sumsReq = Request.Builder()
-                .url(sumsUrl)
-                .header("User-Agent", "ScoutingPro27-Android/$currentVersion")
-                .get()
-                .build()
-            httpClient.newCall(sumsReq).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return AndroidUpdateInstallResult(
-                        ok = false,
-                        errorCode = "SHA256_FETCH_FAILED",
-                        message = "Failed to fetch SHA256SUMS.txt (HTTP ${resp.code})"
-                    )
-                }
-                parseSha256Sums(resp.body.string(), apkName)
-            }
-        } catch (e: Exception) {
-            return AndroidUpdateInstallResult(
+        val sumsText = fetchSha256SumsAcrossMirrors(sumsUrl)
+            ?: return AndroidUpdateInstallResult(
                 ok = false,
                 errorCode = "SHA256_FETCH_FAILED",
-                message = e.message ?: "Unable to fetch SHA256SUMS.txt"
+                message = "Unable to fetch SHA256SUMS.txt from any mirror"
             )
-        }
-
-        if (expectedSha256 == null) {
-            return AndroidUpdateInstallResult(
+        val expectedSha256 = parseSha256Sums(sumsText, apkName)
+            ?: return AndroidUpdateInstallResult(
                 ok = false,
                 errorCode = "SHA256_MISSING",
                 message = "SHA256SUMS.txt does not contain checksum for $apkName"
             )
-        }
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val safeName = apkName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -340,72 +472,103 @@ class AndroidUpdateManager(
         runCatching { partFile.delete() }
         runCatching { finalFile.delete() }
 
-        val actualSha256 = try {
-            val apkReq = Request.Builder()
-                .url(apkUrl)
-                .header("User-Agent", "ScoutingPro27-Android/$currentVersion")
-                .get()
-                .build()
-            httpClient.newCall(apkReq).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return AndroidUpdateInstallResult(
-                        ok = false,
-                        errorCode = "DOWNLOAD_FAILED",
-                        message = "APK download failed (HTTP ${resp.code})"
-                    )
-                }
-                val contentLen = resp.body.contentLength().takeIf { it > 0L } ?: info.assetSizeBytes ?: -1L
-                val digest = MessageDigest.getInstance("SHA-256")
-                var downloaded = 0L
-                var lastPct = -1
-                resp.body.byteStream().use { input ->
-                    FileOutputStream(partFile).use { out ->
-                        val buf = ByteArray(16 * 1024)
-                        while (true) {
-                            val read = input.read(buf)
-                            if (read <= 0) break
-                            downloaded += read
-                            if (downloaded > MAX_APK_BYTES) {
-                                throw IllegalStateException("APK exceeds ${MAX_APK_BYTES / (1024 * 1024)} MiB safety limit")
-                            }
-                            digest.update(buf, 0, read)
-                            out.write(buf, 0, read)
-                            if (contentLen > 0L) {
-                                val pct = ((downloaded * 100L) / contentLen).toInt().coerceIn(0, 100)
-                                if (pct != lastPct && (pct == 100 || pct - lastPct >= 2)) {
-                                    lastPct = pct
-                                    emit(
-                                        "update.downloadProgress",
-                                        buildJsonObject {
-                                            put("phase", "downloading")
-                                            put("bytesDownloaded", downloaded)
-                                            put("totalBytes", contentLen)
-                                            put("percent", pct)
-                                        }
-                                    )
+        val mirrorClient = httpClient.newBuilder().connectTimeout(8, TimeUnit.SECONDS).build()
+        var verifiedSha256: String? = null
+        var lastErrorCode = "DOWNLOAD_FAILED"
+        var lastErrorMsg = "APK download failed across all mirrors"
+        var winningSource = "github"
+
+        for (mirror in candidateMirrorsForUrl(apkUrl)) {
+            val candidateUrl = if (mirror.prefix.isEmpty()) apkUrl else mirror.prefix + apkUrl
+            if (!isAllowedDownloadOrReleaseUrl(candidateUrl, allowLoopbackForTest)) {
+                lastErrorCode = "DISALLOWED_URL"
+                lastErrorMsg = "Refusing untrusted mirror URL"
+                continue
+            }
+            runCatching { partFile.delete() }
+            val actualSha256 = try {
+                val apkReq = Request.Builder()
+                    .url(candidateUrl)
+                    .header("User-Agent", "ScoutingPro27-Android/$currentVersion")
+                    .get()
+                    .build()
+                mirrorClient.newCall(apkReq).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        lastErrorCode = "DOWNLOAD_FAILED"
+                        lastErrorMsg = "APK download failed from ${mirror.id} (HTTP ${resp.code})"
+                        return@use null
+                    }
+                    if (!isAllowedDownloadOrReleaseUrl(resp.request.url.toString(), allowLoopbackForTest)) {
+                        lastErrorCode = "DISALLOWED_URL"
+                        lastErrorMsg = "Blocked untrusted redirect from ${mirror.id}"
+                        return@use null
+                    }
+                    val contentLen = resp.body.contentLength().takeIf { it > 0L } ?: info.assetSizeBytes ?: -1L
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var downloaded = 0L
+                    var lastPct = -1
+                    resp.body.byteStream().use { input ->
+                        FileOutputStream(partFile).use { out ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                downloaded += read
+                                if (downloaded > MAX_APK_BYTES) {
+                                    throw IllegalStateException("APK exceeds ${MAX_APK_BYTES / (1024 * 1024)} MiB safety limit")
+                                }
+                                digest.update(buf, 0, read)
+                                out.write(buf, 0, read)
+                                if (contentLen > 0L) {
+                                    val pct = ((downloaded * 100L) / contentLen).toInt().coerceIn(0, 100)
+                                    if (pct != lastPct && (pct == 100 || pct - lastPct >= 2)) {
+                                        lastPct = pct
+                                        emit(
+                                            "update.downloadProgress",
+                                            buildJsonObject {
+                                                put("phase", "downloading")
+                                                put("bytesDownloaded", downloaded)
+                                                put("totalBytes", contentLen)
+                                                put("percent", pct)
+                                                put("source", mirror.id)
+                                            }
+                                        )
+                                    }
                                 }
                             }
+                            out.flush()
                         }
-                        out.flush()
                     }
+                    digest.digest().toHexLower()
                 }
-                digest.digest().toHexLower()
+            } catch (e: Exception) {
+                runCatching { partFile.delete() }
+                lastErrorCode = "DOWNLOAD_FAILED"
+                lastErrorMsg = e.message ?: "APK download failed from ${mirror.id}"
+                null
             }
-        } catch (e: Exception) {
-            runCatching { partFile.delete() }
-            return AndroidUpdateInstallResult(
-                ok = false,
-                errorCode = "DOWNLOAD_FAILED",
-                message = e.message ?: "APK download failed"
-            )
+
+            if (actualSha256 == null) {
+                runCatching { partFile.delete() }
+                continue
+            }
+            if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+                runCatching { partFile.delete() }
+                lastErrorCode = "SHA256_MISMATCH"
+                lastErrorMsg = "Downloaded APK checksum mismatch from ${mirror.id}"
+                continue
+            }
+            verifiedSha256 = actualSha256
+            winningSource = mirror.id
+            break
         }
 
-        if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+        val actualSha256 = verifiedSha256 ?: run {
             runCatching { partFile.delete() }
             return AndroidUpdateInstallResult(
                 ok = false,
-                errorCode = "SHA256_MISMATCH",
-                message = "Downloaded APK checksum mismatch"
+                errorCode = lastErrorCode,
+                message = lastErrorMsg
             )
         }
 
@@ -414,6 +577,7 @@ class AndroidUpdateManager(
             buildJsonObject {
                 put("phase", "verifying")
                 put("percent", 100)
+                put("source", winningSource)
             }
         )
 
@@ -460,14 +624,65 @@ class AndroidUpdateManager(
         }
     }
 
+    data class DownloadMirror(val id: String, val prefix: String)
+
     data class SelectedAsset(val name: String, val downloadUrl: String, val sizeBytes: Long?)
+
+    private fun candidateMirrorsForUrl(canonicalUrl: String): List<DownloadMirror> {
+        val isLoopback = canonicalUrl.startsWith("http://127.0.0.1") || canonicalUrl.startsWith("http://localhost")
+        val filtered = downloadMirrors.filter { m ->
+            !isLoopback || m.prefix.isEmpty() ||
+                m.prefix.startsWith("http://127.0.0.1") || m.prefix.startsWith("http://localhost")
+        }
+        return filtered.ifEmpty { listOf(DownloadMirror("github", "")) }
+    }
+
+    private fun fetchSha256SumsAcrossMirrors(canonicalSumsUrl: String): String? {
+        val client = httpClient.newBuilder().connectTimeout(8, TimeUnit.SECONDS).build()
+        for (mirror in candidateMirrorsForUrl(canonicalSumsUrl)) {
+            val target = if (mirror.prefix.isEmpty()) canonicalSumsUrl else mirror.prefix + canonicalSumsUrl
+            if (!isAllowedDownloadOrReleaseUrl(target, allowLoopbackForTest)) continue
+            val text = runCatching {
+                client.newCall(
+                    Request.Builder()
+                        .url(target)
+                        .header("User-Agent", "ScoutingPro27-Android/$currentVersion")
+                        .get()
+                        .build()
+                ).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    if (!isAllowedDownloadOrReleaseUrl(resp.request.url.toString(), allowLoopbackForTest)) {
+                        return@use null
+                    }
+                    resp.body.string()
+                }
+            }.getOrNull()
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
+    }
 
     companion object {
         const val DEFAULT_REPO = "Lucalmz/ScoutingPro27"
         const val DEFAULT_LATEST_RELEASE_API_URL =
             "https://api.github.com/repos/$DEFAULT_REPO/releases/latest"
+        const val DEFAULT_PORTAL_LATEST_API_URL =
+            "https://scoutingpro27.pages.dev/api/latest-release"
         const val DEFAULT_RELEASES_PAGE_URL =
             "https://github.com/$DEFAULT_REPO/releases/latest"
+        val ALLOWED_MIRROR_PREFIXES = listOf(
+            "https://gh-proxy.com/",
+            "https://hk.gh-proxy.com/",
+            "https://gh-proxy.org/",
+            "https://v6.gh-proxy.com/"
+        )
+        val DEFAULT_DOWNLOAD_MIRRORS = listOf(
+            DownloadMirror("github", ""),
+            DownloadMirror("gh-proxy.com", "https://gh-proxy.com/"),
+            DownloadMirror("hk.gh-proxy.com", "https://hk.gh-proxy.com/"),
+            DownloadMirror("gh-proxy.org", "https://gh-proxy.org/"),
+            DownloadMirror("v6.gh-proxy.com", "https://v6.gh-proxy.com/")
+        )
         const val CACHE_TTL_MS = 10L * 60L * 1000L
         const val MAX_RELEASE_NOTES_CHARS = 8_192
         const val MAX_APK_BYTES = 200L * 1024L * 1024L
@@ -501,6 +716,20 @@ class AndroidUpdateManager(
         }
 
         fun isAllowedDownloadOrReleaseUrl(rawUrl: String?, allowLoopbackForTest: Boolean = false): Boolean {
+            if (rawUrl.isNullOrBlank()) return false
+            val trimmed = rawUrl.trim()
+            if (trimmed.equals(DEFAULT_PORTAL_LATEST_API_URL, ignoreCase = true)) return true
+            for (prefix in ALLOWED_MIRROR_PREFIXES) {
+                if (trimmed.length > prefix.length && trimmed.startsWith(prefix, ignoreCase = true)) {
+                    val inner = trimmed.substring(prefix.length)
+                    if (inner.contains("..") || !inner.startsWith("https://", ignoreCase = true)) return false
+                    return isDirectAllowedUrl(inner, allowLoopbackForTest = false)
+                }
+            }
+            return isDirectAllowedUrl(trimmed, allowLoopbackForTest)
+        }
+
+        private fun isDirectAllowedUrl(rawUrl: String?, allowLoopbackForTest: Boolean = false): Boolean {
             if (rawUrl.isNullOrBlank()) return false
             val uri = try {
                 URI(rawUrl.trim())

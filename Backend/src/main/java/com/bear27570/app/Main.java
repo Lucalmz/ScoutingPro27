@@ -821,24 +821,23 @@ public class Main {
                 updateWindowShape(frame);
 
                 final AtomicBoolean closeTriggered = new AtomicBoolean(false);
-                frame.addWindowListener(new WindowAdapter() {
-                    @Override
-                    public void windowClosing(WindowEvent e) {
-                        if (!closeTriggered.compareAndSet(false, true)) {
-                            return;
-                        }
-                        frame.setVisible(false);
-                        // Daemon watchdog ensures a deadlocked native CEF/AWT shutdown never leaves a zombie process holding H2/port 8080.
-                        Thread watchdog = new Thread(() -> {
-                            try {
-                                Thread.sleep(6000L);
-                                logger.warn("Shutdown watchdog triggered after 6s; forcing halt.");
-                                Runtime.getRuntime().halt(0);
-                            } catch (InterruptedException ignored) {}
-                        }, "app-shutdown-watchdog");
-                        watchdog.setDaemon(true);
-                        watchdog.start();
-                        new Thread(() -> {
+                final java.util.function.Consumer<Boolean> triggerGuiShutdown = (Boolean runJsFlush) -> {
+                    if (!closeTriggered.compareAndSet(false, true)) {
+                        return;
+                    }
+                    SwingUtilities.invokeLater(() -> frame.setVisible(false));
+                    // Daemon watchdog ensures a deadlocked native CEF/AWT shutdown never leaves a zombie process holding H2/port 8080.
+                    Thread watchdog = new Thread(() -> {
+                        try {
+                            Thread.sleep(6000L);
+                            logger.warn("Shutdown watchdog triggered after 6s; forcing halt.");
+                            Runtime.getRuntime().halt(0);
+                        } catch (InterruptedException ignored) {}
+                    }, "app-shutdown-watchdog");
+                    watchdog.setDaemon(true);
+                    watchdog.start();
+                    new Thread(() -> {
+                        if (Boolean.TRUE.equals(runJsFlush)) {
                             // Flush debounced CRDT state to H2 before tearing down CEF/Javalin/H2,
                             // while still guaranteeing a minimum drain window for HOST_LEAVING signaling.
                             awaitFrontendShutdownFlush(
@@ -852,17 +851,32 @@ public class Main {
                                     150L,
                                     2500L
                             );
+                        } else {
+                            // Frontend already flushed before invoking /api/system/apply-update; keep a brief drain window.
                             try {
-                                browser.close(true);
-                            } catch (Throwable ignored) {}
-                            try {
-                                SwingUtilities.invokeAndWait(frame::dispose);
-                            } catch (Throwable ignored) {
-                                SwingUtilities.invokeLater(frame::dispose);
+                                Thread.sleep(150L);
+                            } catch (InterruptedException ignored) {
+                                Thread.currentThread().interrupt();
                             }
-                            gracefulShutdown.run();
-                            System.exit(0);
-                        }, "app-graceful-shutdown").start();
+                        }
+                        try {
+                            browser.close(true);
+                        } catch (Throwable ignored) {}
+                        try {
+                            SwingUtilities.invokeAndWait(frame::dispose);
+                        } catch (Throwable ignored) {
+                            SwingUtilities.invokeLater(frame::dispose);
+                        }
+                        gracefulShutdown.run();
+                        System.exit(0);
+                    }, "app-graceful-shutdown").start();
+                };
+                // Rebind shutdown callback in GUI mode so /api/system/apply-update tears down JCEF/Swing cleanly before exit.
+                apiRoutes.setShutdownCallback(() -> triggerGuiShutdown.accept(false));
+                frame.addWindowListener(new WindowAdapter() {
+                    @Override
+                    public void windowClosing(WindowEvent e) {
+                        triggerGuiShutdown.accept(true);
                     }
                 });
 

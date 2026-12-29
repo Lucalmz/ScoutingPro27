@@ -2,27 +2,42 @@
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { MotionConfig } from 'motion-v'
+import { i18n } from '@/i18n'
 import ToastProvider from '@/components/ToastProvider.vue'
 import ConfirmModal from '@/components/common/ConfirmModal.vue'
 import InboxWidget from '@/components/common/InboxWidget.vue'
+import AppUpdateModal from '@/components/common/AppUpdateModal.vue'
+import AppUpdateReadyPill from '@/components/common/AppUpdateReadyPill.vue'
 import { useInboxStore } from '@/stores/inbox'
 import { useToastStore } from '@/stores/toast'
 import { useScoutAllianceHalo } from '@/composables/useScoutAllianceHalo'
+import { useAppUpdater } from '@/composables/useAppUpdater'
+import { isDesktopHost } from '@/services/photoStorage'
 import { isAndroidShell } from '@/utils/androidBridge'
+import { hideLoginLogoForBootHandoff, runAndroidBootHandoff } from '@/utils/androidBootHandoff'
 
 const inboxStore = useInboxStore()
 const toastStore = useToastStore()
 const router = useRouter()
 const { scoutAllianceHalo } = useScoutAllianceHalo()
+const { runSilentBackgroundUpdateCheck } = useAppUpdater()
+const tGlobal = (key: string, params?: Record<string, unknown>) =>
+  params ? String(i18n.global.t(key, params)) : String(i18n.global.t(key))
 
 const isViewTransitionSupported = typeof document !== 'undefined' && 'startViewTransition' in document
-const bootActive = ref(true)
+const isAndroid = isAndroidShell()
+if (isAndroid) {
+  hideLoginLogoForBootHandoff()
+}
+const bootActive = ref(!isAndroid)
 
 let isUnmounted = false
 let bootOverlayTimer: ReturnType<typeof setTimeout> | null = null
 let splashCleanupTimer: ReturnType<typeof setTimeout> | null = null
 let splashRafId: number | null = null
+let bgUpdateTimer: ReturnType<typeof setTimeout> | null = null
 let cleanupVisualViewport: (() => void) | null = null
+let cleanupBootHandoff: (() => void) | null = null
 
 function attachVisualViewportImeSync() {
   if (typeof window === 'undefined' || !window.visualViewport || isAndroidShell()) return
@@ -93,8 +108,32 @@ async function dismissWebBootSplash() {
 }
 
 onMounted(() => {
-  void dismissWebBootSplash()
   attachVisualViewportImeSync()
+  if (import.meta.env.MODE !== 'test' && (isDesktopHost() || isAndroidShell())) {
+    bgUpdateTimer = setTimeout(() => {
+      bgUpdateTimer = null
+      void runSilentBackgroundUpdateCheck({
+        onAndroidUpdateAvailable: (version) => {
+          toastStore.showToast(tGlobal('app_update.toast_available', { version }), 'info')
+        },
+        onDesktopUpdateReady: (version) => {
+          toastStore.showToast(tGlobal('app_update.toast_ready', { version }), 'info', 4500)
+        },
+        onDesktopUpdateFallback: (version) => {
+          toastStore.showToast(tGlobal('app_update.toast_available', { version }), 'info')
+        }
+      })
+    }, 2500)
+  }
+  if (isAndroid) {
+    // Why: Android's NativeSplashOverlay already owns the full-screen #0B0E10 splash and
+    // executes the 0px logo flight itself; drop the legacy HTML splash immediately and report
+    // LoginView's measured `.login-brand-logo` rect.
+    document.getElementById('web-boot-splash')?.remove()
+    cleanupBootHandoff = runAndroidBootHandoff(router)
+    return
+  }
+  void dismissWebBootSplash()
   bootOverlayTimer = setTimeout(() => {
     bootActive.value = false
     bootOverlayTimer = null
@@ -103,8 +142,14 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   isUnmounted = true
+  cleanupBootHandoff?.()
+  cleanupBootHandoff = null
   cleanupVisualViewport?.()
   cleanupVisualViewport = null
+  if (bgUpdateTimer !== null) {
+    clearTimeout(bgUpdateTimer)
+    bgUpdateTimer = null
+  }
   if (bootOverlayTimer !== null) {
     clearTimeout(bootOverlayTimer)
     bootOverlayTimer = null
@@ -154,6 +199,8 @@ watch(() => inboxStore.messages.length, (newLen, oldLen) => {
     </div>
     <Teleport to="body">
       <InboxWidget />
+      <AppUpdateModal v-if="isDesktopHost() || isAndroidShell()" />
+      <AppUpdateReadyPill v-if="isDesktopHost()" />
     </Teleport>
   </MotionConfig>
 </template>
@@ -700,5 +747,17 @@ html[data-vt-scope='local']::view-transition-new(*.image-zoom-piece) {
   0% { opacity: 1; }
   70% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+/* Why: During Android native splash handoff, keep LoginView's brand logo hidden until
+   NativeSplashOverlay lands on its exact pixel rect. `sp27-boot-settled` stays on <html>
+   after handoff so removing `sp27-boot-morphing` never replays the card/form entry fade. */
+html.sp27-boot-morphing .login-brand-logo {
+  visibility: hidden;
+}
+html.sp27-boot-settled .login-card,
+html.sp27-boot-settled .login-card .logo-area,
+html.sp27-boot-settled .login-card form {
+  animation: none !important;
 }
 </style>

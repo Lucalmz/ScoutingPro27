@@ -239,10 +239,152 @@ class SystemRoutesTest {
                     req -> req.header("X-Forwarded-For", "127.0.0.1"));
             assertThat(checkBlocked.code()).isEqualTo(403);
 
+            var statusBlocked = client.get("/api/system/update-status",
+                    req -> req.header("X-Forwarded-For", "127.0.0.1"));
+            assertThat(statusBlocked.code()).isEqualTo(403);
+
+            var downloadBlocked = client.post("/api/system/download-update", "{}",
+                    req -> req.header("X-Forwarded-For", "127.0.0.1"));
+            assertThat(downloadBlocked.code()).isEqualTo(403);
+
+            var applyBlocked = client.post("/api/system/apply-update", "{}",
+                    req -> req.header("X-Forwarded-For", "127.0.0.1"));
+            assertThat(applyBlocked.code()).isEqualTo(403);
+
             var openBlocked = client.post("/api/system/open-external-url",
                     "{\"url\":\"https://github.com/Lucalmz/ScoutingPro27/releases/latest\"}",
                     req -> req.header("X-Forwarded-For", "127.0.0.1"));
             assertThat(openBlocked.code()).isEqualTo(403);
         });
+    }
+
+    @Test
+    void testUpdateStatusDownloadAndApplyRoutesTriggerShutdownOnVerifiedUpdate() throws Exception {
+        java.nio.file.Path tempDir = java.nio.file.Files.createTempDirectory("sp27-sysroute-update-");
+        byte[] payload = "route-test-msi-bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] dig = md.digest(payload);
+        StringBuilder hex = new StringBuilder();
+        for (byte b : dig) hex.append(String.format("%02x", b & 0xFF));
+        String sha = hex.toString();
+
+        com.sun.net.httpserver.HttpServer dlServer =
+                com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        String dlBase = "http://127.0.0.1:" + dlServer.getAddress().getPort();
+        dlServer.createContext("/pkg.msi", ex -> {
+            ex.sendResponseHeaders(200, payload.length);
+            try (java.io.OutputStream out = ex.getResponseBody()) {
+                out.write(payload);
+            }
+        });
+        dlServer.createContext("/SHA256SUMS.txt", ex -> {
+            byte[] sums = (sha + "  ScoutingPro27-windows-1.5.0.msi\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, sums.length);
+            try (java.io.OutputStream out = ex.getResponseBody()) {
+                out.write(sums);
+            }
+        });
+        dlServer.start();
+
+        java.util.concurrent.CountDownLatch shutdownLatch = new java.util.concurrent.CountDownLatch(1);
+        String releaseJson = """
+                {
+                  "tag_name": "v1.5.0",
+                  "draft": false,
+                  "prerelease": false,
+                  "assets": [
+                    { "name": "ScoutingPro27-windows-1.5.0.msi", "size": %d, "browser_download_url": "%s/pkg.msi" },
+                    { "name": "SHA256SUMS.txt", "size": 100, "browser_download_url": "%s/SHA256SUMS.txt" }
+                  ]
+                }
+                """.formatted(payload.length, dlBase, dlBase);
+
+        try {
+            var constructor = AppUpdateService.class.getDeclaredConstructor(
+                    java.util.function.Supplier.class,
+                    java.util.function.Supplier.class,
+                    java.util.function.Function.class,
+                    java.util.function.LongSupplier.class,
+                    String.class,
+                    String.class,
+                    java.util.function.Supplier.class,
+                    AppUpdateService.UpgradeLauncher.class,
+                    boolean.class
+            );
+            constructor.setAccessible(true);
+            AppUpdateService stubService = constructor.newInstance(
+                    (java.util.function.Supplier<String>) () -> "1.3.4",
+                    (java.util.function.Supplier<String>) () -> "windows",
+                    (java.util.function.Function<String, AppUpdateService.FetchResponse>)
+                            url -> new AppUpdateService.FetchResponse(200, releaseJson),
+                    (java.util.function.LongSupplier) () -> 1_000L,
+                    dlBase + "/latest",
+                    dlBase + "/releases/latest",
+                    (java.util.function.Supplier<java.nio.file.Path>) () -> tempDir,
+                    (AppUpdateService.UpgradeLauncher) (installer, os, dir, pid, cmd) -> "windows_msi_passive",
+                    true
+            );
+
+            Javalin loopbackApp = Javalin.create(config ->
+                    new SystemRoutes(
+                            new Gson(),
+                            ctx -> "127.0.0.1",
+                            stubService,
+                            url -> true,
+                            shutdownLatch::countDown
+                    ).register(config.routes));
+
+            try {
+                JavalinTest.test(loopbackApp, (server, client) -> {
+                    var idleRes = client.get("/api/system/update-status");
+                    assertThat(idleRes.code()).isEqualTo(200);
+                    assertThat(JsonParser.parseString(idleRes.body().string()).getAsJsonObject()
+                            .get("phase").getAsString()).isEqualTo("idle");
+
+                    var notReadyRes = client.post("/api/system/apply-update", "{}");
+                    assertThat(notReadyRes.code()).isEqualTo(409);
+                    assertThat(JsonParser.parseString(notReadyRes.body().string()).getAsJsonObject()
+                            .get("errorCode").getAsString()).isEqualTo("UPDATE_NOT_READY");
+
+                    var badJson = client.post("/api/system/download-update", "not-json");
+                    assertThat(badJson.code()).isEqualTo(400);
+
+                    var dlRes = client.post("/api/system/download-update", "{\"force\":true}");
+                    assertThat(dlRes.code()).isIn(200, 202);
+
+                    long deadline = System.currentTimeMillis() + 10_000L;
+                    String phase = "";
+                    while (System.currentTimeMillis() < deadline) {
+                        var stRes = client.get("/api/system/update-status");
+                        JsonObject stJson = JsonParser.parseString(stRes.body().string()).getAsJsonObject();
+                        phase = stJson.get("phase").getAsString();
+                        if ("ready".equals(phase) || "error".equals(phase)) break;
+                        Thread.sleep(25L);
+                    }
+                    assertThat(phase).isEqualTo("ready");
+
+                    var applyRes = client.post("/api/system/apply-update", "{}");
+                    assertThat(applyRes.code()).isEqualTo(200);
+                    JsonObject applyJson = JsonParser.parseString(applyRes.body().string()).getAsJsonObject();
+                    assertThat(applyJson.get("ok").getAsBoolean()).isTrue();
+                    assertThat(applyJson.get("restarting").getAsBoolean()).isTrue();
+                    assertThat(applyJson.get("strategy").getAsString()).isEqualTo("windows_msi_passive");
+
+                    assertThat(shutdownLatch.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                });
+            } finally {
+                stubService.shutdown();
+            }
+        } finally {
+            dlServer.stop(0);
+            try (var stream = java.nio.file.Files.walk(tempDir)) {
+                stream.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try {
+                        java.nio.file.Files.deleteIfExists(p);
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+        }
     }
 }

@@ -35,7 +35,8 @@ class SecureWebBridgeTest {
         batteryNfcManager: BatteryNfcManager? = null,
         usbInstrumentManager: UsbInstrumentManager? = null,
         androidUpdateManager: AndroidUpdateManager? = null,
-        hostDbService: AndroidHostDbService? = null
+        hostDbService: AndroidHostDbService? = null,
+        onBootReady: (BootReadyParams) -> Unit = {}
     ): SecureWebBridge {
         val ctx = RuntimeEnvironment.getApplication()
         val relay = LanRelayClient()
@@ -52,6 +53,7 @@ class SecureWebBridgeTest {
                 onComplete(true, "content://doc")
             }
             override fun setKeepAliveRendererPriority(active: Boolean) = Unit
+            override fun onWebBootReady(params: BootReadyParams) = onBootReady(params)
         }
         return SecureWebBridge(
             context = ctx,
@@ -193,5 +195,24 @@ class SecureWebBridgeTest {
                 payload
             )
         }
+    }
+
+    @org.junit.Test
+    fun dispatchesSystemBootReadyWithExactTargetRect() = runTest {
+        var captured: BootReadyParams? = null
+        val bridge = makeBridge(onBootReady = { captured = it })
+
+        val res = bridge.handleJsonRpc(
+            """{"id":"br1","method":"system.bootReady","params":{"hasTarget":true,"reducedMotion":false,"targetRect":{"left":169.0,"top":235.5,"width":52.0,"height":52.0,"dpr":3.0,"viewportWidth":390.0,"viewportHeight":844.0}}}"""
+        )
+        assertTrue(res.ok)
+        assertEquals("true", res.result?.jsonObject?.get("accepted")?.jsonPrimitive?.content)
+        val got = requireNotNull(captured)
+        assertTrue(got.hasTarget)
+        assertFalse(got.reducedMotion)
+        assertEquals(169.0, got.targetRect?.left)
+        assertEquals(235.5, got.targetRect?.top)
+        assertEquals(52.0, got.targetRect?.width)
+        assertEquals(390.0, got.targetRect?.viewportWidth)
     }
 }

@@ -828,8 +828,41 @@ export interface AppUpdateCheckResult {
   assetName: string | null
   assetDownloadUrl: string | null
   assetSizeBytes: number | null
+  sha256SumsUrl?: string | null
   checkedAt: number
   cached: boolean
+  error: string | null
+}
+
+export type DesktopUpdateDownloadPhase =
+  | 'idle'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'installing'
+  | 'error'
+
+export interface DesktopUpdateDownloadState {
+  phase: DesktopUpdateDownloadPhase
+  version: string | null
+  assetName: string | null
+  bytesDownloaded: number
+  totalBytes: number
+  percent: number
+  readyToInstall: boolean
+  sha256: string | null
+  source?: string | null
+  errorCode: string | null
+  error: string | null
+}
+
+export interface DesktopApplyUpdateResult {
+  ok: boolean
+  restarting: boolean
+  version: string | null
+  assetName: string | null
+  strategy: string | null
+  errorCode: string | null
   error: string | null
 }
 
@@ -844,6 +877,38 @@ export async function checkAppUpdate(force = false): Promise<AppUpdateCheckResul
   if (isStaticCloudHost()) return null
   const qs = force ? '?force=true' : ''
   return await request<AppUpdateCheckResult>('GET', `/system/check-update${qs}`, undefined, 12000)
+}
+
+export async function getDesktopUpdateStatus(): Promise<DesktopUpdateDownloadState | null> {
+  if (isAndroidShell() || isStaticCloudHost()) return null
+  return await request<DesktopUpdateDownloadState>('GET', '/system/update-status', undefined, 8000)
+}
+
+export async function startDesktopUpdateDownload(
+  force = false
+): Promise<DesktopUpdateDownloadState | null> {
+  if (isAndroidShell() || isStaticCloudHost()) return null
+  return await request<DesktopUpdateDownloadState>(
+    'POST',
+    '/system/download-update',
+    { force },
+    15000
+  )
+}
+
+export async function applyDesktopUpdate(): Promise<DesktopApplyUpdateResult> {
+  if (isAndroidShell() || isStaticCloudHost()) {
+    return {
+      ok: false,
+      restarting: false,
+      version: null,
+      assetName: null,
+      strategy: null,
+      errorCode: 'UNSUPPORTED_PLATFORM',
+      error: 'In-app restart upgrade is only available on desktop builds'
+    }
+  }
+  return await request<DesktopApplyUpdateResult>('POST', '/system/apply-update', {}, 15000)
 }
 
 export async function openExternalUrl(url: string): Promise<boolean> {

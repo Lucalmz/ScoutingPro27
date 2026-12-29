@@ -61,8 +61,14 @@ class ShellWebViewClient(
 
 class ShellWebChromeClient(
     private val onOpenFileChooser: (intent: Intent, callback: ValueCallback<Array<Uri>>) -> Unit,
-    private val onRequestMediaPermissions: (permissions: List<String>, onResult: (Map<String, Boolean>) -> Unit) -> Unit
+    private val onRequestMediaPermissions: (permissions: List<String>, onResult: (Map<String, Boolean>) -> Unit) -> Unit,
+    private val onProgressChanged: (Int) -> Unit = {}
 ) : WebChromeClient() {
+
+    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+        super.onProgressChanged(view, newProgress)
+        onProgressChanged(newProgress)
+    }
 
     override fun onShowFileChooser(
         webView: WebView,

@@ -873,3 +873,22 @@ h2 {
   border-radius: 50%;
   background: var(--primary);
 }
+
+.update-restart-topbar-btn {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+  transition: background-color 200ms var(--motion-ease-out),
+              border-color 200ms var(--motion-ease-out);
+}
+
+.update-restart-topbar-btn:hover:not(:disabled) {
+  background: var(--s-400);
+  border-color: var(--s-400);
+}
+
+.update-restart-topbar-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
